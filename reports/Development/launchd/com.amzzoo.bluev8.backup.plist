@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.amzzoo.bluev8.backup</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.10/bin/python3</string>
+		<string>/Users/yuzhang/SavvyCAN-BlueV8/tools/bluev8_backup.py</string>
+		<string>run</string>
+		<string>--root</string>
+		<string>/Users/yuzhang/SavvyCAN-BlueV8</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/Users/yuzhang/SavvyCAN-BlueV8</string>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict>
+			<key>Hour</key>
+			<integer>9</integer>
+			<key>Minute</key>
+			<integer>0</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>21</integer>
+			<key>Minute</key>
+			<integer>0</integer>
+		</dict>
+	</array>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>KeepAlive</key>
+	<false/>
+	<key>Disabled</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>LowPriorityIO</key>
+	<true/>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>PYTHONDONTWRITEBYTECODE</key>
+		<string>1</string>
+		<key>GIT_TERMINAL_PROMPT</key>
+		<string>0</string>
+		<key>GCM_INTERACTIVE</key>
+		<string>Never</string>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/launchd.stdout.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/launchd.stderr.log</string>
+</dict>
+</plist>

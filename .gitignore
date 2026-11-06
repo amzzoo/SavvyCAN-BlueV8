@@ -53,3 +53,43 @@ SavvyCAN.xcodeproj
 
 # Qt Creator analyzer
 .qtc_clangd/
+
+# BlueV8: local data, credentials, restricted third-party packages and runtime
+.DS_Store
+.AppleDouble/
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+**/.ssh/
+**/.aws/
+**/.codex/
+**/.agents/
+**/credentials.json
+**/secrets.json
+sdk/
+SDK/
+PCAN-Basic*/
+reports/Restricted/
+captures/
+logs/
+*.dmp
+*.core
+*.dSYM/
+__pycache__/
+*.pyc
+.pytest_cache/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+
+# Existing original backups stay on disk; keep their README/manifests in Git
+reports/D1_baseline_*/source/
+reports/*.zip
+
+# Never feed operational logs, local approvals, locks or temporary indexes back
+# into automatic commits. These are local runtime records, not test results.
+reports/Development/backup-runtime/
