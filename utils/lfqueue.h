@@ -14,10 +14,11 @@ template<class T>
 class LFQueue
 {
 public:
-    LFQueue() : mSize(0), mArray(nullptr){}
+    LFQueue() : mSize(0), mArray(nullptr) { flush(); }
 
     ~LFQueue() {setSize(0);}
 
+    // Resizing and flushing require the producer and consumer to be stopped.
     bool setSize(int size) {
         if(size<0)
             return false;
@@ -26,6 +27,8 @@ public:
             delete[] mArray;
             mArray = nullptr;
         }
+        mSize = 0;
+        flush();
 
         if(size>0) {
             mArray = new T[size];
@@ -43,7 +46,7 @@ public:
     }
 
     T* get() {
-        if(IS_FULL())
+        if(!mArray || mSize < 2 || IS_FULL())
             return nullptr;
 
         return &(mArray[mWIdx.loadAcquire()]); /* prevent memory reordering (belt and braces) */
@@ -51,10 +54,15 @@ public:
 
 
     void queue() {
+        if (!mArray || mSize < 2)
+            return;
+
+        if(IS_FULL()) {
         #ifdef QT_DEBUG
-        if(IS_FULL())
             qCritical() << "BUG: queueing in full queue";
         #endif
+            return;
+        }
 
         int wIdx = mWIdx.loadAcquire();
         mWIdx.storeRelease((wIdx+1)%mSize);
@@ -62,7 +70,7 @@ public:
 
 
     T* peek() {
-        if(IS_EMPTY())
+        if(!mArray || mSize < 2 || IS_EMPTY())
             return nullptr;
 
         return &(mArray[mRIdx.loadAcquire()]); /* prevent memory reordering (belt and braces) */
@@ -70,10 +78,15 @@ public:
 
 
     void dequeue() {
+        if (!mArray || mSize < 2)
+            return;
+
+        if(IS_EMPTY()) {
         #ifdef QT_DEBUG
-        if(IS_EMPTY())
             qCritical() << "BUG: dequeueing an empty queue";
         #endif
+            return;
+        }
 
         int rIdx = mRIdx.loadAcquire();
         mRIdx.storeRelease((rIdx+1)%mSize);

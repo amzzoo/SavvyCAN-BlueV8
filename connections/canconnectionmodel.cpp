@@ -152,6 +152,21 @@ void CANConnectionModel::replace(int idx , CANConnection* pConn_p)
     endResetModel();
 }
 
+bool CANConnectionModel::moveConnection(int from, int to)
+{
+    CANConManager* manager = CANConManager::getInstance();
+    const auto count = manager->getConnections().size();
+    if (from < 0 || to < 0 || from >= count || to >= count)
+        return false;
+    if (from == to)
+        return true;
+
+    beginResetModel();
+    const bool moved = manager->moveConnection(from, to);
+    endResetModel();
+    return moved;
+}
+
 CANConnection* CANConnectionModel::getAtIdx(int pIdx) const
 {
     if (pIdx < 0)

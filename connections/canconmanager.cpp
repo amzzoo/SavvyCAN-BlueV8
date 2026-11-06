@@ -95,6 +95,16 @@ void CANConManager::replace(int idx, CANConnection* pConn_p)
     delete original; original = NULL;
 }
 
+bool CANConManager::moveConnection(int from, int to)
+{
+    if (from < 0 || to < 0 || from >= mConns.size() || to >= mConns.size())
+        return false;
+
+    if (from != to)
+        mConns.move(from, to);
+    return true;
+}
+
 //Get total number of buses currently registered with the program
 int CANConManager::getNumBuses()
 {

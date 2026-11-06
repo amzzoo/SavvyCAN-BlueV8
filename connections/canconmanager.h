@@ -20,6 +20,9 @@ public:
     void add(CANConnection* pConn_p);
     void remove(CANConnection* pConn_p);
     void replace(int idx, CANConnection* pConn_p);
+    // Reorder an existing connection without changing its ownership or state.
+    // Call from the manager's owning thread, as for add/remove/replace.
+    bool moveConnection(int from, int to);
     QList<CANConnection*>& getConnections();
     void stopAllConnections();
 

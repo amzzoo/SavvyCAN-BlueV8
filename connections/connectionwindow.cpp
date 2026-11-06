@@ -825,12 +825,8 @@ void ConnectionWindow::saveConnections()
 void ConnectionWindow::moveConnUp()
 {
     int selIdx = ui->tableConnections->selectionModel()->currentIndex().row();
-    if (selIdx > 0)
+    if (selIdx > 0 && connModel->moveConnection(selIdx, selIdx - 1))
     {
-        CANConnection* selConn = connModel->getAtIdx(selIdx);
-        CANConnection* prevConn = connModel->getAtIdx(selIdx - 1);
-        connModel->replace(selIdx - 1, selConn);
-        connModel->replace(selIdx, prevConn);
         ui->tableConnections->selectRow(selIdx - 1);
     }
 }
@@ -838,12 +834,9 @@ void ConnectionWindow::moveConnUp()
 void ConnectionWindow::moveConnDown()
 {
     int selIdx = ui->tableConnections->selectionModel()->currentIndex().row();
-    if (selIdx < connModel->rowCount() - 1)
+    if (selIdx >= 0 && selIdx < connModel->rowCount() - 1
+        && connModel->moveConnection(selIdx, selIdx + 1))
     {
-        CANConnection* selConn = connModel->getAtIdx(selIdx);
-        CANConnection* nextConn = connModel->getAtIdx(selIdx + 1);
-        connModel->replace(selIdx + 1, selConn);
-        connModel->replace(selIdx, nextConn);
         ui->tableConnections->selectRow(selIdx + 1);
     }
 }

@@ -194,10 +194,11 @@ bool CANConnection::sendFrame(const CommFrame& pFrame)
     txFrame = getQueue().get();
     if (txFrame)
     {
-        *txFrame = pFrame;        
-    }    
-    getQueue().queue();
+        *txFrame = pFrame;
+        getQueue().queue();
+    }
 
+    // A full local-echo queue must not change whether the frame is sent.
     return piSendFrame(pFrame);
 }
 
