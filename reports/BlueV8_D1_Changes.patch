@@ -1,0 +1,1054 @@
+--- a/connections/canconmanager.cpp
++++ b/connections/canconmanager.cpp
+@@ -93,6 +93,16 @@
+     mConnFrameCount[pConn_p] = 0;
+     mConnHadFrames[pConn_p]  = false;
+     delete original; original = NULL;
++}
++
++bool CANConManager::moveConnection(int from, int to)
++{
++    if (from < 0 || to < 0 || from >= mConns.size() || to >= mConns.size())
++        return false;
++
++    if (from != to)
++        mConns.move(from, to);
++    return true;
+ }
+ 
+ //Get total number of buses currently registered with the program
+--- a/connections/canconmanager.h
++++ b/connections/canconmanager.h
+@@ -20,6 +20,9 @@
+     void add(CANConnection* pConn_p);
+     void remove(CANConnection* pConn_p);
+     void replace(int idx, CANConnection* pConn_p);
++    // Reorder an existing connection without changing its ownership or state.
++    // Call from the manager's owning thread, as for add/remove/replace.
++    bool moveConnection(int from, int to);
+     QList<CANConnection*>& getConnections();
+     void stopAllConnections();
+ 
+--- a/connections/canconnection.cpp
++++ b/connections/canconnection.cpp
+@@ -194,10 +194,11 @@
+     txFrame = getQueue().get();
+     if (txFrame)
+     {
+-        *txFrame = pFrame;        
+-    }    
+-    getQueue().queue();
+-
++        *txFrame = pFrame;
++        getQueue().queue();
++    }
++
++    // A full local-echo queue must not change whether the frame is sent.
+     return piSendFrame(pFrame);
+ }
+ 
+--- a/connections/canconnectionmodel.cpp
++++ b/connections/canconnectionmodel.cpp
+@@ -152,6 +152,21 @@
+     endResetModel();
+ }
+ 
++bool CANConnectionModel::moveConnection(int from, int to)
++{
++    CANConManager* manager = CANConManager::getInstance();
++    const auto count = manager->getConnections().size();
++    if (from < 0 || to < 0 || from >= count || to >= count)
++        return false;
++    if (from == to)
++        return true;
++
++    beginResetModel();
++    const bool moved = manager->moveConnection(from, to);
++    endResetModel();
++    return moved;
++}
++
+ CANConnection* CANConnectionModel::getAtIdx(int pIdx) const
+ {
+     if (pIdx < 0)
+--- a/connections/canconnectionmodel.h
++++ b/connections/canconnectionmodel.h
+@@ -26,6 +26,7 @@
+     void add(CANConnection* pConn_p);
+     void remove(CANConnection* pConn_p);
+     void replace(int idx , CANConnection* pConn_p);
++    bool moveConnection(int from, int to);
+ 
+     CANConnection* getAtIdx(int) const;
+     void refresh(int pIndex=-1);
+--- a/connections/connectionwindow.cpp
++++ b/connections/connectionwindow.cpp
+@@ -825,12 +825,8 @@
+ void ConnectionWindow::moveConnUp()
+ {
+     int selIdx = ui->tableConnections->selectionModel()->currentIndex().row();
+-    if (selIdx > 0)
+-    {
+-        CANConnection* selConn = connModel->getAtIdx(selIdx);
+-        CANConnection* prevConn = connModel->getAtIdx(selIdx - 1);
+-        connModel->replace(selIdx - 1, selConn);
+-        connModel->replace(selIdx, prevConn);
++    if (selIdx > 0 && connModel->moveConnection(selIdx, selIdx - 1))
++    {
+         ui->tableConnections->selectRow(selIdx - 1);
+     }
+ }
+@@ -838,12 +834,9 @@
+ void ConnectionWindow::moveConnDown()
+ {
+     int selIdx = ui->tableConnections->selectionModel()->currentIndex().row();
+-    if (selIdx < connModel->rowCount() - 1)
+-    {
+-        CANConnection* selConn = connModel->getAtIdx(selIdx);
+-        CANConnection* nextConn = connModel->getAtIdx(selIdx + 1);
+-        connModel->replace(selIdx + 1, selConn);
+-        connModel->replace(selIdx, nextConn);
++    if (selIdx >= 0 && selIdx < connModel->rowCount() - 1
++        && connModel->moveConnection(selIdx, selIdx + 1))
++    {
+         ui->tableConnections->selectRow(selIdx + 1);
+     }
+ }
+--- a/utils/lfqueue.h
++++ b/utils/lfqueue.h
+@@ -14,10 +14,11 @@
+ class LFQueue
+ {
+ public:
+-    LFQueue() : mSize(0), mArray(nullptr){}
++    LFQueue() : mSize(0), mArray(nullptr) { flush(); }
+ 
+     ~LFQueue() {setSize(0);}
+ 
++    // Resizing and flushing require the producer and consumer to be stopped.
+     bool setSize(int size) {
+         if(size<0)
+             return false;
+@@ -26,6 +27,8 @@
+             delete[] mArray;
+             mArray = nullptr;
+         }
++        mSize = 0;
++        flush();
+ 
+         if(size>0) {
+             mArray = new T[size];
+@@ -43,7 +46,7 @@
+     }
+ 
+     T* get() {
+-        if(IS_FULL())
++        if(!mArray || mSize < 2 || IS_FULL())
+             return nullptr;
+ 
+         return &(mArray[mWIdx.loadAcquire()]); /* prevent memory reordering (belt and braces) */
+@@ -51,10 +54,15 @@
+ 
+ 
+     void queue() {
++        if (!mArray || mSize < 2)
++            return;
++
++        if(IS_FULL()) {
+         #ifdef QT_DEBUG
+-        if(IS_FULL())
+             qCritical() << "BUG: queueing in full queue";
+         #endif
++            return;
++        }
+ 
+         int wIdx = mWIdx.loadAcquire();
+         mWIdx.storeRelease((wIdx+1)%mSize);
+@@ -62,7 +70,7 @@
+ 
+ 
+     T* peek() {
+-        if(IS_EMPTY())
++        if(!mArray || mSize < 2 || IS_EMPTY())
+             return nullptr;
+ 
+         return &(mArray[mRIdx.loadAcquire()]); /* prevent memory reordering (belt and braces) */
+@@ -70,10 +78,15 @@
+ 
+ 
+     void dequeue() {
++        if (!mArray || mSize < 2)
++            return;
++
++        if(IS_EMPTY()) {
+         #ifdef QT_DEBUG
+-        if(IS_EMPTY())
+             qCritical() << "BUG: dequeueing an empty queue";
+         #endif
++            return;
++        }
+ 
+         int rIdx = mRIdx.loadAcquire();
+         mRIdx.storeRelease((rIdx+1)%mSize);
+--- /dev/null
++++ b/unit_tests/d1/CMakeLists.txt
+@@ -0,0 +1,45 @@
++cmake_minimum_required(VERSION 3.21)
++project(BlueV8D1Regression LANGUAGES CXX)
++
++# Standalone target: does not change SavvyCAN's application build or require hardware.
++# The existing CANConnection constructor uses moveToThread's Qt 6.7 bool return.
++find_package(Qt6 6.7 REQUIRED COMPONENTS Core Test SerialBus)
++find_package(Threads REQUIRED)
++set(CMAKE_AUTOMOC ON)
++set(CMAKE_CXX_STANDARD 17)
++set(CMAKE_CXX_STANDARD_REQUIRED ON)
++set(CMAKE_CXX_EXTENSIONS OFF)
++
++option(BLUEV8_ASAN_UBSAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
++option(BLUEV8_TSAN "Enable ThreadSanitizer (separate build)" OFF)
++if(BLUEV8_ASAN_UBSAN AND BLUEV8_TSAN)
++    message(FATAL_ERROR "ASan and TSan require separate builds")
++endif()
++if((BLUEV8_ASAN_UBSAN OR BLUEV8_TSAN) AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
++    message(FATAL_ERROR "These sanitizer options require Clang/GCC; use a plain build with MSVC")
++endif()
++
++get_filename_component(SAVVYCAN_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
++add_executable(bluev8_d1_qt
++    tst_d1_qt.cpp
++    "${SAVVYCAN_ROOT}/connections/canconnection.cpp"
++    "${SAVVYCAN_ROOT}/connections/canconnection.h"
++    "${SAVVYCAN_ROOT}/connections/canconmanager.cpp"
++    "${SAVVYCAN_ROOT}/connections/canconmanager.h"
++    "${SAVVYCAN_ROOT}/connections/canconnectionmodel.cpp"
++    "${SAVVYCAN_ROOT}/connections/canconnectionmodel.h"
++    "${SAVVYCAN_ROOT}/connections/canbus.cpp"
++    "${SAVVYCAN_ROOT}/connections/canbus.h"
++)
++target_include_directories(bluev8_d1_qt PRIVATE "${SAVVYCAN_ROOT}")
++target_link_libraries(bluev8_d1_qt PRIVATE Qt6::Core Qt6::Test Qt6::SerialBus Threads::Threads)
++if(BLUEV8_ASAN_UBSAN)
++    target_compile_options(bluev8_d1_qt PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
++    target_link_options(bluev8_d1_qt PRIVATE -fsanitize=address,undefined)
++elseif(BLUEV8_TSAN)
++    target_compile_options(bluev8_d1_qt PRIVATE -fsanitize=thread -fno-omit-frame-pointer)
++    target_link_options(bluev8_d1_qt PRIVATE -fsanitize=thread)
++endif()
++enable_testing()
++add_test(NAME bluev8_d1_qt COMMAND bluev8_d1_qt)
++set_tests_properties(bluev8_d1_qt PROPERTIES TIMEOUT 90)
+--- /dev/null
++++ b/unit_tests/d1/README.md
+@@ -0,0 +1,86 @@
++# BlueV8 D1 regression tests
++
++These tests concern connection ordering and LFQueue index safety only. They do not
++exercise PCAN, Windows deployment, a CAN device or a vehicle. The execution record
++in `reports/BlueV8_Phase2_D1.md` takes precedence over the presence of test code.
++
++## Executed standalone C++ target
++
++From the project root, using the existing Apple Command Line Tools:
++
++```sh
++python3 unit_tests/d1/run_standalone.py --baseline reports/D1_baseline_b085b6f6379f/source
++```
++
++The runner builds in a fresh temporary directory and writes one result file to
++`reports/BlueV8_D1_Test_Results.json`. It compiles the **actual LFQueue header** and
++verbatim-extracted production definitions for manager/model replacement, manager/
++model movement, both ConnectionWindow movement slots and synchronous sendFrame.
++Each extraction has a source line and SHA-256 recorded in the result file.
++The extraction is deliberately limited to methods without braces in strings or
++comments; it is not a general C++ parser. Recheck it if these methods change.
++
++QAtomicInt is replaced by std::atomic with acquire/release operations. Qt
++containers, meta-object calls, QObject-like objects and UI selection are test
++doubles. **Neither complete production classes nor Qt implementations are built
++by this target.** Its SPSC run is real C++ concurrency with substituted atomics;
++it is not a Qt concurrency or event-loop test. The sendFrame worker branch is not
++executed. The QT_DEBUG build tests the conditional state guards, using a no-op
++QDebug substitute; it does not verify Qt logging behavior.
++
++There are 14 distinct cases, each run in ASan/UBSan, ASan/UBSan with QT_DEBUG and
++TSan builds (42 patched runs). The baseline additionally runs five cases that must
++fail, including an ASan heap-use-after-free from the old two-connection movement
++path. These five failures are defect reproductions, not successful application
++tests. Sanitizer findings in the baseline are expected. An unexpected patched
++stderr message, timeout, compilation error or test failure fails the runner.
++
++The baseline argument is optional; without it the 42 patched runs still execute.
++The named baseline must contain original, unmodified source. Do not overwrite the
++baseline to make this negative control pass. This runner expects `/usr/bin/clang++`
++and Python 3 and is intended for the current macOS environment.
++
++## Real Qt target (not executed in the current environment)
++
++This target compiles the complete production CANConnection, CANConManager,
++CANConnectionModel and CANBus with actual Qt Core/Test/SerialBus and AUTOMOC.
++It uses a no-hardware connection subclass. The nine cases include QObject weak
++pointers and destruction signals/counts, actual QList/model reset signals,
++nontrivial CommFrame/QByteArray queue contents, SPSC with actual QAtomicInt, and
++the real BlockingQueuedConnection sendFrame worker path. It does not compile the
++complete ConnectionWindow; UI slot bodies are covered only by the standalone
++target. Full GUI testing remains required.
++
++The existing production constructor checks the bool result of moveToThread; the
++test target requests Qt 6.7 or newer. Do not lower the requirement to hide an
++incompatible production API use. No Qt/CMake installation is performed here.
++When dependencies are already available, run from the project root:
++
++```sh
++cmake -S unit_tests/d1 -B /tmp/BlueV8-D1-qt-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBLUEV8_ASAN_UBSAN=ON -DCMAKE_PREFIX_PATH=/path/to/Qt
++cmake --build /tmp/BlueV8-D1-qt-asan --parallel
++ctest --test-dir /tmp/BlueV8-D1-qt-asan --output-on-failure
++```
++
++Use a separate build directory with `-DBLUEV8_TSAN=ON` instead of
++`-DBLUEV8_ASAN_UBSAN=ON` for TSan. On MSVC use a plain build; the supplied sanitizer
++options require Clang/GCC and do not establish MSVC sanitizer compatibility.
++Never enable ASan and TSan together. Save actual native test output in reports
++when it can be run; do not mark these tests passed merely because this target
++exists. Current environment status: `reports/BlueV8_D1_Environment.json`.
++
++## Contracts and limits
++
++LFQueue remains SPSC with an effective capacity of allocation size minus one.
++Only commit after a successful get/write, and only dequeue after a successful
++peek/read. Resize/flush/destruction require both users to have stopped and no
++borrowed slot pointer to remain. These tests do not validate concurrent flush,
++resize, destruction, multiple producers or multiple consumers. A full/empty
++guard is not a reservation protocol: committing without a successful get while
++the consumer frees space is still caller misuse.
++
++Connection movement remains a GUI/manager-thread operation. Existing global bus
++number changes from reordering, mutable manager list exposure, model-reset
++reentrancy and worker shutdown risks are not redesigned in this batch. Invalid
++replace indices and replacement with an already-owned pointer are also outside
++the fix; destructive replace remains available for genuine replacement.
+--- /dev/null
++++ b/unit_tests/d1/run_standalone.py
+@@ -0,0 +1,95 @@
++#!/usr/bin/env python3
++"""Compile real queue header and verbatim production method bodies with test doubles.
++This does not compile QObject/Qt containers, the full application, or PCAN code.
++"""
++from pathlib import Path
++import argparse,hashlib,json,subprocess,tempfile,time
++
++ROOT=Path(__file__).resolve().parents[2]
++HERE=Path(__file__).resolve().parent
++METHODS=[
++ ('connections/canconmanager.cpp','void CANConManager::replace(int idx, CANConnection* pConn_p)'),
++ ('connections/canconnectionmodel.cpp','void CANConnectionModel::replace(int idx , CANConnection* pConn_p)'),
++ ('connections/connectionwindow.cpp','void ConnectionWindow::moveConnUp()'),
++ ('connections/connectionwindow.cpp','void ConnectionWindow::moveConnDown()'),
++ ('connections/canconnection.cpp','bool CANConnection::sendFrame(const CommFrame& pFrame)'),
++]
++MOVES=[
++ ('connections/canconmanager.cpp','bool CANConManager::moveConnection(int from, int to)'),
++ ('connections/canconnectionmodel.cpp','bool CANConnectionModel::moveConnection(int from, int to)'),
++]
++TESTS=['queue_normal','queue_full_commit','queue_empty_dequeue','queue_boundaries',
++       'queue_resize_stopped','queue_wraparound','queue_spsc','send_full',
++       'send_normal_and_failed','move_up_down','move_two_connections',
++       'move_ui_boundaries','move_invalid_and_same','replace_still_destroys']
++BASELINE_TESTS=['queue_full_commit','queue_empty_dequeue','queue_boundaries','send_full','move_two_connections']
++
++def method(root,path,signature):
++    source=(root/path).read_text()
++    start=source.index(signature)
++    opening=source.index('{',start)
++    # Selected methods contain no braces inside strings/comments. Preserve bytes verbatim.
++    depth=1;end=opening+1
++    while depth:
++        if source[end]=='{':depth+=1
++        elif source[end]=='}':depth-=1
++        end+=1
++    body=source[start:end]
++    return body,{'path':path,'signature':signature,'first_line':source[:start].count('\n')+1,
++                 'method_sha256':hashlib.sha256(body.encode()).hexdigest(),
++                 'file_sha256':hashlib.sha256((root/path).read_bytes()).hexdigest()}
++
++def execute(argv,timeout=60):
++    started=time.monotonic()
++    try:
++        r=subprocess.run([str(x) for x in argv],capture_output=True,text=True,timeout=timeout)
++        return {'argv':[str(x) for x in argv],'exit':r.returncode,'stdout':r.stdout,'stderr':r.stderr,
++                'wall_seconds':round(time.monotonic()-started,3)}
++    except subprocess.TimeoutExpired:
++        return {'argv':[str(x) for x in argv],'timeout':timeout,'exit':None}
++
++def main():
++    parser=argparse.ArgumentParser()
++    parser.add_argument('--baseline',type=Path)
++    parser.add_argument('--output',type=Path,default=ROOT/'reports/BlueV8_D1_Test_Results.json')
++    args=parser.parse_args()
++    build=Path(tempfile.mkdtemp(prefix='BlueV8_D1_tests_'))
++    results={'scope':'C++ production LFQueue header and verbatim-extracted synchronous methods with std::atomic/container/UI test doubles; NOT Qt integration, Windows or PCAN hardware validation',
++             'build_directory':str(build),'compiler':execute(['/usr/bin/clang++','--version']),
++             'harness_sha256':hashlib.sha256((HERE/'standalone.cpp').read_bytes()).hexdigest(),'variants':[]}
++    plans=[('asan_ubsan',['-fsanitize=address,undefined'],False),
++           ('asan_ubsan_debug',['-fsanitize=address,undefined','-DQT_DEBUG'],False),
++           ('tsan',['-fsanitize=thread'],False)]
++    if args.baseline:plans.append(('baseline_asan_ubsan',['-fsanitize=address,undefined','-DBLUEV8_BASELINE'],True))
++    overall=True
++    for label,flags,baseline in plans:
++        source=args.baseline if baseline else ROOT
++        folder=build/label;folder.mkdir()
++        texts=[];evidence=[]
++        for path,signature in METHODS+([] if baseline else MOVES):
++            body,meta=method(source,path,signature);texts.append(body);evidence.append(meta)
++        (folder/'production_methods.inc').write_text('\n\n'.join(texts)+'\n')
++        binary=folder/'regression'
++        compile_result=execute(['/usr/bin/clang++','-std=c++17','-O1','-g','-pthread',*flags,
++            '-I'+str(HERE/'standalone_shims'),'-I'+str(source),'-I'+str(folder),HERE/'standalone.cpp','-o',binary])
++        item={'name':label,'source_root':str(source),'queue_header_sha256':hashlib.sha256((source/'utils/lfqueue.h').read_bytes()).hexdigest(),
++              'production_methods':evidence,'compile':compile_result,'tests':[]}
++        if compile_result['exit']==0:
++            for name in BASELINE_TESTS if baseline else TESTS:
++                run=execute([binary,name],timeout=45)
++                ok=(run['exit'] is not None and run['exit']!=0) if baseline else run['exit']==0
++                if baseline and name=='move_two_connections':ok=ok and 'heap-use-after-free' in run.get('stderr','')
++                if not baseline:ok=ok and not run.get('stderr')
++                item['tests'].append({'name':name,'expected':'known baseline failure' if baseline else 'pass',
++                                      'expectation_met':ok,**run})
++                overall=overall and ok
++                print(label,name,'EXPECTED_FAILURE_REPRODUCED' if baseline and ok else ('PASS' if ok else 'FAIL'),flush=True)
++        else:
++            overall=False;print(label,'COMPILE_FAILED',compile_result.get('stderr',''),flush=True)
++        results['variants'].append(item)
++    results['all_expectations_met']=overall
++    args.output.write_text(json.dumps(results,ensure_ascii=False,indent=2)+'\n')
++    print('Results:',args.output,flush=True)
++    raise SystemExit(0 if overall else 1)
++
++if __name__=='__main__':main()
+--- /dev/null
++++ b/unit_tests/d1/standalone.cpp
+@@ -0,0 +1,266 @@
++// Real C++ tests of LFQueue and verbatim-extracted production methods.
++// Qt containers/UI/atomics are test doubles. This is NOT Qt integration testing.
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <cassert>
++#include <chrono>
++#include <functional>
++#include <iostream>
++#include <limits>
++#include <stdexcept>
++#include <string>
++#include <thread>
++#include <unordered_map>
++#include <vector>
++#include "utils/lfqueue.h"
++
++#define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (false)
++
++// These definitions let the real synchronous sendFrame body compile without Qt.
++namespace Qt { enum { BlockingQueuedConnection }; }
++struct QThread { static QThread* currentThread() { return nullptr; } };
++struct QMetaObject { template<class... T> static bool invokeMethod(T...) { return true; } };
++#define Q_ARG(...) 0
++#define Q_RETURN_ARG(...) 0
++struct CommFrame { int id = 0; };
++// Instrument only the test connection's queue facade. Storage/index code is real LFQueue.
++// The hook schedules a controlled consumer step after a failed get, without real Qt.
++struct EchoQueue : LFQueue<CommFrame> {
++    std::function<void()> afterFailedGet;
++    int commits = 0;
++    CommFrame* get() {
++        auto* result = LFQueue<CommFrame>::get();
++        if (!result && afterFailedGet) afterFailedGet();
++        return result;
++    }
++    void queue() { ++commits; LFQueue<CommFrame>::queue(); }
++};
++struct CANConnection {
++    inline static std::array<int, 16> destroyed{};
++    int id;
++    int sendCalls = 0;
++    bool sendResult = true;
++    int lastSent = -1;
++    QThread* mThread_p = nullptr; // No threaded Qt path is exercised in this harness.
++    EchoQueue frames;
++    explicit CANConnection(int value): id(value) { frames.setSize(4); }
++    virtual ~CANConnection() { ++destroyed.at(id); }
++    EchoQueue& getQueue() { return frames; }
++    bool piSendFrame(const CommFrame& frame) { ++sendCalls; lastSent = frame.id; return sendResult; }
++    bool sendFrame(const CommFrame&);
++};
++
++template<class T> struct PointerList {
++    std::vector<T> values;
++    int size() const { return static_cast<int>(values.size()); }
++    T& operator[](int i) { return values[static_cast<std::size_t>(i)]; }
++    void replace(int i, T value) { values[static_cast<std::size_t>(i)] = value; }
++    void move(int from, int to) {
++        auto value = values.at(from);
++        values.erase(values.begin() + from);
++        values.insert(values.begin() + to, value);
++    }
++};
++template<class T> struct PointerMap {
++    std::unordered_map<CANConnection*, T> values;
++    void remove(CANConnection* key) { values.erase(key); }
++    T& operator[](CANConnection* key) { return values[key]; }
++};
++struct CANConManager {
++    PointerList<CANConnection*> mConns;
++    PointerMap<int> mConnFrameCount;
++    PointerMap<bool> mConnHadFrames;
++    static CANConManager* getInstance() { static CANConManager instance; return &instance; }
++    PointerList<CANConnection*>& getConnections() { return mConns; }
++    void replace(int, CANConnection*);
++    bool moveConnection(int, int);
++};
++struct CANConnectionModel {
++    int beginCount = 0, endCount = 0;
++    void beginResetModel() { ++beginCount; }
++    void endResetModel() { ++endCount; }
++    int rowCount() const { return CANConManager::getInstance()->mConns.size(); }
++    CANConnection* getAtIdx(int i) const {
++        auto& list = CANConManager::getInstance()->mConns;
++        return i >= 0 && i < list.size() ? list[i] : nullptr;
++    }
++    void replace(int, CANConnection*);
++    bool moveConnection(int, int);
++};
++struct FakeIndex { int value; int row() const { return value; } };
++struct FakeTable {
++    int selected = -1;
++    FakeTable* selectionModel() { return this; }
++    FakeIndex currentIndex() const { return {selected}; }
++    void selectRow(int row) { selected = row; }
++};
++struct FakeUI { FakeTable* tableConnections; };
++struct ConnectionWindow {
++    CANConnectionModel* connModel;
++    FakeUI* ui;
++    void moveConnUp();
++    void moveConnDown();
++};
++
++// Generated directly from the source being tested, not reimplementations.
++#include "production_methods.inc"
++
++struct Fixture {
++    CANConManager* manager = CANConManager::getInstance();
++    CANConnectionModel model;
++    FakeTable table;
++    FakeUI ui{&table};
++    ConnectionWindow window{&model, &ui};
++    explicit Fixture(int count) {
++        CHECK(manager->mConns.size() == 0);
++        CANConnection::destroyed.fill(0);
++        for (int i = 0; i < count; ++i) {
++            auto* p = new CANConnection(i);
++            manager->mConns.values.push_back(p);
++            manager->mConnFrameCount[p] = 100 + i;
++            manager->mConnHadFrames[p] = true;
++        }
++    }
++    ~Fixture() {
++        for (auto* p : manager->mConns.values) delete p;
++        manager->mConns.values.clear();
++        manager->mConnFrameCount.values.clear();
++        manager->mConnHadFrames.values.clear();
++    }
++    void order(std::initializer_list<int> ids) {
++        CHECK(manager->mConns.size() == static_cast<int>(ids.size()));
++        int i = 0;
++        for (int id : ids) {
++            auto* p = manager->mConns[i++];
++            // Baseline's old up/down path deliberately triggers ASan here.
++            CHECK(p && p->id == id);
++            CHECK(CANConnection::destroyed[id] == 0);
++            CHECK(manager->mConnFrameCount.values.at(p) == 100 + id);
++            CHECK(manager->mConnHadFrames.values.at(p));
++        }
++    }
++};
++
++void test(const std::string& name) {
++    if (name == "queue_normal") {
++        LFQueue<int> q; CHECK(q.setSize(4));
++        for (int i=0;i<3;++i) { auto* p=q.get(); CHECK(p); *p=i; q.queue(); }
++        CHECK(!q.get());
++        for (int i=0;i<3;++i) { CHECK(q.peek() && *q.peek()==i); q.dequeue(); }
++        CHECK(!q.peek());
++    } else if (name == "queue_full_commit") {
++        LFQueue<int> q; q.setSize(4);
++        for (int i=0;i<3;++i) { *q.get()=i; q.queue(); }
++        CHECK(!q.get());
++        for(int i=0;i<5;++i) q.queue();
++        for(int i=0;i<3;++i) { CHECK(q.peek() && *q.peek()==i); q.dequeue(); }
++        CHECK(!q.peek());
++    } else if (name == "queue_empty_dequeue") {
++        LFQueue<int> q; q.setSize(4); q.dequeue(); CHECK(!q.peek());
++        *q.get()=42; q.queue(); CHECK(*q.peek()==42); q.dequeue(); CHECK(!q.peek());
++    } else if (name == "queue_boundaries") {
++        LFQueue<int> q;
++        CHECK(!q.get()); CHECK(!q.peek()); q.queue(); q.dequeue();
++        CHECK(!q.setSize(-1)); CHECK(q.setSize(0));
++        CHECK(!q.get()); q.queue(); q.dequeue(); CHECK(!q.peek());
++        CHECK(q.setSize(1)); CHECK(!q.get()); q.queue(); CHECK(!q.peek());
++        CHECK(q.setSize(2)); *q.get()=7; q.queue(); CHECK(!q.get()); q.queue();
++        CHECK(q.peek() && *q.peek()==7); q.dequeue(); CHECK(!q.peek());
++    } else if (name == "queue_resize_stopped") {
++        LFQueue<int> q; q.setSize(8);
++        for(int i=0;i<5;++i) { *q.get()=i; q.queue(); }
++        q.dequeue(); q.dequeue(); CHECK(q.setSize(2)); CHECK(!q.peek());
++        *q.get()=99; q.queue(); CHECK(*q.peek()==99); q.dequeue();
++        CHECK(q.setSize(0)); CHECK(!q.peek()); CHECK(!q.get()); q.queue(); q.dequeue();
++        CHECK(q.setSize(4)); *q.get()=11; q.queue(); CHECK(*q.peek()==11);
++        CHECK(!q.setSize(-1)); CHECK(*q.peek()==11);
++    } else if (name == "queue_wraparound") {
++        LFQueue<int> q; q.setSize(7);
++        for(int round=0;round<1000;++round) {
++            for(int i=0;i<6;++i) { *q.get()=round*6+i; q.queue(); }
++            q.queue(); // Must be harmless while full, even after index wraparound.
++            for(int i=0;i<6;++i) { CHECK(q.peek() && *q.peek()==round*6+i); q.dequeue(); }
++        }
++    } else if (name == "queue_spsc") {
++        LFQueue<int> q; q.setSize(127);
++        constexpr int count=1000000; std::atomic<bool> failed{false},timedOut{false};
++        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(20);
++        std::thread consumer([&] {
++            for(int i=0;i<count;++i) {
++                int* p;
++                while(!(p=q.peek())) {
++                    if(timedOut || std::chrono::steady_clock::now()>deadline) { timedOut=true; return; }
++                    std::this_thread::yield();
++                }
++                if(*p!=i) failed=true;
++                q.dequeue();
++            }
++        });
++        for(int i=0;i<count;++i) {
++            int* p;
++            while(!(p=q.get())) {
++                if(timedOut || std::chrono::steady_clock::now()>deadline) { timedOut=true; break; }
++                std::this_thread::yield();
++            }
++            if(timedOut) break;
++            *p=i; q.queue();
++        }
++        consumer.join(); CHECK(!timedOut && !failed && !q.peek());
++    } else if (name == "send_full") {
++        { CANConnection c(0);
++          for(int i=0;i<3;++i) { c.getQueue().get()->id=i; c.getQueue().queue(); }
++          CHECK(c.sendFrame({99})); CHECK(c.sendCalls==1 && c.lastSent==99);
++          for(int i=0;i<3;++i) { CHECK(c.getQueue().peek() && c.getQueue().peek()->id==i); c.getQueue().dequeue(); }
++          CHECK(!c.getQueue().peek()); }
++        { CANConnection c(1);
++          for(int i=0;i<3;++i) { c.getQueue().get()->id=i; c.getQueue().queue(); }
++          c.frames.afterFailedGet = [&] { c.frames.dequeue(); };
++          CHECK(c.sendFrame({99})); CHECK(c.sendCalls==1 && c.lastSent==99);
++          c.frames.afterFailedGet = {};
++          // Consumer freed a slot after get returned null. An unconditional queue()
++          // could now pass the full guard and publish an unwritten slot.
++          for(int i=1;i<3;++i) { CHECK(c.frames.peek() && c.frames.peek()->id==i); c.frames.dequeue(); }
++          CHECK(!c.frames.peek()); CHECK(c.frames.commits==3); }
++    } else if (name == "send_normal_and_failed") {
++        CANConnection c(0); CHECK(c.sendFrame({10})); CHECK(c.getQueue().peek()->id==10);
++        c.getQueue().dequeue(); c.sendResult=false;
++        CHECK(!c.sendFrame({11})); CHECK(c.sendCalls==2 && c.lastSent==11);
++        CHECK(c.getQueue().peek()->id==11); // Existing attempted-send echo behavior is preserved.
++    } else if (name == "move_up_down") {
++        { Fixture f(3); f.table.selected=2; f.window.moveConnUp(); f.order({0,2,1});
++          CHECK(f.table.selected==1); f.window.moveConnDown(); f.order({0,1,2});
++          CHECK(f.table.selected==2 && f.model.beginCount==2 && f.model.endCount==2); }
++        CHECK(CANConnection::destroyed[0]==1 && CANConnection::destroyed[1]==1 && CANConnection::destroyed[2]==1);
++    } else if (name == "move_two_connections") {
++        { Fixture f(2); f.table.selected=1; f.window.moveConnUp(); f.order({1,0});
++          f.window.moveConnDown(); f.order({0,1}); }
++        CHECK(CANConnection::destroyed[0]==1 && CANConnection::destroyed[1]==1);
++    } else if (name == "move_ui_boundaries") {
++        { Fixture f(0); f.window.moveConnUp(); f.window.moveConnDown(); CHECK(f.model.beginCount==0); }
++        { Fixture f(1); f.table.selected=-1; f.window.moveConnDown(); f.window.moveConnUp();
++          f.table.selected=0; f.window.moveConnUp(); f.window.moveConnDown(); f.order({0});
++          CHECK(f.model.beginCount==0); }
++        CHECK(CANConnection::destroyed[0]==1);
++    } else if (name == "move_invalid_and_same") {
++#ifndef BLUEV8_BASELINE
++        Fixture f(3);
++        for(auto [a,b]:std::vector<std::pair<int,int>>{{-1,0},{0,-1},{3,0},{0,3},{0,std::numeric_limits<int>::max()}}) {
++            CHECK(!f.model.moveConnection(a,b)); CHECK(!f.manager->moveConnection(a,b));
++        }
++        CHECK(f.model.moveConnection(1,1)); CHECK(f.manager->moveConnection(1,1)); f.order({0,1,2});
++        CHECK(f.model.beginCount==0 && f.model.endCount==0);
++#endif
++    } else if (name == "replace_still_destroys") {
++        { Fixture f(2); auto* p=new CANConnection(2);
++          f.model.replace(0,p); CHECK(CANConnection::destroyed[0]==1);
++          CHECK(CANConnection::destroyed[1]==0 && CANConnection::destroyed[2]==0);
++          CHECK(f.manager->mConns[0]==p && f.manager->mConns[1]->id==1); }
++        CHECK(CANConnection::destroyed[0]==1 && CANConnection::destroyed[1]==1 && CANConnection::destroyed[2]==1);
++    } else throw std::runtime_error("unknown test");
++}
++int main(int argc,char** argv) {
++    if(argc!=2) return 2;
++    try { test(argv[1]); std::cout<<"PASS "<<argv[1]<<" (standalone shims; not Qt/PCAN)\n"; return 0; }
++    catch(const std::exception& e) { std::cerr<<"FAIL "<<argv[1]<<": "<<e.what()<<'\n'; return 1; }
++}
+--- /dev/null
++++ b/unit_tests/d1/standalone_shims/QDebug
+@@ -0,0 +1,7 @@
++#ifndef BLUEV8_STANDALONE_DEBUG_SHIM
++#define BLUEV8_STANDALONE_DEBUG_SHIM
++struct DebugShim {
++    template<class T> DebugShim& operator<<(const T&) { return *this; }
++};
++inline DebugShim qCritical() { return {}; }
++#endif
+--- /dev/null
++++ b/unit_tests/d1/standalone_shims/QObject
+@@ -0,0 +1,11 @@
++#ifndef BLUEV8_STANDALONE_ATOMIC_SHIM
++#define BLUEV8_STANDALONE_ATOMIC_SHIM
++#include <atomic>
++// Test-only replacement: this does not validate Qt's QAtomicInt implementation.
++class QAtomicInt {
++    std::atomic<int> value{0};
++public:
++    int loadAcquire() const { return value.load(std::memory_order_acquire); }
++    void storeRelease(int v) { value.store(v, std::memory_order_release); }
++};
++#endif
+--- /dev/null
++++ b/unit_tests/d1/tst_d1_qt.cpp
+@@ -0,0 +1,331 @@
++// Real Qt target: production classes/QAtomicInt, QObject ownership and worker calls.
++// Written for execution where Qt is available; see reports for actual execution status.
++// No PCAN API, device, Windows integration or full ConnectionWindow is exercised.
++#include <QtTest>
++#include <QPointer>
++#include <QSettings>
++#include <QSignalSpy>
++#include <QTemporaryDir>
++#include <QThread>
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <limits>
++#include <thread>
++#include <vector>
++#include "connections/canconmanager.h"
++#include "connections/canconnectionmodel.h"
++
++static CommFrame frame(int id)
++{
++    CommFrame value;
++    value.setFrameId(static_cast<quint32>(id));
++    value.setPayload(QByteArray::number(id));
++    value.setBus(0);
++    value.setTimeStamp(CommFrame::TimeStamp::fromMicroSeconds(123456789));
++    return value;
++}
++
++template<class T> static void commitFull(LFQueue<T>& queue)
++{
++#ifdef QT_DEBUG
++    QTest::ignoreMessage(QtCriticalMsg, "BUG: queueing in full queue");
++#endif
++    queue.queue();
++}
++
++template<class T> static void popEmpty(LFQueue<T>& queue)
++{
++#ifdef QT_DEBUG
++    QTest::ignoreMessage(QtCriticalMsg, "BUG: dequeueing an empty queue");
++#endif
++    queue.dequeue();
++}
++
++class TestConnection final : public CANConnection
++{
++public:
++    TestConnection(std::atomic<int>& destructionCount, bool worker = false)
++        : CANConnection("D1-test", "no-hardware", CANCon::NONE,
++                        0, 500000, false, 2000000, 1, 4, worker),
++          destructions(destructionCount) {}
++    ~TestConnection() override { ++destructions; }
++    std::atomic<int> sends{0}, starts{0}, stops{0};
++    std::atomic<bool> sendResult{true};
++
++protected:
++    void piStarted() override { ++starts; setStatus(CANCon::CONNECTED); }
++    void piStop() override { ++stops; setStatus(CANCon::NOT_CONNECTED); }
++    void piSuspend(bool suspended) override { setCapSuspended(suspended); }
++    void piSetBusSettings(int bus, CANBus settings) override { setBusConfig(bus, settings); }
++    bool piGetBusSettings(int bus, CANBus& settings) override { return getBusConfig(bus, settings); }
++    bool piSendFrame(const CommFrame&) override { ++sends; return sendResult.load(); }
++private:
++    std::atomic<int>& destructions;
++};
++
++// Keeps every live object alive until explicit cleanup, including early QVERIFY returns.
++// Stop and move back while the worker is running; base destructor can then quit/join it.
++// This is fixture cleanup, not a change to production thread lifecycle.
++class Connections
++{
++public:
++    CANConManager* manager = CANConManager::getInstance();
++    TestConnection* create(std::atomic<int>& destroyed, bool worker = false)
++    {
++        auto* connection = new TestConnection(destroyed, worker);
++        objects.push_back(connection);
++        return connection;
++    }
++    ~Connections()
++    {
++        for (const auto& pointer : objects) {
++            if (!pointer) continue;
++            auto* connection = pointer.data();
++            manager->remove(connection);
++            connection->stop();
++            auto* caller = QThread::currentThread();
++            if (connection->thread() != caller) {
++                bool moved = false;
++                const bool invoked = QMetaObject::invokeMethod(connection, [&] {
++                    moved = connection->moveToThread(caller);
++                }, Qt::BlockingQueuedConnection);
++                if (!invoked || !moved) qFatal("D1 fixture could not return object to test thread");
++            }
++            delete connection;
++        }
++    }
++private:
++    std::vector<QPointer<TestConnection>> objects;
++};
++
++class D1QtTest : public QObject
++{
++    Q_OBJECT
++private slots:
++    void initTestCase()
++    {
++        QVERIFY(settingsDirectory.isValid());
++        QCoreApplication::setOrganizationName("BlueV8D1Regression");
++        QCoreApplication::setApplicationName("IsolatedQtTest");
++        QSettings::setDefaultFormat(QSettings::IniFormat);
++        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDirectory.path());
++        QSettings settings;
++        settings.setValue("Main/TimeClock", false);
++    }
++
++    void queueNormalAndFull()
++    {
++        LFQueue<CommFrame> queue;
++        QVERIFY(queue.setSize(4));
++        for (int i = 0; i < 3; ++i) {
++            QVERIFY(queue.get());
++            *queue.get() = frame(i);
++            queue.queue();
++        }
++        QVERIFY(!queue.get());
++        for (int i = 0; i < 5; ++i) commitFull(queue);
++        for (int i = 0; i < 3; ++i) {
++            QVERIFY(queue.peek());
++            QCOMPARE(queue.peek()->frameId(), quint32(i));
++            QCOMPARE(queue.peek()->payload(), QByteArray::number(i));
++            QCOMPARE(queue.peek()->timeStamp().seconds(), qint64(123));
++            QCOMPARE(queue.peek()->timeStamp().microSeconds(), qint64(456789));
++            queue.dequeue();
++        }
++        QVERIFY(!queue.peek());
++        popEmpty(queue);
++        QVERIFY(!queue.peek());
++    }
++
++    void queueBoundaryAndResize()
++    {
++        LFQueue<int> queue;
++        QVERIFY(!queue.get()); QVERIFY(!queue.peek());
++        queue.queue(); queue.dequeue();
++        QVERIFY(!queue.setSize(-1));
++        for (int size : {0, 1}) {
++            QVERIFY(queue.setSize(size));
++            queue.queue(); queue.dequeue();
++            QVERIFY(!queue.get()); QVERIFY(!queue.peek());
++        }
++        QVERIFY(queue.setSize(2));
++        for (int i = 0; i < 1000; ++i) {
++            QVERIFY(queue.get()); *queue.get() = i; queue.queue();
++            QVERIFY(!queue.get()); commitFull(queue);
++            QVERIFY(queue.peek()); QCOMPARE(*queue.peek(), i); queue.dequeue();
++        }
++        QVERIFY(queue.setSize(8));
++        for (int i = 0; i < 5; ++i) { *queue.get() = i; queue.queue(); }
++        queue.dequeue(); queue.dequeue();
++        QVERIFY(queue.setSize(2)); QVERIFY(!queue.peek());
++        *queue.get() = 42; queue.queue();
++        QVERIFY(!queue.setSize(-1)); QCOMPARE(*queue.peek(), 42);
++        QVERIFY(queue.setSize(0)); QVERIFY(!queue.get()); QVERIFY(!queue.peek());
++    }
++
++    void queueSpsc()
++    {
++        LFQueue<CommFrame> queue; QVERIFY(queue.setSize(127));
++        constexpr int count = 1000000;
++        std::atomic<bool> mismatch{false}, timeout{false};
++        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
++        std::thread consumer([&] {
++            for (int i = 0; i < count; ++i) {
++                CommFrame* value;
++                while (!(value = queue.peek())) {
++                    if (timeout || std::chrono::steady_clock::now() > deadline) { timeout = true; return; }
++                    std::this_thread::yield();
++                }
++                if (value->frameId() != quint32(i) || value->payload() != QByteArray::number(i))
++                    mismatch = true;
++                queue.dequeue();
++            }
++        });
++        for (int i = 0; i < count; ++i) {
++            CommFrame* slot;
++            while (!(slot = queue.get())) {
++                if (timeout || std::chrono::steady_clock::now() > deadline) { timeout = true; break; }
++                std::this_thread::yield();
++            }
++            if (timeout) break;
++            *slot = frame(i); queue.queue();
++        }
++        consumer.join();
++        QVERIFY(!timeout); QVERIFY(!mismatch); QVERIFY(!queue.peek());
++    }
++
++    void movePreservesQObject()
++    {
++        std::array<std::atomic<int>, 3> destroyed{};
++        {
++            Connections owned;
++            CANConnectionModel model;
++            std::array<TestConnection*, 3> objects{};
++            for (int i = 0; i < 3; ++i) {
++                objects[i] = owned.create(destroyed[i], i == 1);
++                model.add(objects[i]); objects[i]->start();
++            }
++            QPointer<TestConnection> worker = objects[1];
++            QThread* originalThread = worker->thread();
++            QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
++            QSignalSpy dying(worker.data(), &QObject::destroyed);
++            for (int i = 0; i < 10; ++i) {
++                QVERIFY(model.moveConnection(2, 1));
++                QCOMPARE(model.getAtIdx(1), static_cast<CANConnection*>(objects[2]));
++                QCOMPARE(model.getAtIdx(2), static_cast<CANConnection*>(objects[1]));
++                QVERIFY(model.moveConnection(1, 2));
++                for (int n = 0; n < 3; ++n) {
++                    QCOMPARE(model.getAtIdx(n), static_cast<CANConnection*>(objects[n]));
++                    QCOMPARE(destroyed[n].load(), 0);
++                    QCOMPARE(objects[n]->starts.load(), 1);
++                    QCOMPARE(objects[n]->stops.load(), 0);
++                }
++            }
++            QCOMPARE(resets.count(), 20); QCOMPARE(dying.count(), 0);
++            QVERIFY(worker); QCOMPARE(worker->thread(), originalThread);
++            QCOMPARE(owned.manager->getBusBase(objects[0]), 0);
++            QCOMPARE(owned.manager->getBusBase(objects[1]), 1);
++        }
++        for (const auto& count : destroyed) QCOMPARE(count.load(), 1);
++    }
++
++    void moveBoundaries()
++    {
++        std::atomic<int> destroyed{0};
++        {
++            Connections owned; CANConnectionModel model;
++            QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
++            QVERIFY(!model.moveConnection(0, 0));
++            auto* connection = owned.create(destroyed); model.add(connection); resets.clear();
++            QVERIFY(!model.moveConnection(-1, 0)); QVERIFY(!model.moveConnection(0, -1));
++            QVERIFY(!model.moveConnection(1, 0)); QVERIFY(!model.moveConnection(0, 1));
++            QVERIFY(!model.moveConnection(0, std::numeric_limits<int>::max()));
++            QVERIFY(!owned.manager->moveConnection(-1, 0));
++            QVERIFY(!owned.manager->moveConnection(0, 1));
++            QVERIFY(model.moveConnection(0, 0)); QVERIFY(owned.manager->moveConnection(0, 0));
++            QCOMPARE(resets.count(), 0); QCOMPARE(destroyed.load(), 0);
++        }
++        QCOMPARE(destroyed.load(), 1);
++    }
++
++    void replaceDeletesExactlyOnce()
++    {
++        std::array<std::atomic<int>, 3> destroyed{};
++        {
++            Connections owned; CANConnectionModel model;
++            auto* first = owned.create(destroyed[0]);
++            auto* second = owned.create(destroyed[1]);
++            auto* replacement = owned.create(destroyed[2]);
++            QPointer<TestConnection> firstPointer = first;
++            QSignalSpy dying(first, &QObject::destroyed);
++            model.add(first); model.add(second); model.replace(0, replacement);
++            QVERIFY(firstPointer.isNull()); QCOMPARE(dying.count(), 1);
++            QCOMPARE(destroyed[0].load(), 1); QCOMPARE(destroyed[1].load(), 0);
++            QCOMPARE(destroyed[2].load(), 0);
++            QCOMPARE(model.getAtIdx(0), static_cast<CANConnection*>(replacement));
++        }
++        for (const auto& count : destroyed) QCOMPARE(count.load(), 1);
++    }
++
++    void sendFullQueue()
++    {
++        std::atomic<int> destroyed{0}; Connections owned;
++        auto* connection = owned.create(destroyed);
++        for (int i = 0; i < 3; ++i) {
++            *connection->getQueue().get() = frame(i); connection->getQueue().queue();
++        }
++        QVERIFY(connection->sendFrame(frame(99))); QCOMPARE(connection->sends.load(), 1);
++        for (int i = 0; i < 3; ++i) {
++            QVERIFY(connection->getQueue().peek());
++            QCOMPARE(connection->getQueue().peek()->frameId(), quint32(i));
++            connection->getQueue().dequeue();
++        }
++        QVERIFY(!connection->getQueue().peek());
++    }
++
++    void sendFailureAndNormal()
++    {
++        std::atomic<int> destroyed{0}; Connections owned;
++        auto* connection = owned.create(destroyed);
++        QVERIFY(connection->sendFrame(frame(10)));
++        QVERIFY(connection->getQueue().peek());
++        QCOMPARE(connection->getQueue().peek()->frameId(), quint32(10));
++        connection->getQueue().dequeue(); connection->sendResult = false;
++        QVERIFY(!connection->sendFrame(frame(11))); QCOMPARE(connection->sends.load(), 2);
++        QVERIFY(connection->getQueue().peek());
++        QCOMPARE(connection->getQueue().peek()->frameId(), quint32(11));
++    }
++
++    void sendFullQueueWorker()
++    {
++        std::atomic<int> destroyed{0}; Connections owned;
++        auto* connection = owned.create(destroyed, true);
++        connection->start(); QVERIFY(connection->thread() != QThread::currentThread());
++        QVERIFY(QMetaObject::invokeMethod(connection, [connection] {
++            for (int i = 0; i < 3; ++i) {
++                *connection->getQueue().get() = frame(i); connection->getQueue().queue();
++            }
++        }, Qt::BlockingQueuedConnection));
++        // Exercise the production sendFrame's BlockingQueuedConnection, not a test substitute.
++        QVERIFY(connection->sendFrame(frame(99))); QCOMPARE(connection->sends.load(), 1);
++        for (int i = 0; i < 3; ++i) {
++            QVERIFY(connection->getQueue().peek());
++            QCOMPARE(connection->getQueue().peek()->frameId(), quint32(i));
++            connection->getQueue().dequeue();
++        }
++        QVERIFY(!connection->getQueue().peek());
++    }
++
++    void cleanupTestCase()
++    {
++        auto* manager = CANConManager::getInstance();
++        QVERIFY(manager->getConnections().isEmpty());
++        delete manager;
++    }
++private:
++    QTemporaryDir settingsDirectory;
++};
++
++QTEST_GUILESS_MAIN(D1QtTest)
++#include "tst_d1_qt.moc"

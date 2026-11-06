@@ -1,0 +1,87 @@
+[
+  {
+    "test": "LFQueue capacity formula/FIFO",
+    "result": "PASS",
+    "scope": "Python semantic model only",
+    "details": {
+      "array": 4000,
+      "usable": 3999
+    }
+  },
+  {
+    "test": "single-thread random ring operations",
+    "result": "PASS",
+    "scope": "Python semantic model only",
+    "details": {
+      "operations": 200000,
+      "accepted": 78061,
+      "dropped": 43870,
+      "remaining": 16
+    }
+  },
+  {
+    "test": "sendFrame full queue misuse reproduction",
+    "result": "PASS",
+    "scope": "Python semantic model only",
+    "details": "reproduced full->apparent empty when queue() called after failed get()"
+  },
+  {
+    "test": "reset flush interleaving reproduction",
+    "result": "PASS",
+    "scope": "Python semantic model only",
+    "details": "get/write/flush/queue deterministic interleaving exposes stale slot"
+  },
+  {
+    "test": "normalized timestamp seconds loss",
+    "result": "PASS",
+    "scope": "Python semantic model only",
+    "details": {
+      "true_us": 123456789,
+      "native_writer_and_model_us": 456789
+    }
+  },
+  {
+    "test": "candidate timestamp conversion wrap",
+    "result": "PASS",
+    "scope": "Python semantic model only",
+    "details": {
+      "candidate_millis_wrap_delta_us": 1,
+      "unit": "arithmetic only; typedef/SDK UNKNOWN"
+    }
+  },
+  {
+    "test": "CSV short timestamp and malformed row branches",
+    "result": "PASS",
+    "scope": "Python semantic model only",
+    "details": {
+      "timestamps_replaced_by_length_heuristic": [
+        "0",
+        "1",
+        "42",
+        "999"
+      ],
+      "accepted_token_count_5_but_V2_uses_index_5": true
+    }
+  },
+  {
+    "test": "single synthetic receive event drains with budget continuation",
+    "result": "PASS",
+    "scope": "Python semantic model only",
+    "details": {
+      "assumed_synthetic_entries": 32768,
+      "budget": 1024,
+      "explicit_continuations": 32,
+      "not_driver_capacity_validation": true
+    }
+  },
+  {
+    "test": "proposed journal arbitrary cut prefix recovery",
+    "result": "PASS",
+    "scope": "Python semantic model only",
+    "details": {
+      "truncation_offsets_checked": 2663,
+      "record_count": 100,
+      "scope": "hypothetical binary journal prefix recovery"
+    }
+  }
+]
