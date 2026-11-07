@@ -8,6 +8,8 @@
 #include <QSettings>
 #include <iostream>
 #include <memory>
+#include <cmath>
+#include <limits>
 #include "pcaplite.h"
 
 #include "utility.h"
@@ -1499,46 +1501,52 @@ bool FrameFileIO::loadPCANFile(QString filename, QVector<CommFrame>* frames)
             QList<QByteArray> tokens = line.split(' ');
             if (fileVersion == 11)
             {
-                if (tokens.length() > 4)
-                {
-                    thisFrame.setTimeStamp(CommFrame::TimeStamp(0, (uint64_t)(tokens[1].toDouble() * 1000.0)));
-                    thisFrame.setFrameId(tokens[3].toUInt(nullptr, 16));
-                    if (thisFrame.frameId() < 0x1FFFFFFF)
-                    {
-                        int numBytes = tokens[4].toInt();
-                        if (tokens.value(5) != "R" && tokens.length() - 5 < numBytes) numBytes = qMax(0, (int)tokens.length() - 5);
-                        QByteArray bytes(numBytes, 0);
-                        thisFrame.setReceived(true);
-                        thisFrame.setBus(0);
-                        if ((thisFrame.frameId() > 0x10000000) || (tokens[3].length() >= 8))
-                        {
-                            thisFrame.setExtendedFrameFormat(true);
-                        }
-                        else
-                        {
-                            thisFrame.setExtendedFrameFormat(false);
-                        }
-
-                        if (tokens.value(5) == "R") // might be empty!
-                        {
-                            thisFrame.setFrameType(CommFrame::RemoteRequestFrame);
-                        }
-                        else
-                        {
-                            thisFrame.setFrameType(CommFrame::CANDataFrame);
-                            for (int d = 0; d < numBytes; d++)
-                            {
-                                if (tokens[d + 5] != "")
-                                {
-                                    bytes[d] = static_cast<char>(tokens[d + 5].toInt(nullptr, 16));
-                                }
-                                else bytes[d] = 0;
-                            }
-                        }
-                        thisFrame.setPayload(bytes);
-                        frames->append(thisFrame);
-                    }
+                // PEAK TRC 1.1: Rx/Tx, Warng and Error share the six leading columns.
+                // RTR is a literal marker, with DLC retained and no data bytes.
+                if (tokens.size() < 5) { foundErrors = true; continue; }
+                const auto type = tokens[2].toUpper();
+                const bool warning = type == "WARNG";
+                const bool error = type == "ERROR";
+                const bool health = warning || error;
+                if (!health && type != "RX" && type != "TX") { foundErrors = true; continue; }
+                bool timeOK = false, idOK = false, dlcOK = false;
+                const double ms = tokens[1].toDouble(&timeOK);
+                const quint32 id = tokens[3].toUInt(&idOK,16);
+                const int dlc = tokens[4].toInt(&dlcOK);
+                const bool rtr = tokens.value(5) == "RTR" || tokens.value(5) == "R";
+                if (!timeOK || !std::isfinite(ms) || ms < 0 || ms >= double(std::numeric_limits<qint64>::max())/1000.0 ||
+                    !idOK || !dlcOK || dlc < 0 || dlc > 8 || (!health && id > 0x1fffffffU) ||
+                    (health && (rtr || dlc != 4)) || (!rtr && tokens.size() < 5+dlc)) {
+                    foundErrors = true; continue;
                 }
+                QByteArray bytes(dlc,0);
+                bool valid = true;
+                if (!rtr) for (int d=0; d<dlc; ++d) {
+                    bool ok = false;
+                    const auto value = tokens[d+5].toUInt(&ok,16);
+                    if (!ok || value > 255) { valid = false; break; }
+                    bytes[d] = char(value);
+                }
+                if (!valid) { foundErrors = true; continue; }
+                // Preserve health record type AND the original ID/code as an opaque prefix;
+                // CommFrame has no PCAN status record kind and cannot hold FFFFFFFF as a CAN ID.
+                CommFrame frame(health ? CommFrame::ErrorFrame : rtr ? CommFrame::RemoteRequestFrame : CommFrame::CANDataFrame);
+                if (health) {
+                    frame.setError(CommFrame::UnknownError);
+                    QByteArray raw;
+                    // Both health kinds carry four data bytes in TRC 1.1. The four-byte
+                    // original code/ID prefix keeps the opaque record within CommFrame's
+                    // eight-byte Classic payload limit (FFFFFFFF denotes Warng).
+                    for (int shift=24; shift>=0; shift-=8) raw.append(char(id >> shift));
+                    frame.setPayload(raw + bytes);
+                } else {
+                    frame.setFrameId(id);
+                    frame.setExtendedFrameFormat(tokens[3].size() == 8 || id > 0x7ffU);
+                    frame.setPayload(bytes);
+                }
+                frame.setTimeStamp(CommFrame::TimeStamp::fromMicroSeconds(qint64(std::llround(ms*1000.0))));
+                frame.setReceived(type != "TX"); frame.setBus(0);
+                frames->append(frame);
             }
             // Version 1.3
             //;   Message   Time    Bus  Type   ID    Reserved

@@ -179,6 +179,9 @@ void CANConnection::setBusSettings(int pBusIdx, CANBus pBus)
 
 bool CANConnection::sendFrame(const CommFrame& pFrame)
 {
+    // Reject before thread dispatch AND before any local Tx echo.
+    if (getType() == CANCon::PCAN_BASIC) return false;
+
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) )
     {
@@ -205,6 +208,9 @@ bool CANConnection::sendFrame(const CommFrame& pFrame)
 
 bool CANConnection::sendFrames(const QList<CommFrame>& pFrames)
 {
+    // Reject before thread dispatch AND before any local Tx echo.
+    if (getType() == CANCon::PCAN_BASIC) return false;
+
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) )
     {

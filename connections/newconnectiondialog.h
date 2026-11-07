@@ -41,6 +41,7 @@ private:
     QVector<QString>* remoteDeviceIPGVRET;
     QVector<QString>* remoteBusKayak;
 
+    void selectPCANBasic();
     void selectSerial();
     void selectKvaser();
     void selectSocketCan();

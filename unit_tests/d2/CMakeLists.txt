@@ -1,0 +1,42 @@
+cmake_minimum_required(VERSION 3.21)
+project(BlueV8D2Fake LANGUAGES CXX)
+find_package(Qt6 6.7 REQUIRED COMPONENTS Core Test SerialBus Widgets)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+get_filename_component(ROOT "../.." ABSOLUTE)
+set(PCAN_BASIC_INCLUDE_DIR "" CACHE PATH "Official SDK Include directory")
+if(NOT EXISTS "${PCAN_BASIC_INCLUDE_DIR}/PCANBasic.h")
+    message(FATAL_ERROR "PCAN_BASIC_INCLUDE_DIR must contain the unmodified official PCANBasic.h")
+endif()
+# Compile the verbatim production importer and its existing FD helpers, with real Qt.
+# Other import formats are outside this focused executable; the app builds the entire file.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ROOT}/framefileio.cpp")
+file(READ "${ROOT}/framefileio.cpp" IMPORT_SOURCE)
+string(FIND "${IMPORT_SOURCE}" "//PCAN TRC 2.x" START)
+string(FIND "${IMPORT_SOURCE}" "//supporting two styles now" END)
+math(EXPR LENGTH "${END}-${START}")
+string(SUBSTRING "${IMPORT_SOURCE}" ${START} ${LENGTH} IMPORT_METHODS)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp"
+    "#include \"framefileio.h\"\n#include <cmath>\n#include <limits>\n${IMPORT_METHODS}")
+add_executable(bluev8_d2_fake tst_pcan.cpp
+    "${ROOT}/connections/pcanbasicconnection.cpp" "${ROOT}/connections/pcanbasicconnection.h"
+    "${ROOT}/connections/canconnection.cpp" "${ROOT}/connections/canconnection.h"
+    "${ROOT}/connections/canconmanager.cpp" "${ROOT}/connections/canconmanager.h"
+    "${ROOT}/connections/canconnectionmodel.cpp" "${ROOT}/connections/canconnectionmodel.h"
+    "${ROOT}/connections/canbus.cpp" "${ROOT}/connections/canbus.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp")
+target_include_directories(bluev8_d2_fake PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PCAN_BASIC_INCLUDE_DIR}")
+target_compile_definitions(bluev8_d2_fake PRIVATE BLUEV8_NATIVE_PCAN)
+if(NOT WIN32)
+    target_compile_definitions(bluev8_d2_fake PRIVATE BLUEV8_PCAN_FAKE)
+endif()
+target_link_libraries(bluev8_d2_fake PRIVATE Qt6::Core Qt6::Test Qt6::SerialBus Qt6::Widgets)
+option(BLUEV8_ASAN_UBSAN "Instrument the actual Qt/Fake backend" OFF)
+if(BLUEV8_ASAN_UBSAN)
+    target_compile_options(bluev8_d2_fake PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(bluev8_d2_fake PRIVATE -fsanitize=address,undefined)
+endif()
+enable_testing()
+add_test(NAME bluev8_d2_fake COMMAND bluev8_d2_fake)
+set_tests_properties(bluev8_d2_fake PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)

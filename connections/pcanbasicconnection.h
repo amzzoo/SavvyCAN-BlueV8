@@ -1,0 +1,82 @@
+// BlueV8 D2; Codex-assisted. Native PCAN-Basic, Classic CAN, passive only.
+#ifndef PCANBASICCONNECTION_H
+#define PCANBASICCONNECTION_H
+#include "canconnection.h"
+#include <QFile>
+#include <QElapsedTimer>
+#include <QTimer>
+#include <atomic>
+#include <memory>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <QWinEventNotifier>
+#elif defined(BLUEV8_PCAN_FAKE)
+#include "pcan_windows_types.h" // Test-only Windows scalar shim; NOT Windows ABI validation.
+#else
+#error PCANBasicConnection requires Windows x64 or the explicit test target
+#endif
+#include <PCANBasic.h> // Supplied separately by PEAK; never copy the SDK into the source tree.
+
+// Small injection seam: both the DLL adapter and Fake use the official SDK types.
+// No write/reset/filter API is exposed to this passive backend.
+class PCANBasicApi
+{
+public:
+    virtual ~PCANBasicApi() = default;
+    virtual bool available() const = 0;
+    virtual QString loadError() const = 0;
+    virtual TPCANStatus initialize(TPCANHandle, TPCANBaudrate) = 0;
+    virtual TPCANStatus uninitialize(TPCANHandle) = 0;
+    virtual TPCANStatus read(TPCANHandle, TPCANMsg*, TPCANTimestamp*) = 0;
+    virtual TPCANStatus status(TPCANHandle) = 0;
+    virtual TPCANStatus get(TPCANHandle, TPCANParameter, void*, DWORD) = 0;
+    virtual TPCANStatus set(TPCANHandle, TPCANParameter, void*, DWORD) = 0;
+};
+
+class PCANBasicConnection final : public CANConnection
+{
+    Q_OBJECT
+public:
+    explicit PCANBasicConnection(QString port = "PCAN_USBBUS1", int bitrate = 500000,
+                                QString captureRoot = {}, std::shared_ptr<PCANBasicApi> api = {},
+                                int displayQueueSize = 4000);
+    ~PCANBasicConnection() override;
+    quint64 displayDroppedFrames() const { return mDisplayDropped.load(); }
+    bool hasCaptureFailure() const { return mFailure.load(); }
+    QString sessionDirectory() const { return mSessionDirectory; } // Inspect after blocking start/stop.
+protected:
+    void piStarted() override;
+    void piStop() override;
+    void piSuspend(bool) override;
+    void piSetBusSettings(int, CANBus) override;
+    bool piGetBusSettings(int i, CANBus& b) override { return getBusConfig(i, b); }
+    bool piSendFrame(const CommFrame&) override { return false; }
+    bool piSendFrames(const QList<CommFrame>&) override { return false; }
+private:
+    friend class PcanTest; // Focused journal failure injection, no public production control.
+    void drain();
+    void monitor();
+    bool event(const QString&, TPCANStatus = PCAN_ERROR_OK);
+    void fail(const QString&, TPCANStatus, bool stopCapture = true);
+    bool setChecked(TPCANParameter, DWORD, const char*);
+    void publishStatus(CANCon::status);
+    void release();
+    void accept(const TPCANMsg&, const TPCANTimestamp&, TPCANStatus);
+    std::shared_ptr<PCANBasicApi> mApi;
+    QString mCaptureRoot, mSessionDirectory;
+    QFile mEvents;
+    QElapsedTimer mClock;
+    QTimer* mMonitor = nullptr;
+    TPCANHandle mChannel = PCAN_USBBUS1;
+    bool mInitialized = false, mTrace = false, mDraining = false, mContinuation = false;
+    bool mClosing = false;
+    TPCANStatus mLastStatus = PCAN_ERROR_OK;
+    quint64 mReportedDisplayDropped = 0;
+    std::atomic<quint64> mDisplayDropped{0};
+    std::atomic<bool> mFailure{false};
+#ifdef Q_OS_WIN
+    void* mReceiveEvent = nullptr;
+    QWinEventNotifier* mNotifier = nullptr;
+#endif
+};
+#endif

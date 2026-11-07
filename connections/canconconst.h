@@ -25,6 +25,7 @@ namespace CANCon {
         CANSERVER,
         CANLOGSERVER,
         PICOFLEXRAY,
+        PCAN_BASIC, // Append: preserve all persisted existing connection type values.
         NONE
     };
 }

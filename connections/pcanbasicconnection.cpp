@@ -1,0 +1,349 @@
+#include "pcanbasicconnection.h"
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QLibrary>
+#include <QStandardPaths>
+#include <QUuid>
+#include <QThread>
+#ifdef Q_OS_WIN
+#include <QWinEventNotifier>
+#endif
+
+namespace {
+constexpr TPCANStatus lossBits = PCAN_ERROR_OVERRUN | PCAN_ERROR_QOVERRUN;
+constexpr TPCANStatus busBits = PCAN_ERROR_ANYBUSERR;
+TPCANBaudrate baudrate(int speed)
+{
+    switch (speed) {
+    case 1000000: return PCAN_BAUD_1M;
+    case 500000: return PCAN_BAUD_500K;
+    case 250000: return PCAN_BAUD_250K;
+    case 125000: return PCAN_BAUD_125K;
+    case 100000: return PCAN_BAUD_100K;
+    case 83333: return PCAN_BAUD_83K;
+    case 50000: return PCAN_BAUD_50K;
+    case 20000: return PCAN_BAUD_20K;
+    case 10000: return PCAN_BAUD_10K;
+    default: return 0;
+    }
+}
+#ifdef Q_OS_WIN
+class NativeApi final : public PCANBasicApi
+{
+    // Absolute application-local DLL path. No PATH/current-directory DLL search.
+    QLibrary dll{QDir(QCoreApplication::applicationDirPath()).filePath("PCANBasic.dll")};
+    decltype(&CAN_Initialize) init = nullptr;
+    decltype(&CAN_Uninitialize) uninit = nullptr;
+    decltype(&CAN_Read) receive = nullptr;
+    decltype(&CAN_GetStatus) state = nullptr;
+    decltype(&CAN_GetValue) getValue = nullptr;
+    decltype(&CAN_SetValue) setValue = nullptr;
+public:
+    NativeApi() {
+        if (!dll.load()) return;
+        init = reinterpret_cast<decltype(init)>(dll.resolve("CAN_Initialize"));
+        uninit = reinterpret_cast<decltype(uninit)>(dll.resolve("CAN_Uninitialize"));
+        receive = reinterpret_cast<decltype(receive)>(dll.resolve("CAN_Read"));
+        state = reinterpret_cast<decltype(state)>(dll.resolve("CAN_GetStatus"));
+        getValue = reinterpret_cast<decltype(getValue)>(dll.resolve("CAN_GetValue"));
+        setValue = reinterpret_cast<decltype(setValue)>(dll.resolve("CAN_SetValue"));
+    }
+    bool available() const override { return init && uninit && receive && state && getValue && setValue; }
+    QString loadError() const override { return "PCANBasic.dll: " + dll.errorString() + "; all six native exports required"; }
+    TPCANStatus initialize(TPCANHandle c, TPCANBaudrate b) override { return init(c,b,0,0,0); }
+    TPCANStatus uninitialize(TPCANHandle c) override { return uninit(c); }
+    TPCANStatus read(TPCANHandle c, TPCANMsg* m, TPCANTimestamp* t) override { return receive(c,m,t); }
+    TPCANStatus status(TPCANHandle c) override { return state(c); }
+    TPCANStatus get(TPCANHandle c, TPCANParameter p, void* v, DWORD n) override { return getValue(c,p,v,n); }
+    TPCANStatus set(TPCANHandle c, TPCANParameter p, void* v, DWORD n) override { return setValue(c,p,v,n); }
+};
+#endif
+}
+
+PCANBasicConnection::PCANBasicConnection(QString port, int speed, QString root,
+                                       std::shared_ptr<PCANBasicApi> api, int queueSize)
+    : CANConnection(port, "PCAN-Basic native (passive)", CANCon::PCAN_BASIC, 0,
+                    speed, false, 0, 1, queueSize, true, true, true),
+      mApi(std::move(api)), mCaptureRoot(std::move(root))
+{
+#ifdef Q_OS_WIN
+    if (!mApi) mApi = std::make_shared<NativeApi>();
+#endif
+}
+PCANBasicConnection::~PCANBasicConnection()
+{
+    stop();
+    // One final cleanup attempt if the driver's previous Uninitialize failed.
+    // This does not restart or reset a controller.
+    if (mInitialized) {
+        auto cleanup = [this] {
+            if (!mEvents.isOpen()) mEvents.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+            event("destructor final resource release attempt");
+            release();
+        };
+        if (QThread::currentThread() == thread()) cleanup();
+        else QMetaObject::invokeMethod(this,cleanup,Qt::BlockingQueuedConnection);
+    }
+}
+
+bool PCANBasicConnection::event(const QString& text, TPCANStatus code)
+{
+    const QByteArray line = QString("%1 mono_ms=%2 code=0x%3 %4\n")
+        .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs))
+        .arg(mClock.isValid() ? mClock.elapsed() : 0).arg(quint32(code),8,16,QChar('0')).arg(text).toUtf8();
+    if (!mEvents.isOpen() || mEvents.write(line) != line.size() || !mEvents.flush()) {
+        mFailure = true;
+        emit error("PCAN events.txt write failed; capture completeness UNKNOWN: " + mEvents.errorString());
+        return false;
+    }
+    return true;
+}
+void PCANBasicConnection::publishStatus(CANCon::status s)
+{
+    setStatus(s);
+    CANConStatus info; info.conStatus = s; info.numHardwareBuses = 1;
+    emit status(info);
+}
+void PCANBasicConnection::fail(const QString& reason, TPCANStatus code, bool stopCapture)
+{
+    const bool alreadyFailed = mFailure.exchange(true);
+    const bool logged = event(reason + "; capture completeness FAILED/UNKNOWN", code);
+    emit error(reason + QString(" (PCAN 0x%1); completeness FAILED/UNKNOWN").arg(quint32(code),8,16,QChar('0')));
+    if (stopCapture || !logged) release();
+    else if (!alreadyFailed) publishStatus(getStatus()); // refresh the visible integrity warning
+}
+bool PCANBasicConnection::setChecked(TPCANParameter p, DWORD value, const char* name)
+{
+    auto s = mApi->set(mChannel,p,&value,sizeof(value));
+    if (s != PCAN_ERROR_OK) { fail(QString("Set %1").arg(name),s); return false; }
+    DWORD actual = ~value;
+    s = mApi->get(mChannel,p,&actual,sizeof(actual));
+    if (s != PCAN_ERROR_OK || actual != value) {
+        fail(QString("Verify %1 requested=%2 actual=%3").arg(name).arg(value).arg(actual),s);
+        return false;
+    }
+    return true;
+}
+void PCANBasicConnection::piStarted()
+{
+    if (mInitialized || mEvents.isOpen()) return; // no duplicate start/session ownership
+    mClock.start(); mFailure = false; mDisplayDropped = 0; mReportedDisplayDropped = 0; mLastStatus = PCAN_ERROR_OK;
+    QString root = mCaptureRoot;
+    if (root.isEmpty()) root = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("captures");
+    QDir dir(root);
+    const QString name = QDateTime::currentDateTimeUtc().toString("yyyyMMddTHHmmsszzz") + "-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (!dir.mkpath(".") || !dir.mkdir(name)) {
+        mFailure = true; emit error("Cannot create independent PCAN capture directory: " + root); return;
+    }
+    mSessionDirectory = dir.filePath(name);
+    mEvents.setFileName(QDir(mSessionDirectory).filePath("events.txt"));
+    if (!mEvents.open(QIODevice::WriteOnly | QIODevice::NewOnly | QIODevice::Text)) {
+        mFailure = true; emit error("Cannot open PCAN events.txt: " + mEvents.errorString()); return;
+    }
+    if (!event("session begin; passive Classic CAN; Trace 1.1 100us; completeness UNKNOWN; port=" + getPort())) { release(); return; }
+    if (!mApi || !mApi->available()) { fail(mApi ? mApi->loadError() : "No PCAN API",PCAN_ERROR_NODRIVER); return; }
+    if (getPort() != "PCAN_USBBUS1" || !baudrate(mBusData[0].mBus.getSpeed())) {
+        fail("Only PCAN_USBBUS1 and supported Classic bitrates allowed",PCAN_ERROR_ILLPARAMVAL); return;
+    }
+    DWORD condition = 0;
+    auto s = mApi->get(mChannel,PCAN_CHANNEL_CONDITION,&condition,sizeof(condition));
+    if (s != PCAN_ERROR_OK || condition != PCAN_CHANNEL_AVAILABLE) {
+        fail("PCAN-USB channel unavailable or already occupied",s); return;
+    }
+    if (!setChecked(PCAN_LISTEN_ONLY,PCAN_PARAMETER_ON,"listen-only BEFORE initialize")) return;
+    s = mApi->initialize(mChannel,baudrate(mBusData[0].mBus.getSpeed()));
+    // CAUTION can mean initialization succeeded with an irregularity (e.g. bitrate).
+    // Refuse capture, but still release that newly initialized channel.
+    if (s == PCAN_ERROR_OK || s == PCAN_ERROR_CAUTION) mInitialized = true;
+    if (s != PCAN_ERROR_OK) { fail("CAN_Initialize",s); return; }
+    DWORD listen = 0;
+    s = mApi->get(mChannel,PCAN_LISTEN_ONLY,&listen,sizeof(listen));
+    if (s != PCAN_ERROR_OK || listen != PCAN_PARAMETER_ON) { fail("listen-only AFTER initialize verification",s); return; }
+    if (!setChecked(PCAN_ALLOW_ERROR_FRAMES,PCAN_PARAMETER_ON,"error frames") ||
+        !setChecked(PCAN_ALLOW_STATUS_FRAMES,PCAN_PARAMETER_ON,"status frames")) return;
+    // No DATA_LENGTH flag and CAN_Initialize (not FD): official trace format is 1.1.
+    QByteArray location = QDir::toNativeSeparators(QFileInfo(mSessionDirectory).absoluteFilePath()).toLocal8Bit();
+    if (QString::fromLocal8Bit(location) != QDir::toNativeSeparators(QFileInfo(mSessionDirectory).absoluteFilePath())) {
+        fail("Trace path cannot be represented by native API ANSI path",PCAN_ERROR_ILLPARAMVAL); return;
+    }
+    s = mApi->set(mChannel,PCAN_TRACE_LOCATION,location.data(),DWORD(location.size()+1));
+    if (s != PCAN_ERROR_OK) { fail("Trace location",s); return; }
+    if (!setChecked(PCAN_TRACE_SIZE,100,"Trace size MB") ||
+        !setChecked(PCAN_TRACE_CONFIGURE,TRACE_FILE_SEGMENTED,"Trace segmented 1.1")) return;
+#ifdef Q_OS_WIN
+    mReceiveEvent = CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    if (!mReceiveEvent) { fail("CreateEvent failed Windows=" + QString::number(GetLastError()),PCAN_ERROR_RESOURCE); return; }
+    s = mApi->set(mChannel,PCAN_RECEIVE_EVENT,&mReceiveEvent,sizeof(mReceiveEvent));
+    if (s != PCAN_ERROR_OK) { fail("Register receive event",s); return; }
+    mNotifier = new QWinEventNotifier(mReceiveEvent,this);
+    connect(mNotifier,&QWinEventNotifier::activated,this,[this] { drain(); });
+#endif
+    // Set the ownership flag before enabling: even a failed enable must attempt disable.
+    mTrace = true;
+    if (!setChecked(PCAN_TRACE_STATUS,PCAN_PARAMETER_ON,"Trace enable")) return;
+    if (!event("Trace active; bitrate=" + QString::number(mBusData[0].mBus.getSpeed()) +
+               "; segmented=100MB; initial pre-Trace interval not covered; API times are Windows boot microseconds")) { release(); return; }
+    mBusData[0].mConfigured = true;
+    if (!mMonitor) {
+        mMonitor = new QTimer(this);
+        connect(mMonitor,&QTimer::timeout,this,&PCANBasicConnection::monitor);
+    }
+    mMonitor->start(250);
+    publishStatus(CANCon::CONNECTED);
+    drain(); // catches frames queued before event registration
+}
+
+void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stamp, TPCANStatus rc)
+{
+    const quint64 us = quint64(stamp.micros) + quint64(stamp.millis)*1000ULL + quint64(stamp.millis_overflow)*0x100000000ULL*1000ULL;
+    const bool health = msg.MSGTYPE & (PCAN_MESSAGE_ERRFRAME | PCAN_MESSAGE_STATUS);
+    if (health) {
+        const QString raw = QString("health msgtype=0x%1 id=0x%2 len=%3 data8=%4 hw_millis=%5 hw_overflow=%6 hw_micros=%7 hw_us=%8")
+            .arg(msg.MSGTYPE,2,16,QChar('0')).arg(msg.ID,8,16,QChar('0')).arg(msg.LEN)
+            .arg(QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(msg.DATA),8).toHex()))
+            .arg(stamp.millis).arg(stamp.millis_overflow).arg(stamp.micros).arg(us);
+        if (!event(raw,rc)) { release(); return; }
+        if (msg.MSGTYPE & PCAN_MESSAGE_STATUS) {
+            const DWORD bits = (DWORD(msg.DATA[0])<<24) | (DWORD(msg.DATA[1])<<16) | (DWORD(msg.DATA[2])<<8) | msg.DATA[3];
+            if (bits) { fail("status frame bits",bits,false); }
+            if (bits & PCAN_ERROR_BUSOFF) { release(); return; }
+        } else { fail("CAN error frame; raw counters retained",rc,false); }
+    }
+    if (!health && (msg.LEN > 8 || msg.ID > ((msg.MSGTYPE & PCAN_MESSAGE_EXTENDED) ? 0x1fffffffU : 0x7ffU) ||
+                    (msg.MSGTYPE & (PCAN_MESSAGE_FD | PCAN_MESSAGE_ECHO)))) {
+        fail("Unexpected non-Classic/passive message",rc); return;
+    }
+    CommFrame frame;
+    frame.setFrameType(health ? CommFrame::ErrorFrame : (msg.MSGTYPE & PCAN_MESSAGE_RTR) ? CommFrame::RemoteRequestFrame : CommFrame::CANDataFrame);
+    if (health) frame.setError(CommFrame::UnknownError);
+    else frame.setFrameId(msg.ID);
+    frame.setExtendedFrameFormat(!health && (msg.MSGTYPE & PCAN_MESSAGE_EXTENDED));
+    frame.setPayload(QByteArray(reinterpret_cast<const char*>(msg.DATA),health ? 8 : msg.LEN));
+    frame.setTimeStamp(CommFrame::TimeStamp::fromMicroSeconds(qint64(us)));
+    frame.setReceived(true); frame.setBus(0);
+    CommFrame* slot = isCapSuspended() ? nullptr : getQueue().get();
+    if (slot) { *slot = frame; getQueue().queue(); }
+    else {
+        const auto dropped = ++mDisplayDropped;
+        if (dropped == 1 && !event("displayDroppedFrames first drop; receiver/official Trace continue")) release();
+    }
+}
+void PCANBasicConnection::drain()
+{
+    if (!mInitialized || !mTrace || mDraining || mClosing) return;
+    mDraining = true;
+#ifdef Q_OS_WIN
+    if (mNotifier) mNotifier->setEnabled(false);
+#endif
+    bool empty = false;
+    // Yield only to this worker's event loop: stop/health checks must remain serviceable under load.
+    for (int n=0; n<4096 && mInitialized && mTrace; ++n) {
+        TPCANMsg msg{}; TPCANTimestamp stamp{};
+        const auto s = mApi->read(mChannel,&msg,&stamp); // sole CAN_Read consumer
+        if (s == PCAN_ERROR_QRCVEMPTY) { empty = true; break; }
+        if (s != PCAN_ERROR_OK) {
+            fail("CAN_Read status",s,false);
+            // Only documented bus-status output is interpreted on a non-OK read.
+            if (!(s & ~busBits) && (msg.MSGTYPE & PCAN_MESSAGE_STATUS)) accept(msg,stamp,s);
+            if ((s & PCAN_ERROR_BUSOFF) || (s & ~(busBits | lossBits))) { release(); break; }
+        } else accept(msg,stamp,s);
+        if (mFailure && !mEvents.isOpen()) break;
+    }
+    mDraining = false;
+#ifdef Q_OS_WIN
+    if (mNotifier && mInitialized) mNotifier->setEnabled(true);
+#endif
+    if (!empty && mInitialized && mTrace && !mContinuation) {
+        mContinuation = true;
+        QTimer::singleShot(0,this,[this] { mContinuation = false; drain(); });
+    }
+}
+void PCANBasicConnection::monitor()
+{
+    if (!mInitialized || mClosing) return;
+    DWORD active = 0;
+    auto s = mApi->get(mChannel,PCAN_TRACE_STATUS,&active,sizeof(active));
+    if (s != PCAN_ERROR_OK || active != PCAN_PARAMETER_ON) { fail("Trace inactive/failed",s); return; }
+    s = mApi->status(mChannel);
+    if (s != PCAN_ERROR_OK && s != mLastStatus) fail("CAN_GetStatus",s,false);
+    mLastStatus = s;
+    if ((s & PCAN_ERROR_BUSOFF) || (s & ~(busBits | lossBits))) { release(); return; }
+    drain(); // watchdog also covers a missed receive signal; never another reader thread
+    const auto dropped = mDisplayDropped.load();
+    if (mInitialized && dropped != mReportedDisplayDropped) {
+        mReportedDisplayDropped = dropped;
+        publishStatus(getStatus()); // at most 4 GUI updates/second; acquisition stays in this worker
+    }
+}
+void PCANBasicConnection::release()
+{
+    if (mClosing) return;
+    mClosing = true;
+    if (mMonitor) { delete mMonitor; mMonitor = nullptr; }
+#ifdef Q_OS_WIN
+    if (mNotifier) { mNotifier->setEnabled(false); delete mNotifier; mNotifier = nullptr; }
+#endif
+    if (mInitialized) {
+        if (mTrace) {
+            DWORD active = 0;
+            auto s = mApi->get(mChannel,PCAN_TRACE_STATUS,&active,sizeof(active));
+            if (s != PCAN_ERROR_OK || active != PCAN_PARAMETER_ON) { mFailure = true; event("Final Trace status unexpected",s); }
+            DWORD off = PCAN_PARAMETER_OFF;
+            s = mApi->set(mChannel,PCAN_TRACE_STATUS,&off,sizeof(off));
+            if (s == PCAN_ERROR_OK) {
+                active = PCAN_PARAMETER_ON;
+                s = mApi->get(mChannel,PCAN_TRACE_STATUS,&active,sizeof(active));
+                if (s != PCAN_ERROR_OK || active != PCAN_PARAMETER_OFF) {
+                    mFailure = true; event("Trace disable verification failed",s);
+                }
+            } else { mFailure = true; event("Trace disable failed",s); }
+            mTrace = false;
+        }
+#ifdef Q_OS_WIN
+        if (mReceiveEvent) {
+            HANDLE none = nullptr;
+            const auto s = mApi->set(mChannel,PCAN_RECEIVE_EVENT,&none,sizeof(none));
+            if (s != PCAN_ERROR_OK) { mFailure = true; event("Receive event unregister failed",s); }
+        }
+#endif
+        const auto s = mApi->uninitialize(mChannel);
+        if (s != PCAN_ERROR_OK) { mFailure = true; event("CAN_Uninitialize failed; resource release UNKNOWN",s); emit error("PCAN uninitialize failed; resource release UNKNOWN"); }
+        else mInitialized = false;
+    }
+#ifdef Q_OS_WIN
+    // Do not free an event still potentially owned by the driver after failed uninitialize.
+    if (mReceiveEvent && !mInitialized) { CloseHandle(mReceiveEvent); mReceiveEvent = nullptr; }
+#endif
+    publishStatus(CANCon::NOT_CONNECTED);
+    if (mEvents.isOpen()) {
+        event(QString("session stopped; displayDroppedFrames=%1; completeness=%2 (no end-to-end proof); release=%3")
+              .arg(mDisplayDropped.load()).arg(mFailure ? "FAILED/UNKNOWN" : "UNKNOWN").arg(mInitialized ? "UNKNOWN" : "released"));
+        mEvents.close();
+    }
+    mClosing = false;
+}
+void PCANBasicConnection::piStop()
+{
+    // Drain the queue at the stop boundary; bounded so a live bus cannot prevent stop.
+    if (mEvents.isOpen()) event("stop requested; bounded final drain; unread tail/arrivals at stop not guaranteed");
+    drain();
+    release();
+}
+void PCANBasicConnection::piSuspend(bool suspended)
+{
+    // Suspension affects display only. Never flush a concurrently read SPSC queue.
+    setCapSuspended(suspended);
+    if (mInitialized && !event(suspended ? "display suspended; receive/Trace continue" : "display resumed")) release();
+}
+void PCANBasicConnection::piSetBusSettings(int index, CANBus bus)
+{
+    if (index != 0) return;
+    // Settings are immutable during capture; no resets, auto-recovery or active mode.
+    if (!bus.isListenOnly() || bus.isCanFD() || !bus.isActive() ||
+        bus.getSpeed() != mBusData[0].mBus.getSpeed()) {
+        if (mEvents.isOpen()) event("Rejected runtime bus setting change; passive capture unchanged");
+        emit error("PCAN capture settings are fixed; stop and create a new passive connection");
+    }
+}

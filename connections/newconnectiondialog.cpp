@@ -51,6 +51,11 @@ NewConnectionDialog::NewConnectionDialog(QVector<QString>* gvretips, QVector<QSt
     ui->cbDataRate->setHidden(true);
     ui->lblDataRate->setHidden(true);
 
+    connect(ui->rbPCANBasic, &QAbstractButton::clicked, this, &NewConnectionDialog::handleConnTypeChanged);
+#ifndef BLUEV8_NATIVE_PCAN
+    ui->rbPCANBasic->setEnabled(false);
+    ui->rbPCANBasic->setToolTip(tr("Requires a Windows x64 build with the PCAN-Basic SDK"));
+#endif
     selectSerial();
 
     qDebug() << "Was passed " << remoteDeviceIPGVRET->count() << " remote GVRET IPs";
@@ -69,6 +74,8 @@ void NewConnectionDialog::handleCreateButton()
 
 void NewConnectionDialog::handleConnTypeChanged()
 {
+    ui->cbPort->setEditable(true);
+    if (ui->rbPCANBasic->isChecked()) selectPCANBasic();
     if (ui->rbGVRET->isChecked()) selectSerial();
     if (ui->rbSocketCAN->isChecked()) selectSocketCan();
     if (ui->rbLawicel->isChecked()) selectLawicel();
@@ -123,6 +130,19 @@ void NewConnectionDialog::selectLawicel()
         ui->cbSerialSpeed->addItem("3000000");
     }
 
+}
+
+void NewConnectionDialog::selectPCANBasic()
+{
+    selectSerial();
+    ui->lPort->setText(tr("PCAN-USB channel (listen-only, Classic CAN):"));
+    ui->cbPort->clear();
+    ui->cbPort->addItem("PCAN_USBBUS1");
+    ui->cbPort->setEditable(false);
+    ui->cbCANSpeed->setHidden(false);
+    ui->lblCANSpeed->setHidden(false);
+    ui->cbCanFd->setChecked(false);
+    fillBusSpeedLists();
 }
 
 void NewConnectionDialog::selectSerial()
@@ -311,6 +331,9 @@ void NewConnectionDialog::setPortName(CANCon::type pType, QString pPortName, QSt
         case CANCon::CANLOGSERVER:
           ui->rbCanlogserver->setChecked(true);
           break;
+        case CANCon::PCAN_BASIC:
+          ui->rbPCANBasic->setChecked(true);
+          break;
         case CANCon::PICOFLEXRAY:
           ui->rbPicoFlexRay->setChecked(true);
           break;
@@ -371,6 +394,7 @@ void NewConnectionDialog::setPortName(CANCon::type pType, QString pPortName, QSt
 QString NewConnectionDialog::getPortName()
 {
     switch( getConnectionType() ) {
+    case CANCon::PCAN_BASIC:
     case CANCon::GVRET_SERIAL:
     case CANCon::SERIALBUS:
     case CANCon::REMOTE:
@@ -412,7 +436,7 @@ int NewConnectionDialog::getSerialSpeed()
 //connection types whose CAN speed / CAN FD / data rate are chosen in this dialog
 bool NewConnectionDialog::hasBusSettings()
 {
-    return getConnectionType() == CANCon::LAWICEL || getConnectionType() == CANCon::SERIALBUS;
+    return getConnectionType() == CANCon::PCAN_BASIC || getConnectionType() == CANCon::LAWICEL || getConnectionType() == CANCon::SERIALBUS;
 }
 
 //CAN speed and CAN FD data rate choices shared by LAWICEL and QtSerialBus. Defaults to 500k / 2M.
@@ -452,6 +476,7 @@ int NewConnectionDialog::getBusSpeed()
 
 CANCon::type NewConnectionDialog::getConnectionType()
 {
+    if (ui->rbPCANBasic->isChecked()) return CANCon::PCAN_BASIC;
     if (ui->rbGVRET->isChecked()) return CANCon::GVRET_SERIAL;
     if (ui->rbSocketCAN->isChecked()) return CANCon::SERIALBUS;
     if (ui->rbRemote->isChecked()) return CANCon::REMOTE;

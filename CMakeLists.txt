@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(SavvyCAN VERSION 1.0 LANGUAGES C CXX)
 
-set(QT_MIN_VERSION 6.4)
+set(QT_MIN_VERSION 6.7) # CANConnection uses the bool return of QObject::moveToThread
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -232,6 +232,25 @@ if(USE_LIBUSB)
     else()
         message(STATUS "libusb-1.0 not found: pico-flexray support disabled")
     endif()
+endif()
+
+option(BLUEV8_NATIVE_PCAN "Build the Windows x64 native PCAN-Basic passive backend" ${WIN32})
+set(PCAN_BASIC_INCLUDE_DIR "" CACHE PATH "Directory containing the official PEAK PCANBasic.h")
+if(BLUEV8_NATIVE_PCAN)
+    if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+        message(FATAL_ERROR "Native PCAN-Basic requires Windows x64")
+    endif()
+    if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x64)$")
+        message(FATAL_ERROR "Native PCAN-Basic currently supports x64 only")
+    endif()
+    if(NOT EXISTS "${PCAN_BASIC_INCLUDE_DIR}/PCANBasic.h")
+        message(FATAL_ERROR "Set PCAN_BASIC_INCLUDE_DIR to the official SDK Include directory")
+    endif()
+    target_sources(SavvyCAN PRIVATE connections/pcanbasicconnection.cpp connections/pcanbasicconnection.h)
+    target_include_directories(SavvyCAN PRIVATE "${PCAN_BASIC_INCLUDE_DIR}")
+    target_compile_definitions(SavvyCAN PRIVATE BLUEV8_NATIVE_PCAN)
+    # QLibrary resolves the six native entry points at runtime: no import library required.
+    # Place the separately licensed official x64 PCANBasic.dll beside SavvyCAN.exe.
 endif()
 
 if(WIN32)
