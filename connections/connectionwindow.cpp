@@ -734,6 +734,11 @@ void ConnectionWindow::loadConnections()
     for(int i = 0 ; i < portNames.count() ; i++)
     {
         CANConnection* conn_p = create((CANCon::type)devTypes[i], portNames[i], driverNames[i], serialSpeeds[i], busSpeeds[i], isCanFds[i] ? true : false, DataRates[i], listenOnlys[i] ? true : false, actives[i] ? true : false);
+        if (!conn_p) {
+            qWarning() << "Cannot restore saved connection: backend unavailable or configuration unsupported; type="
+                       << devTypes[i] << "port=" << portNames[i];
+            continue;
+        }
         /* add connection to model */
         connModel->add(conn_p);
     }
@@ -767,7 +772,7 @@ void ConnectionWindow::saveConnections()
         CANBus bus;
 
         /* Always append to every array so all arrays stay the same length.
-           If the bus is not yet configured (device not connected), store zeros/defaults. */
+           Unconfigured buses keep defaults, except for PCAN's immutable bitrate request. */
         if (conn_p->getBusSettings(0, bus)) {
             busSpeeds.append(bus.getSpeed());
             CanFds.append(bus.isCanFD() ? 1 : 0);
@@ -775,7 +780,12 @@ void ConnectionWindow::saveConnections()
             ListenOnlys.append(bus.isListenOnly() ? 1 : 0);
             Actives.append(bus.isActive() ? 1 : 0);
         } else {
-            busSpeeds.append(0);
+            int busSpeed = 0;
+#ifdef BLUEV8_NATIVE_PCAN
+            if (conn_p->getType() == CANCon::PCAN_BASIC)
+                busSpeed = static_cast<PCANBasicConnection*>(conn_p)->requestedBitrate();
+#endif
+            busSpeeds.append(busSpeed);
             CanFds.append(0);
             DataRates.append(0);
             ListenOnlys.append(0);

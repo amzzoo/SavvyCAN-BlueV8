@@ -347,7 +347,10 @@ void PCANBasicConnection::piSetBusSettings(int index, CANBus bus)
     // Settings are immutable during capture; no resets, auto-recovery or active mode.
     if (!bus.isListenOnly() || bus.isCanFD() || !bus.isActive() ||
         bus.getSpeed() != mBusData[0].mBus.getSpeed()) {
-        if (mEvents.isOpen()) event("Rejected runtime bus setting change; passive capture unchanged");
+        if (mTrace && !event("Rejected runtime bus setting change; passive capture unchanged")) {
+            release();
+            return;
+        }
         emit error("PCAN capture settings are fixed; stop and create a new passive connection");
     }
 }

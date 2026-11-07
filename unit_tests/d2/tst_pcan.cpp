@@ -12,6 +12,7 @@
 #include <QSemaphore>
 #include <QSettings>
 #include <QPointer>
+#include <QRegularExpression>
 #include "connections/connectionwindow.h"
 #include "connections/canconfactory.h"
 #include "ui_connectionwindow.h"
@@ -28,6 +29,7 @@ public:
     QList<TPCANParameter> sets;
     QString location;
     std::atomic<int> initializes{0}, uninitializes{0}, reads{0};
+    std::atomic<TPCANBaudrate> initializedBitrate{0};
     int failSet=-1, failGet=-1, mismatch=-1;
     bool loadOK=true, postListenMismatch=false;
     TPCANStatus initResult=PCAN_ERROR_OK, uninitResult=PCAN_ERROR_OK, currentStatus=PCAN_ERROR_OK;
@@ -44,7 +46,7 @@ public:
     bool available() const override { return loadOK; }
     QString loadError() const override { return "injected DLL unavailable"; }
     TPCANStatus initialize(TPCANHandle c,TPCANBaudrate b) override {
-        checkThread(); ++initializes;
+        checkThread(); ++initializes; initializedBitrate=b;
         listenBeforeInit=c==PCAN_USBBUS1 && b==PCAN_BAUD_500K && values[PCAN_LISTEN_ONLY]==PCAN_PARAMETER_ON;
         if (initializedHook) initializedHook();
         return initResult;
@@ -80,14 +82,33 @@ public:
         }
     }
 };
-// The SDK boundary is injected; the actual ConnectionWindow create/Reset,
+// Configuration-only substitute for another backend; no device I/O is performed.
+class SavedBusConnection final : public CANConnection
+{
+public:
+    SavedBusConnection(QString port, QString driver, int serialSpeed, int bitrate,
+                       bool fd, int dataRate, bool listenOnly, bool active, bool configured=true)
+        : CANConnection(port,driver,CANCon::SERIALBUS,serialSpeed,bitrate,fd,dataRate,1,4,false,listenOnly,active)
+    { setConfigured(0,configured); }
+protected:
+    void piStarted() override {}
+    void piStop() override {}
+    void piSuspend(bool) override {}
+    void piSetBusSettings(int i, CANBus b) override { setBusConfig(i,b); }
+    bool piGetBusSettings(int i, CANBus& b) override { return getBusConfig(i,b); }
+    bool piSendFrame(const CommFrame&) override { return false; }
+};
+// The SDK boundary is injected; the actual ConnectionWindow create/Reset/save/restore,
 // model, connection and worker implementations remain production code.
 static std::function<std::shared_ptr<FakeApi>()> guiApiFactory;
+static std::function<CANConnection*(QString,QString,int,int,bool,int,bool,bool)> guiSerialFactory;
 static QList<std::shared_ptr<FakeApi>> guiApis;
 static QString guiCaptureRoot;
-CANConnection* CanConFactory::create(CANCon::type type, QString port, QString,
-                                     int, int bitrate, bool fd, int, bool, bool active)
+CANConnection* CanConFactory::create(CANCon::type type, QString port, QString driver,
+                                     int serialSpeed, int bitrate, bool fd, int dataRate, bool listenOnly, bool active)
 {
+    if (type==CANCon::SERIALBUS && guiSerialFactory)
+        return guiSerialFactory(port,driver,serialSpeed,bitrate,fd,dataRate,listenOnly,active);
     if (type!=CANCon::PCAN_BASIC || fd || !active || !guiApiFactory) return nullptr;
     auto api=guiApiFactory(); guiApis.append(api);
     return new PCANBasicConnection(port,bitrate,guiCaptureRoot,api);
@@ -173,6 +194,114 @@ private slots:
         QVERIFY(c->resourceReleaseUnknown()); QCOMPARE(c->getStatus(),CANCon::NOT_CONNECTED);
         const auto label=window.connModel->data(window.connModel->index(0,5),Qt::DisplayRole).toString();
         QVERIFY(label.contains("FAILED/UNKNOWN")); QVERIFY(label.contains("release UNKNOWN; Reset blocked"));
+    }
+    void guiSaveRestoreFailedPcanKeepsRequestedBitrate_data() {
+        QTest::addColumn<QString>("fault");
+        for (const auto* name : {"dll","initialize","trace"}) QTest::newRow(name)<<QString(name);
+    }
+    void guiSaveRestoreFailedPcanKeepsRequestedBitrate() {
+        QFETCH(QString,fault); QTemporaryDir dir; QVERIFY(dir.isValid());
+        auto* manager=CANConManager::getInstance(); QVERIFY(manager->getConnections().isEmpty());
+        QSettings cfg; cfg.remove("connections"); cfg.setValue("D2/unrelated","preserved");
+        guiCaptureRoot=dir.path(); guiApis.clear();
+        guiApiFactory=[&] {
+            auto api=std::make_shared<FakeApi>();
+            if (fault=="dll") api->loadOK=false;
+            if (fault=="initialize") api->initResult=PCAN_ERROR_ILLHW;
+            if (fault=="trace") api->failSet=PCAN_TRACE_STATUS;
+            return api;
+        };
+        guiSerialFactory=[](QString port, QString driver, int serialSpeed, int bitrate,
+                            bool fd, int dataRate, bool listenOnly, bool active) {
+            return new SavedBusConnection(port,driver,serialSpeed,bitrate,fd,dataRate,listenOnly,active);
+        };
+        ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+        auto cleanup=qScopeGuard([&] {
+            while (window.connModel->rowCount()) {
+                window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
+            }
+            guiApiFactory={}; guiSerialFactory={}; guiApis.clear(); guiCaptureRoot.clear();
+            cfg.remove("connections"); cfg.remove("D2/unrelated");
+        });
+        auto* failed=static_cast<PCANBasicConnection*>(window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,250000,false,0,true,true));
+        QVERIFY(failed); window.connModel->add(failed);
+        CANBus bus; QVERIFY(!failed->getBusSettings(0,bus));
+        QCOMPARE(failed->getStatus(),CANCon::NOT_CONNECTED); QVERIFY(failed->hasCaptureFailure());
+        window.connModel->add(new SavedBusConnection("configured","other-driver",57600,125000,true,4000000,true,false));
+        window.connModel->add(new SavedBusConnection("unconfigured","pending-driver",115200,100000,true,8000000,true,false,false));
+        window.saveConnections(); cfg.sync();
+        QCOMPARE(cfg.value("connections/portNames").toStringList(),QStringList({"PCAN_USBBUS1","configured","unconfigured"}));
+        QCOMPARE(cfg.value("connections/driverNames").toStringList(),QStringList({failed->getDriver(),"other-driver","pending-driver"}));
+        QCOMPARE(cfg.value("connections/devTypes").toList(),QVariantList({int(CANCon::PCAN_BASIC),int(CANCon::SERIALBUS),int(CANCon::SERIALBUS)}));
+        QCOMPARE(cfg.value("connections/serialSpeeds").toList(),QVariantList({0,57600,115200}));
+        QCOMPARE(cfg.value("connections/busSpeeds").toList(),QVariantList({250000,125000,0}));
+        QCOMPARE(cfg.value("connections/CanFds").toList(),QVariantList({0,1,0}));
+        QCOMPARE(cfg.value("connections/DataRates").toList(),QVariantList({0,4000000,0}));
+        QCOMPARE(cfg.value("connections/listenOnlys").toList(),QVariantList({0,1,0}));
+        QCOMPARE(cfg.value("connections/actives").toList(),QVariantList({1,0,1}));
+        while (window.connModel->rowCount()) {
+            window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
+        }
+        guiApiFactory=[] { return std::make_shared<FakeApi>(); };
+        window.loadConnections();
+        QCOMPARE(window.connModel->rowCount(),3); QCOMPARE(manager->getConnections().size(),3);
+        auto* restored=static_cast<PCANBasicConnection*>(window.connModel->getAtIdx(0));
+        QVERIFY(restored); QCOMPARE(restored->requestedBitrate(),250000);
+        QCOMPARE(restored->getStatus(),CANCon::CONNECTED); QVERIFY(!restored->hasCaptureFailure());
+        QCOMPARE(guiApis.size(),2); QCOMPARE(guiApis.last()->initializedBitrate.load(),TPCANBaudrate(PCAN_BAUD_250K));
+        QVERIFY(restored->getBusSettings(0,bus)); QCOMPARE(bus.getSpeed(),250000);
+        QVERIFY(bus.isListenOnly()); QVERIFY(!bus.isCanFD()); QVERIFY(bus.isActive());
+        auto* other=window.connModel->getAtIdx(1); QVERIFY(other); QVERIFY(other->getBusSettings(0,bus));
+        QCOMPARE(other->getDriver(),QString("other-driver")); QCOMPARE(other->getSerialSpeed(),57600);
+        QCOMPARE(bus.getSpeed(),125000); QCOMPARE(bus.getDataRate(),4000000);
+        QVERIFY(bus.isCanFD()); QVERIFY(bus.isListenOnly()); QVERIFY(!bus.isActive());
+        auto* pending=window.connModel->getAtIdx(2); QVERIFY(pending); QVERIFY(pending->getBusSettings(0,bus));
+        QCOMPARE(bus.getSpeed(),500000); QVERIFY(!bus.isCanFD()); QVERIFY(!bus.isListenOnly()); QVERIFY(bus.isActive());
+        QCOMPARE(cfg.value("D2/unrelated").toString(),QString("preserved"));
+    }
+    void guiLoadSkipsUnavailableBackend_data() {
+        QTest::addColumn<bool>("backendAvailable");
+        QTest::newRow("backend-unavailable")<<false;
+        QTest::newRow("unsupported-pcan-fd")<<true;
+    }
+    void guiLoadSkipsUnavailableBackend() {
+        QFETCH(bool,backendAvailable);
+        auto* manager=CANConManager::getInstance(); QVERIFY(manager->getConnections().isEmpty());
+        QSettings cfg; cfg.remove("connections");
+        cfg.setValue("connections/portNames",QStringList({"PCAN_USBBUS1","valid-adapter","PCAN_USBBUS1"}));
+        cfg.setValue("connections/driverNames",QStringList({"pcan","valid-driver","pcan"}));
+        cfg.setValue("connections/devTypes",QVariantList({int(CANCon::PCAN_BASIC),int(CANCon::SERIALBUS),int(CANCon::PCAN_BASIC)}));
+        cfg.setValue("connections/serialSpeeds",QVariantList({0,57600,0}));
+        cfg.setValue("connections/busSpeeds",QVariantList({250000,125000,500000}));
+        const int pcanFd=backendAvailable ? 1 : 0;
+        cfg.setValue("connections/CanFds",QVariantList({pcanFd,1,pcanFd}));
+        cfg.setValue("connections/DataRates",QVariantList({0,4000000,0}));
+        cfg.setValue("connections/listenOnlys",QVariantList({1,1,1}));
+        cfg.setValue("connections/actives",QVariantList({1,0,1}));
+        guiApis.clear(); guiApiFactory={};
+        if (backendAvailable) guiApiFactory=[] { return std::make_shared<FakeApi>(); };
+        guiSerialFactory=[](QString port, QString driver, int serialSpeed, int bitrate,
+                            bool fd, int dataRate, bool listenOnly, bool active) {
+            return new SavedBusConnection(port,driver,serialSpeed,bitrate,fd,dataRate,listenOnly,active);
+        };
+        ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+        auto cleanup=qScopeGuard([&] {
+            while (window.connModel->rowCount()) {
+                window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
+            }
+            guiApiFactory={}; guiSerialFactory={}; guiApis.clear(); cfg.remove("connections");
+        });
+        const QRegularExpression warning("Cannot restore saved connection: backend unavailable or configuration unsupported; type=.*port=.*");
+        QTest::ignoreMessage(QtWarningMsg,warning); QTest::ignoreMessage(QtWarningMsg,warning);
+        window.loadConnections();
+        QCOMPARE(window.connModel->rowCount(),1); QCOMPARE(manager->getConnections().size(),1);
+        auto* restored=window.connModel->getAtIdx(0); QVERIFY(restored);
+        QCOMPARE(restored->getType(),CANCon::SERIALBUS); QCOMPARE(restored->getPort(),QString("valid-adapter"));
+        QCOMPARE(restored->getDriver(),QString("valid-driver")); QCOMPARE(restored->getSerialSpeed(),57600);
+        CANBus bus; QVERIFY(restored->getBusSettings(0,bus)); QCOMPARE(bus.getSpeed(),125000);
+        QCOMPARE(bus.getDataRate(),4000000); QVERIFY(bus.isCanFD()); QVERIFY(bus.isListenOnly()); QVERIFY(!bus.isActive());
+        QVERIFY(guiApis.isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(manager,"refreshCanList",Qt::DirectConnection));
     }
     void startFailures_data() {
         QTest::addColumn<QString>("fault");
@@ -491,12 +620,38 @@ private slots:
         QVERIFY(!c.getQueue().peek()); QCOMPARE(c.getStatus(),CANCon::CONNECTED);
         c.suspend(false); c.stop(); QVERIFY(journal(c).contains("display suspended"));
     }
+    void settingsRejectionJournalFailureStopsCapture_data() {
+        QTest::addColumn<bool>("readOnly");
+        QTest::newRow("read-only")<<true;
+        QTest::newRow("closed")<<false;
+    }
+    void settingsRejectionJournalFailureStopsCapture() {
+        QFETCH(bool,readOnly); QTemporaryDir dir; QVERIFY(dir.isValid());
+        auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        c.start(); QCOMPARE(c.getStatus(),CANCon::CONNECTED);
+        CANBus bus; QVERIFY(c.getBusSettings(0,bus));
+        worker(c,[&] { c.mEvents.close(); if (readOnly) QVERIFY(c.mEvents.open(QIODevice::ReadOnly)); });
+        bus.setListenOnly(false);
+        c.setBusSettings(0,bus);
+        int trace=-1, uninitialized=-1;
+        worker(c,[&] { trace=int(api->values[PCAN_TRACE_STATUS]); uninitialized=api->uninitializes.load(); });
+        qInfo("D2_SETTINGS_JOURNAL_DIAGNOSTIC capture_failure=%d connected=%d trace_status=%d uninitializes=%d",
+              int(c.hasCaptureFailure()),int(c.getStatus()==CANCon::CONNECTED),trace,uninitialized);
+        QVERIFY(c.hasCaptureFailure()); QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED);
+        QCOMPARE(uninitialized,1); QCOMPARE(trace,int(PCAN_PARAMETER_OFF));
+        QVERIFY(!c.resourceReleaseUnknown()); QCOMPARE(c.requestedBitrate(),500000);
+        QVERIFY(c.getBusSettings(0,bus)); QVERIFY(bus.isListenOnly());
+        c.stop(); QCOMPARE(api->uninitializes.load(),1); QVERIFY(!api->wrongThread);
+    }
     void immutablePassiveSettings() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start();
         CANBus bus; QVERIFY(c.getBusSettings(0,bus)); QVERIFY(bus.isListenOnly());
         bus.setListenOnly(false); bus.setCanFD(true); c.setBusSettings(0,bus);
         QVERIFY(c.getBusSettings(0,bus)); QVERIFY(bus.isListenOnly()); QVERIFY(!bus.isCanFD());
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED); QVERIFY(!c.hasCaptureFailure());
+        QCOMPARE(api->uninitializes.load(),0);
         QCOMPARE(api->initializes.load(),1); c.stop();
     }
     void invalidChannelAndBitrate() {
