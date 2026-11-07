@@ -2,6 +2,14 @@
 
 维护方式：需求 ID 稳定；变更须记录来源、理由、人工决定及版本。当前依据本项目用户指令与 Phase 1/D0/D1 已存材料；不是一份已发布产品说明。
 
+## 长期需求与当前MVP的适用边界
+
+本文件是长期需求与验收基线，不是当前任务清单，也不自动授权实现。当前任务范围由用户最新明确指令及主工作区PROJECT_STATUS的批准范围决定；未批准的长期项保留为路线图，不能因其列为CONFIRMED/TEST REQUIRED就补做、阻塞无关增量或启动完整回归。
+
+用户2026-11-07重申的D2最小方案：Windows x64、原生PCAN-Basic、PCAN-USB单通道Classic CAN、监听fail-closed、既有队列/原始显示与displayDroppedFrames、官方Trace1.1（100µs文件分辨率、独立会话目录、可分卷）及简单events.txt、最小错误保护/发送拒绝、必要TRC1.1导入和实际分层验证。以已批准任务处理具体改动，不在本文件扩展功能。该范围声明不改变既有源码/测试/硬件验收状态。
+
+自定义Writer、RawQueue、完整SessionClock/Health/Marker系统、过滤/分析/DBC、主动诊断、复杂恢复、TRC3.0、安装发布或其他后续批次均不因长期需求自动进入D2；现有功能照常保留。新增这些任务须另有明确授权。SDK/被动安全/证据真实性等适用约束继续执行，Mac/Fake通过不替代Windows或实机。
+
 ## 证据状态
 
 CONFIRMED = 用户确认的目标/约束；IMPLEMENTED = 已有代码或文档，验收可仍未完成；PLANNED = 已规划未实现；UNKNOWN = 缺证据或未决定；TEST REQUIRED = 仍需相应测试。需求状态、实现状态和验证状态分列，不能以“确认需求”代替“实现通过”。事实另使用 FACT / INFERENCE，结果使用 NOT RUN / PASS / FAIL / PARTIAL。
@@ -14,13 +22,13 @@ CAN/OBD 主动通信、发动机控制、排放影响与实车安全活动在执
 
 实现/验证状态：本要求作为管理规范已写入，具体产品合法性、许可完备性、车辆安全与法规符合性仍 UNKNOWN / TEST REQUIRED；不改变 R-GM 的排除范围或 R-IP/R-REG 的独立工作流，也不构成版权登记、实验室结果或监管批准。本轮没有新增此类结果。
 
-管理验收：AGENTS.md 的 A–F 触发条件更新同一 PROJECT_STATUS.md；占用率不可读时靠阶段/结束节点，不承诺精确检测。恢复与自动压缩后以实际文件、差异和原始结果核对，不能仅凭聊天认定完成。固定状态栏目及恢复步骤见 [SESSION_HANDOFF.md](reports/Development/SESSION_HANDOFF.md)，不建立第二套 Checkpoint。
+管理验收：按AGENTS.md的任务批次、重大阻碍/安全问题及交接条件更新唯一PROJECT_STATUS.md；不逐个小动作反复改写，占用率不可读为UNKNOWN。恢复与自动压缩后以实际文件、差异和原始结果核对，不能仅凭聊天认定完成。固定状态栏目及恢复步骤见 [SESSION_HANDOFF.md](reports/Development/SESSION_HANDOFF.md)，不建立第二套 Checkpoint。
 
 ## 三层记忆与研究复用
 
 R-MEMORY — CONFIRMED：PROJECT_STATUS仅当前状态/Checkpoint/未完/下一步及链接；统一[研究索引](reports/Research/RESEARCH_INDEX.md)定位第二层的现有报告、技术论证/备选/失败/不确定性；第三层继续复用原始源码、官方资料、日志和哈希证据，不迁移或整套复制。
 
-研究前按Research ID与适用版本/车型查旧结论；充分验证、前提未变且无新证据则复用。有Delta才重开受影响问题，保留旧基准/理由/证据和替代链接。阶段结束更新索引与已有决策记录；无证据的推断/无访问权限标UNKNOWN。索引状态CONFIRMED/PARTIAL/UNKNOWN/SUPERSEDED描述限定结论，不代表代码已实现或测试全通过。
+研究前按Research ID与适用版本/车型查旧结论；充分验证、前提未变且无新证据则复用。有Delta才重开受影响问题，保留旧基准/理由/证据和替代链接。按批次仅在新增研究Delta或重要决定时更新对应索引/决策记录；无相关变化不连带重写，无证据的推断/无访问权限标UNKNOWN。索引状态CONFIRMED/PARTIAL/UNKNOWN/SUPERSEDED描述限定结论，不代表代码已实现或测试全通过。
 
 GM报文使用[同一主题索引](reports/Research/GM_CAN_Protocols/MESSAGE_INDEX.md)，仅限经批准的GM V8具体目标；当前具体平台及报文仍UNKNOWN，不研究Global B。保存字段/周期/计数校验/状态关联/跨车型冲突及原始来源，公开资料和假设不能成为实车结论。管理索引已建立不等于取得设备、车辆或批准。
 
