@@ -1,0 +1,36 @@
+{
+  "recorded_at": "2026-11-07T14:43:26+08:00",
+  "baseline_commit": "7b4613b84afde4e96a443756a0923f3e5ed441b3",
+  "scope": "D2-B2 Windows no-hardware reliability validation; no D0/D1 audit/research rerun or Mac product tests",
+  "locked_sdk": {
+    "version": "5.1.0.1194",
+    "header_sha256": "1ff0c5723b7733e145bebdfca12da0ed7bd174ab46a845be2bf3c647087f14d2",
+    "parameter_pdf_sha256": "c787c87f82ca5de5736c46681f4973bb29262c3562f7e1a16be61912b4bee1a0",
+    "parameter_document_version": "1.0.0",
+    "sections": "RECEIVE_STATUS pp82-83; ALLOW_STATUS pp85-86; ALLOW_RTR pp87-89; ALLOW_ERROR p90",
+    "sdk_input_changed": false
+  },
+  "qt_logging_reference": "https://doc.qt.io/qt-6/qtest-overview.html#logging-options",
+  "historical_spsc": [
+    {
+      "source": "../Windows_Preparation/test-d1-qt.log",
+      "sha256": "37a08c360d5dfb5a1433ac48ca2c12192fb0207677c04f2afae0ec052b8c97be",
+      "what_proven": "30s timeout assertion failed; later order/tail assertions did not execute, so independent order/tail outcome unavailable",
+      "deadline_seconds": 30,
+      "concurrent_compilation": "observed command-time overlap; resource starvation is not proven"
+    },
+    {
+      "source": "../d1-standalone-results.json",
+      "sha256": "84178bd07c841e790f518314ab284424be4e57a3fd809db141461a6ba2c27322",
+      "what_proven": "20.385s first run failed combined timeout/order/tail assertion at original 20s deadline; cannot identify separate boolean results",
+      "deadline_seconds": 20,
+      "retention": "original remains unchanged; not rerun in B2"
+    }
+  ],
+  "new_spsc_protocol": {
+    "count": 1000000,
+    "deadline_seconds": 30,
+    "logging": "separate timeout side/progress/first ordering mismatch/tail/waits/elapsed before assertions",
+    "historical_root_cause": "UNKNOWN; isolated queueSpsc does not call manager reset; new manager bug must not be mislabeled as historical timeout root cause"
+  }
+}

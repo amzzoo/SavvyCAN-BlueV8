@@ -116,3 +116,13 @@
 - 输入Delta：原16文件实现已Commit `5c5cba8`，原6文件CI增量已Commit `6253fe1` 并普通Push。现有钥匙串凭据可Push workflow，但Actions API GET返回403 `Resource not accessible by personal access token`；未发送workflow_dispatch POST。Python证书链缺失的本地查询已改用macOS curl正常TLS校验，没有关闭校验或变更凭据。
 - 选择：仅将 `codex/d2-windows-validation-20261107` 加到既有fork-build.yml Push分支过滤，并允许D2 job的Push事件（Commit `fdbaa76ddc5b93a47416c73e1b0a7811e9f8d518`）。保留fork-ci原触发行为、Linux/打包对D2的跳过、手动入口和最小contents:read；无需合main或增加SDK分发。文档/证据收尾Commit使用 `[skip ci]`，其源码树必须等于已验证提交，不把CI结果归到未运行的源码修改。
 - 证据：[API失败摘要](../Test_Evidence/D2/Windows_CI/api-access.json)、[真实run](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42341771664)。用户已明确授权本次执行Windows CI；没有扩大产品范围或更改测试期限。失败保留后按实际编译/测试输出定向修复。
+
+## DEC-D2-B2：活动生产者时间重置、请求参数与释放所有权（2026-11-07T14:23:25+08:00）
+
+- 范围/基线：用户明确授权D2-B2无硬件补验，基线7b4613b；无Writer/RawQueue/时钟新架构、D3或Mac重测。Codex UNKNOWN执行，SPSC/被动状态按重大变更仅查受影响链路。
+- 实际Bug：manager GUI resetTimeBasis调用flush写回生产者mWIdx，而PCAN线程可持有get返回的非0槽，随后queue发布错误槽。保留原flush的“两端停止”契约，新增消费者discardPending仅把mRIdx推进到已发布mWIdx快照，不碰生产者索引/保留槽；新发布数据可留下，不声称与整个时间基准重置原子同步。manager所有连接仍丢弃重置前已发布显示记录。
+- 证据/替代：确定性交错counterexample复现旧索引错误；真实PCAN工作线程保留槽+GUI manager reset与后续环绕验证。停止/重启所有连接会中断Trace并扩大启动缺口；无限循环排空可能饿死GUI；仅跳过PCAN会保留其他工作连接同样的写索引风险。因此选择一次消费者快照丢弃。此Bug不等于历史独立百万SPSC超时根因：独立测试没有manager/reset。
+- 实际Bug：getBusSettings只在mConfigured=true返回参数，启动失败的250k连接在GUI Reset回落0，构造器默认成500k，状态表也显示默认500k。新增PCAN不可变requestedBitrate，供GUI显示/Reset保留意图，不改变getBusSettings的已配置契约，不把对象非空当初始化或Trace成功。原mStatus已是QAtomicInt，初始化/Trace失败显示NOT_CONNECTED和FAILED/UNKNOWN，无理由不改。
+- 释放风险：GUI先stop旧对象，再create新对象，最后replace销毁旧对象。若Uninitialize失败、所有权UNKNOWN，旧析构重试可能清掉新建的同句柄会话。用原子release-UNKNOWN标记阻止此时Reset替换并显示UNKNOWN；确认Uninitialize成功才清标记。不新增自动重试/复杂恢复，显式移除/进程退出的最终清理仍保留原策略。真实ConnectionWindow配合注入SDK工厂验证创建、Reset和阻止替换；其余UI代码保持生产实现，禁用保存连接与UDP发现监听。
+- 接收契约Delta：锁定PCAN-Basic5.1.0.1194参数文档1.0.0，RECEIVE_STATUS（82–83页）是可预置的总接收开关，Status/RTR（85–89页）默认ON但可关闭，Error（90页）默认OFF。原实现只明确设置/读回Error和Status，补齐RECEIVE_STATUS和RTR的ON设置/读回，失败拒绝启动；不是断言SDK默认OFF或已有实车漏帧。SDK头/参数PDF哈希未变；不加Echo/过滤/发送控制或SDK分发。
+- 测试与限制：百万条/30秒不变，先独立记录超时侧、进度、首个顺序错误、尾队列再断言；历史Qt失败只证明曾命中超时，旧替身合并断言不能拆分，编译重叠仅相关不是根因。Fake补验pre-Trace间隙、4096停止边界剩余、释放及events实际写失败，保持UNKNOWN。Qt日志按官方-o文件参数输出txt/JUnit并验证Windows事件/DLL/queueSpsc实际PASS；不推算功能数量。首个B2源码64032fc对应run42346420737运行中；最新释放保护/真实GUI用例尚待后续CI，不把先前运行当最新通过。

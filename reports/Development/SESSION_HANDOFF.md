@@ -1,5 +1,21 @@
 # BlueV8 会话接续
 
+## D2-B2首轮软件补验通过、最新释放/GUI版本运行中（2026-11-07T14:44:31+08:00）
+
+当前任务继续，负责人Codex UNKNOWN、会话UNKNOWN；持自有共享锁。基线7b4613b，源码64032fc正常Commit/Push后run42346420737 SUCCESS：真实Qt Fake71/D1 11 PASS，均0FAIL/0SKIP，ReceiveEvent/NativeDllLoader/queueSpsc单项PASS；百万/30秒诊断生产消费各1M，无超时/顺序错/尾残留，184ms。历史超时根因仍UNKNOWN，不能归因manager/reset（独立测试未调用）。原件见reports/Test_Evidence/D2/B2。
+
+活动GUI resetTimeBasis的flush确有保留槽被错误发布风险，已用消费者快照丢弃替代，不重启Trace；失败配置保留请求250k而不伪装初始化，补总接收/RTR ON与设置读回失败拒绝。进一步确认GUI Reset在释放UNKNOWN时仍替换旧对象有析构清理新会话风险；最新b0981e7已Push，加入释放UNKNOWN保护、真实窗口/Fake SDK创建Reset与Windows HANDLE故障用例，run42348094247尚在运行。必须收取它的实际结果，失败保存并定向修复，不把64032fc当最新通过。
+
+根唯一Checkpoint已登记新授权；根生产源码/main引用/暂存及其他原件不动。未重跑Mac产品测试/旧研究/审计，不扩Writer/RawQueue/D3。结束必须同步新结果、必要PROJECT_STATUS/SESSION_HANDOFF至同一D2分支并回读SHA，核对后只释放自有锁。
+
+---
+
+## D2-B2本批登记（2026-11-07T14:06:38+08:00）
+
+负责人Codex UNKNOWN，会话UNKNOWN；用户明确授权Windows无硬件可靠性补验，D2分支基线7b4613b84afde4e96a443756a0923f3e5ed441b3已确认干净。根唯一Checkpoint/交接开始时与该提交快照一致；取得自有共享锁后登记。编辑范围见根Checkpoint，SPSC/被动安全按重大变更深度定向验证；只对有证据的问题最小修复，不扩D3/Writer/RawQueue，不改main/根生产源码、不重做D0/D1或Mac测试。结束须正常同步新结果及必要状态/交接到同一D2分支，核对远程并释放自有锁。
+
+---
+
 ## D2 Windows CI最终交接（2026-11-07T13:43:01+08:00）
 
 用户本次任务完成，负责人Codex UNKNOWN，会话ID UNKNOWN。唯一Checkpoint仍为根PROJECT_STATUS；分支同名文件是Git快照。开始时最新状态/交接已在流程分支815b97b同步；工程协议/Skill的收尾要求与必要交接在流程分支 `4ab26d8` 正常Commit/Push。今后已批准任务收尾也必须包含本批新增结果和必要状态/交接，旧Push不代替。

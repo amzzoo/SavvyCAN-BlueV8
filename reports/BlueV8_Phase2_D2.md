@@ -161,3 +161,24 @@ CTest结果：Fake目标1/1 PASS（1.5405秒）；D1目标1/1 PASS（0.229711秒
 DLL签名观察Valid；SDK和三个exe哈希见[原始产物](Test_Evidence/D2/Windows_CI/run-42342696162/)。17个必要构建/测试/JUnit/命令/退出码/哈希记录逐项检查后随收尾同步；完整job环境日志、ZIP和CMakeCache保留本机，身份哈希与两次run关联见[结果](Test_Evidence/D2/Windows_CI/results.json)。旧Mac原始成功/失败证据仍在主工作区，未整批上传。所有原失败均保留。
 
 后续文档/证据Commit与已验证9cc730f的20源码路径无差异，因此使用[skip ci]，不再次运行已通过目标。没有重跑旧Mac产品测试、D0/D1研究、审计或许可检查。D2整体仍PARTIAL：真实Trace写盘/分卷/磁盘故障、PCAN-USB监听不ACK/拔出/一小时、全GUI与完整性端到端均未验收；SPSC历史超时根因仍UNKNOWN。本批完成已授权Windows软件CI及交接，不进入D3或实物测试。
+
+## D2-B2 Windows无硬件可靠性补验（2026-11-07T14:44:31+08:00，最新GUI/释放增量待CI）
+
+基线7b4613b；用户明确授权本批检查/必要修复及Windows CI，Codex UNKNOWN执行。首个源码64032fc的[run42346420737](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42346420737) SUCCESS；最新b0981e7的[run42348094247](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42348094247)运行中。以下区分事实，不把首个通过当作最新版本通过。
+
+| 分类 | 证据与处理 | 当前边界 |
+|---|---|---|
+| 已修复/无须再改 | 基线max宏修正、发送前拒发、QAtomicInt状态、初始化/Trace失败维持NOT_CONNECTED均已存在 | 不重做旧D0/D1、审计、Mac测试 |
+| 实际Bug | manager.resetTimeBasis在GUI写生产者mWIdx；确定性交错复现发布旧槽；改为消费者discardPending快照 | 实际PCAN工作线程保留槽+GUI Reset/后续环绕在首轮QtTest PASS，Trace未重启 |
+| 实际Bug | failed getBusSettings使250k的GUI Reset回落500k、状态表速度失真 | requestedBitrate保留意图，仍不把对象非空/参数可显示等同初始化；最新真实窗口用例待CI |
+| 释放所有权风险 | 旧stop释放UNKNOWN仍先create新会话再delete旧对象，旧析构重试可能关掉新会话 | 原子release-UNKNOWN并阻止Reset替换，显示FAILED/UNKNOWN和Reset blocked；最新窗口/HANDLE用例待CI |
+| 接收契约缺口 | 锁定SDK允许预置总接收OFF，RTR也可关闭；原仅设置/读回Error/Status | 补RECEIVE_STATUS和RTR ON设置/读回；关闭初值及各项失败/错读Fake用例首轮PASS；非实车漏帧证据 |
+| 设计限制 | Fake在Initialize期间制造Trace前到达；停止5000条积压只读4096，剩904 | 原始journal明确pre-Trace间隔/尾到达不保证，completeness仍UNKNOWN，不引入Writer/RawQueue |
+| 历史未决 | 旧Qt命中30s超时断言；旧替身20.385s失败合并断言 | 原件冻结，历史根因UNKNOWN；资源重叠仅相关，孤立SPSC无manager/reset，不能把新Reset Bug当旧根因 |
+| 硬件待验 | 原生驱动Initialize/Read、官方Trace实际写盘分卷/磁盘故障、不ACK/拔出/一小时 | 全NOT RUN；Fake与Windows HANDLE/QLibrary通过不替代 |
+
+百万SPSC保留1,000,000条及30秒；诊断先输出timeout/首次顺序错/尾残留、两端进度、等待次数和elapsed，再分别断言。首轮真实输出：生产/消费均1,000,000，timeout=0、order_error=0、tail_nonempty=0，184ms；单次当前PASS不能证明历史根因。
+
+Windows QtTest改用显式txt和JUnit文件，脚本在CTest失败时也保存并打印原始文件，解析实际testcase而非推算数量；ReceiveEvent、DLL六导出加载和queueSpsc必须单独PASS，缺失/SKIP即失败。首轮真实Qt结果：Fake 71 PASS/0FAIL/0SKIP，D1 11 PASS/0FAIL/0SKIP，含生命周期、数据行和旧flush反例记录；ReceiveEvent与DLL加载单项PASS。原始Qt txt/XML/summary、命令/退出码及SDK/产物哈希保存在[B2原件](Test_Evidence/D2/B2/)，[结果](Test_Evidence/D2/B2/results.json)与[输入/历史证据解释](Test_Evidence/D2/B2/inputs.json)保持关联。
+
+最新窗口用例编译生产ConnectionWindow/NewConnectionDialog/模型/PCAN工作线程，仅在工厂的SDK边界注入Fake，使用隔离QSettings且关闭发现UDP监听；无真实CAN初始化。新增原生Windows HANDLE在Uninitialize失败时仍有效、确认释放后移除的检查。最终只发布逐项复核的必要技术结果/原始产物，不上传SDK/Qt/应用二进制或全量环境日志。

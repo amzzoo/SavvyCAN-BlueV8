@@ -1,0 +1,126 @@
+{
+  "recorded_at": "2026-11-07T14:43:26+08:00",
+  "status": "IN PROGRESS: first B2 source passed; additional release guard/real-window cases require second CI",
+  "runs": [
+    {
+      "run_id": 42346420737,
+      "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42346420737",
+      "source_commit": "64032fc4978c085bda086cbdc59537055805c3b0",
+      "conclusion": "PASS",
+      "artifact_id": 13564320635,
+      "artifact_sha256": "e3264df4764b63dd2fac0668dc96ccf4cc8f39b036d5010a8ebf89610443456a",
+      "qt_counts_including_lifecycle_data_rows_and_counterexample": {
+        "fake": {
+          "PASS": 71,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "d1": {
+          "PASS": 11,
+          "FAIL": 0,
+          "SKIP": 0
+        }
+      },
+      "critical_actual_results": {
+        "unsafeFlushReservationCounterexample": "PASS",
+        "resetTimeBasisDuringPcanReservation": "PASS",
+        "receiveConfigurationFromDisabledState": "PASS",
+        "preTraceArrivalRemainsUnknown": "PASS",
+        "boundedStopLeavesTailUnknown": "PASS",
+        "windowsReceiveEvent": "PASS",
+        "windowsNativeDllLoader": "PASS",
+        "queueSpsc": "PASS"
+      },
+      "spsc_diagnostic": {
+        "count": 1000000,
+        "deadline_ms": 30000,
+        "produced": 1000000,
+        "consumed": 1000000,
+        "timeout": 0,
+        "timeout_side": 0,
+        "order_error": 0,
+        "first_expected": -1,
+        "first_actual": 0,
+        "first_payload_hex": "",
+        "tail_nonempty": 0,
+        "producer_waits": 3339,
+        "consumer_waits": 1075,
+        "elapsed_ms": 184
+      },
+      "spsc_original_line": "QINFO  : D1QtTest::queueSpsc() SPSC_DIAGNOSTIC count=1000000 deadline_ms=30000 produced=1000000 consumed=1000000 timeout=0 timeout_side=0 order_error=0 first_expected=-1 first_actual=0 first_payload_hex= tail_nonempty=0 producer_waits=3339 consumer_waits=1075 elapsed_ms=184",
+      "command_exits": [
+        {
+          "name": "source-commit",
+          "exit": 0
+        },
+        {
+          "name": "qt-version",
+          "exit": 0
+        },
+        {
+          "name": "cmake-version",
+          "exit": 0
+        },
+        {
+          "name": "ctest-version",
+          "exit": 0
+        },
+        {
+          "name": "configure-app",
+          "exit": 0
+        },
+        {
+          "name": "build-app",
+          "exit": 0
+        },
+        {
+          "name": "configure-fake",
+          "exit": 0
+        },
+        {
+          "name": "build-fake",
+          "exit": 0
+        },
+        {
+          "name": "configure-d1",
+          "exit": 0
+        },
+        {
+          "name": "build-d1",
+          "exit": 0
+        },
+        {
+          "name": "test-fake",
+          "exit": 0
+        },
+        {
+          "name": "summarize-fake-qt",
+          "exit": 0
+        },
+        {
+          "name": "test-d1",
+          "exit": 0
+        },
+        {
+          "name": "summarize-d1-qt",
+          "exit": 0
+        }
+      ]
+    },
+    {
+      "run_id": 42348094247,
+      "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42348094247",
+      "source_commit": "b0981e7b3e56b728467fb38cd4d46e853435fa0e",
+      "conclusion": "RUNNING",
+      "delta": "block GUI Reset replacement when old resource release is UNKNOWN; real QtWidgets ConnectionWindow/Fake SDK creation/reset and native HANDLE fault ownership tests"
+    }
+  ],
+  "spsc_historical_root_cause": "UNKNOWN; current clean run is not proof of historical cause",
+  "unchanged_limits": [
+    "Fake arrival-before-Trace is not proof of actual SDK Trace coverage",
+    "4096 bounded stop can leave unread tail; completeness remains UNKNOWN",
+    "persistent driver uninitialize failure cannot prove ownership released",
+    "no native device Initialize/Read/Trace files/no-ACK/unplug/one-hour or full GUI acceptance"
+  ],
+  "evidence_scope": "Original per-run job logs/ZIP/CMakeCache retained locally. Only individually checked necessary build/test/Qt/JUnit/exit/hash records are selected for branch publication; no SDK/Qt/app binaries, credentials or actual CAN capture."
+}
