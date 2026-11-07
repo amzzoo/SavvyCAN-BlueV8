@@ -12,6 +12,7 @@ on:
 
 jobs:
   buildlinux:
+    if: ${{ !startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
     name: Linux x64
     runs-on: ubuntu-22.04
 
@@ -27,7 +28,7 @@ jobs:
            modules: 'qtserialbus qtserialport'
 
       - name: Clone
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Compile
         run: |
@@ -47,6 +48,7 @@ jobs:
           path: SavvyCAN-*x86_64.AppImage
 
   buildwindows:
+    if: ${{ !startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
     name: Windows x64
     runs-on: windows-2022
 
@@ -58,7 +60,7 @@ jobs:
            modules: 'qtserialbus qtserialport'
 
       - name: Clone
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Prepare libusb
         shell: cmd
@@ -107,3 +109,46 @@ jobs:
         with:
           name: SavvyCAN-Windows_x64
           path: package
+
+  # Reuse the existing default-branch workflow_dispatch entry point. This job is
+  # selected only for explicitly dispatched D2 Windows branches; push rules stay unchanged.
+  d2windows:
+    name: D2 Windows x64 compile and Fake API
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Clone
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare Qt Libraries
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: 'windows'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtserialbus qtserialport'
+
+      - name: Prepare pinned official PCAN SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force build/d2-windows/logs | Out-Null
+          python tools/ci/prepare_pcan_sdk.py --output build/pcan-sdk 2>&1 | Tee-Object build/d2-windows/logs/prepare-sdk.log
+          if ($LASTEXITCODE -ne 0) { throw 'PCAN SDK preparation failed; do not use a different SDK automatically' }
+
+      - name: Compile and test Windows x64
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR
+
+      - name: Preserve Windows validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlueV8-D2-Windows-x64-validation-${{ github.sha }}
+          path: build/d2-windows/logs/
+          if-no-files-found: warn

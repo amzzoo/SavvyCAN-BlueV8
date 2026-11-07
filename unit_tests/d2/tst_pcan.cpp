@@ -291,6 +291,21 @@ private slots:
         QFETCH(QByteArray,line); QTemporaryFile file; QVERIFY(file.open()); file.write(";$FILEVERSION=1.1\n"+line+"\n"); file.flush();
         QVector<CommFrame> frames; QVERIFY(!FrameFileIO::loadPCANFile(file.fileName(),&frames)); QVERIFY(frames.isEmpty());
     }
+    void windowsNativeDllLoader() {
+#ifdef Q_OS_WIN
+        if (qEnvironmentVariableIntValue("BLUEV8_PCAN_DLL_SMOKE") != 1)
+            QSKIP("Set BLUEV8_PCAN_DLL_SMOKE=1 and supply the pinned x64 DLL for this loader check");
+        QTemporaryDir dir;
+        // Exercise the actual NativeApi/QLibrary constructor and six export resolutions.
+        // No start(): no Initialize/GetValue/device operation is called on the native DLL.
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path());
+        QVERIFY(c.mApi);
+        QVERIFY2(c.mApi->available(), qPrintable(c.mApi->loadError()));
+        QCOMPARE(c.getStatus(), CANCon::NOT_CONNECTED);
+#else
+        QSKIP("Native PCANBasic.dll loading requires Windows x64");
+#endif
+    }
     void windowsReceiveEvent() {
 #ifdef Q_OS_WIN
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();

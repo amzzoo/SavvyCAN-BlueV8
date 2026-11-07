@@ -84,3 +84,49 @@ Malformed 1.1 rows return false rather than manufacturing missing data.
 No TRC 3.0 importer is added.
 
 No vehicle, PCAN-USB, native driver or hour-long acquisition was tested.
+
+## D2 Windows Actions proposal (2026-11-07; not dispatched)
+
+The local `codex/d2-windows-validation-20261107` worktree applies the original
+16-file D2 patch. CI preparation adds no capture features. It reuses the existing
+`.github/workflows/fork-build.yml` manual entry point and selects `d2windows` only
+for a manually dispatched `codex/d2-windows-*` branch. The original `fork-ci` push
+filter stays in place; Linux/package jobs are skipped for these D2 branches.
+
+After separate approval, prepare/review commits, push only that branch, and select
+it in **Fork Build (Linux + Windows) → Run workflow**. An equivalent command is:
+
+```sh
+gh workflow run fork-build.yml --repo amzzoo/SavvyCAN-BlueV8 --ref codex/d2-windows-validation-20261107
+```
+
+This command has NOT been executed. No main merge is part of this proposal.
+The Windows 2022 job installs Qt 6.8.3 `win64_msvc2022_64`, downloads the official
+SDK and verifies `tools/ci/pcan-sdk-lock.json`, then invokes:
+
+```powershell
+python tools/ci/prepare_pcan_sdk.py --output build/pcan-sdk
+./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR
+```
+
+The ZIP, official header, x64 DLL and ReadMe are pinned to the prior 5.1.0.1194
+input. A changed download is rejected; no fallback version is selected. The DLL
+must identify as PE AMD64. The official import library is not linked: the adapter
+uses SDK `decltype` signatures and QLibrary resolution. No ABI shim is defined
+on Windows. The job builds the complete app with `BLUEV8_NATIVE_PCAN=ON`, the Fake
+target and D1 Qt target via the existing CMake projects, using VS 2022 `-A x64`.
+Optional libusb is disabled for this D2 validation job.
+
+Only after all builds finish does CTest run, once per target. The actual DLL is
+copied next to app/test executables; `BLUEV8_PCAN_DLL_SMOKE=1` requires the actual
+NativeApi/QLibrary constructor and six exports to be available. This test never
+calls start/Initialize/Read on that native adapter. Other capture cases inject
+the Fake API. The Windows HANDLE/QWinEventNotifier test also runs there.
+On macOS these two Windows-specific cases are explicitly skipped.
+
+The job observes Authenticode status without calling it redistribution approval.
+It uploads only command/output logs, JUnit, input/binary hashes and build metadata;
+SDK/Qt files and application binaries are not uploaded or packaged. Windows MSVC
+build/test, DLL loading and signatures remain NOT RUN until an actual Actions run
+is obtained. Local actionlint/PowerShell parsing are only configuration checks.
+No PCAN driver is installed; hardware Trace output and device behavior stay untested.
