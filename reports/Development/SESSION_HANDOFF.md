@@ -1,5 +1,15 @@
 # BlueV8 会话接续
 
+## D2提交与Windows CI本批登记（2026-11-07T13:09:36+08:00）
+
+负责人Codex UNKNOWN，会话ID UNKNOWN；已取得根共享锁。用户明确要求先核对并同步最新状态/交接，随后继续现有20候选文件，正常Commit/Push至 `codex/d2-windows-validation-20261107` 并执行Windows CI，失败保存原日志再定向修复。旧“本批不继续D2/另请批”已被新指令取代。
+
+开始时根2份状态/交接与流程分支 `815b97b29162bade065ed47eee1f118ce78a9dd0` 字节一致，远程单ref亦相同；D2原20文件与既有manifest最终SHA完全匹配，分支仍C4，远程尚无该ref。流程分支2个未跟踪传递文件和根其他修改均保留。先将工程协议/Skill收尾要求及必要状态同步流程分支，再继续D2。唯一Checkpoint仍是根PROJECT_STATUS，worktree同名文件仅为Git版本快照。
+
+本批只做必要差异检查、D2 Windows CI与相关修复/结果交接，不重跑Mac产品测试、旧审计或全仓许可。Windows/设备结果以实际执行为准；历史SPSC失败原件和根因UNKNOWN保持。任务结束前将新增结果和必要Checkpoint/交接正常Commit、Push到D2分支并确认远程；不以旧代码或AGENTS已Push代替本批文档同步。
+
+---
+
 ## 交接Git同步补齐（2026-11-07T12:59:28+08:00）
 
 上次3个流程文件已在 `3abb859c6534cca7ea8ad07267dbbcfc6a96fd07` Push，但之后更新的Checkpoint/交接只保存在本地；这是Codex错误套用“不重复旧提交”导致的漏同步，并非权限或工具阻碍。本次将AGENTS收尾澄清及这2份既有文档正常Commit/Push到 `codex/bluev8-dev-lite-20261107`；准确SHA见本分支最新Commit及最终Push回执。流程worktree同名文档仅是Git版本快照，唯一可编辑Checkpoint仍为根[PROJECT_STATUS](../../PROJECT_STATUS.md)，不新增Checkpoint或传递文件。
