@@ -14,7 +14,7 @@
 - 写文件、测试或Git写入前，检查分支、工作区/暂存差异与协作范围，登记本批任务/负责人/会话/编辑范围（不明为UNKNOWN）；不得未经协调重叠写入。只读不加锁。
 - 各worktree共用主工作区 `~/SavvyCAN-BlueV8/` 的锁与唯一Checkpoint。在主工作区执行 `python3 tools/bluev8_backup.py guard-acquire --owner 'Codex UNKNOWN'`，保存token；安全交接后执行 `python3 tools/bluev8_backup.py guard-release --token <本会话token>`。已有锁停止写入，不抢占或按时间/PID删除，异常归属由用户核实。
 - 保护用户改动、main、其他worktree和原备份。用现有commit/目标差异作恢复基线，必要时仅备份受影响未提交内容，不重复整库备份/全量哈希。无Git用已有清单，不init、不称Git clean。
-- 长期Git授权：用户批准的开发任务（代码、Bug修复、文档、AGENTS、Skill、CI配置及结果交接），可自动Commit并普通Push到对应独立开发分支；同一任务内持续至任务结束或用户明确撤销，无需每批重复申请。已批准D2范围内的独立分支同样适用。Checkpoint只记录任务/分支映射，不新增逐分支审批门；未批准任务或超出范围仍先批准。
+- 长期Git授权：用户批准的开发任务（代码、Bug修复、文档、AGENTS、Skill、CI配置及结果交接），可自动Commit并普通Push到对应独立开发分支；同一任务内持续至任务结束或用户明确撤销，无需每批重复申请。已批准D2范围内的独立分支同样适用。Checkpoint只记录任务/分支映射，不新增逐分支审批门；未批准任务或超出范围仍先批准。 收尾须将本批新增/更新的结果及必要Checkpoint/交接一并Commit、Push后再结束；旧提交已Push不代替新改动同步。
 - Push前检查实际提交范围、敏感文件、密钥和SDK；仅推送对应独立分支的单ref，未经批准不得合并/直接提交到main、覆盖其他分支、Force Push、删除分支或执行破坏性Git操作。沿用必要且可分发的测试报告/结果，不让用户手传补丁/复制日志，不重复生成面向ChatGPT的传递文件；受限原件不上传，阻碍如实报告。
 - 此为开发版本同步，不是自动备份授权；不自动reset/clean、安装或启用备份/launchd。脚本/plist不代表批准，备份仍用独立ref/临时索引，不移动开发HEAD或暂存用户修改。
 

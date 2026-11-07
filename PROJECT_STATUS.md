@@ -2,64 +2,96 @@
 
 ## 最后更新时间和更新原因
 
-2026-11-06T19:26:49.205534+08:00；Checkpoint A/D：完成U-LICENSE-004逐项许可/来源与511文件审查，补最小声明，保存限定私人归档结论和本地commit方案。Codex/会话ID、Context占用率UNKNOWN。
+2026-11-07T12:59:28+08:00；更正上次收尾漏同步：3个流程文件此前在3abb859c6534cca7ea8ad07267dbbcfc6a96fd07已Push，但之后更新的Checkpoint/交接仅保存在本地，不能据旧Push宣布本批同步完成。原因是Codex错误套用“不重复提交旧文件”，并非授权或工具阻碍。本批由Codex UNKNOWN持共享锁，只补AGENTS一句收尾要求，并把既有Checkpoint/SESSION_HANDOFF通过同路径Git版本同步到codex/bluev8-dev-lite-20261107；不改D2代码/证据，不重测产品。
 
 ## 当前阶段、任务和批准范围
 
-本轮只做QCustomPlot/QMQTT/Qt派生/图片示例及511文件实际审查、最小许可文本/notice与状态证据修订。登记并持共享锁，无其他初始Git/测试写入；归档后仅释放本会话锁。可以准备限定私有源码/证据归档的本地commit方案，本轮不建commit、不push、不改写历史/覆盖工作区/启用备份。产品停D1，不改生产/原测试，不进D2。
+本次为补齐已授权交接同步，负责人Codex UNKNOWN；编辑/提交范围仅AGENTS、唯一PROJECT_STATUS及既有SESSION_HANDOFF。流程worktree中的同名状态文档仅为Git版本快照，唯一可编辑Checkpoint仍为根文件。完成正常Commit/Push后释放本会话锁并结束；不在本次继续D2提交或CI。
+
+DEV-SYNC-AUTH：用户最新明确授权：已批准开发任务可自动Commit并普通Push到对应独立开发分支，同一任务持续至结束或撤销，包含代码、修复、文档、AGENTS、Skill、CI及结果交接；已批准D2范围同样适用，无需逐批/逐次/逐分支重复请批。任务/分支只在本Checkpoint记录，不另建授权清单。
+
+本批负责人Codex UNKNOWN，编辑范围为AGENTS、reports/Development/ENGINEERING_PROTOCOL.md、.agents/skills/bluev8-dev-lite/SKILL.md及既有Checkpoint/最新交接。3个流程文件已同步主工作区及既有流程worktree；本次在codex/bluev8-dev-lite-20261107提交AGENTS收尾澄清和2份既有交接文档；原工程协议/Skill无新差异，不重复修改。不提交根工作区其他改动、不修改生产代码或原始证据；main引用/暂存区不变。
+
+D2-WIN-VALIDATION继续对应codex/d2-windows-validation-20261107，已批准范围内正常Commit/Push适用长期授权；本批不处理其20候选路径或启动Windows CI。既有Windows/设备NOT RUN及SPSC失败证据保持。禁止未批准合并/直接提交main、覆盖其他分支、Force Push、删除分支、破坏性Git、启用备份或扩大功能。旧文档中的逐批Commit/Push请批要求由本次授权取代。
 
 ## 已完成且经过验证的工作
 
-- 复用已恢复历史和tree65bc6a81f71e88f7794a37b2eefa9ef97086fb52；开始无较新工作文件差异。未网络测试/重下载Git/重跑fsck或D1。
-- 输入511文件逐项记录路径/blob/SHA-256/字节、Git引入commit、来源、许可与处理建议：407上游原样、8已知D1/.gitignore修改、95BlueV8材料、1origin。
-- 本地历史及官方来源确认QCP/Wireshark、QMQTT原许可结构、Qt公开许可、README六条Noun署名；新识别JSEdit两条件BSD。上述均为上游遗留，不冒称BlueV8新增或原创。
-- 保留根MIT、源码头、EPL/EDL与所有原件，新增GPL2/GPL3/LGPL3完整文本及Qt补充来源notice（官方Qt文件Git blob逐字匹配），修订根第三方入口。未动生产或原测试。
-- 511项无缓存/临时/SDK路径或秘密规则命中，无>5MiB项；最大必要源码qcustomplot.cpp约1.31MB。3个上游测试有VIN样式常量，2个聊天访问报告含目标URL，已按测试fixture/私人访问证据分流，不称已匿名化。
-- 未发现本次限定私有源码归档的确定禁止项；保留来源限制后可准备小commit，完整产品发行与权利链仍未清算。最终新增4许可文件+1逐文件审查JSON，共516文件候选，精确SHA/总量与M0/C1–C4各阶段tree以最终收据为准。
+- 上次收尾核对曾漏掉新交接文档的Git同步；用户指出后本批补齐，保留该事实。收尾标准明确为本批代码、结果和必要交接均同步到获准分支；不把旧Commit已Push当作新改动已同步。
+
+- 本批长期授权已生效：AGENTS、工程协议、Skill共3文件，17插入/3删除；Commit `3abb859c6534cca7ea8ad07267dbbcfc6a96fd07` 已普通Push到 `codex/bluev8-dev-lite-20261107`，远程单ref一致。Skill继续被Git跟踪；旧传递用patch/JSON未提交，未生成新传递文件。
+
+- 流程正式落地：5文件与已验证候选/Commit字节一致；Skill已正常跟踪，提交仅包含5个批准路径。普通Push及单分支SHA回读通过；无产品重测。GitHub审查入口：https://github.com/amzzoo/SavvyCAN-BlueV8/commit/b92305e81778597e8b7be5649139949a09035d4c 。本条为流程增量，其后为已有D2结果。
+
+- 新分支 `codex/d2-windows-validation-20261107`，真实Git worktree基于C4 `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be` 建立；`git apply --whitespace=error` exit0，初始16文件与交付manifest严格吻合。后续仅CI/测试/说明增量，没有新增采集功能或改生产逻辑。
+- 新增[6文件CI增量](reports/BlueV8_D2_Windows_CI_Changes.patch)，相对已交付D2状态；与原16文件合计20候选路径，尚未暂存或Commit。当前worktree反向patch check/whitespace通过，无实际撤销；[逐文件基线/交付/最终SHA](reports/Test_Evidence/D2/Windows_Preparation/source_manifest.json)。
+- 方案复用既有fork-build.yml手动入口、Windows2022、Qt安装action和现有CMake目标；D2明确Qt6.8.3/MSVC2022 x64，D2分支仅手动选择Windows验证job，跳过旧Linux/打包。只读远程确认main已有workflow_dispatch入口；未修改远程或重复Git历史研究。
+- SDK锁定5.1.0.1194官方ZIP、头/DLL/ReadMe，输入漂移拒绝；本地正/负输入检查满足预期，DLL machine为AMD64。官方Windows头和SDK decltype直接编译，.lib不链接；原生QLibrary装载/六导出测试已准备但Mac不执行。
+- Windows脚本在编译全部结束后串行一次CTest，不循环重试；仅上传日志/JUnit/哈希/构建元数据，不分发SDK/Qt/应用二进制、安装驱动或连接硬件。
 
 ## 已执行测试及准确结果
 
-本轮仅审查/文档与许可文本字节核对、候选文件内容规则、来源历史/声明及最终快照保留性验证。不是产品测试；新tree反映实际文档/许可增量，未创建commit。此前目标库fsck与10330历史对象校验、D1的42替身通过/5基线预期失败、备份工具21项结果继续复用，不重跑、不改标Qt/PCAN验收。
+原3流程文件检查：`quick_validate.py .agents/skills/bluev8-dev-lite` 输出 `Skill is valid!`；`git diff --check`、`git diff --cached --check` 均exit0；暂存路径严格为批准3文件，Skill被Git跟踪，已审实际差异，无SDK/密钥/二进制或无关材料。以下产品测试为此前真实结果，本批未重跑。
+
+| 范围 | 实际结果 | 限制/原件 |
+|---|---|---|
+| 新worktree Mac完整应用 | CMake配置、全量编译/链接PASS，build exit0，约583秒 | 非Windows或GUI全功能验收 |
+| D2 Fake ASan/UBSan | 40功能PASS；QtTest总42PASS/0FAIL/2SKIP | 两个Windows事件/实际DLL loader明确SKIP；真实Qt+注入API，非PCAN实物 |
+| D1真实Qt首轮 | 8功能PASS/1FAIL；QtTest总10PASS/1FAIL | queueSpsc的`!timeout`断言在30秒期限失败，test-d1-qt.log保留 |
+| D1编译结束后重跑 | 原二进制定向1功能PASS；整组9功能PASS（QtTest总11）/0FAIL/0SKIP | 未改D1源码或期限；未查明首轮根因，不把重跑当故障消失 |
+| SDK准备/拒绝错误输入 | 正输入exit0；错误输入预期exit1，未创建拒绝输出目录 | 仅hash/PE machine，不是原DLL/ABI/设备通过 |
+| CI本地检查 | actionlint1.7.12修正后PASS；PowerShell7.4.13主脚本+两个inline块解析PASS；Mac实际平台guard按预期拒绝 | 初次actionlint两处旧checkout@v3错误已保留，草案改v4；不是Windows构建执行 |
+
+上批独立替身SPSC失败/重跑原件和这批真实Qt超时分别保留，旧D0/D1研究及standalone全套未重跑。[新计数](reports/Test_Evidence/D2/Windows_Preparation/results.json)、[实际命令](reports/Test_Evidence/D2/Windows_Preparation/commands.jsonl)。
 
 ## 尚未执行或尚未通过的测试
 
-实际M0双parent合并和后续commit未创建；生成后真实commit/tree/远程预期SHA及无新未审内容仍需核对，首次push仍须用户明确确认。公开或二进制发行、闭源商业许可、Qt精确原复制版本和个别资源独立权利链未完成。
-
-D1真实Qt9项、完整GUI/Windows/MSVC/PCAN/ABI/耐久/实车排放仍NOT RUN；launchd/备份端到端未启用或验收。
+- Windows x64完整应用/MSVC原生后端编译链接、D2 Fake/D1运行、QWinEventNotifier/HANDLE、实际PCANBasic.dll的QLibrary装载/六入口/依赖、Windows签名观察：全部NOT RUN。Mac解析/编译不能替代。
+- Windows Actions首次run本批未执行；D2已批准范围的正常Commit/Push适用长期授权，后续继续原D2 Windows验证任务时处理。实际Actions策略/额度/下载可达性尚未执行核验。
+- SDK原生Initialize/Read/Trace真实写盘/分卷/磁盘故障传播、PCAN-USB监听/不ACK/拔出/负载、一小时连续运行与实车：全部NOT RUN，用户没有设备。
+- SPSC偶发超时根因UNKNOWN，资源竞争仅推断；完整GUI/其他分析与导入格式运行、SDK分发清算/正式发布仍未验收。
+- 既有D2完整性边界保持：启动到Trace启用间隙、停止尾队列未经端到端证明，GUI/日志始终UNKNOWN或FAILED/UNKNOWN；无自定义Writer/RawQueue/SessionClock等新功能。
 
 ## 本次新增、修改和删除的文件
 
-新增LICENSES/GPL-2.0-only.txt、GPL-3.0-only.txt、LGPL-3.0-only.txt、Qt-QCanBusFrame-NOTICE.txt，以及reports/IP_Evidence/THIRD_PARTY_FILE_REVIEW.json（输入511项审查）。修订根THIRD_PARTY_NOTICES和已登记状态/交接/Git方案/恢复报告/任务/决策/研究索引/组件/来源/证据manifest共11份文档。无删除、无原代码/测试变化；原资源、源码恢复副本、ZIP和旧临时pack均保留。原始历史/官方内容/比较证据/恢复前副本/临时index及最终收据在忽略的backup-runtime/license-review-004/。
+- 本批只改3个既有流程文件（主工作区/流程worktree一致）及现有Checkpoint、SESSION_HANDOFF最新交接；不改生产代码或原始证据。下列D2文件是此前结果。
+
+- 新worktree已应用原16文件D2源码/测试；本轮6文件增量为fork-build.yml，tools/ci的SDK锁、Python准备脚本、PowerShell构建脚本，D2测试源与README。合计20候选路径；没有改生产采集逻辑或原Mac源码。
+- 根现有D2报告追加本轮结果/方案，新增CI增量patch和 `reports/Test_Evidence/D2/Windows_Preparation/` 原件；更新本文件、SESSION_HANDOFF及既有决策/研究/测试/来源/贡献索引，不新建第二套Checkpoint或重复阶段报告。
+- 本轮前置副本/基线在runtime/d2-windows-20261107/before与baseline.json；SDK继续使用上轮忽略原件，临时工具/构建在/private/tmp，可能被系统清理。原文件没有删除。
 
 ## Git 分支、commit 和未提交改动
 
-开发HEAD仍refs/heads/main无提交、真实index不存在；隔离recovery/bluev8-20261106仍指向fd9fe571，origin/main与upstream/QT6WIP分别固定fd9fe5714c49c40b23f608389eb21a579dffc640和b085b6f6379f69052a66c6e2d2db6f6cd46af249；不移动或改写。两历史无共同祖先、origin为1根、upstream1946祖先的既有结果保持。
-
-旧tree003及所有原ref保留。修订候选由新的review/tree-004引用，含515工作文件及origin“试试看”27字节，共516；SHA/逐文件字节/分阶段tree在backup-runtime/license-review-004/candidate-tree.json。真实候选commit SHA仍无，tree/方案不是commit；不声称Git clean或实际已上传。
+- 长期授权规则提交为 `3abb859c6534cca7ea8ad07267dbbcfc6a96fd07`；本次交接快照位于同一分支后继提交，准确交付SHA以本分支 `git log -1` 和最终Push回执为准。原3文件的Push与本次交接同步分别记录，不再混同。
+- 流程分支 `codex/bluev8-dev-lite-20261107`：原规则提交 `3abb859c6534cca7ea8ad07267dbbcfc6a96fd07`，已普通Push，远程SHA一致；该提交包含原3流程文件；本次后继提交为AGENTS的一句澄清及既有2份交接文档。原2个未跟踪传递文件不清理或提交。
+- 根工作区仍main/C4 `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be`，没有Commit/合并或改动其暂存区；有已批准流程文件和既有报告/索引等未提交改动，不是Git clean。原 `D 试试看` 和 `?? main`（0字节）保留。
+- D2分支 `codex/d2-windows-validation-20261107` 仍C4，20候选路径未提交，本批未操作；下次继续其已批准任务时正常Commit/Push已获长期授权，无需重复申请。
+- 旧测试worktree、旧D2归档和其他开发分支保留。自动备份未安装/激活；开发版本同步不构成备份授权。
 
 ## 已发现但尚未解决的问题
 
-来源边界准确列在THIRD_PARTY_FILE_REVIEW.json：can_structs.h最初Qt版本；21项Noun原稿/衍生图的单项授权页/三signal映射；8个toolbar图的画师/外部来源包。其余上游图像/数据库的独立权利链非本次可证明；按根许可和来源说明原样归档，不把private当无许可豁免。公开/二进制/商标或数据库销售另审。
-
-此前“所有发行许可OPEN故一概不能私有归档”的判断已收窄，旧记录保留。没有发现新增原生PCAN SDK，未来再分发仍UNKNOWN，不为不存在的上传文件制造阻碍。
+主要剩余为Windows实际run、SPSC超时根因及设备/全GUI验收。Actions代码本地检查成功不保证MSVC实际通过；首次run若失败须保留并定向修复，不能预先记PASS。旧缺失文件、空main、原组件权利链/SDK发行清算未在本轮处置。
 
 ## 下一步具体操作及前置条件
 
-1. 按组件报告、516文件最终收据与残余来源清单复核本地commit方案；没有发现确定私人归档禁止项，但不能将来源边界改称权利清算完成。
-2. M0 parents=[fd9fe571,b085b6f]，tree=a847ba9e642ff50f1950b05028bde780d82125ce；C1归档D1十四路径，C2阶段原证据31路径，C3治理/许可42路径，C4Git/备份21路径，形成实际小commit时用真实作者/日期并记录Codex参与。
-3. 实际commit产生后再核对准确tree/全部拟上传可达内容、预期origin未变与限定私人仓库范围，报告后单独请求首次单ref正常push确认；不重复已通过网络/对象或D1测试。首次push核实后，自动备份启用仍需另行确认。
+新会话先AGENTS→本Checkpoint→SESSION_HANDOFF，核对main、新分支/worktree、20路径最终哈希和锁，从现有worktree继续。不要重复应用原补丁或用旧归档状态覆盖新文件；唯一Checkpoint在根。
+
+后续继续已批准D2任务时，可正常创建两个小提交（16文件原D2、6文件CI增量），仅Push `codex/d2-windows-validation-20261107`，按原任务针对该ref手动调度现有fork-build.yml；正常Commit/Push不再重复请批。本批没有执行D2提交或CI，不合main、不发Release。实际run后取回命令、编译输出/测试/JUnit及元数据，再判断Windows PASS/FAIL。若SDK锁失配，记录Delta重新核对，不自动跳过或升级。
 
 ## 禁止重复或尚未授权的操作
 
-禁止push、force/reset --hard/删除或改写历史、覆盖工作区/原备份、擅删换不明资源、执行旧恢复脚本、启用launchd、改D1或进D2。不把私人归档判定扩展为发行/闭源商业/版权权属批准，不虚构Qt/QCP商业授权或图标付费凭证。既有Global B/Range/实车与法律边界保持。
+未批准任务/无关分支或超范围操作须先批准；已批准任务的正常Commit/Push不再重复请批。未经批准不合并/直接提交main、不Force Push/删分支/破坏性Git，不启用自动备份/launchd、不清理其他worktree或原用户文件。无SDK二进制默认提交/上传，无自定义Writer/RawQueue/过滤/DBC/诊断/复杂恢复或D3扩展。无实车主动通信授权；Global B/Range及既有法律/安全边界继续执行。
 
 ## 详细报告和原始证据
 
-- [逐项许可与来源结论](reports/IP_Evidence/THIRD_PARTY_COMPONENTS.md)、[输入511文件准确清单](reports/IP_Evidence/THIRD_PARTY_FILE_REVIEW.json)、[补充notice](THIRD_PARTY_NOTICES.md)、[原文许可](LICENSES/)。
-- [最终候选与分阶段tree](reports/Development/backup-runtime/license-review-004/candidate-tree.json)、[提交方案](reports/Development/GIT_BACKUP_PLAN.md)、[当前会话结论](reports/Development/GIT_HISTORY_RECOVERY.json)、[接续](reports/Development/SESSION_HANDOFF.md)。
-- [研究索引R-DES-05](reports/Research/RESEARCH_INDEX.md)、[决策Delta](reports/Development/DECISION_LOG.md)、[证据修订](reports/IP_Evidence/EVIDENCE_MANIFEST.json)、[本轮原始证据](reports/Development/backup-runtime/license-review-004/)。
+- [D2报告（含新Windows准备节）](reports/BlueV8_Phase2_D2.md)、[原16文件补丁](reports/BlueV8_D2_Changes.patch)、[6文件CI增量](reports/BlueV8_D2_Windows_CI_Changes.patch)、[新真实worktree](reports/Development/backup-runtime/d2-windows-20261107/worktree/)。
+- [本轮原始结果](reports/Test_Evidence/D2/Windows_Preparation/results.json)、[命令/输出关联](reports/Test_Evidence/D2/Windows_Preparation/commands.jsonl)、[最终源码](reports/Test_Evidence/D2/Windows_Preparation/source_manifest.json)、[真实Qt首轮失败](reports/Test_Evidence/D2/Windows_Preparation/test-d1-qt.log)、[新构建产物](reports/Test_Evidence/D2/Windows_Preparation/local-build-artifacts.json)、[官方来源](reports/Test_Evidence/D2/Windows_Preparation/sources.json)。
+- [DEC-D2-WIN-01](reports/Development/DECISION_LOG.md)、[R-CI-01](reports/Research/RESEARCH_INDEX.md)、[测试索引](reports/Test_Evidence/TEST_INDEX.md)、[交接](reports/Development/SESSION_HANDOFF.md)。
+- 上轮[SDK锁定原件哈希](reports/Test_Evidence/D2/sdk_manifest.json)、[上轮结果](reports/Test_Evidence/D2/results.json)及[旧SPSC失败](reports/Test_Evidence/D2/d1-standalone-results.json)保持；D0/D1原报告不改写。
 
 ## 最近一次会话交接
 
-2026-11-06T19:26:49.205534+08:00，Codex UNKNOWN：完成511项及关键组件实际审查，作最小声明修订、保留所有来源限制，私人源码归档可准备本地commit；本轮仅tree与方案，无commit/push/备份启用。安全归档核验后仅释放本会话锁，无后台Git下载/产品测试需恢复。最终516文件/阶段tree收据和具体后续步骤见SESSION_HANDOFF。
+2026-11-07T12:59:28+08:00，Codex UNKNOWN：用户指出交接漏Push，本批补齐。原流程提交 `3abb859c6534cca7ea8ad07267dbbcfc6a96fd07` 已Push；本批将AGENTS的一句收尾澄清与根唯一Checkpoint、SESSION_HANDOFF通过正常Git提交同步至 `codex/bluev8-dev-lite-20261107`，交付SHA以该分支最新Commit及Push回执为准。受锁保护，只暂存这3个显式路径；原工程协议/Skill不变，产品构建/测试不重跑。
 
+D2仍在 `codex/d2-windows-validation-20261107` / C4，20候选路径未提交。既有Mac构建PASS；Fake总42PASS/0FAIL/2Windows SKIP；D1首轮SPSC30秒超时FAIL、后续重跑PASS，根因UNKNOWN且失败证据保留。Windows x64/MSVC、Qt Windows事件/实际DLL及Windows Fake/D1、PCAN-USB/Trace/一小时均NOT RUN，D2未验收。
+
+下一会话从现有D2 worktree继续：取得根共享锁，核对相关候选范围后正常Commit/Push到D2独立分支，运行原Windows CI方案，保存真实输出并定向修复；不重新apply/研究、无理由重跑Mac、合main或启用备份。根其他用户改动/证据和旧传递文件保留。当前规则要求新结果/必要交接同步后才结束，不因旧提交已Push省略新同步。
