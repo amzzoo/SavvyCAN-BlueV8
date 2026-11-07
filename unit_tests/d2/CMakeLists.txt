@@ -29,6 +29,10 @@ add_executable(bluev8_d2_fake tst_pcan.cpp
     "${ROOT}/connections/canbus.cpp" "${ROOT}/connections/canbus.h"
     "${ROOT}/connections/connectionwindow.cpp" "${ROOT}/connections/connectionwindow.h"
     "${ROOT}/connections/newconnectiondialog.cpp" "${ROOT}/connections/newconnectiondialog.h"
+    # The real dialog references these discovery functions. As in the app's
+    # USE_LIBUSB=OFF validation build, no libusb/device discovery is enabled.
+    "${ROOT}/connections/picoflexray.cpp" "${ROOT}/connections/picoflexray.h"
+    "${ROOT}/connections/picoflexrayparser.cpp" "${ROOT}/connections/picoflexrayparser.h"
     "${ROOT}/helpwindow.cpp" "${ROOT}/helpwindow.h"
     "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp")
 target_include_directories(bluev8_d2_fake PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PCAN_BASIC_INCLUDE_DIR}")
