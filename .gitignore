@@ -102,3 +102,11 @@ reports/Development/backup-runtime/
 !/.agents/skills/bluev8-dev-lite/
 /.agents/skills/bluev8-dev-lite/*
 !/.agents/skills/bluev8-dev-lite/SKILL.md
+
+# Track only the two reviewed project Codex agents; keep other .codex data private.
+!/.codex/
+/.codex/*
+!/.codex/agents/
+/.codex/agents/*
+!/.codex/agents/reviewer.toml
+!/.codex/agents/tester.toml

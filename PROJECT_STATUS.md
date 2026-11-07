@@ -1,5 +1,25 @@
 # BlueV8 当前状态
 
+## 当前批次：团队配置与 Git 长期授权同步（2026-11-07T18:08:33+08:00）
+
+任务 `PROJECT_CODEX_TEAM_SYNC`，负责人 Codex UNKNOWN、会话 UNKNOWN；已取得主工作区共享操作锁。用户最新明确批准修正规则并正常 Commit/Push 本次多代理配置，覆盖下面迁移批次的旧禁止提交要求；无须再次申请普通同步。目标为已核实的既有流程分支 `codex/bluev8-dev-lite-20261107`，独立 worktree `reports/Development/backup-runtime/dev-lite-20261107/worktree/`，起点及远程均 `4ab26d833d86c3d78e6dd9d438dfb7e4c1505546`。主工作区仍 main/C4，不切分支、不改暂存或 main 引用；保留所有其他任务差异与流程 worktree 原有两个未跟踪文件。
+
+范围限两份项目代理 TOML、AGENTS 的长期授权/效率规则、`.gitignore` 两文件追踪例外及必要本 Checkpoint/交接。混合文件只将本次配置/规则新增段移植到目标分支，保留目标分支历史正文，不夹带 D2 源码、报告或其他差异。复用上一批 16 项配置 PASS、无全局副本时新进程实际发现两个角色的 PASS；职责/模型/权限与 TOML 字节不变。不重跑 D0/D1 或这 16 项检查，不启动多代理审计，不新增辅助验证脚本、不启用备份。
+
+本批 Diff/空白格式、直接相对链接和复制身份检查 PASS；实际提交范围仅上述六个配置/文档路径，无密钥、SDK、新依赖或受限原件。必要检查通过，执行正常 Commit/单 ref Push，回读远程 SHA 后释放自有锁。准确最终 SHA 以目标分支 HEAD 和本会话 Push/远程回执为准；本批结束即停止，不自动扩展产品任务。下方是既有批次历史，其旧授权限制不延续到本批。
+
+## 当前批次：Codex 多代理开发团队配置（2026-11-07T17:44:50+08:00）
+
+任务 `PROJECT_CODEX_TEAM_CONFIG`，负责人 Codex UNKNOWN、会话 UNKNOWN；主工作区 `main` / C4 `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be`，暂存区为空，已有用户差异保留。本会话取得共享操作锁后实施；编辑范围仅 `.codex/agents/reviewer.toml`、`tester.toml`（逐字节复制全局原件）、`AGENTS.md` 协作章节、`.gitignore` 两文件追踪例外和必要本 Checkpoint/交接；原始核验输出与受影响文件写前副本仅放既有忽略 runtime。
+
+用户本次明确禁止自动 Commit、Push、生产源码修改或启用备份；此停止点覆盖本批的长期 DEV-SYNC-AUTH。不重新运行 D0/D1、不重审源码、不改模型/权限。最新指令将先前“保留全局副本”改为验证后迁出全局加载路径，失败恢复原状。项目目标已存在后再次比较仍逐字节一致，未覆盖；TOML 三必需字段、两目标可追踪/其他 `.codex` 内容仍忽略及迁出前受保护哈希共 16 项断言 PASS，独立 reviewer 未发现本批缺陷。
+
+2026-11-07T17:53:39+08:00 配置迁移验证完成并停止：本机 Codex CLI 0.166.0 的原生 `config/read` 显示项目 `.codex` 层启用（`disabledReason=null`）。两份全局原件随后迁到本批 runtime 的 `global-originals/`，原全局路径不存在、全局 agents 目录剩余 TOML 为 0；新进程 `debug prompt-input` 退出码 0，实际生成的 `spawn_agent.agent_type` 定义仍列出 reviewer/tester，证明项目文件独立可发现。项目文件与迁出原件字节一致，未触发失败回滚；两角色此前已完成本批静态 Review/配置测试。产品/D0/D1 测试均 NOT RUN，无额外源码审计。
+
+原始命令/退出码、首次沙盒启动失败与提升执行权限后的成功、原生角色投影、`global-migration.json`、迁出原件、tester 结果及本批 `batch.diff` 在 `reports/Development/backup-runtime/codex-team-20261107T174450+0800/`（本机忽略材料，非已托管证据）。本批仅未暂存工作区变更，HEAD/main 与暂存未改；结束核对后只释放本会话锁，等待用户决定是否提交，不自动同步 GitHub。
+
+下文 D2-B2 是既有产品批次状态与原证据，保持不变；其中收尾 Commit/Push 要求不构成本配置批次授权，D2 整体仍 PARTIAL、无产品阶段推进。
+
 ## 最后更新时间和更新原因
 
 2026-11-07T13:09:36+08:00；用户要求先核对并安全同步最新状态/交接，再继续D2的20候选文件，正常Commit/Push并运行Windows CI，失败保留日志并定向修复。负责人Codex UNKNOWN，会话ID UNKNOWN；已取得主工作区共享锁。

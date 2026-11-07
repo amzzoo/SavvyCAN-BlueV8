@@ -1,5 +1,27 @@
 # BlueV8 会话接续
 
+## 团队配置与 Git 长期授权同步交接（2026-11-07T18:08:33+08:00）
+
+任务 `PROJECT_CODEX_TEAM_SYNC`，Codex UNKNOWN/会话 UNKNOWN；唯一授权入口为根 Checkpoint 顶部。用户已明确批准本次正常 Commit/Push，取代下方迁移批次的旧禁止提交要求。根 AGENTS 增补长期默认授权、仅本批差异、远程回读与异常停止、单次明确限制/后续授权优先规则，以及按风险调用专员和最小配置验证；原共享锁、安全、main 与不可逆操作保护保留。
+
+使用既有流程分支 `codex/bluev8-dev-lite-20261107` / 原 worktree，基线及核实远程 `4ab26d833d86c3d78e6dd9d438dfb7e4c1505546`。提交范围仅项目 reviewer/tester、AGENTS、`.gitignore` 与本任务状态/交接段落；混合文档保留该分支历史正文，不带入其他 D2 差异。根 main/C4、根暂存、其他任务改动及流程 worktree 两个既有未跟踪文件保持原样。
+
+复用原 16 项配置 PASS 与全局原件迁出后 Codex CLI 0.166.0 新进程发现 reviewer/tester 的 PASS，不重跑测试/审计或生成验证脚本。配置与迁出原件 SHA 不变；本批相关 Diff、空白格式、直接链接和复制身份检查 PASS，提交内容无密钥、SDK、新依赖或受限原件。结果和必要交接随本次正常提交同步，准确最终 SHA 与 Push 结果以目标分支 HEAD/本会话远程回执为准；完成回读后仅释放自有锁并停止。原迁移证据仍在本机忽略 runtime，不上传源备份或无关历史日志。
+
+---
+
+## Codex 多代理开发团队配置迁移交接（2026-11-07T17:53:39+08:00）
+
+任务 `PROJECT_CODEX_TEAM_CONFIG`，Codex UNKNOWN/会话 UNKNOWN；唯一当前授权见根 Checkpoint 顶部。本批在主工作区 main/C4 保留已有差异，按共享锁完成配置，无产品阶段推进。用户本次明确不自动 Commit/Push 或启用备份，覆盖本批长期同步规则；配置尚未暂存/提交，等待用户决定是否提交 GitHub。
+
+新增 `.codex/agents/reviewer.toml`、`tester.toml`，目标原不存在，逐字节复用全局同名原件，不重新生成指令、不改模型/权限。用户最新指令要求项目验证后迁出全局加载路径，取代先前保留全局副本；目标已存在后再次比较一致，未覆盖。全局原件已迁到本批忽略 runtime 的 `global-originals/`，未删除原件。根 AGENTS 仅新增 5 条“Codex 多代理开发协作”规则；`.gitignore` 仅放行这两个项目 TOML，其余 `.codex` 内容仍忽略。必要状态记录只更新根 Checkpoint 与本交接，旧规则/生产源码/原始证据保留。
+
+独立 reviewer 静态审查无本批缺陷；tester 的语法、三必需字段、字节一致、Git 可追踪/隔离及迁出前受保护哈希共 16 项断言 PASS。真实角色调用仅限本批 Review/配置检查，未执行产品构建、D0/D1 测试或源码审计。Codex CLI 0.166.0 原生 `config/read` 项目层启用；全局原件迁出后，全局 agents 目录剩余 TOML 为 0，新进程 `debug prompt-input` 退出码 0，真实 `spawn_agent.agent_type` 定义仍列出 reviewer/tester，项目文件与迁出原件字节一致。此为无全局副本的新进程发现验证，不仅是语法或项目层推论；未触发失败回滚。
+
+本机忽略证据与本批 Diff：`backup-runtime/codex-team-20261107T174450+0800/`，含 before/与 baseline、tester 原始命令/日志/results、loader 的首次沙盒失败及提升执行权限后的只读查询成功和原生角色投影、`global-migration.json`、迁出原件和 `batch.diff`；不把这些说成已提交远程。原生查询无模型请求、未改模型/权限配置。迁移检查失败会迁回全局原路径，实际成功故保持迁出状态。结束核对后仅释放自有共享锁；后续先读根当前授权，不执行下方历史批次的旧收尾动作，不抢占他人锁。
+
+---
+
 ## D2提交与Windows CI本批登记（2026-11-07T13:09:36+08:00）
 
 负责人Codex UNKNOWN，会话ID UNKNOWN；已取得根共享锁。用户明确要求先核对并同步最新状态/交接，随后继续现有20候选文件，正常Commit/Push至 `codex/d2-windows-validation-20261107` 并执行Windows CI，失败保存原日志再定向修复。旧“本批不继续D2/另请批”已被新指令取代。
