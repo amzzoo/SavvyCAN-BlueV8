@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
 project(BlueV8D2Fake LANGUAGES CXX)
-find_package(Qt6 6.7 REQUIRED COMPONENTS Core Test SerialBus Widgets)
+find_package(Qt6 6.7 REQUIRED COMPONENTS Core Test SerialBus Widgets SerialPort Network PrintSupport Qml)
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/../../ui")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 get_filename_component(ROOT "../.." ABSOLUTE)
@@ -25,13 +27,16 @@ add_executable(bluev8_d2_fake tst_pcan.cpp
     "${ROOT}/connections/canconmanager.cpp" "${ROOT}/connections/canconmanager.h"
     "${ROOT}/connections/canconnectionmodel.cpp" "${ROOT}/connections/canconnectionmodel.h"
     "${ROOT}/connections/canbus.cpp" "${ROOT}/connections/canbus.h"
+    "${ROOT}/connections/connectionwindow.cpp" "${ROOT}/connections/connectionwindow.h"
+    "${ROOT}/connections/newconnectiondialog.cpp" "${ROOT}/connections/newconnectiondialog.h"
+    "${ROOT}/helpwindow.cpp" "${ROOT}/helpwindow.h"
     "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp")
 target_include_directories(bluev8_d2_fake PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PCAN_BASIC_INCLUDE_DIR}")
 target_compile_definitions(bluev8_d2_fake PRIVATE BLUEV8_NATIVE_PCAN)
 if(NOT WIN32)
     target_compile_definitions(bluev8_d2_fake PRIVATE BLUEV8_PCAN_FAKE)
 endif()
-target_link_libraries(bluev8_d2_fake PRIVATE Qt6::Core Qt6::Test Qt6::SerialBus Qt6::Widgets)
+target_link_libraries(bluev8_d2_fake PRIVATE Qt6::Core Qt6::Test Qt6::SerialBus Qt6::Widgets Qt6::SerialPort Qt6::Network Qt6::PrintSupport Qt6::Qml)
 option(BLUEV8_ASAN_UBSAN "Instrument the actual Qt/Fake backend" OFF)
 if(BLUEV8_ASAN_UBSAN)
     target_compile_options(bluev8_d2_fake PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)

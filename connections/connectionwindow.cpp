@@ -374,6 +374,14 @@ void ConnectionWindow::handleResetConn()
     /* stop and delete connection */
     conn_p->stop();
 
+#ifdef BLUEV8_NATIVE_PCAN
+    if (type == CANCon::PCAN_BASIC && static_cast<PCANBasicConnection*>(conn_p)->resourceReleaseUnknown()) {
+        // Keep the old owner. Its destructor retry must never uninitialize a
+        // newly created capture on the same handle after an uncertain stop.
+        connModel->refresh(selIdx);
+        return;
+    }
+#endif
     conn_p = nullptr;
 
     conn_p = create(type, port, driver, serSpeed, busSpeed, canFd, dataRate, listenOnly, active);

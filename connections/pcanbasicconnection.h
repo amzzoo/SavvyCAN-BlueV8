@@ -43,6 +43,7 @@ public:
     ~PCANBasicConnection() override;
     quint64 displayDroppedFrames() const { return mDisplayDropped.load(); }
     bool hasCaptureFailure() const { return mFailure.load(); }
+    bool resourceReleaseUnknown() const { return mReleaseUnknown.load(); }
     // Immutable requested setting, available even when initialization failed.
     // This says nothing about device/Trace readiness; use getStatus() for that.
     int requestedBitrate() const { return mBusData[0].mBus.getSpeed(); }
@@ -77,6 +78,7 @@ private:
     quint64 mReportedDisplayDropped = 0;
     std::atomic<quint64> mDisplayDropped{0};
     std::atomic<bool> mFailure{false};
+    std::atomic<bool> mReleaseUnknown{false};
 #ifdef Q_OS_WIN
     void* mReceiveEvent = nullptr;
     QWinEventNotifier* mNotifier = nullptr;

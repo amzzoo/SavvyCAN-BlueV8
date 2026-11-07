@@ -11,6 +11,10 @@
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSettings>
+#include <QPointer>
+#include "connections/connectionwindow.h"
+#include "connections/canconfactory.h"
+#include "ui_connectionwindow.h"
 
 class FakeApi : public PCANBasicApi
 {
@@ -76,6 +80,18 @@ public:
         }
     }
 };
+// The SDK boundary is injected; the actual ConnectionWindow create/Reset,
+// model, connection and worker implementations remain production code.
+static std::function<std::shared_ptr<FakeApi>()> guiApiFactory;
+static QList<std::shared_ptr<FakeApi>> guiApis;
+static QString guiCaptureRoot;
+CANConnection* CanConFactory::create(CANCon::type type, QString port, QString,
+                                     int, int bitrate, bool fd, int, bool, bool active)
+{
+    if (type!=CANCon::PCAN_BASIC || fd || !active || !guiApiFactory) return nullptr;
+    auto api=guiApiFactory(); guiApis.append(api);
+    return new PCANBasicConnection(port,bitrate,guiCaptureRoot,api);
+}
 static void worker(PCANBasicConnection& c, const std::function<void()>& f)
 { QMetaObject::invokeMethod(&c,f,Qt::BlockingQueuedConnection); }
 static QByteArray journal(PCANBasicConnection& c)
@@ -84,7 +100,80 @@ static QByteArray journal(PCANBasicConnection& c)
 class PcanTest : public QObject
 {
     Q_OBJECT
+    QTemporaryDir isolatedSettings;
 private slots:
+    void initTestCase() {
+        QVERIFY(isolatedSettings.isValid());
+        QCoreApplication::setOrganizationName("BlueV8D2Regression");
+        QCoreApplication::setApplicationName("IsolatedPcanQtTest");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,isolatedSettings.path());
+        QSettings cfg; cfg.setValue("Main/SaveRestoreConnections",false);
+        cfg.setValue("Main/SaveRestorePositions",false); cfg.setValue("Main/TimeClock",false);
+    }
+    void guiCreationAndReset_data() {
+        QTest::addColumn<QString>("fault");
+        for (const auto* name : {"dll","initialize","trace","none"}) QTest::newRow(name)<<QString(name);
+    }
+    void guiCreationAndReset() {
+        QFETCH(QString,fault); QTemporaryDir dir;
+        guiCaptureRoot=dir.path(); guiApis.clear();
+        guiApiFactory=[&] {
+            auto api=std::make_shared<FakeApi>();
+            if (fault=="dll") api->loadOK=false;
+            if (fault=="initialize") api->initResult=PCAN_ERROR_ILLHW;
+            if (fault=="trace") api->failSet=PCAN_TRACE_STATUS;
+            return api;
+        };
+        ConnectionWindow window;
+        // This fixture does not listen for remote-device discovery or restore
+        // saved adapters. No native CAN call can pass the injected factory.
+        window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+        auto cleanup=qScopeGuard([&] {
+            while (window.connModel->rowCount()) {
+                window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
+            }
+            guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear();
+        });
+        auto* first=window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,250000,false,0,true,true);
+        QVERIFY(first); window.connModel->add(first); window.ui->tableConnections->selectRow(0);
+        auto label=[&] { return window.connModel->data(window.connModel->index(0,5),Qt::DisplayRole).toString(); };
+        QCOMPARE(window.connModel->data(window.connModel->index(0,3),Qt::DisplayRole).toInt(),250000);
+        if (fault=="none") { QCOMPARE(first->getStatus(),CANCon::CONNECTED); QVERIFY(label().contains("completeness UNKNOWN")); }
+        else { QCOMPARE(first->getStatus(),CANCon::NOT_CONNECTED); QVERIFY(label().startsWith("Not Connected")); QVERIFY(label().contains("FAILED/UNKNOWN")); }
+        QPointer<CANConnection> old=first;
+        window.handleResetConn(); QCoreApplication::processEvents();
+        QVERIFY(old.isNull()); QCOMPARE(guiApis.size(),2); QCOMPARE(window.connModel->rowCount(),1);
+        auto* reset=static_cast<PCANBasicConnection*>(window.connModel->getAtIdx(0));
+        QCOMPARE(reset->requestedBitrate(),250000);
+        QCOMPARE(window.connModel->data(window.connModel->index(0,3),Qt::DisplayRole).toInt(),250000);
+        if (fault=="none") { QCOMPARE(reset->getStatus(),CANCon::CONNECTED); QVERIFY(label().contains("completeness UNKNOWN")); }
+        else { QCOMPARE(reset->getStatus(),CANCon::NOT_CONNECTED); QVERIFY(label().startsWith("Not Connected")); QVERIFY(label().contains("FAILED/UNKNOWN")); }
+        QVERIFY(!label().contains("completeness COMPLETE"));
+    }
+    void guiResetBlockedOnUncertainRelease() {
+        QTemporaryDir dir; guiCaptureRoot=dir.path(); guiApis.clear();
+        guiApiFactory=[] { return std::make_shared<FakeApi>(); };
+        ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+        auto cleanup=qScopeGuard([&] {
+            if (window.connModel->rowCount()) {
+                auto* current=static_cast<PCANBasicConnection*>(window.connModel->getAtIdx(0));
+                worker(*current,[&] { for (const auto& api : guiApis) api->uninitResult=PCAN_ERROR_OK; });
+                window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
+            }
+            guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear();
+        });
+        auto* c=static_cast<PCANBasicConnection*>(window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,250000,false,0,true,true));
+        QVERIFY(c); window.connModel->add(c); window.ui->tableConnections->selectRow(0);
+        worker(*c,[&] { guiApis[0]->uninitResult=PCAN_ERROR_ILLHW; });
+        QPointer<PCANBasicConnection> old=c;
+        window.handleResetConn(); QCoreApplication::processEvents();
+        QVERIFY(!old.isNull()); QCOMPARE(window.connModel->getAtIdx(0),static_cast<CANConnection*>(c));
+        QCOMPARE(guiApis.size(),1); QCOMPARE(guiApis[0]->initializes.load(),1); QCOMPARE(guiApis[0]->uninitializes.load(),1);
+        QVERIFY(c->resourceReleaseUnknown()); QCOMPARE(c->getStatus(),CANCon::NOT_CONNECTED);
+        const auto label=window.connModel->data(window.connModel->index(0,5),Qt::DisplayRole).toString();
+        QVERIFY(label.contains("FAILED/UNKNOWN")); QVERIFY(label.contains("release UNKNOWN; Reset blocked"));
+    }
     void startFailures_data() {
         QTest::addColumn<QString>("fault");
         for (auto name : {"dll","occupied","listen_set","listen_get","listen_mismatch","post_listen","initialize","initialize_caution",
@@ -253,13 +342,26 @@ private slots:
             if (fault=="unregister_event") api->failSet=PCAN_RECEIVE_EVENT;
 #endif
         });
+#ifdef Q_OS_WIN
+        HANDLE retained=c->mReceiveEvent;
+#endif
         c->stop(); QVERIFY(c->hasCaptureFailure()); QCOMPARE(c->getStatus(),CANCon::NOT_CONNECTED);
+#ifdef Q_OS_WIN
+        if (fault=="uninitialize") {
+            DWORD flags=0; QVERIFY(GetHandleInformation(retained,&flags));
+            QCOMPARE(c->mReceiveEvent,static_cast<void*>(retained));
+        } else { QCOMPARE(c->mReceiveEvent,static_cast<void*>(nullptr)); }
+#endif
         QVERIFY(journal(*c).contains("FAILED/UNKNOWN"));
         if (fault=="uninitialize") {
             const auto session=c->sessionDirectory(); c->start();
             QCOMPARE(api->initializes.load(),1); QCOMPARE(c->sessionDirectory(),session);
             QVERIFY(journal(*c).contains("resource release UNKNOWN"));
-            worker(*c,[&] { api->uninitResult=PCAN_ERROR_OK; });
+            worker(*c,[&] { api->uninitResult=PCAN_ERROR_OK; c->release(); });
+            QVERIFY(!c->resourceReleaseUnknown());
+#ifdef Q_OS_WIN
+            QCOMPARE(c->mReceiveEvent,static_cast<void*>(nullptr));
+#endif
             c.reset(); QCOMPARE(api->uninitializes.load(),2);
         }
     }

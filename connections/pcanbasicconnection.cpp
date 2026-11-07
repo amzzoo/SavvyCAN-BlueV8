@@ -313,8 +313,8 @@ void PCANBasicConnection::release()
         }
 #endif
         const auto s = mApi->uninitialize(mChannel);
-        if (s != PCAN_ERROR_OK) { mFailure = true; event("CAN_Uninitialize failed; resource release UNKNOWN",s); emit error("PCAN uninitialize failed; resource release UNKNOWN"); }
-        else mInitialized = false;
+        if (s != PCAN_ERROR_OK) { mReleaseUnknown = true; mFailure = true; event("CAN_Uninitialize failed; resource release UNKNOWN",s); emit error("PCAN uninitialize failed; resource release UNKNOWN"); }
+        else { mInitialized = false; mReleaseUnknown = false; }
     }
 #ifdef Q_OS_WIN
     // Do not free an event still potentially owned by the driver after failed uninitialize.

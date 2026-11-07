@@ -57,6 +57,7 @@ private slots:
     void readPendingDatagrams();
 
 private:
+    friend class PcanTest; // Focused real-window/Fake-API lifecycle regression.
     Ui::ConnectionWindow *ui;    
     QSettings *settings;
     CANConnectionModel *connModel;
