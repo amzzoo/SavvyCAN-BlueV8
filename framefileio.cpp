@@ -1514,7 +1514,7 @@ bool FrameFileIO::loadPCANFile(QString filename, QVector<CommFrame>* frames)
                 const quint32 id = tokens[3].toUInt(&idOK,16);
                 const int dlc = tokens[4].toInt(&dlcOK);
                 const bool rtr = tokens.value(5) == "RTR" || tokens.value(5) == "R";
-                if (!timeOK || !std::isfinite(ms) || ms < 0 || ms >= double(std::numeric_limits<qint64>::max())/1000.0 ||
+                if (!timeOK || !std::isfinite(ms) || ms < 0 || ms >= double((std::numeric_limits<qint64>::max)())/1000.0 ||
                     !idOK || !dlcOK || dlc < 0 || dlc > 8 || (!health && id > 0x1fffffffU) ||
                     (health && (rtr || dlc != 4)) || (!rtr && tokens.size() < 5+dlc)) {
                     foundErrors = true; continue;
