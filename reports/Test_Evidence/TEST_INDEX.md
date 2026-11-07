@@ -28,3 +28,7 @@
 ## T-D2-WIN-CI（2026-11-07T13:41:27+08:00）
 
 首次run42341771664应用max宏冲突构建FAIL，原始日志保留；一行修复9cc730f后[run42342696162](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42342696162)完整Windows应用/Fake/D1构建PASS，两个CTest可执行目标各1/1PASS（JUnit无失败/目标跳过）。逐Qt用例统计未输出，记UNKNOWN；无Windows sanitizer/硬件/原生Trace写盘结论。必要[原始日志/JUnit/哈希和两次结果](D2/Windows_CI/results.json)已随D2分支同步，完整环境job日志与旧Mac原件保留本机。未重跑旧测试/审计。
+
+## T-D2-B2（2026-11-07T15:11:30+08:00）
+
+64032fc run42346420737真实Qt71/11 PASS；b0981e7 run42348094247应用PASS、GUI测试链接FAIL，Qt未执行；db0a076 [run42349055085](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42349055085)完整应用/Fake/D1构建及CTest PASS，真实Qt PCAN76/D1 11 PASS，均0FAIL/0SKIP。计数含生命周期、数据行、反例；实际ReceiveEvent/DLL加载、真实窗口/Reset/释放未知保护等单项PASS。百万/30秒生产消费1M、timeout/order/tail0、248ms，历史根因UNKNOWN。见[原始Qt/JUnit/诊断/失败修复结果](D2/B2/results.json)，无Mac重测或硬件结论。

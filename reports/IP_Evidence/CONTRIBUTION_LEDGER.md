@@ -23,3 +23,5 @@ BV-D2-CI-PREP（2026-11-07T10:39:29.622027+08:00）：本轮用户Windows验证�
 BV-D2-GIT-SYNC（2026-11-07T13:14:22+08:00）：原16文件实现精确匹配已交付SHA，正常Commit `5c5cba8`；6文件CI增量与20路径最终manifest精确匹配，Commit `6253fe1`；因现有令牌Actions API403而作最小分支Push触发增量 `fdbaa76`。三个提交均普通Push到用户指定D2独立分支；没有改写作者/历史或提交SDK。Codex执行提交/CI辅助增量；人类法律作者/权属保持UNKNOWN，Git提交不证明权属。后续Windows结果见D2报告最新节。
 
 BV-D2-WIN-RESULT（2026-11-07T13:41:27+08:00）：Codex按Windows首次编译输出将framefileio.cpp max成员调用加括号（9cc730f），无功能/期限扩展；修复后Windows应用与两个测试目标构建/CTest通过，见[真实CI输入/原始结果](../Test_Evidence/D2/Windows_CI/results.json)。用户批准范围，Codex执行/记录；人类法律作者/权属仍UNKNOWN。SDK只作锁定构建输入，无SDK/Qt/应用二进制分发，不把模拟或目标级PASS当硬件/监管验收。
+
+BV-D2-B2（2026-11-07T15:11:30+08:00）：用户明确B2无硬件可靠性补验 → DEC-D2-B2 → 64032fc（12路径）/b0981e7（GUI/释放7路径）/db0a076（一个测试CMake补链接），源码并集13路径及必要文档/结果。Codex编写/执行，真实Windows Qt76/11 PASS，失败与未知根因如实保留，见[输入/原始结果](../Test_Evidence/D2/B2/results.json)。既有Pico/Qt/SDK源码与字节不主张为新原创，无SDK/应用二进制分发；具体人类法律作者/权属仍UNKNOWN，提交不证明权属。

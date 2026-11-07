@@ -31,3 +31,7 @@ Mac构建PASS；Fake Qt总42PASS/0FAIL/2SKIP（40功能PASS，两个Windows用�
 ## D2 Windows实际CI（2026-11-07T13:41:27+08:00）
 
 fdbaa76输入run42341771664：应用配置exit0、构建exit1，Fake/D1未执行；9cc730f输入run42342696162：应用/Fake/D1配置及编译链接全部exit0，CTest Fake1/1和D1 1/1PASS，JUnit各0失败/0目标跳过。无逐Qt功能输出，功能级计数UNKNOWN，不能借用Mac计数。首轮原件、修复关联、命令/版本/二进制哈希见[结果及原始产物](D2/Windows_CI/results.json)。DLL签名观察Valid，设备/Trace/一小时仍NOT RUN；历史SPSC根因UNKNOWN。
+
+## D2-B2实际Windows结果（2026-11-07T15:11:30+08:00）
+
+最终输入db0a076，run42349055085 SUCCESS；Qt文件记录PCAN76 PASS/0FAIL/0SKIP、D1 11 PASS/0FAIL/0SKIP，包含生命周期、数据行及确定性旧flush反例。窗口创建/Reset与释放UNKNOWN阻止替换、接收门及读回拒绝、Trace边界/尾队列/events故障、ReceiveEvent/实际六导出均单项PASS。1M/30秒诊断无超时/顺序错/尾残留，248ms；历史根因仍UNKNOWN。此前b0981e7测试链接FAIL原件保留，仅补既有源码链接后运行新输入，不跳测试/改期限。原始结果与三个run关联见[B2](D2/B2/results.json)；真实Trace/设备/一小时仍NOT RUN。

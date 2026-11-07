@@ -1,0 +1,13 @@
+{
+  "version": "5.1.0.1194",
+  "url": "https://www.peak-system.com/fileadmin/media/files/PCAN-Basic.zip",
+  "zip_sha256": "22745ffb13e7e96185de8003cd93f2b3b62b8bfb939efdf6954cdd5ed2c28852",
+  "files": {
+    "Include/PCANBasic.h": "1ff0c5723b7733e145bebdfca12da0ed7bd174ab46a845be2bf3c647087f14d2",
+    "x64/PCANBasic.dll": "2f273d021197e30d7b44fffde8587e5d4b138b41f6a3c1f27d994b53feeb538e",
+    "ReadMe.txt": "e0616ef2a6699096bbf96fbdd0e60ce9338a94c45e9942f464810329bc0b5fac"
+  },
+  "dll_machine": "AMD64 (0x8664)",
+  "import_library": "not used: production adapter resolves SDK functions via QLibrary",
+  "scope": "byte identity and PE machine only; not Windows ABI/runtime/device validation"
+}

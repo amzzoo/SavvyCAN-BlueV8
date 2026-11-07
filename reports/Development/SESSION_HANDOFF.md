@@ -1,5 +1,23 @@
 # BlueV8 会话接续
 
+## D2-B2最终交接（2026-11-07T15:13:38+08:00）
+
+本次已授权Windows无硬件补验完成并停止，Codex UNKNOWN/会话UNKNOWN。唯一Checkpoint仍为根PROJECT_STATUS；分支副本是Git快照。main/根生产源码及暂存未动，原用户差异/原件、其他worktree/旧备份保留，无备份激活或D3。
+
+基线7b4613b，源码64032fc修活动manager flush/SPSC保留槽、失败250k请求保留、接收门设置读回，增加百万/30秒分项诊断及Qt逐例文件；首轮run42346420737真实Qt71/11 PASS。b0981e7再加释放UNKNOWN阻止GUI先建新会话后析构旧对象、真实窗口/Fake SDK/原生HANDLE用例；run42348094247应用构建PASS，Fake目标缺Pico静态发现符号链接FAIL，所有Qt未运行。失败原件/退出码/完整job和ZIP保留；db0a076仅补链接应用已有Pico/解析源码，HAVE_LIBUSB关闭，不改生产/断言/期限。
+
+最新 [run42349055085](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42349055085) **SUCCESS**，测试源码db0a0760ec6894f73a79c26721c901a1b218a545；Windows2022 x64/MSVC19.44.35229.0/Qt6.8.3/CMake3.31.6 Release，应用/Fake/D1配置编译链接及两个CTest目标PASS。真实Qt txt/JUnit/summary一致：PCAN76、D1 11 PASS，均0FAIL/0SKIP（含生命周期/数据行/反例）。窗口DLL/初始化/Trace失败及正常创建Reset、250k保留、释放UNKNOWN保留旧对象、保留槽reset、接收配置、Trace边界/尾队列/events故障、ReceiveEvent、真实DLL六导出均逐项PASS；SDK调用仅Fake，原生DLL不调用Initialize/Read。
+
+百万SPSC保持1,000,000/30秒，真实生产消费1M、timeout0/order_error0/tail0、248ms；侧别/等待/首次错序/尾状态在断言前独立输出。历史根因仍UNKNOWN：旧Qt仅证实超时、其他断言未运行；旧替身20秒合并断言不可拆分；编译重叠仅相关，独立SPSC没调用manager/reset，不能归因新Reset Bug。旧失败不删，不循环重跑/延长期限取绿。
+
+Fake pre-Trace和停止5000仅读4096剩904维持UNKNOWN；持续驱动释放、真实SDK写盘/分卷/故障、监听不ACK/拔出/一小时和全GUI验收仍未证明。当前是真实连接窗口offscreen测试与Fake/内核HANDLE/QLibrary软件证据，不替代设备或监管/发行结论，无Writer/RawQueue/新架构。
+
+输入、三个run/失败修复、实际Qt/SPSC与必要原始产物见[B2结果](../Test_Evidence/D2/B2/results.json)、[输入/历史限制](../Test_Evidence/D2/B2/inputs.json)、[报告](../BlueV8_Phase2_D2.md)。完整环境job日志/ZIP/CMakeCache及旧Mac原件留主工作区/忽略runtime；逐项检查的必要日志/JUnit/哈希与README/本Checkpoint/交接随同一D2分支正常Commit/Push，准确最终SHA见该分支最新HEAD/Push回执。收尾源码与已验证db0a076一致，仅文档/证据使用[skip ci]，不重跑产品。
+
+最终回读远程SHA、核对2份根文档与提交blob及测试源码一致后只释放自有锁。本批到此停止，接续复用已有原件，不重新apply、无理由重测Mac/旧审计/研究或自动扩批。
+
+---
+
 ## D2-B2真实GUI测试链接失败与定向修复（2026-11-07T14:56:40+08:00）
 
 任务继续，仍持自有共享锁。[run42348094247](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42348094247) 的b0981e7完整应用已构建PASS，Fake GUI目标链接FAIL：NewConnectionDialog引用PicoFlexRay::isAvailable/availableDevices而测试目标漏链接。所有Qt测试尚未执行，不算最新功能通过。原始job日志和14项artifact已保留在reports/Test_Evidence/D2/B2/run-42348094247/，ZIP位于忽略runtime。

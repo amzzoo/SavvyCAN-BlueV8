@@ -184,3 +184,15 @@ Windows QtTest改用显式txt和JUnit文件，脚本在CTest失败时也保存�
 最新窗口用例编译生产ConnectionWindow/NewConnectionDialog/模型/PCAN工作线程，仅在工厂的SDK边界注入Fake，使用隔离QSettings且关闭发现UDP监听；无真实CAN初始化。新增原生Windows HANDLE在Uninitialize失败时仍有效、确认释放后移除的检查。最终只发布逐项复核的必要技术结果/原始产物，不上传SDK/Qt/应用二进制或全量环境日志。
 
 B2后续实际失败Delta（2026-11-07T14:56:40+08:00）：b0981e7的run42348094247完整应用构建PASS，真实GUI Fake目标因NewConnectionDialog的两处PicoFlexRay静态发现函数未链接而FAIL（LNK2019/LNK1120），所有Qt测试尚未运行。原始[链接输出](Test_Evidence/D2/B2/run-42348094247/build-fake.log)/退出码及完整job/ZIP保留。db0a076仅向测试目标补上应用已有PicoFlexRay/parser源码，HAVE_LIBUSB关闭（静态发现false/空列表），没有改生产逻辑或放宽断言。修复后run42349055085正在运行；首次64032fc的71/11通过不代表新GUI版本通过。
+
+### D2-B2最终实际结果（2026-11-07T15:11:30+08:00）
+
+[run42349055085](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42349055085)，输入db0a0760ec6894f73a79c26721c901a1b218a545，**SUCCESS**。完整应用、真实GUI/Fake目标及D1配置/编译/链接均exit0；Windows2022 x64/MSVC19.44.35229.0/Qt6.8.3/CMake3.31.6，Release无sanitizer。
+
+实际QtTest txt/JUnit/summary交叉一致：PCAN 76 PASS/0FAIL/0SKIP，D1 11 PASS/0FAIL/0SKIP（含生命周期、数据行及旧flush反例，不声称76个独立生产功能）。真实窗口四种创建/Reset状态、释放UNKNOWN保留旧对象、生产者保留槽/GUI时间重置、关闭接收初值/设置错读拒绝、Trace前缺口/停止尾队列、异常释放/实际events写失败、Windows ReceiveEvent和实际DLL六导出装载均单项PASS。
+
+百万条/30秒原样保留，本次生产消费均1,000,000、timeout0/order_error0/tail0，248ms；原始SPSC诊断含侧别、首次错序/尾状态、等待和elapsed，不从重跑洗掉失败。历史Qt30秒只证明超时，旧替身20秒合并断言无法拆分；历史根因仍UNKNOWN，编译重叠仅相关，manager reset并未被独立SPSC用例调用。
+
+B2三次run顺序为64032fc功能首验PASS → b0981e7真实GUI测试漏链接FAIL（应用PASS，所有Qt未运行）→ db0a076仅补测试链接后PASS；失败job/ZIP/链接原文和退出码保留，未跳用例/改阈值。新建连接对象非空不会覆盖NOT_CONNECTED/FAILED状态；失败250k请求在真实GUI Reset后保留；释放未知时实际没有创建第二个会话，旧对象留存，行文字Reset blocked。
+
+本批停在无硬件软件补验；Trace启动间隙/4096停止上界留下904条的Fake证据仍记UNKNOWN，真实SDK写盘/分卷/磁盘故障、硬件监听不ACK/拔出/一小时及全GUI验收仍NOT RUN，持续驱动释放失败不能声称已释放。无Writer/RawQueue/新架构、D3、Mac重测或旧研究/审计。必要[真实原件及输入/失败/修复关联](Test_Evidence/D2/B2/results.json)和当前Checkpoint/交接随独立分支同步；完整job环境/ZIP和旧Mac原件仅本机保留。

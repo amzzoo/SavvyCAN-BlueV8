@@ -30,3 +30,7 @@ D1不是正式Windows构建。可复现的输入、逐字方法提取哈希、�
 ## D2 Windows实际构建（2026-11-07T13:41:27+08:00）
 
 输入9cc730f13c985df3281557c9d097998986dda6ff，[Actions run42342696162](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42342696162) SUCCESS；Windows2022 x64/MSVC19.44.35229.0/WindowsSDK10.0.26100.0/Qt6.8.3/CMake3.31.6，Release无sanitizer。完整应用和两个测试exe构建PASS，两个CTest目标PASS；[构建哈希](../Test_Evidence/D2/Windows_CI/run-42342696162/build-hashes.json)、[命令/退出码/SDK字节及签名观察](../Test_Evidence/D2/Windows_CI/results.json)。artifact13561699370，ZIP SHA256 c331d7833b5a423eb4af2b8a31d338dbc5c9d6644edb05b701b2a39e24176823；仅日志，SDK/Qt/应用二进制没有分发，无安装包/tag/Release。首次失败run及旧Mac原件保留；文档收尾未改已验证源码。
+
+## D2-B2 Windows（2026-11-07T15:11:30+08:00）
+
+基线7b4613b → 64032fc首验 → b0981e7释放/GUI增量（应用构建PASS、Fake链接FAIL）→ db0a0760ec6894f73a79c26721c901a1b218a545仅补测试链接，[run42349055085](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42349055085) SUCCESS。Windows2022 x64/MSVC19.44.35229.0/SDK10.0.26100.0/Qt6.8.3/CMake3.31.6 Release，无sanitizer。artifact13564689714，ZIP SHA256 a58acfd40e9801b9469285e109506f1cc8bd706c13f740e65b04154067b8095e；[exe哈希](../Test_Evidence/D2/B2/run-42349055085/build-hashes.json)及[三次原始输入/输出/退出码](../Test_Evidence/D2/B2/results.json)可复核。SDK字节与许可输入未变，额外链接源是应用既有Pico/解析实现且libusb关闭，无新依赖/二进制分发/tag/Release。

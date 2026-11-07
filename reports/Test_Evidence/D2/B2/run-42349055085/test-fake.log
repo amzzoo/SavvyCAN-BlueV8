@@ -1,0 +1,23 @@
+Internal ctest changing into directory: D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/fake
+UpdateCTestConfiguration  from :D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/fake/DartConfiguration.tcl
+UpdateCTestConfiguration  from :D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/fake/DartConfiguration.tcl
+Test project D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/fake
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+    Start 1: bluev8_d2_fake
+
+1: Test command: D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\build\d2-windows\fake\Release\bluev8_d2_fake.exe "-o" "qt-test.txt,txt" "-o" "qt-test.xml,junitxml"
+1: Working Directory: D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/fake
+1: Environment variables: 
+1:  QT_QPA_PLATFORM=offscreen
+1: Test timeout computed to be: 90
+1/1 Test #1: bluev8_d2_fake ...................   Passed    1.89 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   1.93 sec
