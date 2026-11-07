@@ -18,3 +18,11 @@ D1不是正式Windows构建。可复现的输入、逐字方法提取哈希、�
 产品版本；真实commit/tree/tag及dirty差异；源码/构建脚本/锁定依赖/SDK哈希与许可；OS/Qt/MSVC/CMake/工具链版本；生成命令/参数；Actions workflow commit、run/artifact ID与来源；产物/安装器/DLL清单及SHA-256/签名；测试/人工审查；硬件/固件/车型矩阵；实际发布与升级/回滚验证。
 
 当前Actions Windows run/安装器/签名/驱动部署均UNKNOWN/NOT BUILT。GitHub地址为用户提供，未连接私有仓库。本轮无构建/发布/tag/push，正式版本与版权完成/发表日期不能从这些临时测试二进制推定。
+
+## D2 第一批本地构建 Delta（2026-11-07T01:06:16.766848+08:00）
+
+基于C4 `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be` 的隔离未提交补丁，无新tag/发布。macOS 12.7.6 x64、Apple clang14、CMake4.4.4、Qt6.8.3；完整应用编译/链接PASS，D1真实Qt及D2 Fake ASan/UBSan PASS。输入、命令、失败/重跑和临时产物SHA见[D2来源清单与结果](../Test_Evidence/D2/results.json)、[源码清单](../Test_Evidence/D2/source_manifest.json)及[阶段报告](../BlueV8_Phase2_D2.md)。临时工具/可执行文件位于/private/tmp，可能被OS清理；无Windows/DLL/实物构建验收或安装包。不改上文历史D1原件身份记录。
+
+## D2 Windows准备worktree构建（2026-11-07T10:39:29.622027+08:00）
+
+分支codex/d2-windows-validation-20261107仍以C4为HEAD，无新Commit/Push。真实worktree初始16文件等于交付哈希，新增CI测试6文件增量，合计20候选路径，未改生产采集逻辑。新Mac构建和测试产物/命令见[本轮证据](../Test_Evidence/D2/Windows_Preparation/local-build-artifacts.json)及[源码清单](../Test_Evidence/D2/Windows_Preparation/source_manifest.json)。与上轮临时构建分开记录，SPSC新失败/重跑保留。CI草案本地检查通过不等于Windows构建或正式版本，Windows/签名/设备仍NOT RUN。

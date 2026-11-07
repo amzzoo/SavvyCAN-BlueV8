@@ -19,3 +19,11 @@
 D1总计47次=42修复版通过+5预期失败；Phase1矩阵48条为另一集合。D1早期夹具缺getConnections编译失败在当前对话可见、未形成完整长期原始失败包，参见[会话记录](../Development/TASK_AND_SESSION_RECORD.md)；不能把最终成功JSON当作完整无失败历史。
 
 未来原始run模板（待填写）：run ID/任务/版本；输入与环境；命令/工具/配置；原始stdout/stderr/exit/超时；预期/实际/判定；异常与重跑关联；文件位置/SHA；设备/车辆需求与限制；审查人/时间。不为未发生的测试制造run时间或签名。
+
+## 2026-11-07 D2第一批（2026-11-07T01:06:16.766848+08:00）
+
+D2 Mac应用构建PASS；D2 Fake 40功能PASS/0FAIL/1Windows SKIP，D1真实Qt9功能PASS/0FAIL/0SKIP。D1替身首轮41/42PASS，保留1次SPSC失败，同二进制重跑PASS；另5基线预期失败复现。编译中1次const调用错误已修复，未把失败删去。Windows x64/DLL/Qt事件和PCAN实物/一小时全部NOT RUN。详见[D2结果原件](D2/results.json)、[命令原件](D2/commands.jsonl)及[报告](../BlueV8_Phase2_D2.md)。
+
+## D2 Windows准备续跑（2026-11-07T10:39:29.622027+08:00）
+
+Mac构建PASS；Fake Qt总42PASS/0FAIL/2SKIP（40功能PASS，两个Windows用例未运行）。D1真实Qt新首轮总10PASS/1FAIL，明确命中SPSC30秒期限；编译结束后定向总3PASS及整组总11PASS，测试/期限未改。根因UNKNOWN，不删失败、不从重跑推出所有环境可靠。Windows/Actions实跑仍NOT RUN。详见[独立新run记录](D2/Windows_Preparation/results.json)，既有两批SPSC证据各保留。

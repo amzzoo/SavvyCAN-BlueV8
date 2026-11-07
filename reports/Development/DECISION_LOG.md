@@ -90,3 +90,29 @@
 - 备选与排除：强行删除/换库/改写祖先违反原件/历史保护且会扩大产品改动；商业许可缺乏实际合同不臆造；把所有第三方改成MIT无授权依据；为本轮重跑网络/fsck/D1没有新验证价值，未执行。
 - 推翻条件：出现明确限制转载的原授权、真实敏感采集/秘密证据、错误作者归属、外部收件人/公开仓库/二进制发行、组件版本变化时，重新审查受影响项。当前不是对未知权利的保证，也不是版权注册/闭源商用放行。
 - 接续：按M0双parent合并、C1 D1、C2历史证据、C3治理/许可、C4Git备份小提交顺序，先在隔离分支审查实际commit；最终SHA/tree/远程预期复核后单独取得首次push确认。候选516文件的实际SHA与字节由文档冻结后收据提供；本轮不创建commit、不push、不启用备份。
+
+## DEC-D2-B1 / R-PCAN-02/03/04/06、R-DES-01（2026-11-07T01:06:16.766848+08:00）
+
+- 决定来源：用户明确授权D2第一批编码及Mac实际编译，接受Classic官方Trace1.1的100µs文件分辨率，禁止自定义Writer/RawQueue/功能扩展。复用D0/D1结论，仅补取得编码所需官方SDK字节。
+- 实现：原生PCANApi注入接口，Windows绝对DLL路径动态加载；工作线程单Read消费者+接收事件+有界续排空/watchdog；显示满只计数，存盘由官方Trace承担。基础发送在派发/回显前拒绝。最小模型提示是防止异常后继续显示可靠状态所需接入。
+- 证据：[D2报告](../BlueV8_Phase2_D2.md)、[SDK字节哈希](../Test_Evidence/D2/sdk_manifest.json)、[命令/输入哈希](../Test_Evidence/D2/commands.jsonl)、[失败和最终结果](../Test_Evidence/D2/results.json)。官方Classic1.1与RTR/Warng/Error格式只核必要章节，没有重做D0历史审计。
+- 取舍：QLibrary不需.lib链接且缺DLL/导出时拒绝连接；绝对应用目录要求另行提供官方x64 DLL。没有静态链接SDK、Qt PeakCAN替代、发送API、重置/自动恢复。旧R-DES-01的独立Writer长期设计未实施，本批官方Trace由用户明确选择，不据此改称长期目标已实现。
+- 安全/完整性：监听前后回读，失败停止；仅解释文档确认有效的非OK状态帧输出；保留未知码。Trace/日志故障停止；溢出保持失败标记并继续接收。初始化至Trace启用及停止尾队列未经端到端证明，GUI/日志始终UNKNOWN或FAILED/UNKNOWN，不宣布完整成功。
+- 实际修正：编译发现const状态调用错误并修复，原失败日志保留；TRC健康记录限制为八字节opaque ID/code+data，以满足现有CommFrame有效性。D1独立SPSC初次约20秒失败、同二进制重跑PASS；资源竞争只是推断，不删旧结果。
+- 未验证/推翻条件：Windows ABI/编译/事件/DLL、真实Trace分卷与写错、监听不ACK及设备耐久仍NOT RUN；这些实测若与API/格式/生命周期假设不符，修正受影响实现及此记录。软件模拟不是PCAN实物/排放试验。接续入口为根Checkpoint和隔离workspace，不扩至D3或未经授权Push。
+
+## DEC-D2-WIN-01 / R-CI-01：独立分支Windows验证准备（2026-11-07T10:39:29.622027+08:00）
+
+- 新前提与范围：用户授权应用已交付16文件补丁到真实开发分支/worktree，准备Windows Actions方案，批准前不Push/合main/启用备份；不新增产品功能。分支codex/d2-windows-validation-20261107，基于C4，尚无新Commit。
+- 证据：既有D2原报告/补丁与source_manifest；应用初始16哈希全部匹配；[本轮源码清单](../Test_Evidence/D2/Windows_Preparation/source_manifest.json)、[计数与失败](../Test_Evidence/D2/Windows_Preparation/results.json)、[窄范围官方来源](../Test_Evidence/D2/Windows_Preparation/sources.json)。原SPSC证据保持。
+- 选择：复用默认分支已有fork-build.yml的workflow_dispatch和既有CMake目标、Windows2022 runner；为手动调度的D2分支选择单Windows验证job，跳过旧Linux/打包。新建仅存在于非默认分支的手动workflow有入口限制；先合main违背本轮边界，因此未选。只读远程已确认main既有入口，不修改远程。
+- SDK/ABI：沿用5.1.0.1194官方ZIP及头/DLL/ReadMe哈希，输入漂移拒绝。使用官方Windows头与SDK decltype，不定义Mac ABI shim，不链接.lib。部署DLL于测试exe旁，实际NativeApi/QLibrary无连接装载测试待Windows执行；PE machine校验不是ABI/驱动通过。
+- 实际故障与取舍：actionlint发现旧checkout@v3过旧，草案两处升级v4后通过；PowerShell实际解析通过，Mac平台guard按预期拒绝。新worktree Mac完整构建通过；Fake总42PASS/2WindowsSKIP。D1真实Qt首轮SPSC30秒超时，编译结束后原二进制定向及整组重跑通过。未改队列/测试期限，原始失败保留，根因UNKNOWN；资源竞争仅推断。Windows方案编译全部结束后串行一次测试，不自动重试洗掉失败。
+- 未验证与推翻条件：Windows编译/链接、DLL依赖/签名/事件与Fake实跑均NOT RUN；Actions策略/额度/下载可达性以真实run为准。SDK版本变化、首次Windows编译或事件/加载失败时只修改受影响部分并保存失败。设备Trace、实物及耐久仍无证据，不扩功能或冒称认证。
+- 接续：[D2报告新节](../BlueV8_Phase2_D2.md)、[6文件CI增量](../BlueV8_D2_Windows_CI_Changes.patch)。获批后才审查并创建16文件实现+6文件CI两次小提交、Push唯一独立分支并调度一次；不合main、不发Release。
+
+## DEC-D2-WIN-02：在已授权分支以Push触发实际CI（2026-11-07T13:14:22+08:00）
+
+- 输入Delta：原16文件实现已Commit `5c5cba8`，原6文件CI增量已Commit `6253fe1` 并普通Push。现有钥匙串凭据可Push workflow，但Actions API GET返回403 `Resource not accessible by personal access token`；未发送workflow_dispatch POST。Python证书链缺失的本地查询已改用macOS curl正常TLS校验，没有关闭校验或变更凭据。
+- 选择：仅将 `codex/d2-windows-validation-20261107` 加到既有fork-build.yml Push分支过滤，并允许D2 job的Push事件（Commit `fdbaa76ddc5b93a47416c73e1b0a7811e9f8d518`）。保留fork-ci原触发行为、Linux/打包对D2的跳过、手动入口和最小contents:read；无需合main或增加SDK分发。文档/证据收尾Commit使用 `[skip ci]`，其源码树必须等于已验证提交，不把CI结果归到未运行的源码修改。
+- 证据：[API失败摘要](../Test_Evidence/D2/Windows_CI/api-access.json)、[真实run](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42341771664)。用户已明确授权本次执行Windows CI；没有扩大产品范围或更改测试期限。失败保留后按实际编译/测试输出定向修复。

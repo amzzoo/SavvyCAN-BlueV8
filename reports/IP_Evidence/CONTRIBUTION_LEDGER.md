@@ -13,3 +13,11 @@
 排除：固定上游已有全部功能/代码、QCustomPlot/QMQTT/Qt等第三方、尚未实现的PCAN/Writer/Health/时钟、尚未进行的车辆测试。不得把整个SavvyCAN、原Marker/LogNotes或上游分析器标为BlueV8独立原创。
 
 后续行（待填写）：贡献ID；需求来源原件；设计/人工决定原件；具体作者与人类改动/选编范围；AI工具/模型及输出参与；文件/行/基线/差异哈希；真实commit；原始测试；版本；权利来源合同ID；不主张范围；审查/修订记录。
+
+## D2 第一批增量（2026-11-07T01:06:16.766848+08:00）
+
+BV-D2-B1：用户“D2第一批实际开发”及Mac补充要求 → DEC-D2-B1 → [16文件补丁](../BlueV8_D2_Changes.patch)及[源码哈希](../Test_Evidence/D2/source_manifest.json) → [实际构建/测试](../BlueV8_Phase2_D2.md) → D2-batch1-unreleased，PARTIAL。Codex编写/执行，用户批准范围与100µs Trace折中；人类法律作者、合同、权属及审查仍UNKNOWN。真实commit=N/A（基于C4的隔离未提交修改），未Push。上文2026-11-06的“PCAN尚未实现”仅为当时状态；本批已实现最小后端，但Windows与设备验收未完成，不主张第三方SDK、上游或未实现Writer等为BlueV8原创。
+
+BV-D2-CI-PREP（2026-11-07T10:39:29.622027+08:00）：本轮用户Windows验证准备指令→DEC-D2-WIN-01→已有16文件补丁实际应用到独立Git worktree，加6文件CI/测试增量（20候选路径）。生产功能未扩大，Codex编写CI辅助脚本/锁定输入/测试并执行Mac检查，具体人类法律作者/权属仍UNKNOWN。候选SHA见[本轮manifest](../Test_Evidence/D2/Windows_Preparation/source_manifest.json)，无新Commit；Windows实跑未授权/未执行，非发布。实际失败与通过分别见[结果](../Test_Evidence/D2/Windows_Preparation/results.json)。SDK不入候选提交/产物分发，不将第三方声明或旧源作为新原创主张。
+
+BV-D2-GIT-SYNC（2026-11-07T13:14:22+08:00）：原16文件实现精确匹配已交付SHA，正常Commit `5c5cba8`；6文件CI增量与20路径最终manifest精确匹配，Commit `6253fe1`；因现有令牌Actions API403而作最小分支Push触发增量 `fdbaa76`。三个提交均普通Push到用户指定D2独立分支；没有改写作者/历史或提交SDK。Codex执行提交/CI辅助增量；人类法律作者/权属保持UNKNOWN，Git提交不证明权属。后续Windows结果见D2报告最新节。
