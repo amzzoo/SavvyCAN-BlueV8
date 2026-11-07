@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - "fork-ci"
+      - "codex/d2-windows-validation-20261107"
   workflow_dispatch:
 
 jobs:
@@ -111,10 +112,11 @@ jobs:
           path: package
 
   # Reuse the existing default-branch workflow_dispatch entry point. This job is
-  # selected only for explicitly dispatched D2 Windows branches; push rules stay unchanged.
+  # selected for explicit dispatch or code pushes to the authorized D2 branch.
+  # Documentation/evidence closeout commits use [skip ci] after source validation.
   d2windows:
     name: D2 Windows x64 compile and Fake API
-    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
     runs-on: windows-2022
     timeout-minutes: 40
     permissions:
