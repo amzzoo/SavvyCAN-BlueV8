@@ -2,7 +2,7 @@
 
 ## 最后更新时间和更新原因
 
-2026-11-07T14:49:54+08:00；D2-B2进行中：首个补验源码64032fc Windows CI已通过，实际Qt Fake71/D1 11 PASS、0FAIL/0SKIP；最新b0981e7加入释放UNKNOWN时阻止Reset替换及真实窗口/HANDLE用例，run42348094247运行中。负责人Codex UNKNOWN，会话UNKNOWN；持自有共享锁。用户“继续”保留本批完整目标。
+2026-11-07T14:56:40+08:00；D2-B2首轮64032fc真实Qt71/11 PASS；最新GUI增量b0981e7应用构建PASS、Fake目标漏链接静态发现函数FAIL（未执行测试），原件已保留。仅修正测试CMake链接已有源的db0a076已Push，run42349055085运行中。负责人Codex UNKNOWN，会话UNKNOWN；持自有共享锁。
 
 ## 当前阶段、任务和批准范围
 
@@ -29,7 +29,8 @@ DEV-SYNC-AUTH：已批准任务中的源码、修复、测试/CI、结果与必�
 | 首轮SPSC百万条/30秒 | 生产/消费各1M，timeout0/order_error0/tail0，184ms | 原样诊断先输出再断言；不证明历史根因 |
 | Python结果解析器 | 合成PASS可通过；required SKIP/FAIL及空XML按预期拒绝 | 仅解析器验证，不是Mac产品测试 |
 | PowerShell修改 | 实际语法解析PASS | 不冒称本机Windows执行 |
-| b0981e7 / run42348094247 | RUNNING；Qt/锁定SDK准备PASS | 新GUI/释放/HANDLE用例尚未判定 |
+| b0981e7 / run42348094247 | 应用构建PASS、Fake链接FAIL | 漏PicoFlexRay两处静态发现符号，Qt/D1尚未执行；失败原件保留 |
+| db0a076 / run42349055085 | RUNNING | 只补链接已有源码，HAVE_LIBUSB保持关闭，未改变生产/断言 |
 
 脚本输出逐个QtTest真实PASS/FAIL/SKIP，并保留txt/原始Qt JUnit/解析summary；Windows ReceiveEvent、DllLoader和queueSpsc缺失/SKIP即失败。CTest自身“一程序一条”JUnit另存，不混用计数。
 
@@ -46,17 +47,17 @@ DEV-SYNC-AUTH：已批准任务中的源码、修复、测试/CI、结果与必�
 
 ## Git 分支、commit 和未提交改动
 
-D2指定分支：基线7b4613b → `64032fc4978c085bda086cbdc59537055805c3b0`（首轮通过）→ `b0981e7b3e56b728467fb38cd4d46e853435fa0e`（最新源码，已普通Push并回读一致，CI运行中）。本次运行中报告/状态及首轮必要原件作后继文档提交，准确SHA以分支HEAD/Push回执为准；最终新结果仍须再同步。
+D2指定分支：基线7b4613b → `64032fc4978c085bda086cbdc59537055805c3b0`（首轮通过）→ `b0981e7b3e56b728467fb38cd4d46e853435fa0e`（最新源码，已普通Push并回读一致，首个GUI版本CI链接失败，仅测试CMake修复db0a076已普通Push，修复后CI运行中）。本次运行中报告/状态及首轮必要原件作后继文档提交，准确SHA以分支HEAD/Push回执为准；最终新结果仍须再同步。
 
 主工作区仍main/C4 `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be`，未提交/合并或改暂存；所有既有未提交文档/报告/原件、缺失“试试看”和空main保留。其他worktree/旧备份不动；自动备份未启用。流程分支4ab26d8保持。
 
 ## 已发现但尚未解决的问题
 
-最新GUI/释放版本CI待定；历史SPSC根因UNKNOWN；设备/Trace/完整性仍未验。不把被动对象创建或Fake状态当真实设备成功，不把一次当前PASS洗掉历史失败。
+最新GUI/释放版本先发生测试链接FAIL并保留；仅修复链接后CI待定；历史SPSC根因UNKNOWN；设备/Trace/完整性仍未验。不把被动对象创建或Fake状态当真实设备成功，不把一次当前PASS洗掉历史失败。
 
 ## 下一步具体操作及前置条件
 
-等待当前run42348094247，保存真实输出/逐Qt/JUnit/源码及产物哈希；失败只定向修复并关联原件。测试通过且无新增疑点即停止。更新必要结果/根Checkpoint/SESSION_HANDOFF并正常Commit/单ref Push，核对远程及文档blob后释放本会话锁，不自动进入D3。
+等待当前run42349055085，保存真实输出/逐Qt/JUnit/源码及产物哈希；失败只定向修复并关联原件。测试通过且无新增疑点即停止。更新必要结果/根Checkpoint/SESSION_HANDOFF并正常Commit/单ref Push，核对远程及文档blob后释放本会话锁，不自动进入D3。
 
 ## 禁止重复或尚未授权的操作
 
@@ -69,4 +70,4 @@ D2指定分支：基线7b4613b → `64032fc4978c085bda086cbdc59537055805c3b0`（
 
 ## 最近一次会话交接
 
-2026-11-07T14:49:54+08:00，Codex UNKNOWN：D2-B2继续，首个源码64032fc的真实Windows Qt71/11 PASS，关键Windows用例单项PASS，SPSC 1M/30秒无超时/顺序错/尾残留184ms；历史根因仍UNKNOWN。最新b0981e7释放保护和真实窗口用例等待run42348094247，不重复启动。持自有锁，最终结果与必要状态/交接正常Commit/Push并回读后释放；main和根其他用户改动不动。
+2026-11-07T14:49:54+08:00，Codex UNKNOWN：D2-B2继续，首个源码64032fc的真实Windows Qt71/11 PASS，关键Windows用例单项PASS，SPSC 1M/30秒无超时/顺序错/尾残留184ms；历史根因仍UNKNOWN。最新b0981e7释放保护和真实窗口用例等待run42349055085，不重复启动。持自有锁，最终结果与必要状态/交接正常Commit/Push并回读后释放；main和根其他用户改动不动。

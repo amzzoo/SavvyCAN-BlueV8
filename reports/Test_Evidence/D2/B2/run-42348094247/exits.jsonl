@@ -1,0 +1,8 @@
+{"name":"source-commit","exit":0}
+{"name":"qt-version","exit":0}
+{"name":"cmake-version","exit":0}
+{"name":"ctest-version","exit":0}
+{"name":"configure-app","exit":0}
+{"name":"build-app","exit":0}
+{"name":"configure-fake","exit":0}
+{"name":"build-fake","exit":1}

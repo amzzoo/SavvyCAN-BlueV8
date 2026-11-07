@@ -182,3 +182,5 @@ DLL签名观察Valid；SDK和三个exe哈希见[原始产物](Test_Evidence/D2/W
 Windows QtTest改用显式txt和JUnit文件，脚本在CTest失败时也保存并打印原始文件，解析实际testcase而非推算数量；ReceiveEvent、DLL六导出加载和queueSpsc必须单独PASS，缺失/SKIP即失败。首轮真实Qt结果：Fake 71 PASS/0FAIL/0SKIP，D1 11 PASS/0FAIL/0SKIP，含生命周期、数据行和旧flush反例记录；ReceiveEvent与DLL加载单项PASS。原始Qt txt/XML/summary、命令/退出码及SDK/产物哈希保存在[B2原件](Test_Evidence/D2/B2/)，[结果](Test_Evidence/D2/B2/results.json)与[输入/历史证据解释](Test_Evidence/D2/B2/inputs.json)保持关联。
 
 最新窗口用例编译生产ConnectionWindow/NewConnectionDialog/模型/PCAN工作线程，仅在工厂的SDK边界注入Fake，使用隔离QSettings且关闭发现UDP监听；无真实CAN初始化。新增原生Windows HANDLE在Uninitialize失败时仍有效、确认释放后移除的检查。最终只发布逐项复核的必要技术结果/原始产物，不上传SDK/Qt/应用二进制或全量环境日志。
+
+B2后续实际失败Delta（2026-11-07T14:56:40+08:00）：b0981e7的run42348094247完整应用构建PASS，真实GUI Fake目标因NewConnectionDialog的两处PicoFlexRay静态发现函数未链接而FAIL（LNK2019/LNK1120），所有Qt测试尚未运行。原始[链接输出](Test_Evidence/D2/B2/run-42348094247/build-fake.log)/退出码及完整job/ZIP保留。db0a076仅向测试目标补上应用已有PicoFlexRay/parser源码，HAVE_LIBUSB关闭（静态发现false/空列表），没有改生产逻辑或放宽断言。修复后run42349055085正在运行；首次64032fc的71/11通过不代表新GUI版本通过。

@@ -1,5 +1,13 @@
 # BlueV8 会话接续
 
+## D2-B2真实GUI测试链接失败与定向修复（2026-11-07T14:56:40+08:00）
+
+任务继续，仍持自有共享锁。[run42348094247](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42348094247) 的b0981e7完整应用已构建PASS，Fake GUI目标链接FAIL：NewConnectionDialog引用PicoFlexRay::isAvailable/availableDevices而测试目标漏链接。所有Qt测试尚未执行，不算最新功能通过。原始job日志和14项artifact已保留在reports/Test_Evidence/D2/B2/run-42348094247/，ZIP位于忽略runtime。
+
+只修改一个测试CMake，链接应用已有PicoFlexRay及parser源；HAVE_LIBUSB仍关闭，静态发现返回false/空列表，不开启设备发现、不改生产源码/断言/期限。修复Commit db0a0760ec6894f73a79c26721c901a1b218a545已正常Push，同分支[run42349055085](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42349055085)进行中。首轮64032fc Qt71/11 PASS及184ms SPSC诊断仍作为不同源码run保留，不能代替最新结果。最终新结果/Checkpoint/交接同步并回读后才释放锁，不循环重跑到绿。
+
+---
+
 ## D2-B2首轮软件补验通过、最新释放/GUI版本运行中（2026-11-07T14:44:31+08:00）
 
 当前任务继续，负责人Codex UNKNOWN、会话UNKNOWN；持自有共享锁。基线7b4613b，源码64032fc正常Commit/Push后run42346420737 SUCCESS：真实Qt Fake71/D1 11 PASS，均0FAIL/0SKIP，ReceiveEvent/NativeDllLoader/queueSpsc单项PASS；百万/30秒诊断生产消费各1M，无超时/顺序错/尾残留，184ms。历史超时根因仍UNKNOWN，不能归因manager/reset（独立测试未调用）。原件见reports/Test_Evidence/D2/B2。

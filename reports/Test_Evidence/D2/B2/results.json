@@ -1,6 +1,6 @@
 {
-  "recorded_at": "2026-11-07T14:43:26+08:00",
-  "status": "IN PROGRESS: first B2 source passed; additional release guard/real-window cases require second CI",
+  "recorded_at": "2026-11-07T14:56:40+08:00",
+  "status": "IN PROGRESS: GUI regression target link failure preserved; one-file existing-source linkage fix is under Windows CI",
   "runs": [
     {
       "run_id": 42346420737,
@@ -111,8 +111,56 @@
       "run_id": 42348094247,
       "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42348094247",
       "source_commit": "b0981e7b3e56b728467fb38cd4d46e853435fa0e",
+      "conclusion": "FAIL",
+      "delta": "block GUI Reset replacement when old resource release is UNKNOWN; real QtWidgets ConnectionWindow/Fake SDK creation/reset and native HANDLE fault ownership tests",
+      "app_build_exit": 0,
+      "fake_build_exit": 1,
+      "qt_tests": "NOT RUN; linking failed before tests",
+      "failure": "LNK2019 PicoFlexRay::isAvailable / availableDevices referenced by real NewConnectionDialog; LNK1120 two unresolved externals",
+      "artifact_id": 13565165016,
+      "artifact_sha256": "f40a9e433b822ed99ec4d3900982134219417a19755666ea765948b361e7cd40",
+      "original_job_log_local_sha256": "82872b492796c4ccb8f2b659c1747937a2b4cc3667cfbb24392d0417f55d8946",
+      "command_exits": [
+        {
+          "name": "source-commit",
+          "exit": 0
+        },
+        {
+          "name": "qt-version",
+          "exit": 0
+        },
+        {
+          "name": "cmake-version",
+          "exit": 0
+        },
+        {
+          "name": "ctest-version",
+          "exit": 0
+        },
+        {
+          "name": "configure-app",
+          "exit": 0
+        },
+        {
+          "name": "build-app",
+          "exit": 0
+        },
+        {
+          "name": "configure-fake",
+          "exit": 0
+        },
+        {
+          "name": "build-fake",
+          "exit": 1
+        }
+      ]
+    },
+    {
+      "run_id": 42349055085,
+      "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42349055085",
+      "source_commit": "db0a0760ec6894f73a79c26721c901a1b218a545",
       "conclusion": "RUNNING",
-      "delta": "block GUI Reset replacement when old resource release is UNKNOWN; real QtWidgets ConnectionWindow/Fake SDK creation/reset and native HANDLE fault ownership tests"
+      "reason": "Link existing PicoFlexRay/parser source dependencies of the real dialog; HAVE_LIBUSB remains disabled, no hardware discovery or production behavior change"
     }
   ],
   "spsc_historical_root_cause": "UNKNOWN; current clean run is not proof of historical cause",
