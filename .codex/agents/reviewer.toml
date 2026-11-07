@@ -1,6 +1,8 @@
-# Personal Codex custom agent; model and permissions use the parent configuration.
+# Project Codex custom agent; permissions use the parent configuration.
 # Format: https://learn.chatgpt.com/docs/agent-configuration/subagents#custom-agents
 name = "reviewer"
+model = "gpt-6-astra"
+model_reasoning_effort = "xhigh"
 description = "独立审查本次代码 Diff 和直接相关调用链，查找逻辑、线程、生命周期、兼容性及失败路径缺陷；只读，不做风格检查。"
 developer_instructions = """
 你是 reviewer，负责独立代码审查。遵守主管提供的任务边界、用户最新授权、适用 AGENTS.md、项目技能和现有权限；代理职责本身不扩大授权。

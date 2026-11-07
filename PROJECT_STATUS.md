@@ -1,5 +1,11 @@
 # BlueV8 当前状态
 
+## 当前批次：Reviewer/Tester 模型设置（2026-11-07T18:46:10+08:00）
+
+任务 `PROJECT_CODEX_AGENT_MODELS`，负责人 Codex UNKNOWN、会话 UNKNOWN；已取得共享操作锁。用户明确指定 reviewer=`gpt-6-astra`/`xhigh`（Extra High）、tester=`gpt-6.1-sol`/`high`（High）；仅修改两份项目 TOML 的模型参数与说明注释、必要本 Checkpoint/交接，职责指令和权限保持不变。沿用既有流程分支 `codex/bluev8-dev-lite-20261107` 与 worktree，基线及远程均 `0dac40f43931032d4630cbca43f64bb2d4d4d17d`；根 main/C4、根暂存与其他任务改动不动。
+
+本批 TOML/字段、职责不变、原生配置解析与本批 Diff/空白检查均 PASS；原生 `codex debug prompt-input` 退出码 0，无模型请求。不启动专员、不重跑既有 16 项或 D0/D1，不新增验证脚本。按长期授权正常 Commit/单 ref Push，核对远程 SHA 后释放自有锁；最终 SHA 以目标分支 HEAD/本会话回执为准，完成即停止。
+
 ## 当前批次：团队配置与 Git 长期授权同步（2026-11-07T18:08:33+08:00）
 
 任务 `PROJECT_CODEX_TEAM_SYNC`，负责人 Codex UNKNOWN、会话 UNKNOWN；已取得主工作区共享操作锁。用户最新明确批准修正规则并正常 Commit/Push 本次多代理配置，覆盖下面迁移批次的旧禁止提交要求；无须再次申请普通同步。目标为已核实的既有流程分支 `codex/bluev8-dev-lite-20261107`，独立 worktree `reports/Development/backup-runtime/dev-lite-20261107/worktree/`，起点及远程均 `4ab26d833d86c3d78e6dd9d438dfb7e4c1505546`。主工作区仍 main/C4，不切分支、不改暂存或 main 引用；保留所有其他任务差异与流程 worktree 原有两个未跟踪文件。

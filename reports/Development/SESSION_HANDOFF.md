@@ -1,5 +1,13 @@
 # BlueV8 会话接续
 
+## Reviewer/Tester 模型设置交接（2026-11-07T18:46:10+08:00）
+
+任务 `PROJECT_CODEX_AGENT_MODELS`，Codex UNKNOWN/会话 UNKNOWN；用户明确指定 reviewer 使用 `gpt-6-astra` + `model_reasoning_effort="xhigh"`，tester 使用 `gpt-6.1-sol` + `"high"`。本批仅两份项目 TOML 与必要状态/交接，职责、权限、主管模型与全局配置不变；不启动专员、不重跑旧测试、不生成验证脚本。
+
+沿用流程分支 `codex/bluev8-dev-lite-20261107`，本地/远程起点 `0dac40f43931032d4630cbca43f64bb2d4d4d17d`。TOML/字段、职责不变、原生解析与 Diff/空白检查 PASS，`codex debug prompt-input` 退出码 0，无模型请求；按共享锁正常 Commit/单 ref Push并回读，准确最终SHA见目标分支HEAD及本会话回执。root main/C4、根暂存与其他任务差异保留，完成后只释放自有锁并停止。
+
+---
+
 ## 团队配置与 Git 长期授权同步交接（2026-11-07T18:08:33+08:00）
 
 任务 `PROJECT_CODEX_TEAM_SYNC`，Codex UNKNOWN/会话 UNKNOWN；唯一授权入口为根 Checkpoint 顶部。用户已明确批准本次正常 Commit/Push，取代下方迁移批次的旧禁止提交要求。根 AGENTS 增补长期默认授权、仅本批差异、远程回读与异常停止、单次明确限制/后续授权优先规则，以及按风险调用专员和最小配置验证；原共享锁、安全、main 与不可逆操作保护保留。
