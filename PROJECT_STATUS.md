@@ -2,7 +2,7 @@
 
 ## 最后更新时间和更新原因
 
-2026-11-07T13:19:47+08:00；本批状态同步里程碑：流程规则/交接已Push，D2 20候选文件及单分支CI触发已Push，真实Windows运行中；收取结果和最终交接仍未完成。负责人Codex UNKNOWN，会话ID UNKNOWN；持自有共享锁。
+2026-11-07T13:27:51+08:00；首次Windows CI应用构建FAIL，原始日志/产物已保留；只修正Windows max宏冲突一行，Commit9cc730f已Push，第二次run 42342696162运行中。负责人Codex UNKNOWN，会话ID UNKNOWN；持自有共享锁。
 
 ## 当前阶段、任务和批准范围
 
@@ -20,7 +20,7 @@ DEV-SYNC-AUTH：已批准任务中的代码、修复、文档、AGENTS、Skill�
 
 ## 已执行测试及准确结果
 
-本批Windows CI运行中：run 42341771664，源码fdbaa76；Qt/锁定SDK准备已通过，编译/测试尚无最终结论。API GET403通过仅指定D2分支Push触发解决，未变更凭据/关闭TLS。以下复用既有Mac结果，不重跑：
+首次run 42341771664：Qt/SDK准备及应用配置PASS；应用编译FAIL（Windows max宏冲突），Fake/D1未执行；DLL签名观察Valid。原始12产物及完整job日志保留。只改宏安全调用（9cc730f）后run 42342696162运行中，最终结论待定。API GET403通过仅指定D2分支Push触发解决，未变更凭据/关闭TLS。以下复用既有Mac结果，不重跑：
 
 | 范围 | 已有真实结果 | 限制/原件 |
 |---|---|---|
@@ -34,28 +34,28 @@ DEV-SYNC-AUTH：已批准任务中的代码、修复、文档、AGENTS、Skill�
 
 ## 尚未执行或尚未通过的测试
 
-- Windows x64完整应用/MSVC原生后端、Windows D2 Fake/D1、HANDLE/QWinEventNotifier、实际PCANBasic.dll装载/六入口及Windows签名观察：待本批实际CI结果。
+- Windows x64完整应用首次编译FAIL；9cc730f修复后正在验证。Windows D2 Fake/D1、HANDLE/QWinEventNotifier、实际PCANBasic.dll装载/六入口仍NOT RUN，待第二次run。Windows签名观察首次Valid，不代表SDK分发批准。
 - 原生Initialize/Read/Trace写盘/分卷/磁盘故障传播、PCAN-USB监听/不ACK/拔出/负载、一小时与实车均NOT RUN；没有设备。
 - SPSC偶发超时根因UNKNOWN；完整GUI/既有分析与其他导入、SDK分发清算/正式发布未验收。
 - D2启动Trace间隙与停止尾队列无端到端完整性证明，UI/日志保持UNKNOWN或FAILED/UNKNOWN；D2总体PARTIAL。
 
 ## 本次新增、修改和删除的文件
 
-流程4路径已同步；D2原16文件、6文件CI增量及单文件触发修正已Commit/Push。91个历史文档/证据路径的批量Push被自动审批拒绝，理由为未逐项确认内部路径/环境元数据可公开，尚未暂存/提交。安全替代：本次先同步7个必要流程/状态路径，其中5个已在流程分支公开提交；必要D2报告/结果证据逐项检查后另行同步，原始历史材料保留本地。
+流程4路径已同步；D2原16文件、6文件CI增量及单文件触发修正已Commit/Push。91个历史文档/证据路径的批量Push被自动审批拒绝，理由为未逐项确认内部路径/环境元数据可公开，尚未暂存/提交。安全替代：本次先同步7个必要流程/状态路径，其中5个已在流程分支公开提交；必要D2报告/结果证据逐项检查后另行同步，原始历史材料保留本地。本次新代码修正仅D2 worktree的framefileio.cpp一行，不覆盖根Mac源码；新Windows产物12项为公开工具版本、host OS/架构、SDK哈希/签名观察、命令/退出码和编译输出，无用户本机路径/个人或实验室材料/实采数据。
 
 ## Git 分支、commit 和未提交改动
 
 - 流程分支本批Commit `4ab26d833d86c3d78e6dd9d438dfb7e4c1505546` 已普通Push并远程回读一致，包含规则澄清和必要状态/交接。
-- D2分支已普通Commit/Push：`5c5cba8` 原16文件、`6253fe1` 原6文件CI增量、`fdbaa76` 仅分支Push触发；远程回读fdbaa76一致。20源码最终blob在前两个提交中精确匹配既有manifest。当前同步既有报告/证据及状态，CI结束后还须同步真实结果和最终交接。
+- D2分支已普通Commit/Push：`5c5cba8` 原16文件、`6253fe1` 原6文件CI增量、`fdbaa76` 仅分支Push触发；远程回读fdbaa76一致。20源码最终blob在前两个提交中精确匹配既有manifest。`c76d4f6` 已同步7个必要规则/状态/交接；`9cc730f13c985df3281557c9d097998986dda6ff` 一行编译修复已Push。当前只选择12个逐项核对的新Windows托管runner原始产物、CI结果摘要及必要状态交接；其他历史原件不批量上传。最终真实结果/交接仍须收尾同步。
 - 根仍为main/C4，不Commit/合并或改动其暂存区；既有报告/索引、流程文件修改、缺失“试试看”和空文件main均保留。其他worktree不清理，自动备份不启用。
 
 ## 已发现但尚未解决的问题
 
-Windows首次运行中；Qt/锁定SDK准备通过，最终构建/测试待定。SPSC历史超时根因UNKNOWN，失败不得删除。SDK下载字节若漂移必须拒绝，不能自动更换版本。
+Windows首次构建FAIL，max宏冲突已作一行修复并Push；第二次run运行中。SPSC历史超时根因UNKNOWN，失败不得删除。SDK下载字节若漂移必须拒绝，不能自动更换版本。
 
 ## 下一步具体操作及前置条件
 
-当前先同步必要可公开报告/证据及运行中状态；等待现有run 42341771664，取回真实原始日志、JUnit和元数据，失败只做相关修复。最终更新根Checkpoint/交接并同步D2分支，验证远程后释放自有锁，不重复调度现有运行。
+安全替代为仅同步逐项检查的新Windows托管runner日志/结果及必要状态；等待现有run 42342696162，取回真实原始日志、JUnit和元数据，失败只做相关修复。最终更新根Checkpoint/交接并同步D2分支，验证远程后释放自有锁，不重复调度现有运行。
 
 ## 禁止重复或尚未授权的操作
 
@@ -63,10 +63,10 @@ Windows首次运行中；Qt/锁定SDK准备通过，最终构建/测试待定。
 
 ## 详细报告和原始证据
 
-- [Windows CI run 42341771664](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42341771664)、[新CI证据](reports/Test_Evidence/D2/Windows_CI/)。
+- [首次失败run](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42341771664)、[修复后run](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42342696162)、[CI结果及原始产物](reports/Test_Evidence/D2/Windows_CI/results.json)。
 - [D2报告](reports/BlueV8_Phase2_D2.md)、[Windows准备原件](reports/Test_Evidence/D2/Windows_Preparation/)、[20路径manifest](reports/Test_Evidence/D2/Windows_Preparation/source_manifest.json)。
 - [初轮D2结果](reports/Test_Evidence/D2/results.json)、[SDK哈希](reports/Test_Evidence/D2/sdk_manifest.json)、[决策](reports/Development/DECISION_LOG.md)、[测试索引](reports/Test_Evidence/TEST_INDEX.md)、[交接](reports/Development/SESSION_HANDOFF.md)。
 
 ## 最近一次会话交接
 
-2026-11-07T13:19:47+08:00，Codex UNKNOWN：流程分支4ab26d8已同步；D2实现5c5cba8、CI6253fe1和Push触发fdbaa76已同步。run 42341771664当前运行中，Qt/SDK准备成功，Windows构建/测试尚无最终结论。本次先把7个必要流程/状态路径提交D2分支；91路径批量Push被自动审批拒绝，尚未暂存/提交，原件保留本地；必要结果逐项检查后再同步。任务继续，结束时仍须同步最终结果/Checkpoint/交接并释放自有锁。无Mac重测或审计。
+2026-11-07T13:27:51+08:00，Codex UNKNOWN：首次run 42341771664因Windows max宏冲突应用构建FAIL，完整job日志及12项原始产物已保留。只改一处调用后9cc730f已Commit/Push，run 42342696162运行中，尚未判定PASS。7个必要规则/状态路径已在c76d4f6同步；历史91路径批量Push被自动审批拒绝后缩为必要新Windows日志/结果及状态，原件不删。任务继续，最终结果/交接也要正常Commit/Push，核对远程再释放自有锁。

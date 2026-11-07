@@ -1,5 +1,15 @@
 # BlueV8 会话接续
 
+## Windows首次失败与定向修复（2026-11-07T13:27:51+08:00）
+
+[run 42341771664](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42341771664) 应用配置成功、应用构建FAIL：framefileio.cpp数值上界中的Windows max宏冲突，MSVC C4003/C2589/C2059。Fake/D1因脚本按失败停止未执行；PCAN DLL签名观察Valid。完整job日志和原始12产物已保存到根reports/Test_Evidence/D2/Windows_CI/run-42341771664/，ZIP保留在忽略runtime，原失败不删除。
+
+只将 max 成员调用加括号，数值/期限/用例不变。修复Commit `9cc730f13c985df3281557c9d097998986dda6ff` 已正常Push到指定D2分支；[第二次run 42342696162](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42342696162) 当前运行中，不重复启动。收取最终真实日志/JUnit后继续处理；当前仍持自有共享锁。
+
+91路径历史日志/补丁整批Push曾被自动审批拒绝；安全替代7个必要流程/状态已在c76d4f6同步。本次再缩为逐项核对的12个新Windows托管runner原始产物、结果摘要及必要状态交接；这些只含托管Windows公开工具版本/路径、OS/架构、SDK哈希/签名观察、命令和编译退出码，不含用户本机路径、个人/实验室材料、SDK字节或实采数据。全量环境job日志/旧Mac证据保留本地。最终结果和交接同步后才能结束。
+
+---
+
 ## Windows CI运行中快照（2026-11-07T13:19:47+08:00）
 
 流程分支 `4ab26d8` 已正常Push且远程一致；D2原16文件 `5c5cba8`、6文件CI `6253fe1`、仅指定分支Push触发 `fdbaa76` 已正常Push。现有PAT Actions API GET403（未POST）通过代码Push触发解决，不改凭据/TLS/main。真实 [run 42341771664](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42341771664) 当前运行中：Qt和锁定SDK准备通过，Windows构建/测试仍待定；不要重复启动。

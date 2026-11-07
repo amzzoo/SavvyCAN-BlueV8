@@ -1,0 +1,106 @@
+{
+  "recorded_at": "2026-11-07T13:27:51+08:00",
+  "scope": "Windows 2022 x64 MSVC/Qt 6.8.3 D2 build/Fake/D1/native loader without hardware; not a release",
+  "status": "IN PROGRESS after targeted fix",
+  "runs": [
+    {
+      "id": 42341771664,
+      "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42341771664",
+      "source_commit": "fdbaa76ddc5b93a47416c73e1b0a7811e9f8d518",
+      "conclusion": "FAIL",
+      "app_configure_exit": 0,
+      "app_build_exit": 1,
+      "failure": "framefileio.cpp:1517 Windows max macro expands numeric_limits<qint64>::max(); MSVC C4003/C2589/C2059",
+      "fake_and_d1_runtime": "NOT RUN; script stopped at app build failure",
+      "native_signature_observation": "Valid; not redistribution approval",
+      "artifact_id": 13561634795,
+      "artifact_sha256": "dbc0a9fa6b6f0eaaa5451dcd51fd5e78a9338a9dfd230288c6889e4a37d51f5c",
+      "original_job_log_local_sha256": "5a5a430c67d56e3bec60e7df55e0c06f974757dbb0b327c4f29118182ce353a0"
+    },
+    {
+      "id": 42342696162,
+      "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42342696162",
+      "source_commit": "9cc730f13c985df3281557c9d097998986dda6ff",
+      "conclusion": "RUNNING",
+      "reason": "one-line parenthesized max member call; original bounds and all test deadlines retained"
+    }
+  ],
+  "published_original_artifact_files": [
+    {
+      "path": "run-42341771664/build-app.log",
+      "bytes": 5628,
+      "sha256": "86d73847651530ef69087e62dbcdd74fc73ac0cf987425fe83ad1b565b6300a1",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/cmake-version.log",
+      "bytes": 94,
+      "sha256": "954b7d134738f0bd4b8a873aa09ca30337f2f42631f4214b74bee2e249c40069",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/commands.jsonl",
+      "bytes": 741,
+      "sha256": "d9af71dda57134b11b6618c3fb812103f98cf5dd850d1c65a26db83de1d92c10",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/configure-app.log",
+      "bytes": 1534,
+      "sha256": "bf7201a210770bd0ad2dfc88b850db9afd52b51d109afa4d9b7e8059b8964c51",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/ctest-version.log",
+      "bytes": 94,
+      "sha256": "ea1c09355782d402cebb23f0928f0f7219ce6f9c47aa5939a27257f50c6c55a4",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/dll-signature.json",
+      "bytes": 138,
+      "sha256": "50cebcfcbc5c34178454e4fc82c50ca9cee4e63d01a5f280eecb524a66276e26",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/exits.jsonl",
+      "bytes": 203,
+      "sha256": "b59789fd2d374755de1b642f0ea0a510483a94fdcafd0209b8e104aab7dcdaee",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/host.json",
+      "bytes": 147,
+      "sha256": "8d2d12c31bdcf7c8ea69b61f141fe1fe85ad6c6e9e52d61273e233f678cc4c9e",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/prepare-sdk.log",
+      "bytes": 709,
+      "sha256": "a97a341021dbb04648348c668da711cdc0646de768a4ce8b765d47b0ed828a3b",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/qt-version.log",
+      "bytes": 7,
+      "sha256": "1c325c621e46bb25479a56f81ef18ad9b5a107dc256e9fc1904d15cf17bd4b74",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/sdk-inputs.json",
+      "bytes": 709,
+      "sha256": "a97a341021dbb04648348c668da711cdc0646de768a4ce8b765d47b0ed828a3b",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    },
+    {
+      "path": "run-42341771664/source-commit.log",
+      "bytes": 42,
+      "sha256": "b919855c0d7b111bca089e6e07b5504f20e472d89b48be75646cdfa9c1a08410",
+      "review": "GitHub-hosted Windows build metadata only; no local user paths, SDK bytes, secrets, personal/lab records or hardware CAN data"
+    }
+  ],
+  "publication_scope": "Only individually checked new Windows hosted-run artifact records and required checkpoint/handoff. Original full job log, downloaded artifact ZIP and earlier Mac evidence remain local; no bulk 91-path history upload. Original bytes and failures retained.",
+  "hardware_trace_device_endurance": "NOT RUN",
+  "spsc_historical_root_cause": "UNKNOWN; prior failures retained, no deadline changes",
+  "mac_retests_and_old_audits": "NOT RUN in this task"
+}
