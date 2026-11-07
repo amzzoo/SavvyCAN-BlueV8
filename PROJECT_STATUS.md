@@ -1,5 +1,11 @@
 # BlueV8 当前状态
 
+## 当前 D2 审查结果（2026-11-07）
+
+用户要求 reviewer/tester 对当前 D2 工作。Reviewer 已依后续指令切为 GPT-6.1 Sol/xhigh，配置提交 `e621b1999a2c8cc21ee87bac19fe4a73a93ba943` 已正常 Push/远程核对；Tester 为 Sol/high。旧 Astra 因额度中断，新 Sol 审查与同一 Tester 接续均已结束，无后台专员继续运行。
+
+输入为 D2 `088063d`，新增三项 P2 未修复：运行时设置拒绝路径忽略事件日志失败、失败连接保存丢失请求波特率、关闭原生后端时恢复 PCAN 空指针。第一项新单例实测 FAIL（功能1FAIL；Qt含生命周期2PASS/1FAIL/0SKIP，退出1），仅macOS真实Qt/Fake SDK；其他两项为源码确定、未动态复现。重要新结果见 `reports/Test_Evidence/D2/Review_20261107T190156+0800/review-summary.md`，原始失败保留本机。既有Windows76/11复用，不重跑D0/D1，生产源码/仓内测试/CI未改，D2仍PARTIAL。本批仅归档必要结果并正常同步D2分支，随后释放自有锁；不自动进入修复或新增代理。
+
 ## 最后更新时间和更新原因
 
 2026-11-07T15:13:38+08:00；D2-B2已完成已授权Windows无硬件软件补验。基线7b4613b，64032fc首验PASS；b0981e7真实GUI目标链接FAIL原件保留；db0a076仅补既有依赖后run42349055085 SUCCESS。负责人Codex UNKNOWN，会话UNKNOWN；按共享锁写入，最终Commit/Push及SHA/blob核对后释放本会话锁。最终新结果与必要Checkpoint/SESSION_HANDOFF同批正常同步。

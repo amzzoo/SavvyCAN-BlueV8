@@ -1,5 +1,13 @@
 # BlueV8 会话接续
 
+## D2 审查与单例失败交接（2026-11-07）
+
+当前 reviewer=Sol/xhigh、tester=Sol/high；旧Astra额度失败后已停止，新Reviewer与恢复的同一Tester均已完成。命名角色选择器不可用时采用明确披露的TOML职责/模型兼容调用。配置 `e621b19` 已正常同步流程分支，未修改职责或权限。
+
+D2输入 `088063d`，源码未改；3项新P2与一次真实Qt/Fake SDK单例FAIL见 `../Test_Evidence/D2/Review_20261107T190156+0800/review-summary.md`。该组合FAIL不被旧Windows76/11 PASS替代，后两项仅静态确认；原始失败/命令与夹具差异留主工作区同目录，Git仅同步必要技术摘要。D2仍PARTIAL、缺陷未修复，无硬件/新Windows/完整回归。本批重要状态与摘要同步既有D2分支，准确最终SHA见分支HEAD/工具回执；结束释放自有锁，不继续扩展工作。
+
+---
+
 ## D2-B2最终交接（2026-11-07T15:13:38+08:00）
 
 本次已授权Windows无硬件补验完成并停止，Codex UNKNOWN/会话UNKNOWN。唯一Checkpoint仍为根PROJECT_STATUS；分支副本是Git快照。main/根生产源码及暂存未动，原用户差异/原件、其他worktree/旧备份保留，无备份激活或D3。
