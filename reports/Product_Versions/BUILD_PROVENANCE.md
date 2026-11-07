@@ -26,3 +26,7 @@ D1不是正式Windows构建。可复现的输入、逐字方法提取哈希、�
 ## D2 Windows准备worktree构建（2026-11-07T10:39:29.622027+08:00）
 
 分支codex/d2-windows-validation-20261107仍以C4为HEAD，无新Commit/Push。真实worktree初始16文件等于交付哈希，新增CI测试6文件增量，合计20候选路径，未改生产采集逻辑。新Mac构建和测试产物/命令见[本轮证据](../Test_Evidence/D2/Windows_Preparation/local-build-artifacts.json)及[源码清单](../Test_Evidence/D2/Windows_Preparation/source_manifest.json)。与上轮临时构建分开记录，SPSC新失败/重跑保留。CI草案本地检查通过不等于Windows构建或正式版本，Windows/签名/设备仍NOT RUN。
+
+## D2 Windows实际构建（2026-11-07T13:41:27+08:00）
+
+输入9cc730f13c985df3281557c9d097998986dda6ff，[Actions run42342696162](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42342696162) SUCCESS；Windows2022 x64/MSVC19.44.35229.0/WindowsSDK10.0.26100.0/Qt6.8.3/CMake3.31.6，Release无sanitizer。完整应用和两个测试exe构建PASS，两个CTest目标PASS；[构建哈希](../Test_Evidence/D2/Windows_CI/run-42342696162/build-hashes.json)、[命令/退出码/SDK字节及签名观察](../Test_Evidence/D2/Windows_CI/results.json)。artifact13561699370，ZIP SHA256 c331d7833b5a423eb4af2b8a31d338dbc5c9d6644edb05b701b2a39e24176823；仅日志，SDK/Qt/应用二进制没有分发，无安装包/tag/Release。首次失败run及旧Mac原件保留；文档收尾未改已验证源码。

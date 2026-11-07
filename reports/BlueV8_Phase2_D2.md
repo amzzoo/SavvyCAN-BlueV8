@@ -151,3 +151,13 @@ GitHub UI也可在 Fork Build (Linux + Windows) → Run workflow 中选此分支
 原始12项产物逐项复核后已随 `0c0c79a` 正常Commit/Push，含[编译失败](Test_Evidence/D2/Windows_CI/run-42341771664/build-app.log)、命令/退出码、公开工具版本与托管Windows OS/架构、SDK哈希/签名；完整job环境日志及artifact ZIP仅本机保留，SHA见[结果](Test_Evidence/D2/Windows_CI/results.json)。此前91路径全量历史材料Push被自动审批拒绝，未提交；没有删去任何本地历史/失败原件。
 
 修复 `9cc730f13c985df3281557c9d097998986dda6ff` 仅将max成员调用加括号，不改数值上界、队列、测试期限或用例。[修复后run 42342696162](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42342696162) 当前运行中；最终输出到齐后追加结果，不重跑旧Mac/审计或实物。
+
+## Windows验证收尾（2026-11-07T13:41:27+08:00）
+
+[修复后run 42342696162](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42342696162) 实际结论 **SUCCESS**，输入 `9cc730f13c985df3281557c9d097998986dda6ff`。Windows2022托管x64，MSVC19.44.35229.0/Windows SDK10.0.26100.0/Qt6.8.3/CMake3.31.6，Release无sanitizer。完整应用、D2 Fake、D1真实Qt三个目标配置/编译/链接均exit0。
+
+CTest结果：Fake目标1/1 PASS（1.5405秒）；D1目标1/1 PASS（0.229711秒），两份JUnit均0失败/0目标跳过。Qt没有逐功能stdout/XML，因此**逐Qt用例计数UNKNOWN**，不把Mac的42/11计数迁移到Windows，也不宣称44/11通过。Fake源码包含Windows事件/HANDLE和实际NativeApi/QLibrary六导出用例，脚本开启BLUEV8_PCAN_DLL_SMOKE=1、默认整程序执行且exit0；这是目标级实际结果，单项日志没有独立输出。没有调用原生Initialize/Read或连接硬件。
+
+DLL签名观察Valid；SDK和三个exe哈希见[原始产物](Test_Evidence/D2/Windows_CI/run-42342696162/)。17个必要构建/测试/JUnit/命令/退出码/哈希记录逐项检查后随收尾同步；完整job环境日志、ZIP和CMakeCache保留本机，身份哈希与两次run关联见[结果](Test_Evidence/D2/Windows_CI/results.json)。旧Mac原始成功/失败证据仍在主工作区，未整批上传。所有原失败均保留。
+
+后续文档/证据Commit与已验证9cc730f的20源码路径无差异，因此使用[skip ci]，不再次运行已通过目标。没有重跑旧Mac产品测试、D0/D1研究、审计或许可检查。D2整体仍PARTIAL：真实Trace写盘/分卷/磁盘故障、PCAN-USB监听不ACK/拔出/一小时、全GUI与完整性端到端均未验收；SPSC历史超时根因仍UNKNOWN。本批完成已授权Windows软件CI及交接，不进入D3或实物测试。

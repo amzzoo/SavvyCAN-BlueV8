@@ -21,3 +21,5 @@ BV-D2-B1：用户“D2第一批实际开发”及Mac补充要求 → DEC-D2-B1 �
 BV-D2-CI-PREP（2026-11-07T10:39:29.622027+08:00）：本轮用户Windows验证准备指令→DEC-D2-WIN-01→已有16文件补丁实际应用到独立Git worktree，加6文件CI/测试增量（20候选路径）。生产功能未扩大，Codex编写CI辅助脚本/锁定输入/测试并执行Mac检查，具体人类法律作者/权属仍UNKNOWN。候选SHA见[本轮manifest](../Test_Evidence/D2/Windows_Preparation/source_manifest.json)，无新Commit；Windows实跑未授权/未执行，非发布。实际失败与通过分别见[结果](../Test_Evidence/D2/Windows_Preparation/results.json)。SDK不入候选提交/产物分发，不将第三方声明或旧源作为新原创主张。
 
 BV-D2-GIT-SYNC（2026-11-07T13:14:22+08:00）：原16文件实现精确匹配已交付SHA，正常Commit `5c5cba8`；6文件CI增量与20路径最终manifest精确匹配，Commit `6253fe1`；因现有令牌Actions API403而作最小分支Push触发增量 `fdbaa76`。三个提交均普通Push到用户指定D2独立分支；没有改写作者/历史或提交SDK。Codex执行提交/CI辅助增量；人类法律作者/权属保持UNKNOWN，Git提交不证明权属。后续Windows结果见D2报告最新节。
+
+BV-D2-WIN-RESULT（2026-11-07T13:41:27+08:00）：Codex按Windows首次编译输出将framefileio.cpp max成员调用加括号（9cc730f），无功能/期限扩展；修复后Windows应用与两个测试目标构建/CTest通过，见[真实CI输入/原始结果](../Test_Evidence/D2/Windows_CI/results.json)。用户批准范围，Codex执行/记录；人类法律作者/权属仍UNKNOWN。SDK只作锁定构建输入，无SDK/Qt/应用二进制分发，不把模拟或目标级PASS当硬件/监管验收。

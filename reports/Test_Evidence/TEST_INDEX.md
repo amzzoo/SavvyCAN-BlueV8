@@ -24,3 +24,7 @@
 ## T-D2-WINPREP（2026-11-07T10:39:29.622027+08:00）
 
 真实分支worktree应用后Mac全量构建PASS；D2 Fake 40功能PASS（Qt总42）、0FAIL、2Windows SKIP。D1真实Qt首轮8功能PASS/1SPSC超时FAIL，编译结束后定向及整组重跑9功能PASS；首次失败保留。SDK正/负输入、actionlint修正后、PowerShell语法解析与Mac平台拒绝检查均在对应限定范围满足预期；Windows应用/事件/DLL和硬件全NOT RUN。[本轮原始命令](D2/Windows_Preparation/commands.jsonl)、[准确计数](D2/Windows_Preparation/results.json)、[SPSC首轮失败](D2/Windows_Preparation/test-d1-qt.log)、[报告](../BlueV8_Phase2_D2.md)。上轮D2/旧standalone原件未覆盖。
+
+## T-D2-WIN-CI（2026-11-07T13:41:27+08:00）
+
+首次run42341771664应用max宏冲突构建FAIL，原始日志保留；一行修复9cc730f后[run42342696162](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42342696162)完整Windows应用/Fake/D1构建PASS，两个CTest可执行目标各1/1PASS（JUnit无失败/目标跳过）。逐Qt用例统计未输出，记UNKNOWN；无Windows sanitizer/硬件/原生Trace写盘结论。必要[原始日志/JUnit/哈希和两次结果](D2/Windows_CI/results.json)已随D2分支同步，完整环境job日志与旧Mac原件保留本机。未重跑旧测试/审计。

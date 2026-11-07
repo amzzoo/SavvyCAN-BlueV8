@@ -27,3 +27,7 @@ D2 Mac应用构建PASS；D2 Fake 40功能PASS/0FAIL/1Windows SKIP，D1真实Qt9�
 ## D2 Windows准备续跑（2026-11-07T10:39:29.622027+08:00）
 
 Mac构建PASS；Fake Qt总42PASS/0FAIL/2SKIP（40功能PASS，两个Windows用例未运行）。D1真实Qt新首轮总10PASS/1FAIL，明确命中SPSC30秒期限；编译结束后定向总3PASS及整组总11PASS，测试/期限未改。根因UNKNOWN，不删失败、不从重跑推出所有环境可靠。Windows/Actions实跑仍NOT RUN。详见[独立新run记录](D2/Windows_Preparation/results.json)，既有两批SPSC证据各保留。
+
+## D2 Windows实际CI（2026-11-07T13:41:27+08:00）
+
+fdbaa76输入run42341771664：应用配置exit0、构建exit1，Fake/D1未执行；9cc730f输入run42342696162：应用/Fake/D1配置及编译链接全部exit0，CTest Fake1/1和D1 1/1PASS，JUnit各0失败/0目标跳过。无逐Qt功能输出，功能级计数UNKNOWN，不能借用Mac计数。首轮原件、修复关联、命令/版本/二进制哈希见[结果及原始产物](D2/Windows_CI/results.json)。DLL签名观察Valid，设备/Trace/一小时仍NOT RUN；历史SPSC根因UNKNOWN。

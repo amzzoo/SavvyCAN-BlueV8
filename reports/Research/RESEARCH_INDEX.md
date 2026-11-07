@@ -151,3 +151,5 @@ R-PCAN-03/04/06：新增最小后端及真实Qt/Fake测试证据，见[D2](../Bl
 本轮新增1个Research ID；前文25项为历史统计。适用：C4+既有16文件D2补丁，Windows2022/MSVC x64、Qt6.8.3、PCAN-Basic5.1.0.1194。旧基准有fork-build.yml手动入口但无PCAN SDK参数/Fake目标；Delta为独立分支真实worktree应用、6文件CI测试增量及本地实际检查，不重做D0/D1研究。
 
 选择复用已有默认分支workflow_dispatch，以D2分支选择单Windowsjob；官方依据及只读远程入口事实见[来源记录](../Test_Evidence/D2/Windows_Preparation/sources.json)，论据/替代/未验证见[DEC-D2-WIN-01](../Development/DECISION_LOG.md)，实现/结果见[D2报告后续节](../BlueV8_Phase2_D2.md)。SDK/hash沿用R-PCAN-02，不新增ABI猜测；下载漂移拒绝，.lib不链接。Mac重建/Fake与配置检查已执行，Windows实际编译/DLL/事件/签名仍NOT RUN。若SDK/runner/Qt或首次run有新失败，按受影响输入复核。无Commit/Push/调度，不把PARTIAL当Windows通过。
+
+R-CI-01证据Delta（2026-11-07T13:41:27+08:00，非新研究）：原Windows NOT RUN前提由真实run42341771664构建FAIL和一行修复后run42342696162 SUCCESS替代。完整应用/Fake/D1构建及两个CTest目标通过，DLL签名观察Valid；逐Qt功能计数仍UNKNOWN，设备/原生Trace/许可仍未验收。输入/失败/修复/原始产物见[D2报告最新节](../BlueV8_Phase2_D2.md)和[CI结果](../Test_Evidence/D2/Windows_CI/results.json)；旧Mac/SPSC记录保持，不重开D0/D1或全仓研究。

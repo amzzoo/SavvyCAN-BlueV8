@@ -1,5 +1,21 @@
 # BlueV8 会话接续
 
+## D2 Windows CI最终交接（2026-11-07T13:43:01+08:00）
+
+用户本次任务完成，负责人Codex UNKNOWN，会话ID UNKNOWN。唯一Checkpoint仍为根PROJECT_STATUS；分支同名文件是Git快照。开始时最新状态/交接已在流程分支815b97b同步；工程协议/Skill的收尾要求与必要交接在流程分支 `4ab26d8` 正常Commit/Push。今后已批准任务收尾也必须包含本批新增结果和必要状态/交接，旧Push不代替。
+
+D2指定分支 `codex/d2-windows-validation-20261107` 已正常提交/Push原16文件5c5cba8与6文件CI6253fe1（并集20，原最终哈希全匹配）。Actions API GET403通过仅该分支Push触发fdbaa76解决。首次 [run42341771664](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42341771664) 应用max宏冲突构建FAIL，原始12项产物和完整job日志保留；仅将framefileio.cpp max成员调用加括号，Commit `9cc730f13c985df3281557c9d097998986dda6ff`。
+
+修复后 [run42342696162](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42342696162) **SUCCESS**：Windows2022 x64/MSVC19.44.35229.0/Qt6.8.3/CMake3.31.6 Release，完整应用、Fake、D1三个目标配置/编译/链接全部exit0；CTest Fake与D1各1/1PASS、JUnit无失败/目标跳过。Qt逐功能输出缺失，细分计数UNKNOWN，不报44/11；Fake默认Windows程序含事件/HANDLE与真实QLibrary/六导出用例，脚本开启DLL smoke，目标exit0，单项没有独立日志。DLL签名观察Valid；没有调用原生Initialize/Read或连接设备。
+
+必要[原始日志/JUnit/版本/SDK与exe哈希及失败修复关联](../Test_Evidence/D2/Windows_CI/results.json)与本次结果、根Checkpoint、本交接同批正常Commit/Push；准确收尾SHA以该分支最新HEAD/Push回执为准。后继文档提交与已验证源码一致，使用[skip ci]。收尾回读远程SHA、核对2份根文档与提交blob后只释放自有共享锁。
+
+最初91路径历史日志/补丁批量Push被自动审批拒绝，未暂存/提交；已改为逐项检查后的必要新Windows产物、技术报告/索引及状态交接并正常同步。完整job环境日志、ZIP、CMakeCache和旧Mac原件仍在主工作区/忽略runtime；报告仅将本机路径作占位符，写前原件保留，不删失败。D2 worktree多余副本已按身份确认移除，根原件和其他用户改动未动。
+
+D2整体仍PARTIAL：设备/真实Trace写盘分卷故障/不ACK/拔出/一小时、全GUI及端到端完整性未验；Mac两次历史SPSC失败根因UNKNOWN。无Mac重测、旧审计、D0/D1研究、全仓许可或D3扩展。main仍C4，未提交/合并或改暂存；原缺失“试试看”、空main、其他worktree/旧备份保留，自动备份未启用。当前任务停止，接续读最新状态复用证据，不自动重跑。
+
+---
+
 ## Windows首次失败与定向修复（2026-11-07T13:27:51+08:00）
 
 [run 42341771664](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42341771664) 应用配置成功、应用构建FAIL：framefileio.cpp数值上界中的Windows max宏冲突，MSVC C4003/C2589/C2059。Fake/D1因脚本按失败停止未执行；PCAN DLL签名观察Valid。完整job日志和原始12产物已保存到根reports/Test_Evidence/D2/Windows_CI/run-42341771664/，ZIP保留在忽略runtime，原失败不删除。
