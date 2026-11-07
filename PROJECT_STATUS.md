@@ -1,5 +1,17 @@
 # BlueV8 当前状态
 
+## 当前安全 Checkpoint（核对时间 2026-11-07T22:33:55+08:00）
+
+用户报告上下文91%（用户提供，非工具测量），明确要求安全交接后结束。负责人Codex UNKNOWN、会话UNKNOWN。本批仅更新本文件与既有SESSION_HANDOFF，正常同步后释放自有锁并停止；不新开/唤醒代理、不跑测试/审计、不再查询或触发CI，不自动进入下一批。下文旧阶段/授权记录保留，当前停止点以本节为准。
+
+三项P2已修复：事件日志故障的设置拒绝路径停止释放、失败PCAN保存原请求波特率、恢复跳过空工厂返回；源码/回归仅3文件。修复提交 `e67c26c103ddd6f8b22f079f2b1c8133d100c8dd` 已普通Push至 `codex/d2-windows-validation-20261107`，worktree为 `reports/Development/backup-runtime/d2-windows-20261107/worktree/`。独立Sol Reviewer对新Diff无阻断；macOS真实Qt/Fake定向18PASS（16功能行+2生命周期），Windows Run `42376883097` / Job `128416186518` 已SUCCESS，实际Qt PCAN83、D1 11 PASS，均0FAIL/0SKIP。依据本会话已取得的步骤与日志，不需再次查询；D1为既有CI自动包含。CI不是PENDING，硬件/真实SDK采集与Trace写盘验收仍未执行，D2整体仍PARTIAL。
+
+本机原始证据：`reports/Test_Evidence/D2/Fixes_20261107T211120+0800/` 的 results.json、targeted-qt.txt/xml、commands.jsonl、inputs.json及windows-qt-excerpt.txt；完整已取得的解码Job日志在 `reports/Development/backup-runtime/d2-fixes-20261107T211120+0800/windows-job-decoded.log`。旧失败原件 `reports/Test_Evidence/D2/Review_20261107T190156+0800/repro-qt.txt` 保留。宏OFF实际构建、timer分支与release-UNKNOWN后设置拒绝组合未直接动态覆盖，不冒称实测。
+
+PENDING仅为完整Windows制品解包/逐项证据归档及最终测试摘要同步；Artifact `13576367196`，GitHub元数据所报digest `5468f556f405e2bc6e8877503d882d09ee69a7ac95b7bbff54616f995eb8345b`（未本机重算），本次不继续下载/处理。新会话先读本节和最新交接，只有用户明确要求才处理这些原件；不重跑已通过测试、重复Review、CI轮询或触发新CI。
+
+安全现场：本机未发现cmake/ctest/ninja/clang/测试可执行文件等构建测试进程；根main仍C4 `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be`、根暂存为空，已有用户差异及其他worktree保留。Reviewer=Sol/xhigh、Tester=Sol/high；规则/配置已在流程分支 `codex/bluev8-dev-lite-20261107` 的 `e621b1999a2c8cc21ee87bac19fe4a73a93ba943` 同步，未合main。最后代理列表两个旧Reviewer记录为pending_init，已分别发送interrupt，未唤醒；Tester已完成，Worker最后为completed但当前列表不返回，原因UNKNOWN，不推断自动清理。收尾后锁释放结果以本会话工具回执为准，后续不得抢占他人锁。
+
 ## 当前 D2 审查结果（2026-11-07）
 
 用户要求 reviewer/tester 对当前 D2 工作。Reviewer 已依后续指令切为 GPT-6.1 Sol/xhigh，配置提交 `e621b1999a2c8cc21ee87bac19fe4a73a93ba943` 已正常 Push/远程核对；Tester 为 Sol/high。旧 Astra 因额度中断，新 Sol 审查与同一 Tester 接续均已结束，无后台专员继续运行。

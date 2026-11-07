@@ -1,5 +1,17 @@
 # BlueV8 会话接续
 
+## 安全收尾交接（核对时间 2026-11-07T22:33:55+08:00）
+
+用户报告上下文91%并要求结束，Codex UNKNOWN/会话UNKNOWN。本次只更新两份状态/交接；不启动代理、测试、审计、CI查询或制品处理，按长期授权正常同步后释放自有锁并结束。唯一当前状态见主工作区根PROJECT_STATUS顶部，worktree同名文件仅Git快照。
+
+三项P2修复已Push：D2分支 `codex/d2-windows-validation-20261107`，源码 `e67c26c103ddd6f8b22f079f2b1c8133d100c8dd`。Sol独立Review无阻断；本机真实Qt/Fake定向18PASS；Windows Run `42376883097` / Job `128416186518` 已SUCCESS，Qt PCAN83/D1 11 PASS，均0FAIL/0SKIP。状态/计数来自已取得日志，不需再轮询；D1是既有CI自动执行。D2仍PARTIAL：真实设备/SDK采集、Trace写盘、timer/宏OFF等已注明边界未变，不推进D3。
+
+PENDING是完整Windows制品归档和最终测试摘要同步，不是CI运行中；已知Artifact `13576367196`，不在本次继续取原件。原始Mac结果/命令及Windows摘录位于 `../Test_Evidence/D2/Fixes_20261107T211120+0800/`，完整解码Job日志在本机忽略runtime `backup-runtime/d2-fixes-20261107T211120+0800/windows-job-decoded.log`；旧失败保留，原件未全部进入Git，不把远程clone当含完整原件。新会话仅在用户明确要求时接续归档，复用现有结果，不重复测试、Review、CI或旧审计。
+
+root main/C4、根暂存与所有其他任务差异保持；D2工作区收尾前tracked clean。未发现本机构建/测试进程。最后代理列表两个旧Reviewer是pending_init，已发中断，未唤醒；Tester完成，Worker曾completed而当前列表缺失，移除原因未知。当前角色配置为Reviewer Sol/xhigh、Tester Sol/high；配置/规则在独立流程分支e621b19，未合main。两份收尾文档单独正常Commit/Push并回读，准确最终SHA见D2分支HEAD/本会话回执；只释放本会话锁后停止，不自动恢复任务。
+
+---
+
 ## D2 审查与单例失败交接（2026-11-07）
 
 当前 reviewer=Sol/xhigh、tester=Sol/high；旧Astra额度失败后已停止，新Reviewer与恢复的同一Tester均已完成。命名角色选择器不可用时采用明确披露的TOML职责/模型兼容调用。配置 `e621b19` 已正常同步流程分支，未修改职责或权限。
