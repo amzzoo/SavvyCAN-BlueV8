@@ -161,7 +161,11 @@ void PCANBasicConnection::piStarted()
     DWORD listen = 0;
     s = mApi->get(mChannel,PCAN_LISTEN_ONLY,&listen,sizeof(listen));
     if (s != PCAN_ERROR_OK || listen != PCAN_PARAMETER_ON) { fail("listen-only AFTER initialize verification",s); return; }
-    if (!setChecked(PCAN_ALLOW_ERROR_FRAMES,PCAN_PARAMETER_ON,"error frames") ||
+    // RECEIVE_STATUS gates all message kinds and is pre-initializable. Do not
+    // assume its documented ON default (or the RTR default) still holds.
+    if (!setChecked(PCAN_RECEIVE_STATUS,PCAN_PARAMETER_ON,"receive status") ||
+        !setChecked(PCAN_ALLOW_RTR_FRAMES,PCAN_PARAMETER_ON,"RTR frames") ||
+        !setChecked(PCAN_ALLOW_ERROR_FRAMES,PCAN_PARAMETER_ON,"error frames") ||
         !setChecked(PCAN_ALLOW_STATUS_FRAMES,PCAN_PARAMETER_ON,"status frames")) return;
     // No DATA_LENGTH flag and CAN_Initialize (not FD): official trace format is 1.1.
     QByteArray location = QDir::toNativeSeparators(QFileInfo(mSessionDirectory).absoluteFilePath()).toLocal8Bit();

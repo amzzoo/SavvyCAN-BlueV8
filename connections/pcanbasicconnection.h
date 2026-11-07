@@ -43,6 +43,9 @@ public:
     ~PCANBasicConnection() override;
     quint64 displayDroppedFrames() const { return mDisplayDropped.load(); }
     bool hasCaptureFailure() const { return mFailure.load(); }
+    // Immutable requested setting, available even when initialization failed.
+    // This says nothing about device/Trace readiness; use getStatus() for that.
+    int requestedBitrate() const { return mBusData[0].mBus.getSpeed(); }
     QString sessionDirectory() const { return mSessionDirectory; } // Inspect after blocking start/stop.
 protected:
     void piStarted() override;

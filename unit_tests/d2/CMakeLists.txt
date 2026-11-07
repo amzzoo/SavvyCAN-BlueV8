@@ -38,5 +38,6 @@ if(BLUEV8_ASAN_UBSAN)
     target_link_options(bluev8_d2_fake PRIVATE -fsanitize=address,undefined)
 endif()
 enable_testing()
-add_test(NAME bluev8_d2_fake COMMAND bluev8_d2_fake)
+add_test(NAME bluev8_d2_fake COMMAND bluev8_d2_fake
+    -o "qt-test.txt,txt" -o "qt-test.xml,junitxml")
 set_tests_properties(bluev8_d2_fake PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)

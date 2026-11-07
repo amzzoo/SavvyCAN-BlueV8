@@ -52,6 +52,29 @@ function Invoke-Logged {
         Add-Content -Encoding utf8 (Join-Path $logPath 'exits.jsonl')
     if ($commandExit -ne 0) { throw "$Name failed with exit $commandExit; original log retained" }
 }
+function Invoke-QtTest {
+    param([string]$Name, [string]$TestPath, [string[]]$RequiredPass)
+    $ctestFailure = $null
+    try {
+        Invoke-Logged "test-$Name" 'ctest' @('--test-dir',$TestPath,'-C','Release','--output-on-failure','-V',
+            '--output-junit',(Join-Path $logPath "$Name-junit.xml"))
+    } catch { $ctestFailure = $_ }
+    # Preserve and print the actual Qt logger output even when CTest failed.
+    foreach ($extension in @('txt','xml')) {
+        $source = Join-Path $TestPath "qt-test.$extension"
+        if (Test-Path $source) { Copy-Item $source (Join-Path $logPath "$Name-qt.$extension") }
+    }
+    $textFile = Join-Path $logPath "$Name-qt.txt"
+    if (Test-Path $textFile) { Get-Content $textFile | Write-Output }
+    $summaryArgs = @('tools/ci/qt_test_results.py',(Join-Path $logPath "$Name-qt.xml"),
+        '--json-output',(Join-Path $logPath "$Name-qt-summary.json"))
+    foreach ($caseName in $RequiredPass) { $summaryArgs += @('--required-pass',$caseName) }
+    $summaryFailure = $null
+    try { Invoke-Logged "summarize-$Name-qt" 'python' $summaryArgs }
+    catch { $summaryFailure = $_ }
+    if ($ctestFailure) { throw $ctestFailure }
+    if ($summaryFailure) { throw $summaryFailure }
+}
 Push-Location $repoRoot
 try {
     Invoke-Logged 'source-commit' 'git' @('rev-parse','HEAD')
@@ -75,10 +98,8 @@ try {
     Copy-Item $dllPath (Join-Path $appPath 'Release/PCANBasic.dll')
     Copy-Item $dllPath (Join-Path $fakePath 'Release/PCANBasic.dll')
     $env:BLUEV8_PCAN_DLL_SMOKE = '1'
-    Invoke-Logged 'test-fake' 'ctest' @('--test-dir',$fakePath,'-C','Release','--output-on-failure','-V',
-        '--output-junit',(Join-Path $logPath 'fake-junit.xml'))
-    Invoke-Logged 'test-d1' 'ctest' @('--test-dir',$d1Path,'-C','Release','--output-on-failure','-V',
-        '--output-junit',(Join-Path $logPath 'd1-junit.xml'))
+    Invoke-QtTest 'fake' $fakePath @('windowsReceiveEvent','windowsNativeDllLoader')
+    Invoke-QtTest 'd1' $d1Path @('queueSpsc')
     Copy-Item (Join-Path $appPath 'CMakeCache.txt') (Join-Path $logPath 'app-CMakeCache.txt')
     # Only these application/test binary hashes are retained. The workflow uploads logs,
     # not SDK/Qt DLLs, installers or a distribution package.

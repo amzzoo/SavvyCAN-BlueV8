@@ -45,6 +45,13 @@ public:
         mWIdx.storeRelease(0);
     }
 
+    // Consumer only, with no outstanding peek(). Discard the published snapshot
+    // without changing the producer's write index or its reserved get() slot.
+    // A record published after this snapshot remains available to the consumer.
+    void discardPending() {
+        mRIdx.storeRelease(mWIdx.loadAcquire());
+    }
+
     T* get() {
         if(!mArray || mSize < 2 || IS_FULL())
             return nullptr;

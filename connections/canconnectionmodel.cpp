@@ -115,6 +115,10 @@ QVariant CANConnectionModel::data(const QModelIndex &index, int role) const
                 return conn_p->getDriver();
                 break;
             case Column::Speed:
+#ifdef BLUEV8_NATIVE_PCAN
+                if (conn_p->getType() == CANCon::PCAN_BASIC)
+                    return static_cast<PCANBasicConnection*>(conn_p)->requestedBitrate();
+#endif
                 return Bus.getSpeed();
                 break;
             case Column::NumBuses:

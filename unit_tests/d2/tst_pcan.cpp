@@ -9,13 +9,18 @@
 #include "connections/canconnectionmodel.h"
 #include "connections/canconmanager.h"
 #include <QScopeGuard>
+#include <QSemaphore>
+#include <QSettings>
 
 class FakeApi : public PCANBasicApi
 {
 public:
     struct Record { TPCANMsg msg{}; TPCANTimestamp stamp{}; TPCANStatus result=PCAN_ERROR_OK; };
     std::deque<Record> records;
-    std::map<TPCANParameter,DWORD> values{{PCAN_CHANNEL_CONDITION,PCAN_CHANNEL_AVAILABLE}};
+    std::map<TPCANParameter,DWORD> values{{PCAN_CHANNEL_CONDITION,PCAN_CHANNEL_AVAILABLE},
+        {PCAN_RECEIVE_STATUS,PCAN_PARAMETER_ON}, {PCAN_ALLOW_RTR_FRAMES,PCAN_PARAMETER_ON},
+        {PCAN_ALLOW_STATUS_FRAMES,PCAN_PARAMETER_ON}, {PCAN_ALLOW_ERROR_FRAMES,PCAN_PARAMETER_OFF}};
+    std::function<void()> initializedHook;
     QList<TPCANParameter> sets;
     QString location;
     std::atomic<int> initializes{0}, uninitializes{0}, reads{0};
@@ -37,6 +42,7 @@ public:
     TPCANStatus initialize(TPCANHandle c,TPCANBaudrate b) override {
         checkThread(); ++initializes;
         listenBeforeInit=c==PCAN_USBBUS1 && b==PCAN_BAUD_500K && values[PCAN_LISTEN_ONLY]==PCAN_PARAMETER_ON;
+        if (initializedHook) initializedHook();
         return initResult;
     }
     TPCANStatus uninitialize(TPCANHandle) override { checkThread(); ++uninitializes; return uninitResult; }
@@ -60,7 +66,7 @@ public:
     }
     TPCANStatus read(TPCANHandle,TPCANMsg* msg,TPCANTimestamp* stamp) override {
         checkThread(); ++reads;
-        if (records.empty()) return PCAN_ERROR_QRCVEMPTY;
+        if (values[PCAN_RECEIVE_STATUS] != PCAN_PARAMETER_ON || records.empty()) return PCAN_ERROR_QRCVEMPTY;
         auto r=records.front(); records.pop_front(); *msg=r.msg; *stamp=r.stamp; return r.result;
     }
     void data(int count) {
@@ -82,7 +88,8 @@ private slots:
     void startFailures_data() {
         QTest::addColumn<QString>("fault");
         for (auto name : {"dll","occupied","listen_set","listen_get","listen_mismatch","post_listen","initialize","initialize_caution",
-                          "error_frames","status_frames","trace_location","trace_size","trace_configure","trace_enable","trace_verify"})
+                          "receive_set","receive_get","receive_mismatch","rtr_set","rtr_get","rtr_mismatch",
+                          "error_get","error_mismatch","status_get","status_mismatch","error_frames","status_frames","trace_location","trace_size","trace_configure","trace_enable","trace_verify"})
             QTest::newRow(name)<<QString(name);
     }
     void startFailures() {
@@ -103,6 +110,14 @@ private slots:
         if(fault=="trace_configure") api->failSet=PCAN_TRACE_CONFIGURE;
         if(fault=="trace_enable") api->failSet=PCAN_TRACE_STATUS;
         if(fault=="trace_verify") api->mismatch=PCAN_TRACE_STATUS;
+        for (const auto entry : {qMakePair(QString("receive"),PCAN_RECEIVE_STATUS),
+                                qMakePair(QString("rtr"),PCAN_ALLOW_RTR_FRAMES),
+                                qMakePair(QString("error"),PCAN_ALLOW_ERROR_FRAMES),
+                                qMakePair(QString("status"),PCAN_ALLOW_STATUS_FRAMES)}) {
+            if (fault==entry.first+"_set") api->failSet=entry.second;
+            if (fault==entry.first+"_get") api->failGet=entry.second;
+            if (fault==entry.first+"_mismatch") api->mismatch=entry.second;
+        }
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
         c.start(); QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED); QVERIFY(c.hasCaptureFailure());
         c.stop(); QVERIFY(!api->wrongThread);
@@ -110,6 +125,160 @@ private slots:
         QCOMPARE(api->initializes.load(),before ? 0 : 1);
         QCOMPARE(api->uninitializes.load(),(before || fault=="initialize") ? 0 : 1);
         QVERIFY(journal(c).contains("FAILED/UNKNOWN")); QVERIFY(c.getQueue().peek()==nullptr);
+    }
+    void unsafeFlushReservationCounterexample() {
+        // Deterministic replay of the old manager's flush between get()/queue().
+        // No concurrent memory access: this demonstrates the broken index contract.
+        LFQueue<CommFrame> q; QVERIFY(q.setSize(4));
+        q.get()->setFrameId(0x111); q.queue();
+        auto* reserved=q.get(); QVERIFY(reserved); reserved->setFrameId(0x222);
+        q.flush(); q.queue();
+        QVERIFY(q.peek()); QCOMPARE(q.peek()->frameId(),quint32(0x111));
+        QVERIFY(q.peek()->frameId()!=quint32(0x222));
+        qInfo("COUNTEREXAMPLE old flush publishes the wrong slot while producer holds a reservation");
+    }
+    void resetTimeBasisDuringPcanReservation() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        auto* manager=CANConManager::getInstance(); manager->add(&c);
+        auto remove=qScopeGuard([&] { manager->remove(&c); });
+        c.start();
+        worker(c,[&] { c.getQueue().get()->setFrameId(0x111); c.getQueue().queue(); });
+        QSemaphore reserved, resume;
+        bool slotPresent=false;
+        // The callback really runs on PCAN's producer thread and holds its slot.
+        QVERIFY(QMetaObject::invokeMethod(&c,[&] {
+            auto* slot=c.getQueue().get(); slotPresent=slot!=nullptr;
+            if (slot) slot->setFrameId(0x222);
+            reserved.release(); resume.acquire();
+            if (slot) c.getQueue().queue();
+        },Qt::QueuedConnection));
+        bool resumed=false;
+        auto unblock=qScopeGuard([&] { if (!resumed) resume.release(); worker(c,[] {}); });
+        QVERIFY(reserved.tryAcquire(1,3000)); QVERIFY(slotPresent);
+        manager->resetTimeBasis();
+        QVERIFY(!c.getQueue().peek());
+        resume.release(); resumed=true; worker(c,[] {});
+        QVERIFY(c.getQueue().peek()); QCOMPARE(c.getQueue().peek()->frameId(),quint32(0x222));
+        c.getQueue().dequeue(); QVERIFY(!c.getQueue().peek());
+        // Exercise index wrap/fullness after the reset as well.
+        for (int i=0;i<8;++i) {
+            worker(c,[&] { auto* slot=c.getQueue().get(); QVERIFY(slot); slot->setFrameId(quint32(i)); c.getQueue().queue(); });
+            QVERIFY(c.getQueue().peek()); QCOMPARE(c.getQueue().peek()->frameId(),quint32(i)); c.getQueue().dequeue();
+        }
+        QCOMPARE(api->initializes.load(),1); QCOMPARE(api->values[PCAN_TRACE_STATUS],DWORD(PCAN_PARAMETER_ON));
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED); QVERIFY(!c.hasCaptureFailure());
+        c.stop(); QVERIFY(journal(c).contains("completeness=UNKNOWN"));
+    }
+    void creationAndStartupState_data() {
+        QTest::addColumn<QString>("fault");
+        for (const auto* name : {"dll","initialize","trace","directory","none"}) QTest::newRow(name)<<QString(name);
+    }
+    void creationAndStartupState() {
+        QFETCH(QString,fault); QTemporaryDir dir; QTemporaryFile file; QVERIFY(file.open());
+        auto api=std::make_shared<FakeApi>();
+        if (fault=="dll") api->loadOK=false;
+        if (fault=="initialize") api->initResult=PCAN_ERROR_ILLHW;
+        if (fault=="trace") api->failSet=PCAN_TRACE_STATUS;
+        PCANBasicConnection c("PCAN_USBBUS1",250000,fault=="directory" ? file.fileName() : dir.path(),api);
+        CANConnectionModel model; model.add(&c); auto remove=qScopeGuard([&] { model.remove(&c); });
+        QSignalSpy states(&c,&CANConnection::status);
+        auto label=[&] { return model.data(model.index(0,5),Qt::DisplayRole).toString(); };
+        QCOMPARE(c.requestedBitrate(),250000); QCOMPARE(model.data(model.index(0,3),Qt::DisplayRole).toInt(),250000);
+        QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED); QVERIFY(label().startsWith("Not Connected"));
+        CANBus bus; QVERIFY(!c.getBusSettings(0,bus)); QCOMPARE(api->initializes.load(),0);
+        c.start();
+        if (fault=="none") { QCOMPARE(c.getStatus(),CANCon::CONNECTED); QVERIFY(label().contains("completeness UNKNOWN")); }
+        else {
+            QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED); QVERIFY(c.hasCaptureFailure());
+            QVERIFY(label().startsWith("Not Connected")); QVERIFY(label().contains("FAILED/UNKNOWN"));
+            QVERIFY(!c.getBusSettings(0,bus));
+            for (const auto& args : states) QVERIFY(qvariant_cast<CANConStatus>(args[0]).conStatus!=CANCon::CONNECTED);
+        }
+        c.stop(); QCOMPARE(c.requestedBitrate(),250000);
+        QCOMPARE(model.data(model.index(0,3),Qt::DisplayRole).toInt(),250000);
+        QVERIFY(label().startsWith("Not Connected"));
+    }
+    void receiveConfigurationFromDisabledState() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        api->values[PCAN_RECEIVE_STATUS]=PCAN_PARAMETER_OFF;
+        api->values[PCAN_ALLOW_RTR_FRAMES]=PCAN_PARAMETER_OFF;
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start();
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED);
+        worker(c,[&] {
+            for (auto p : {PCAN_RECEIVE_STATUS,PCAN_ALLOW_RTR_FRAMES,PCAN_ALLOW_ERROR_FRAMES,PCAN_ALLOW_STATUS_FRAMES}) {
+                QVERIFY(api->sets.contains(p)); QCOMPARE(api->values[p],DWORD(PCAN_PARAMETER_ON));
+            }
+            FakeApi::Record r; r.msg.ID=0x123; r.msg.MSGTYPE=PCAN_MESSAGE_RTR; r.msg.LEN=8;
+            api->records.push_back(r); c.drain();
+        });
+        QVERIFY(c.getQueue().peek()); QCOMPARE(c.getQueue().peek()->frameType(),CommFrame::RemoteRequestFrame);
+        c.stop(); QVERIFY(!api->wrongThread);
+    }
+    void preTraceArrivalRemainsUnknown() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>(); bool beforeTrace=false;
+        api->initializedHook=[&] { beforeTrace=api->values[PCAN_TRACE_STATUS]!=PCAN_PARAMETER_ON; api->data(1); };
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start();
+        QVERIFY(beforeTrace); QVERIFY(c.getQueue().peek());
+        c.stop(); auto log=journal(c);
+        QVERIFY(log.contains("initial pre-Trace interval not covered")); QVERIFY(log.contains("completeness=UNKNOWN"));
+        QVERIFY(!log.contains("completeness=COMPLETE"));
+    }
+    void boundedStopLeavesTailUnknown() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,6002); c.start();
+        int pending=-1, drained=-1;
+        worker(c,[&] { api->data(5000); const int before=api->reads; c.stop(); drained=api->reads-before; pending=int(api->records.size()); });
+        QCOMPARE(drained,4096); QCOMPARE(pending,904); QCOMPARE(api->uninitializes.load(),1);
+        QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED); QVERIFY(!c.hasCaptureFailure());
+        const auto log=journal(c); QVERIFY(log.contains("unread tail/arrivals at stop not guaranteed"));
+        QVERIFY(log.contains("completeness=UNKNOWN"));
+    }
+    void releaseFaults_data() {
+        QTest::addColumn<QString>("fault");
+        for (const auto* name : {"trace_disable","trace_readback","uninitialize","unregister_event"}) QTest::newRow(name)<<QString(name);
+    }
+    void releaseFaults() {
+        QFETCH(QString,fault);
+#ifndef Q_OS_WIN
+        if (fault=="unregister_event") QSKIP("Windows receive event ownership only");
+#endif
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        auto c=std::make_unique<PCANBasicConnection>("PCAN_USBBUS1",500000,dir.path(),api); c->start();
+        worker(*c,[&] {
+            if (fault=="trace_disable") api->failSet=PCAN_TRACE_STATUS;
+            if (fault=="trace_readback") api->mismatch=PCAN_TRACE_STATUS;
+            if (fault=="uninitialize") api->uninitResult=PCAN_ERROR_ILLHW;
+#ifdef Q_OS_WIN
+            if (fault=="unregister_event") api->failSet=PCAN_RECEIVE_EVENT;
+#endif
+        });
+        c->stop(); QVERIFY(c->hasCaptureFailure()); QCOMPARE(c->getStatus(),CANCon::NOT_CONNECTED);
+        QVERIFY(journal(*c).contains("FAILED/UNKNOWN"));
+        if (fault=="uninitialize") {
+            const auto session=c->sessionDirectory(); c->start();
+            QCOMPARE(api->initializes.load(),1); QCOMPARE(c->sessionDirectory(),session);
+            QVERIFY(journal(*c).contains("resource release UNKNOWN"));
+            worker(*c,[&] { api->uninitResult=PCAN_ERROR_OK; });
+            c.reset(); QCOMPARE(api->uninitializes.load(),2);
+        }
+    }
+    void journalWriteFailures_data() {
+        QTest::addColumn<QString>("phase");
+        for (const auto* name : {"startup","display_drop","stop"}) QTest::newRow(name)<<QString(name);
+    }
+    void journalWriteFailures() {
+        QFETCH(QString,phase); QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,2);
+        auto denyWrites=[&] { c.mEvents.close(); QVERIFY(c.mEvents.open(QIODevice::ReadOnly)); };
+        if (phase=="startup") api->initializedHook=denyWrites;
+        QSignalSpy errors(&c,&CANConnection::error);
+        c.start();
+        if (phase=="display_drop") worker(c,[&] { denyWrites(); api->data(3); c.drain(); });
+        if (phase=="stop") { worker(c,denyWrites); c.stop(); }
+        QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED); QVERIFY(c.hasCaptureFailure());
+        QVERIFY(!errors.isEmpty()); QCOMPARE(api->uninitializes.load(),1);
+        c.stop();
     }
     void receiveAndBackpressure() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>(); api->data(10000);

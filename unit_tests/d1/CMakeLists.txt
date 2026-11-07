@@ -41,5 +41,6 @@ elseif(BLUEV8_TSAN)
     target_link_options(bluev8_d1_qt PRIVATE -fsanitize=thread)
 endif()
 enable_testing()
-add_test(NAME bluev8_d1_qt COMMAND bluev8_d1_qt)
+add_test(NAME bluev8_d1_qt COMMAND bluev8_d1_qt
+    -o "qt-test.txt,txt" -o "qt-test.xml,junitxml")
 set_tests_properties(bluev8_d1_qt PROPERTIES TIMEOUT 90)

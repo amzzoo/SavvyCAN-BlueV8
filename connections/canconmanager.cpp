@@ -47,11 +47,13 @@ void CANConManager::resetTimeBasis()
 {
     mTimestampBasis = QDateTime::currentMSecsSinceEpoch() * 1000;
     mElapsedTimer.restart();
-    // Flush any frames already queued by connections — they carry timestamps
+    // Discard frames already published by connections — they carry timestamps
     // computed against the old mElapsedTimer and would appear with incorrect
-    // (large) values after the reset if not discarded now.
+    // (large) values after the reset if not discarded now. This runs in the
+    // manager/consumer thread. Producers may still own an unpublished slot:
+    // never reset their write index with flush(), or stop/restart PCAN Trace.
     foreach (CANConnection* conn_p, mConns)
-        conn_p->getQueue().flush();
+        conn_p->getQueue().discardPending();
 }
 
 CANConManager::~CANConManager()

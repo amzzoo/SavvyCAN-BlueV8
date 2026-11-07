@@ -8,6 +8,9 @@
 #include "ui_connectionwindow.h"
 #include "connections/canconfactory.h"
 #include "connections/canconmanager.h"
+#ifdef BLUEV8_NATIVE_PCAN
+#include "connections/pcanbasicconnection.h"
+#endif
 #include "canbus.h"
 #include <QSettings>
 #include <connections/newconnectiondialog.h>
@@ -356,6 +359,15 @@ void ConnectionWindow::handleResetConn()
         busSpeed = 0;
         dataRate = 0;
         canFd = false;
+#ifdef BLUEV8_NATIVE_PCAN
+        // A failed initialization has no configured bus. Preserve the PCAN
+        // request for Reset, without treating object creation as readiness.
+        if (type == CANCon::PCAN_BASIC) {
+            busSpeed = static_cast<PCANBasicConnection*>(conn_p)->requestedBitrate();
+            listenOnly = true;
+            active = true;
+        }
+#endif
     }
 
 
