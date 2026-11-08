@@ -1,6 +1,6 @@
 {
   "task": "D2_TWO_OMISSIONS",
-  "recorded_at": "2026-11-08T14:51:50.822469+08:00",
+  "recorded_at": "2026-11-08T15:07:42.340245+08:00",
   "baseline": "3a80c08422be4c5f5da272d66b74b843bf45edbc",
   "source_paths_sha256": {
     "connections/connectionwindow.cpp": "dcad2e8718a02b7b700a146f2ad4f8c93ba36186de087e1231b331e8f9dc044f",
@@ -21,8 +21,25 @@
     ]
   },
   "windows_verification": {
-    "status": "NOT_RUN",
-    "reason": "Awaiting source Commit/Push to existing D2 workflow"
+    "status": "PASS",
+    "run_id": 42456523515,
+    "job_id": 128656603781,
+    "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42456523515",
+    "app_configure_build_link": "PASS",
+    "fake_qt_counts": {
+      "PASS": 96,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "d1_qt_counts": {
+      "PASS": 11,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "details": "windows/verification.json",
+    "artifact_id": 13608316046,
+    "artifact_sha256": "7b805f3e4d95056b5b2dad1da47bc78e85efbb0cb9f4ef1d12082f4b401e5490",
+    "artifact_github_digest_match": true
   },
   "boundaries": [
     "Only two approved omission fixes",
@@ -67,5 +84,8 @@
       "tester/targeted-d2-v3.stderr.log"
     ],
     "local_only": "Tool-installation/path diagnostics, duplicate frozen diffs and full temporary tool/build/runtime remain in the main workspace evidence/runtime; raw-hashes and commands also reference these local originals."
-  }
+  },
+  "source_commit": "4e1b6bf864ef313f8eccef08deaf6e6b92de82d9",
+  "status": "PASS within the two approved software fixes",
+  "prepush_format_check": "Source/document whitespace check passed; original Qt log trailing spaces and generated flags EOF blank are preserved byte-for-byte."
 }
