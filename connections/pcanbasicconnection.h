@@ -44,6 +44,11 @@ public:
     quint64 displayDroppedFrames() const { return mDisplayDropped.load(); }
     bool hasCaptureFailure() const { return mFailure.load(); }
     bool resourceReleaseUnknown() const { return mReleaseUnknown.load(); }
+    // Explicit retry, serialized in the worker; never starts/reconnects capture.
+    bool retryResourceRelease();
+    // Owning thread must call this successfully BEFORE delete/replace. UNKNOWN
+    // leaves this object and its worker intact. Success permanently retires it.
+    bool prepareForDestruction();
     // Immutable requested setting, available even when initialization failed.
     // This says nothing about device/Trace readiness; use getStatus() for that.
     int requestedBitrate() const { return mBusData[0].mBus.getSpeed(); }
@@ -74,6 +79,8 @@ private:
     TPCANHandle mChannel = PCAN_USBBUS1;
     bool mInitialized = false, mTrace = false, mDraining = false, mContinuation = false;
     bool mClosing = false;
+    bool mRetired = false;
+    quint64 mGeneration = 0;
     TPCANStatus mLastStatus = PCAN_ERROR_OK;
     quint64 mReportedDisplayDropped = 0;
     std::atomic<quint64> mDisplayDropped{0};

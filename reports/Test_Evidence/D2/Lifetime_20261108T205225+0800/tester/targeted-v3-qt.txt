@@ -1,0 +1,13 @@
+********* Start testing of PcanTest *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+PASS   : PcanTest::initTestCase()
+QWARN  : PcanTest::guiRemoveQueuedContinuation() qt.qpa.fonts: Populating font family aliases took 560 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. 
+QDEBUG : PcanTest::guiRemoveQueuedContinuation() CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiRemoveQueuedContinuation() remove connection at index:  0
+QDEBUG : PcanTest::guiRemoveQueuedContinuation() CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiRemoveQueuedContinuation() ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiRemoveQueuedContinuation() ConnectionWindow::connectionStatus(CANConStatus pStatus)
+PASS   : PcanTest::guiRemoveQueuedContinuation()
+PASS   : PcanTest::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 1524ms
+********* Finished testing of PcanTest *********

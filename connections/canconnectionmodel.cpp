@@ -132,7 +132,7 @@ QVariant CANConnectionModel::data(const QModelIndex &index, int role) const
                         .arg(conn_p->getStatus() == CANCon::CONNECTED ? "Connected" : "Not Connected")
                         .arg(pcan->hasCaptureFailure() ? "FAILED/UNKNOWN" : "UNKNOWN")
                         .arg(pcan->displayDroppedFrames()) +
-                        (pcan->resourceReleaseUnknown() ? "; release UNKNOWN; Reset blocked" : "");
+                        (pcan->resourceReleaseUnknown() ? "; release UNKNOWN; Reset blocked; Remove/Reset retries release" : "");
                 }
 #endif
                  return (conn_p->getStatus()==CANCon::CONNECTED) ? "Connected" : "Not Connected";                                

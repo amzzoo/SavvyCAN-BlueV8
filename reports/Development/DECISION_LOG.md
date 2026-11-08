@@ -134,3 +134,12 @@
 - 替代与兼容：仅跳过当次保存不能保护后续析构；合并原数组与运行时列表会引入未授权配置修复/排序语义。故保留原值而不重写或猜测损坏数组对应关系。null仍允许其他项恢复；必需长度异常仍整组拒绝。可选listenOnlys/actives合法缺失或短数组仍补旧默认；正常恢复及非空但初始化失败的连接仍走原保存行为。Main/LastSerialBus等非连接列表偏好不受此保护影响。
 - 时间戳因果：TimeStamp::fromMicroSeconds将总量拆成秒和余数，但现有显示/导出等调用者直接读取microSeconds作为总量。仅PCAN接收和TRC1.1改TimeStamp(0,totalUs)，保留设备展开公式、TRC单位/舍入、时基及其他入口。公共TimeStamp与其他设备不改；已有测试合成seconds*1e6+microSeconds会掩盖问题，改为直接验证下游读取值及跨秒边界。
 - 验证边界：本批定向真实Qt/Fake、原配置析构后保留/正常保存/旧格式兼容、跨秒/overflow；独立Review。原生SDK/设备/Trace写盘仍未验，不据此推进D2整体或D3；准确结果见本批证据和唯一根Checkpoint。
+
+## DEC-D2-LIFETIME：回调源、销毁屏障与 UNKNOWN 所有权（2026-11-08T21:10:34.243401+08:00）
+
+- 用户批准仅修复PCAN回调源销毁、跨线程析构/queued continuation、Remove/Reset在释放UNKNOWN时的对象所有权；基线49ff523a6d32e9e5a2d02d7b172a4a6789629dad。Codex参与。本批按线程/资源所有权重大变更深度，仅验证受影响链路，不扩接收架构、4096批次、250ms watchdog、Trace/日志性能、Writer/RawQueue或自动重连。
+- 回调安全：release只stop保留monitor，disable并setHandle(nullptr)保留notifier，不在activated/timeout调用栈删除信号源。Start复用停用来源；driver事件先注销，Uninitialize确认成功后才关闭HANDLE，UNKNOWN保留HANDLE/API/对象。相比直接delete，消除事件处理栈上的同步销毁；相比每次deleteLater/re建，保持固定来源对象且不留下绑定已关闭HANDLE的notifier。drain尾部只在initialized+Trace active时重启通知。
+- continuation：release失效会话generation并清pending；已排队lambda先比较generation，再清当前pending，避免旧Stop会话改动新Start的状态。正常Stop不退出worker，仍可Start；最终prepare永久retired后拒绝重启，避免Reset工厂失败后在GUI采集。
+- 析构契约：项目的Remove、Reset→manager.replace及窗口退出均在delete表达式开始前，调用prepareForDestruction，在worker确认释放、静止来源并迁回调用方GUI，再quit/wait/delete worker、清base线程指针。新增CANConnection protected helper仅供此最终销毁路径，其他后端和普通stop语义不变。仅在基类析构才join太晚；worker deleteLater会额外涉及基类线程自等与栈/堆所有权，不采用。PCAN析构内保留兼容兜底，不能宣称支持任意未经prepare的跨线程raw delete；所有项目实际owner必须遵守prepare-before-delete。
+- UNKNOWN重试：一次GUI动作只尝试一次SDK释放；首次正常Stop，后续UNKNOWN动作走明确的worker-thread retryResourceRelease，不靠mStarted=false后的stop空操作。未确认释放时不移出model/manager、不create替代、不delete/quit其worker。窗口退出按快照迭代，UNKNOWN留既有manager，不另造全局owner或自动重试；持续SDK失败时可能保留到进程退出，不能声称已释放。
+- 验证入口：沿用unit_tests/d2/tst_pcan.cpp，四组请求用例及Stop/Start、factory-null终态、窗口退出UNKNOWN保留；旧断言/失败原件保留，复用原Qt/SDK/增量构建。实际本机与Windows结果见本批Lifetime证据，不以Fake结果替代真实设备/SDK采集，硬件相关仍NOT RUN。

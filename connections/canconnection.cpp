@@ -77,6 +77,24 @@ CANConnection::~CANConnection()
     }
 }
 
+bool CANConnection::finishWorkerForDestruction()
+{
+    if (!mThread_p) return thread() == QThread::currentThread();
+    if (mThread_p == QThread::currentThread() || !mThread_p->isRunning()) return false;
+
+    QThread* owner = QThread::currentThread();
+    bool moved = false;
+    if (!QMetaObject::invokeMethod(this, [this, owner, &moved] {
+            moved = moveToThread(owner);
+        }, Qt::BlockingQueuedConnection) || !moved) return false;
+
+    mThread_p->quit();
+    mThread_p->wait();
+    delete mThread_p;
+    mThread_p = nullptr;
+    return true;
+}
+
 
 void CANConnection::start()
 {

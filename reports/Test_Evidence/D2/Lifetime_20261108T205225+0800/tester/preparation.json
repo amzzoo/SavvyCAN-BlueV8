@@ -1,0 +1,19 @@
+{
+  "task": "D2_PCAN_LIFETIME",
+  "owner": "/root/lifetime_tester",
+  "supervisor_guard": "/root holds shared operation.lock; tester delegated execution and evidence only; no acquire/release",
+  "baseline": "49ff523a6d32e9e5a2d02d7b172a4a6789629dad",
+  "branch": "codex/d2-windows-validation-20261107",
+  "source_frozen": false,
+  "build_or_test_started": false,
+  "system": "macOS 12.7.6 build 21H1320",
+  "architecture": "x86_64",
+  "compiler": "Apple clang 14.0.0 (clang-1400.0.29.202)",
+  "qt": "6.8.3",
+  "cmake": "4.4.4",
+  "sanitizers": "ASan+UBSan (cached BLUEV8_ASAN_UBSAN=ON)",
+  "sdk": "PCANBasic.h official include reused; version/hash to be recorded at freeze",
+  "native_driver": "UNKNOWN",
+  "device": "NOT USED; FakeApi only",
+  "source_of_environment": "Read-only preparation commands in this agent tool transcript, 2026-11-08 Asia/Shanghai; no build/test execution"
+}

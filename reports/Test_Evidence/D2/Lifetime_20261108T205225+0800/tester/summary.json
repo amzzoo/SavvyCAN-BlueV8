@@ -1,0 +1,225 @@
+{
+  "recorded_at": "2026-11-08T21:21:04.516322+08:00",
+  "overall": "PARTIAL: local affected functional coverage passed; Windows-only three rows NOT RUN",
+  "covered_unique_functional_cases": 24,
+  "functional_counts": {
+    "pass": 21,
+    "fail_unresolved": 0,
+    "not_run_windows": 3
+  },
+  "counts_warning": "Coverage combines V1 unaffected rows, V2 repaired subset and V3 stronger fixture; no single 21-PASS functional run was executed",
+  "runs": [
+    {
+      "run": "V1",
+      "build_exit_code": 0,
+      "test_exit_code": 3,
+      "pass": 20,
+      "fail": 3,
+      "skip": 3
+    },
+    {
+      "run": "V2",
+      "build_exit_code": 0,
+      "test_exit_code": 0,
+      "pass": 6,
+      "fail": 0,
+      "skip": 0
+    },
+    {
+      "run": "V3",
+      "build_exit_code": 0,
+      "test_exit_code": 0,
+      "pass": 3,
+      "fail": 0,
+      "skip": 0
+    }
+  ],
+  "functional_cases": [
+    {
+      "name": "guiRemoveQueuedContinuation",
+      "status": "PASS",
+      "message": null,
+      "run": "V3"
+    },
+    {
+      "name": "guiReleaseRetry(remove)",
+      "status": "PASS",
+      "run": "V2"
+    },
+    {
+      "name": "guiReleaseRetry(reset)",
+      "status": "PASS",
+      "run": "V2"
+    },
+    {
+      "name": "guiReleaseRetry(reset-factory-unavailable)",
+      "status": "PASS",
+      "run": "V2"
+    },
+    {
+      "name": "windowShutdownRetainsUnknownOwner",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "stopStartWithStaleContinuation",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "monitorCallbackRelease(device-status)",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "monitorCallbackRelease(trace-inactive)",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "receiveEventFatalRead",
+      "status": "NOT RUN",
+      "message": "NOT RUN: actual Windows ReceiveEvent/QWinEventNotifier callback requires Windows x64",
+      "run": "V1"
+    },
+    {
+      "name": "guiCreationAndReset(dll)",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "guiCreationAndReset(initialize)",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "guiCreationAndReset(trace)",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "guiCreationAndReset(none)",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "guiResetBlockedOnUncertainRelease",
+      "status": "PASS",
+      "run": "V2"
+    },
+    {
+      "name": "boundedStopLeavesTailUnknown",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "releaseFaults(trace_disable)",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "releaseFaults(trace_readback)",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "releaseFaults(uninitialize)",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "releaseFaults(unregister_event)",
+      "status": "NOT RUN",
+      "message": "Windows receive event ownership only",
+      "run": "V1"
+    },
+    {
+      "name": "failedReleaseIsRecorded",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "destructorReleasesWithoutExplicitStop",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "watchdogTraceFailure",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "watchdogDisconnect",
+      "status": "PASS",
+      "message": null,
+      "run": "V1"
+    },
+    {
+      "name": "windowsReceiveEvent",
+      "status": "NOT RUN",
+      "message": "Windows HANDLE/QWinEventNotifier requires a Windows x64 runtime",
+      "run": "V1"
+    }
+  ],
+  "environment": {
+    "task": "D2_PCAN_LIFETIME",
+    "owner": "/root/lifetime_tester",
+    "supervisor_guard": "/root holds shared operation.lock; tester delegated execution and evidence only; no acquire/release",
+    "baseline": "49ff523a6d32e9e5a2d02d7b172a4a6789629dad",
+    "branch": "codex/d2-windows-validation-20261107",
+    "system": "macOS 12.7.6 build 21H1320",
+    "architecture": "x86_64",
+    "compiler": "Apple clang 14.0.0 (clang-1400.0.29.202)",
+    "qt": "6.8.3",
+    "cmake": "4.4.4",
+    "sanitizers": "ASan+UBSan (cached BLUEV8_ASAN_UBSAN=ON)",
+    "sdk": "Official SDK header reused; source/header hashes recorded in frozen inputs-v1/v2/v3.json",
+    "native_driver": "UNKNOWN",
+    "device": "NOT USED; FakeApi only",
+    "evidence": "preparation.json for version checks; commands.jsonl and inputs/results-v1/v2/v3.json for actual execution"
+  },
+  "limitations": [
+    "Real Qt6.8.3 on macOS with injected FakeApi; not native SDK Initialize/Read, Windows, device, Trace disk acceptance or hardware testing",
+    "Windows receiveEventFatalRead, windowsReceiveEvent and releaseFaults(unregister_event) NOT RUN locally; parent to validate existing Windows CI",
+    "Source V2 differs from V1 only in GUI failed-prepare selection restoration; tests unchanged; V1 failures remain preserved",
+    "V3 changes only test fixture, production hashes match V2; only strengthened guiRemoveQueuedContinuation rerun"
+  ],
+  "evidence": [
+    "commands.jsonl",
+    "inputs-v1.json",
+    "inputs-v2.json",
+    "results-v1.json",
+    "results-v2.json",
+    "targeted-v1-qt.txt",
+    "targeted-v1-qt.xml",
+    "targeted-v2-qt.txt",
+    "targeted-v2-qt.xml",
+    "inputs-v3.json",
+    "results-v3.json",
+    "targeted-v3-qt.txt",
+    "targeted-v3-qt.xml",
+    "summary-through-v2.json"
+  ],
+  "git_actions": "None by tester",
+  "lock_actions": "None by tester; supervisor-coordinated shared lock",
+  "metadata_correction": {
+    "recorded_at": "2026-11-08T21:23:15.700520+08:00",
+    "reason": "Removed stale initial-preparation phase flags accidentally copied into final environment metadata; no raw test output/input/count changed",
+    "original_preparation": "preparation.json"
+  }
+}

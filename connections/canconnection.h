@@ -278,6 +278,11 @@ protected:
 protected:
     bool useSystemTime;
 
+    // Final destruction only: the subclass must first stop all event sources.
+    // Hand affinity back to the calling owner, then join and dispose the worker.
+    // Normal stop() deliberately leaves the worker available for start().
+    bool finishWorkerForDestruction();
+
     /**************************************************************/
     /***********     protected interface to implement       *******/
     /**************************************************************/

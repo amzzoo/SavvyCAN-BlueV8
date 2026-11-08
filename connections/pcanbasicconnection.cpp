@@ -74,18 +74,47 @@ PCANBasicConnection::PCANBasicConnection(QString port, int speed, QString root,
 }
 PCANBasicConnection::~PCANBasicConnection()
 {
-    stop();
-    // One final cleanup attempt if the driver's previous Uninitialize failed.
-    // This does not restart or reset a controller.
-    if (mInitialized) {
-        auto cleanup = [this] {
-            if (!mEvents.isOpen()) mEvents.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
-            event("destructor final resource release attempt");
-            release();
-        };
-        if (QThread::currentThread() == thread()) cleanup();
-        else QMetaObject::invokeMethod(this,cleanup,Qt::BlockingQueuedConnection);
+    // Compatibility cleanup for already-quiescent stack/legacy callers. Actual
+    // owners prepare BEFORE entering delete, so no callback races this destructor.
+    if (!mRetired && !prepareForDestruction()) {
+        qCritical("PCAN destroyed without successful prepare; resource release UNKNOWN");
+        finishWorkerForDestruction();
     }
+}
+
+bool PCANBasicConnection::retryResourceRelease()
+{
+    bool released = false;
+    auto retry = [this, &released] {
+        if (mReleaseUnknown) {
+            if (!mEvents.isOpen()) mEvents.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+            event("explicit worker resource release retry");
+            release();
+        }
+        released = !mReleaseUnknown.load();
+    };
+    if (QThread::currentThread() == thread()) retry();
+    else if (!QMetaObject::invokeMethod(this, retry, Qt::BlockingQueuedConnection)) return false;
+    return released;
+}
+
+bool PCANBasicConnection::prepareForDestruction()
+{
+    if (mRetired) return finishWorkerForDestruction();
+    // The owner must remain outside the worker so it can join it after handoff.
+    if (QThread::currentThread() == thread()) return false;
+    bool released = false;
+    if (!QMetaObject::invokeMethod(this, [this, &released] {
+            // A second GUI action is an explicit retry, not a second no-op stop().
+            if (mReleaseUnknown && !retryResourceRelease()) return;
+            stop();
+            if (mReleaseUnknown) return;
+            mRetired = true;
+            ++mGeneration;
+            mContinuation = false;
+            released = true;
+        }, Qt::BlockingQueuedConnection) || !released) return false;
+    return finishWorkerForDestruction();
 }
 
 bool PCANBasicConnection::event(const QString& text, TPCANStatus code)
@@ -128,7 +157,9 @@ bool PCANBasicConnection::setChecked(TPCANParameter p, DWORD value, const char* 
 }
 void PCANBasicConnection::piStarted()
 {
+    if (mRetired) { emit error("PCAN connection retired for destruction; create a new connection"); return; }
     if (mInitialized || mEvents.isOpen()) return; // no duplicate start/session ownership
+    ++mGeneration;
     mClock.start(); mFailure = false; mDisplayDropped = 0; mReportedDisplayDropped = 0; mLastStatus = PCAN_ERROR_OK;
     QString root = mCaptureRoot;
     if (root.isEmpty()) root = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("captures");
@@ -181,8 +212,13 @@ void PCANBasicConnection::piStarted()
     if (!mReceiveEvent) { fail("CreateEvent failed Windows=" + QString::number(GetLastError()),PCAN_ERROR_RESOURCE); return; }
     s = mApi->set(mChannel,PCAN_RECEIVE_EVENT,&mReceiveEvent,sizeof(mReceiveEvent));
     if (s != PCAN_ERROR_OK) { fail("Register receive event",s); return; }
-    mNotifier = new QWinEventNotifier(mReceiveEvent,this);
-    connect(mNotifier,&QWinEventNotifier::activated,this,[this] { drain(); });
+    if (!mNotifier) {
+        mNotifier = new QWinEventNotifier(mReceiveEvent,this);
+        connect(mNotifier,&QWinEventNotifier::activated,this,[this] { drain(); });
+    } else {
+        mNotifier->setHandle(mReceiveEvent);
+        mNotifier->setEnabled(true);
+    }
 #endif
     // Set the ownership flag before enabling: even a failed enable must attempt disable.
     mTrace = true;
@@ -257,11 +293,16 @@ void PCANBasicConnection::drain()
     }
     mDraining = false;
 #ifdef Q_OS_WIN
-    if (mNotifier && mInitialized) mNotifier->setEnabled(true);
+    if (mNotifier && mInitialized && mTrace && !mClosing) mNotifier->setEnabled(true);
 #endif
     if (!empty && mInitialized && mTrace && !mContinuation) {
         mContinuation = true;
-        QTimer::singleShot(0,this,[this] { mContinuation = false; drain(); });
+        const auto generation = mGeneration;
+        QTimer::singleShot(0,this,[this, generation] {
+            if (generation != mGeneration || mRetired) return;
+            mContinuation = false;
+            drain();
+        });
     }
 }
 void PCANBasicConnection::monitor()
@@ -285,9 +326,13 @@ void PCANBasicConnection::release()
 {
     if (mClosing) return;
     mClosing = true;
-    if (mMonitor) { delete mMonitor; mMonitor = nullptr; }
+    ++mGeneration;
+    mContinuation = false;
+    // A failure may run inside either source's event handler. Keep the stopped
+    // QObject alive until its owner has quiesced the worker before destruction.
+    if (mMonitor) mMonitor->stop();
 #ifdef Q_OS_WIN
-    if (mNotifier) { mNotifier->setEnabled(false); delete mNotifier; mNotifier = nullptr; }
+    if (mNotifier) { mNotifier->setEnabled(false); mNotifier->setHandle(nullptr); }
 #endif
     if (mInitialized) {
         if (mTrace) {

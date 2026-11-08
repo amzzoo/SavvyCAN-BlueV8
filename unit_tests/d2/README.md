@@ -159,3 +159,19 @@ Input/commands, actual results and historical evidence limits are in
 [the B2 results](../../reports/Test_Evidence/D2/B2/results.json) and
 [the D2 report](../../reports/BlueV8_Phase2_D2.md). The current authorization and
 stop point remain in [the root checkpoint](../../PROJECT_STATUS.md).
+
+## Callback and owner lifetime regression
+
+The focused cases are `guiRemoveQueuedContinuation`, `receiveEventFatalRead`,
+`monitorCallbackRelease`, and `guiReleaseRetry`. Supplemental cases verify
+Stop/Start generation isolation, a retired Reset factory-null owner, and window
+shutdown retaining UNKNOWN ownership. `windowsReceiveEvent` also checks restart.
+The actual ReceiveEvent/HANDLE cases require Windows and are NOT RUN on macOS.
+
+Normal Stop preserves the worker for Start. Before deleting/replacing a PCAN
+object, its owner must successfully call `prepareForDestruction()`. This stops
+and releases in the worker, retires the object, hands affinity back and joins the
+worker. UNKNOWN returns false and retains the original object; the next explicit
+Remove/Reset retries resource release in its worker. No automatic retry is added.
+The destructor retains a compatibility fallback, not support for arbitrary
+unprepared cross-thread raw deletion. See this batch's decision and evidence.
