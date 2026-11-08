@@ -126,3 +126,11 @@
 - 释放风险：GUI先stop旧对象，再create新对象，最后replace销毁旧对象。若Uninitialize失败、所有权UNKNOWN，旧析构重试可能清掉新建的同句柄会话。用原子release-UNKNOWN标记阻止此时Reset替换并显示UNKNOWN；确认Uninitialize成功才清标记。不新增自动重试/复杂恢复，显式移除/进程退出的最终清理仍保留原策略。真实ConnectionWindow配合注入SDK工厂验证创建、Reset和阻止替换；其余UI代码保持生产实现，禁用保存连接与UDP发现监听。
 - 接收契约Delta：锁定PCAN-Basic5.1.0.1194参数文档1.0.0，RECEIVE_STATUS（82–83页）是可预置的总接收开关，Status/RTR（85–89页）默认ON但可关闭，Error（90页）默认OFF。原实现只明确设置/读回Error和Status，补齐RECEIVE_STATUS和RTR的ON设置/读回，失败拒绝启动；不是断言SDK默认OFF或已有实车漏帧。SDK头/参数PDF哈希未变；不加Echo/过滤/发送控制或SDK分发。
 - 测试与限制：百万条/30秒不变，先独立记录超时侧、进度、首个顺序错误、尾队列再断言；历史Qt失败只证明曾命中超时，旧替身合并断言不能拆分，编译重叠仅相关不是根因。Fake补验pre-Trace间隙、4096停止边界剩余、释放及events实际写失败，保持UNKNOWN。Qt日志按官方-o文件参数输出txt/JUnit并验证Windows事件/DLL/queueSpsc实际PASS；不推算功能数量。首个B2源码64032fc对应run42346420737运行中；最新释放保护/真实GUI用例尚待后续CI，不把先前运行当最新通过。
+
+## DEC-D2-OMISSIONS：恢复不完整时保护原配置与两个入口总微秒（2026-11-08T14:37:45.910790+08:00）
+
+- 授权/基线：用户仅批准补这两个遗漏；基线3a80c08422be4c5f5da272d66b74b843bf45edbc。Codex参与本次代码与定向测试修改；沿用现有来源、依赖和SDK，无新产品依赖/分发或公共模型变更。
+- 配置因果：loadConnections遇null只跳过、必需并行数组长度异常只return，析构仍会将当前子集/空列表写回九个connections键。新增ConnectionWindow生命周期内持续保存保护，异常时先开启，saveConnections入口拒绝列表写入；nonblocking警告与持久窗口文字说明原配置保留、本次列表修改不自动保存。提示确认、Reset、编辑或窗口隐藏重开均不解除保护。
+- 替代与兼容：仅跳过当次保存不能保护后续析构；合并原数组与运行时列表会引入未授权配置修复/排序语义。故保留原值而不重写或猜测损坏数组对应关系。null仍允许其他项恢复；必需长度异常仍整组拒绝。可选listenOnlys/actives合法缺失或短数组仍补旧默认；正常恢复及非空但初始化失败的连接仍走原保存行为。Main/LastSerialBus等非连接列表偏好不受此保护影响。
+- 时间戳因果：TimeStamp::fromMicroSeconds将总量拆成秒和余数，但现有显示/导出等调用者直接读取microSeconds作为总量。仅PCAN接收和TRC1.1改TimeStamp(0,totalUs)，保留设备展开公式、TRC单位/舍入、时基及其他入口。公共TimeStamp与其他设备不改；已有测试合成seconds*1e6+microSeconds会掩盖问题，改为直接验证下游读取值及跨秒边界。
+- 验证边界：本批定向真实Qt/Fake、原配置析构后保留/正常保存/旧格式兼容、跨秒/overflow；独立Review。原生SDK/设备/Trace写盘仍未验，不据此推进D2整体或D3；准确结果见本批证据和唯一根Checkpoint。

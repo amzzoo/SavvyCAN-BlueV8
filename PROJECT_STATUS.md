@@ -1,5 +1,15 @@
 # BlueV8 当前状态
 
+## 当前批次：两项遗漏修复（2026-11-08T14:50:02.409642+08:00）
+
+用户批准范围已实现：自动恢复遇到工厂null或既有必需配置数组长度异常时，保留原connections配置并阻止本次会话列表自动保存，弹窗及持久文字明确提示；PCAN接收与TRC1.1两个入口改用TimeStamp(0,totalUs)。负责人Codex UNKNOWN、会话UNKNOWN，主会话持共享锁。分支codex/d2-windows-validation-20261107，worktree为reports/Development/backup-runtime/d2-windows-20261107/worktree，基线3a80c08422be4c5f5da272d66b74b843bf45edbc。正常恢复保存、可选旧字段默认、非空初始化失败保存保持原样；必需数组不齐仍拒绝整组恢复，不猜对应。不改公共时间模型、其他设备、SDK或CI。
+
+独立reviewer未发现生产代码阻断。macOS12.7.6/x86_64、AppleClang14、真实Qt6.8.3、Fake SDK、ASan+UBSan，25个定向功能项已通过：首轮21项通过，V3通过其余4个兼容行；不是单轮27PASS。新增测试的单元素QVariantList构造和既有2Mbps默认值期望曾错误，精确修正后仅重跑受影响4行，生产/依赖hash全程不变。首轮Qt23PASS/4FAIL/0SKIP、V2 2PASS/4FAIL/0SKIP、V3 6PASS/0FAIL/0SKIP原件均保留；构建通过，无sanitizer错误观察。覆盖原配置真实析构后保留、可见提示/确认/重开、正常/旧格式保存、两个入口跨秒和PCAN overflow。
+
+本批源码/测试/重要决定及必要结果将正常Commit/单ref Push到同一D2分支，并核对本次Push触发的既有Windows CI；当前Windows新输入尚未验证，旧PASS不替代。只同步本批状态段落到分支Git快照，各自既有历史正文保留。主工作区main/暂存及其他任务差异保护，不进入下一批或重跑旧审计；D2整体仍PARTIAL，真实SDK/硬件/Trace写盘未验。结束回读远程SHA后释放自有锁。
+
+证据：reports/Test_Evidence/D2/Omissions_20261108T143459+0800/（review-summary.md及tester/的原始txt/XML、命令、V1/V2/V3输入与结果）；运行时与必要写前副本在reports/Development/backup-runtime/d2-omissions-20261108T143459+0800/。旧Windows制品归档仍未处理，本批不补做。
+
 ## 当前安全 Checkpoint（核对时间 2026-11-07T22:33:55+08:00）
 
 用户报告上下文91%（用户提供，非工具测量），明确要求安全交接后结束。负责人Codex UNKNOWN、会话UNKNOWN。本批仅更新本文件与既有SESSION_HANDOFF，正常同步后释放自有锁并停止；不新开/唤醒代理、不跑测试/审计、不再查询或触发CI，不自动进入下一批。下文旧阶段/授权记录保留，当前停止点以本节为准。

@@ -225,7 +225,7 @@ void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stam
     else frame.setFrameId(msg.ID);
     frame.setExtendedFrameFormat(!health && (msg.MSGTYPE & PCAN_MESSAGE_EXTENDED));
     frame.setPayload(QByteArray(reinterpret_cast<const char*>(msg.DATA),health ? 8 : msg.LEN));
-    frame.setTimeStamp(CommFrame::TimeStamp::fromMicroSeconds(qint64(us)));
+    frame.setTimeStamp(CommFrame::TimeStamp(0, qint64(us)));
     frame.setReceived(true); frame.setBus(0);
     CommFrame* slot = isCapSuspended() ? nullptr : getQueue().get();
     if (slot) { *slot = frame; getQueue().queue(); }

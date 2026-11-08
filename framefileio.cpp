@@ -1544,7 +1544,7 @@ bool FrameFileIO::loadPCANFile(QString filename, QVector<CommFrame>* frames)
                     frame.setExtendedFrameFormat(tokens[3].size() == 8 || id > 0x7ffU);
                     frame.setPayload(bytes);
                 }
-                frame.setTimeStamp(CommFrame::TimeStamp::fromMicroSeconds(qint64(std::llround(ms*1000.0))));
+                frame.setTimeStamp(CommFrame::TimeStamp(0, qint64(std::llround(ms*1000.0))));
                 frame.setReceived(type != "TX"); frame.setBus(0);
                 frames->append(frame);
             }

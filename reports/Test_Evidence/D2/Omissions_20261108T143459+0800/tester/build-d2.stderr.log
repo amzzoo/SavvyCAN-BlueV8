@@ -1,0 +1,49 @@
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/unit_tests/d2/tst_pcan.cpp:405:65: warning: braces around scalar initializer [-Wbraced-scalar-init]
+            cfg.setValue("connections/listenOnlys",QVariantList({1}));
+                                                                ^~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/unit_tests/d2/tst_pcan.cpp:406:61: warning: braces around scalar initializer [-Wbraced-scalar-init]
+            cfg.setValue("connections/actives",QVariantList({0}));
+                                                            ^~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/unit_tests/d2/tst_pcan.cpp:440:74: warning: braces around scalar initializer [-Wbraced-scalar-init]
+        QCOMPARE(cfg.value("connections/devTypes").toList(),QVariantList({int(CANCon::SERIALBUS)}));
+                                                                         ^~~~~~~~~~~~~~~~~~~~~~~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-omissions-20261108T143459+0800/tester/qt/6.8.3/macos/lib/QtTest.framework/Headers/qtestcase.h:83:34: note: expanded from macro 'QCOMPARE'
+    if (!QTest::qCompare(actual, expected, #actual, #expected, __FILE__, __LINE__))\
+                                 ^~~~~~~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/unit_tests/d2/tst_pcan.cpp:441:78: warning: braces around scalar initializer [-Wbraced-scalar-init]
+        QCOMPARE(cfg.value("connections/serialSpeeds").toList(),QVariantList({9600}));
+                                                                             ^~~~~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-omissions-20261108T143459+0800/tester/qt/6.8.3/macos/lib/QtTest.framework/Headers/qtestcase.h:83:34: note: expanded from macro 'QCOMPARE'
+    if (!QTest::qCompare(actual, expected, #actual, #expected, __FILE__, __LINE__))\
+                                 ^~~~~~~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/unit_tests/d2/tst_pcan.cpp:442:75: warning: braces around scalar initializer [-Wbraced-scalar-init]
+        QCOMPARE(cfg.value("connections/busSpeeds").toList(),QVariantList({500000}));
+                                                                          ^~~~~~~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-omissions-20261108T143459+0800/tester/qt/6.8.3/macos/lib/QtTest.framework/Headers/qtestcase.h:83:34: note: expanded from macro 'QCOMPARE'
+    if (!QTest::qCompare(actual, expected, #actual, #expected, __FILE__, __LINE__))\
+                                 ^~~~~~~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/unit_tests/d2/tst_pcan.cpp:443:72: warning: braces around scalar initializer [-Wbraced-scalar-init]
+        QCOMPARE(cfg.value("connections/CanFds").toList(),QVariantList({0}));
+                                                                       ^~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-omissions-20261108T143459+0800/tester/qt/6.8.3/macos/lib/QtTest.framework/Headers/qtestcase.h:83:34: note: expanded from macro 'QCOMPARE'
+    if (!QTest::qCompare(actual, expected, #actual, #expected, __FILE__, __LINE__))\
+                                 ^~~~~~~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/unit_tests/d2/tst_pcan.cpp:444:75: warning: braces around scalar initializer [-Wbraced-scalar-init]
+        QCOMPARE(cfg.value("connections/DataRates").toList(),QVariantList({0}));
+                                                                          ^~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-omissions-20261108T143459+0800/tester/qt/6.8.3/macos/lib/QtTest.framework/Headers/qtestcase.h:83:34: note: expanded from macro 'QCOMPARE'
+    if (!QTest::qCompare(actual, expected, #actual, #expected, __FILE__, __LINE__))\
+                                 ^~~~~~~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/unit_tests/d2/tst_pcan.cpp:445:77: warning: braces around scalar initializer [-Wbraced-scalar-init]
+        QCOMPARE(cfg.value("connections/listenOnlys").toList(),QVariantList({1}));
+                                                                            ^~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-omissions-20261108T143459+0800/tester/qt/6.8.3/macos/lib/QtTest.framework/Headers/qtestcase.h:83:34: note: expanded from macro 'QCOMPARE'
+    if (!QTest::qCompare(actual, expected, #actual, #expected, __FILE__, __LINE__))\
+                                 ^~~~~~~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/unit_tests/d2/tst_pcan.cpp:446:73: warning: braces around scalar initializer [-Wbraced-scalar-init]
+        QCOMPARE(cfg.value("connections/actives").toList(),QVariantList({0}));
+                                                                        ^~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-omissions-20261108T143459+0800/tester/qt/6.8.3/macos/lib/QtTest.framework/Headers/qtestcase.h:83:34: note: expanded from macro 'QCOMPARE'
+    if (!QTest::qCompare(actual, expected, #actual, #expected, __FILE__, __LINE__))\
+                                 ^~~~~~~~
+9 warnings generated.

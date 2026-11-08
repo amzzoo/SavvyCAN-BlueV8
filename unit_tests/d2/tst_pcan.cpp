@@ -13,6 +13,7 @@
 #include <QSettings>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QMessageBox>
 #include "connections/connectionwindow.h"
 #include "connections/canconfactory.h"
 #include "ui_connectionwindow.h"
@@ -117,6 +118,26 @@ static void worker(PCANBasicConnection& c, const std::function<void()>& f)
 { QMetaObject::invokeMethod(&c,f,Qt::BlockingQueuedConnection); }
 static QByteArray journal(PCANBasicConnection& c)
 { QFile f(QDir(c.sessionDirectory()).filePath("events.txt")); if (!f.open(QIODevice::ReadOnly)) return {}; return f.readAll(); }
+static QVariantMap savedConnectionSettings()
+{
+    QSettings cfg; cfg.sync(); cfg.beginGroup("connections");
+    QVariantMap values;
+    for (const auto& key : cfg.allKeys()) values.insert(key,cfg.value(key));
+    return values;
+}
+static void seedSavedSerialConnections(QSettings& cfg)
+{
+    cfg.setValue("connections/portNames",QStringList({"saved-first","saved-second"}));
+    cfg.setValue("connections/driverNames",QStringList({"first-driver","second-driver"}));
+    cfg.setValue("connections/devTypes",QVariantList({int(CANCon::SERIALBUS),int(CANCon::SERIALBUS)}));
+    cfg.setValue("connections/serialSpeeds",QVariantList({57600,115200}));
+    cfg.setValue("connections/busSpeeds",QVariantList({125000,250000}));
+    cfg.setValue("connections/CanFds",QVariantList({0,0}));
+    cfg.setValue("connections/DataRates",QVariantList({0,0}));
+    cfg.setValue("connections/listenOnlys",QVariantList({1,0}));
+    cfg.setValue("connections/actives",QVariantList({0,1}));
+    cfg.setValue("connections/futureSetting","preserve unknown connection setting");
+}
 
 class PcanTest : public QObject
 {
@@ -278,30 +299,152 @@ private slots:
         cfg.setValue("connections/DataRates",QVariantList({0,4000000,0}));
         cfg.setValue("connections/listenOnlys",QVariantList({1,1,1}));
         cfg.setValue("connections/actives",QVariantList({1,0,1}));
+        cfg.setValue("connections/futureSetting","preserve unknown connection setting");
+        const auto original=savedConnectionSettings(); QCOMPARE(original.size(),10);
+        const auto restorePreference=cfg.value("Main/SaveRestoreConnections");
+        cfg.setValue("Main/SaveRestoreConnections",true);
         guiApis.clear(); guiApiFactory={};
         if (backendAvailable) guiApiFactory=[] { return std::make_shared<FakeApi>(); };
         guiSerialFactory=[](QString port, QString driver, int serialSpeed, int bitrate,
                             bool fd, int dataRate, bool listenOnly, bool active) {
             return new SavedBusConnection(port,driver,serialSpeed,bitrate,fd,dataRate,listenOnly,active);
         };
-        ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
         auto cleanup=qScopeGuard([&] {
-            while (window.connModel->rowCount()) {
-                window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
-            }
             guiApiFactory={}; guiSerialFactory={}; guiApis.clear(); cfg.remove("connections");
+            cfg.setValue("Main/SaveRestoreConnections",restorePreference);
         });
         const QRegularExpression warning("Cannot restore saved connection: backend unavailable or configuration unsupported; type=.*port=.*");
         QTest::ignoreMessage(QtWarningMsg,warning); QTest::ignoreMessage(QtWarningMsg,warning);
-        window.loadConnections();
-        QCOMPARE(window.connModel->rowCount(),1); QCOMPARE(manager->getConnections().size(),1);
-        auto* restored=window.connModel->getAtIdx(0); QVERIFY(restored);
-        QCOMPARE(restored->getType(),CANCon::SERIALBUS); QCOMPARE(restored->getPort(),QString("valid-adapter"));
-        QCOMPARE(restored->getDriver(),QString("valid-driver")); QCOMPARE(restored->getSerialSpeed(),57600);
-        CANBus bus; QVERIFY(restored->getBusSettings(0,bus)); QCOMPARE(bus.getSpeed(),125000);
-        QCOMPARE(bus.getDataRate(),4000000); QVERIFY(bus.isCanFD()); QVERIFY(bus.isListenOnly()); QVERIFY(!bus.isActive());
-        QVERIFY(guiApis.isEmpty());
-        QVERIFY(QMetaObject::invokeMethod(manager,"refreshCanList",Qt::DirectConnection));
+        {
+            // Exercise automatic restore, including both unavailable entries and
+            // the valid entry between them, before any test-triggered edits.
+            ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+            QCOMPARE(window.connModel->rowCount(),1); QCOMPARE(manager->getConnections().size(),1);
+            auto* restored=window.connModel->getAtIdx(0); QVERIFY(restored);
+            QCOMPARE(restored->getType(),CANCon::SERIALBUS); QCOMPARE(restored->getPort(),QString("valid-adapter"));
+            QCOMPARE(restored->getDriver(),QString("valid-driver")); QCOMPARE(restored->getSerialSpeed(),57600);
+            CANBus bus; QVERIFY(restored->getBusSettings(0,bus)); QCOMPARE(bus.getSpeed(),125000);
+            QCOMPARE(bus.getDataRate(),4000000); QVERIFY(bus.isCanFD()); QVERIFY(bus.isListenOnly()); QVERIFY(!bus.isActive());
+            QVERIFY(guiApis.isEmpty());
+            QVERIFY(QMetaObject::invokeMethod(manager,"refreshCanList",Qt::DirectConnection));
+            auto* notice=window.findChild<QMessageBox*>("connectionRestoreWarning"); QVERIFY(notice);
+            QCOMPARE(window.findChildren<QMessageBox*>("connectionRestoreWarning").size(),1);
+            QTRY_VERIFY(notice->isVisible()); QCOMPARE(notice->icon(),QMessageBox::Warning);
+            QVERIFY(notice->text().contains("preserved"));
+            QVERIFY(notice->text().contains("not be saved automatically"));
+            QCOMPARE(window.ui->label_4->text(),notice->text()); QVERIFY(window.ui->label_4->wordWrap());
+            notice->accept(); QCoreApplication::processEvents();
+            window.show(); QVERIFY(window.ui->label_4->isVisible());
+            window.close(); window.show(); QVERIFY(window.ui->label_4->isVisible());
+            window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
+            window.connModel->add(new SavedBusConnection("this-session-only","new-driver",9600,500000,false,0,false,true));
+            window.saveConnections();
+            QCOMPARE(savedConnectionSettings(),original);
+        }
+        // Real destruction calls the production automatic save path. Do not
+        // remove QSettings or connections in cleanup before checking this.
+        QVERIFY(manager->getConnections().isEmpty());
+        QCOMPARE(savedConnectionSettings(),original);
+    }
+    void guiMalformedSavedArraysPreserved_data() {
+        QTest::addColumn<QString>("key");
+        for (const auto* key : {"portNames","driverNames","devTypes","serialSpeeds","busSpeeds","CanFds","DataRates"})
+            QTest::newRow(key)<<QString(key);
+    }
+    void guiMalformedSavedArraysPreserved() {
+        QFETCH(QString,key);
+        auto* manager=CANConManager::getInstance(); QVERIFY(manager->getConnections().isEmpty());
+        QSettings cfg; cfg.remove("connections"); seedSavedSerialConnections(cfg);
+        const auto path="connections/"+key;
+        if (key=="portNames" || key=="driverNames") {
+            auto values=cfg.value(path).toStringList(); values.removeLast(); cfg.setValue(path,values);
+        } else {
+            auto values=cfg.value(path).toList(); values.removeLast(); cfg.setValue(path,values);
+        }
+        const auto original=savedConnectionSettings(); QCOMPARE(original.size(),10);
+        const auto restorePreference=cfg.value("Main/SaveRestoreConnections");
+        cfg.setValue("Main/SaveRestoreConnections",true);
+        int factoryCalls=0;
+        guiSerialFactory=[&](QString port, QString driver, int serialSpeed, int bitrate,
+                             bool fd, int dataRate, bool listenOnly, bool active) {
+            ++factoryCalls;
+            return new SavedBusConnection(port,driver,serialSpeed,bitrate,fd,dataRate,listenOnly,active);
+        };
+        auto cleanup=qScopeGuard([&] {
+            guiSerialFactory={}; cfg.remove("connections");
+            cfg.setValue("Main/SaveRestoreConnections",restorePreference);
+        });
+        {
+            ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+            QCOMPARE(window.connModel->rowCount(),0); QCOMPARE(factoryCalls,0);
+            auto* notice=window.findChild<QMessageBox*>("connectionRestoreWarning"); QVERIFY(notice);
+            QTRY_VERIFY(notice->isVisible()); QCOMPARE(notice->icon(),QMessageBox::Warning);
+            QVERIFY(notice->text().contains("preserved"));
+            QVERIFY(notice->text().contains("not be saved automatically"));
+            QCOMPARE(window.ui->label_4->text(),notice->text()); QVERIFY(window.ui->label_4->wordWrap());
+            notice->accept(); QCoreApplication::processEvents();
+            window.connModel->add(new SavedBusConnection("this-session-only","new-driver",9600,500000,false,0,false,true));
+            window.saveConnections(); QCOMPARE(savedConnectionSettings(),original);
+        }
+        QVERIFY(manager->getConnections().isEmpty());
+        QCOMPARE(savedConnectionSettings(),original);
+    }
+    void guiNormalRestoreStillSaves_data() {
+        QTest::addColumn<QString>("format");
+        for (const auto* format : {"complete","optional-missing","optional-short","empty"})
+            QTest::newRow(format)<<QString(format);
+    }
+    void guiNormalRestoreStillSaves() {
+        QFETCH(QString,format);
+        auto* manager=CANConManager::getInstance(); QVERIFY(manager->getConnections().isEmpty());
+        QSettings cfg; cfg.remove("connections");
+        if (format!="empty") seedSavedSerialConnections(cfg);
+        if (format=="optional-missing") {
+            cfg.remove("connections/listenOnlys"); cfg.remove("connections/actives");
+        } else if (format=="optional-short") {
+            cfg.setValue("connections/listenOnlys",QVariantList{QVariant(1)});
+            cfg.setValue("connections/actives",QVariantList{QVariant(0)});
+        }
+        const auto restorePreference=cfg.value("Main/SaveRestoreConnections");
+        cfg.setValue("Main/SaveRestoreConnections",true);
+        guiSerialFactory=[](QString port, QString driver, int serialSpeed, int bitrate,
+                            bool fd, int dataRate, bool listenOnly, bool active) {
+            return new SavedBusConnection(port,driver,serialSpeed,bitrate,fd,dataRate,listenOnly,active);
+        };
+        auto cleanup=qScopeGuard([&] {
+            guiSerialFactory={}; cfg.remove("connections");
+            cfg.setValue("Main/SaveRestoreConnections",restorePreference);
+        });
+        {
+            ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+            QCOMPARE(window.connModel->rowCount(),format=="empty" ? 0 : 2);
+            QVERIFY(!window.findChild<QMessageBox*>("connectionRestoreWarning"));
+            if (format!="empty") {
+                CANBus bus;
+                QVERIFY(window.connModel->getAtIdx(0)->getBusSettings(0,bus));
+                QCOMPARE(bus.isListenOnly(),format!="optional-missing");
+                QCOMPARE(bus.isActive(),format=="optional-missing");
+                QVERIFY(window.connModel->getAtIdx(1)->getBusSettings(0,bus));
+                QVERIFY(!bus.isListenOnly()); QVERIFY(bus.isActive());
+                while (window.connModel->rowCount()) {
+                    window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
+                }
+            }
+            window.connModel->add(new SavedBusConnection("edited-connection","edited-driver",9600,500000,false,0,true,false));
+        }
+        // A complete/compatible/empty restore must retain the ordinary
+        // destructor-save contract, including connection-list edits.
+        QVERIFY(manager->getConnections().isEmpty()); cfg.sync();
+        QCOMPARE(cfg.value("connections/portNames").toStringList(),QStringList({"edited-connection"}));
+        QCOMPARE(cfg.value("connections/driverNames").toStringList(),QStringList({"edited-driver"}));
+        QCOMPARE(cfg.value("connections/devTypes").toList(),QVariantList{QVariant(int(CANCon::SERIALBUS))});
+        QCOMPARE(cfg.value("connections/serialSpeeds").toList(),QVariantList{QVariant(9600)});
+        QCOMPARE(cfg.value("connections/busSpeeds").toList(),QVariantList{QVariant(500000)});
+        QCOMPARE(cfg.value("connections/CanFds").toList(),QVariantList{QVariant(0)});
+        // A zero request retains CANBus's existing 2 Mbps data-rate default.
+        QCOMPARE(cfg.value("connections/DataRates").toList(),QVariantList{QVariant(2000000)});
+        QCOMPARE(cfg.value("connections/listenOnlys").toList(),QVariantList{QVariant(1)});
+        QCOMPARE(cfg.value("connections/actives").toList(),QVariantList{QVariant(0)});
     }
     void startFailures_data() {
         QTest::addColumn<QString>("fault");
@@ -519,13 +662,31 @@ private slots:
         QVERIFY(api->listenBeforeInit);
         auto* frame=c.getQueue().peek(); QVERIFY(frame); QCOMPARE(frame->frameId(),quint32(0x321));
         QCOMPARE(frame->payload(),QByteArray::fromHex("0055"));
-        QCOMPARE(frame->timeStamp().seconds()*1000000+frame->timeStamp().microSeconds(),qint64(4294968530567LL));
+        QCOMPARE(frame->timeStamp().seconds(),qint64(0));
+        QCOMPARE(frame->timeStamp().microSeconds(),qint64(4294968530567LL));
         c.getQueue().dequeue();
         worker(c,[&] { api->data(1); });
         QTRY_VERIFY_WITH_TIMEOUT(api->reads.load()>=10003,1000);
         c.stop(); QVERIFY(!api->wrongThread); QCOMPARE(api->uninitializes.load(),1);
         QVERIFY(journal(c).contains("displayDroppedFrames=9997"));
         QVERIFY(journal(c).contains("completeness=UNKNOWN"));
+    }
+    void receiveAcrossSecondBoundary() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        for (const auto us : {999999LL,1000000LL,1000001LL}) {
+            FakeApi::Record record; record.msg.ID=0x321;
+            record.stamp.millis=DWORD(us/1000); record.stamp.micros=WORD(us%1000);
+            api->records.push_back(record);
+        }
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        c.start(); QTRY_VERIFY_WITH_TIMEOUT(api->reads.load()>=4,1000);
+        for (const auto us : {999999LL,1000000LL,1000001LL}) {
+            auto* frame=c.getQueue().peek(); QVERIFY(frame);
+            QCOMPARE(frame->timeStamp().seconds(),qint64(0));
+            QCOMPARE(frame->timeStamp().microSeconds(),qint64(us));
+            c.getQueue().dequeue();
+        }
+        QVERIFY(!c.getQueue().peek()); c.stop(); QVERIFY(!api->wrongThread);
     }
     void visibleIntegrityAndDrops() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>(); api->data(5);
@@ -695,15 +856,28 @@ private slots:
         QTemporaryFile file; QVERIFY(file.open());
         file.write(";$FILEVERSION=1.1\n1) 1059.9 Rx 0300 2 11 22\n2) 1283.2 Tx 0400 0\n3) 1346.8 Warng FFFFFFFF 4 00 00 00 04 BUSLIGHT\n4) 1349.2 Error 0008 4 00 19 08 08\n5) 1352.7 Rx 0100 3 RTR\n6) 1353.0 Rx 1FFFFFFF 1 FF\n"); file.flush();
         QVector<CommFrame> frames; QVERIFY(FrameFileIO::loadPCANFile(file.fileName(),&frames)); QCOMPARE(frames.size(),6);
-        for (const auto& frame : frames) QVERIFY(frame.isValid());
+        const qint64 expectedUs[]={1059900,1283200,1346800,1349200,1352700,1353000};
+        for (int i=0; i<frames.size(); ++i) {
+            QVERIFY(frames[i].isValid());
+            QCOMPARE(frames[i].timeStamp().seconds(),qint64(0));
+            QCOMPARE(frames[i].timeStamp().microSeconds(),expectedUs[i]);
+        }
         QVERIFY(frames[0].isReceived()); // getter name checked by real compilation
         QCOMPARE(frames[1].frameType(),CommFrame::CANDataFrame);
         QVERIFY(!frames[1].isReceived());
         QCOMPARE(frames[2].frameType(),CommFrame::ErrorFrame); QCOMPARE(frames[2].payload().toHex(),QByteArray("ffffffff00000004"));
         QCOMPARE(frames[3].frameType(),CommFrame::ErrorFrame); QCOMPARE(frames[3].payload().toHex(),QByteArray("0000000800190808"));
         QCOMPARE(frames[4].frameType(),CommFrame::RemoteRequestFrame); QCOMPARE(frames[4].payload().size(),3);
-        QCOMPARE(frames[4].timeStamp().seconds()*1000000+frames[4].timeStamp().microSeconds(),qint64(1352700));
         QCOMPARE(frames[5].frameId(),quint32(0x1fffffff)); QVERIFY(frames[5].hasExtendedFrameFormat());
+    }
+    void trc11AcrossSecondBoundary() {
+        QTemporaryFile file; QVERIFY(file.open());
+        file.write(";$FILEVERSION=1.1\n1) 999.999 Rx 0300 0\n2) 1000.000 Rx 0300 0\n3) 1000.001 Rx 0300 0\n"); file.flush();
+        QVector<CommFrame> frames; QVERIFY(FrameFileIO::loadPCANFile(file.fileName(),&frames)); QCOMPARE(frames.size(),3);
+        for (int i=0; i<frames.size(); ++i) {
+            QCOMPARE(frames[i].timeStamp().seconds(),qint64(0));
+            QCOMPARE(frames[i].timeStamp().microSeconds(),qint64(999999+i));
+        }
     }
     void trc11Malformed_data() {
         QTest::addColumn<QByteArray>("line");

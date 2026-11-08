@@ -1,6 +1,7 @@
 #include <QCanBus>
 #include <QNetworkDatagram>
 #include <QThread>
+#include <QMessageBox>
 
 #include "connectionwindow.h"
 #include "mainwindow.h"
@@ -728,8 +729,10 @@ void ConnectionWindow::loadConnections()
     while (actives.count() < driverNames.count())
         actives.append(1);
 
-    if (err)
+    if (err) {
+        blockConnectionSave();
         return;
+    }
 
     for(int i = 0 ; i < portNames.count() ; i++)
     {
@@ -737,6 +740,7 @@ void ConnectionWindow::loadConnections()
         if (!conn_p) {
             qWarning() << "Cannot restore saved connection: backend unavailable or configuration unsupported; type="
                        << devTypes[i] << "port=" << portNames[i];
+            blockConnectionSave();
             continue;
         }
         /* add connection to model */
@@ -748,8 +752,26 @@ void ConnectionWindow::loadConnections()
     }
 }
 
+void ConnectionWindow::blockConnectionSave()
+{
+    // An incomplete runtime list must never replace the original saved list.
+    // Keep this protection for the lifetime of the window, including later edits.
+    if (mConnectionSaveBlocked) return;
+    mConnectionSaveBlocked = true;
+    const QString warning = tr("Some saved connections could not be restored. The original connection configuration has been preserved. Connection list changes in this session will not be saved automatically.");
+    ui->label_4->setText(warning);
+    ui->label_4->setWordWrap(true);
+    auto* message = new QMessageBox(QMessageBox::Warning, tr("Connection configuration preserved"),
+                                   warning, QMessageBox::Ok, this);
+    message->setObjectName("connectionRestoreWarning");
+    message->setAttribute(Qt::WA_DeleteOnClose);
+    message->open();
+}
+
 void ConnectionWindow::saveConnections()
 {
+    if (mConnectionSaveBlocked) return;
+
     QList<CANConnection*>& conns = CANConManager::getInstance()->getConnections();
 
     QSettings settings;
