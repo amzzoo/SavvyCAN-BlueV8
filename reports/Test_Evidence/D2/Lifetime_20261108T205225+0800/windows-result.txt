@@ -1,0 +1,18 @@
+Source: decoded GitHub Actions job 128744264267, run 42484810995.
+This is a selected excerpt; the full decoded log is retained in the local batch runtime.
+2026-11-08T13:36:47.6686437Z 100% tests passed, 0 tests failed out of 1
+2026-11-08T13:36:49.5581964Z Totals: 105 passed, 0 failed, 0 skipped, 0 blacklisted, 3090ms
+2026-11-08T13:36:49.6185874Z QtTest PASS: PcanTest::guiRemoveQueuedContinuation
+2026-11-08T13:36:49.6187219Z QtTest PASS: PcanTest::guiReleaseRetry(remove)
+2026-11-08T13:36:49.6188007Z QtTest PASS: PcanTest::guiReleaseRetry(reset)
+2026-11-08T13:36:49.6189020Z QtTest PASS: PcanTest::guiReleaseRetry(reset-factory-unavailable)
+2026-11-08T13:36:49.6190102Z QtTest PASS: PcanTest::windowShutdownRetainsUnknownOwner
+2026-11-08T13:36:49.6190968Z QtTest PASS: PcanTest::stopStartWithStaleContinuation
+2026-11-08T13:36:49.6191929Z QtTest PASS: PcanTest::monitorCallbackRelease(device-status)
+2026-11-08T13:36:49.6195360Z QtTest PASS: PcanTest::monitorCallbackRelease(trace-inactive)
+2026-11-08T13:36:49.6207222Z QtTest PASS: PcanTest::receiveEventFatalRead
+2026-11-08T13:36:49.6296685Z QtTest PASS: PcanTest::windowsReceiveEvent
+2026-11-08T13:36:49.6298099Z QtTest actual counts: {"FAIL": 0, "PASS": 105, "SKIP": 0}
+2026-11-08T13:36:49.9064453Z 100% tests passed, 0 tests failed out of 1
+2026-11-08T13:36:49.9170964Z Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 231ms
+2026-11-08T13:36:49.9770670Z QtTest actual counts: {"FAIL": 0, "PASS": 11, "SKIP": 0}

@@ -1,7 +1,7 @@
 {
   "task": "D2_PCAN_LIFETIME",
   "baseline": "49ff523a6d32e9e5a2d02d7b172a4a6789629dad",
-  "recorded_at": "2026-11-08T21:23:15.762115+08:00",
+  "recorded_at": "2026-11-08T21:39:31.050482+08:00",
   "source_paths_sha256": {
     "connections/canconnection.cpp": "6792e22ac5a3c99b0da32441236286d67b2815af98e86ebb95293021229c38ed",
     "connections/canconnection.h": "1205553a4e081db4493637a44492fb84e44eada8158e246b5de0a787744fb9d0",
@@ -23,8 +23,27 @@
     "details": "review-summary.md"
   },
   "windows": {
-    "status": "NOT RUN",
-    "reason": "Pending normal source Push to existing authorized workflow"
+    "status": "PASS",
+    "run_id": 42484810995,
+    "job_id": 128744264267,
+    "source_commit": "f746b748f6cfc847cdc993c902befa45a7e00fc5",
+    "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42484810995",
+    "app_build": "PASS",
+    "actual_qt_pcan": {
+      "PASS": 105,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "actual_qt_d1": {
+      "PASS": 11,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "d1_reason": "Existing CI automatically includes D1; no new manual D1 run",
+    "requested_windows_callback_cases": "PASS",
+    "selected_log": "windows-result.txt",
+    "full_job_log_local": "reports/Development/backup-runtime/d2-lifetime-20261108T205225+0800/windows-job-decoded.log",
+    "full_job_log_sha256": "5591d16b2e54f8a2e6ef97bab69d03d4052209cb8e5ef26dd062c43cc4f4cd12"
   },
   "boundaries": [
     "4096 batch and 250ms watchdog preserved",
@@ -36,5 +55,7 @@
     "Owning caller prepares before delete/replace; destructor fallback is not arbitrary raw cross-thread delete support",
     "Persistent release UNKNOWN retains API/HANDLE/object/worker; explicit retry or process termination remains necessary"
   ],
-  "raw_failure_preservation": "V1 GUI retry failures retained; V2 selection restoration and V3 test corrections have separate frozen inputs/outputs"
+  "raw_failure_preservation": "V1 GUI retry failures retained; V2 selection restoration and V3 test corrections have separate frozen inputs/outputs",
+  "status": "PASS within authorized software scope",
+  "source_commit": "f746b748f6cfc847cdc993c902befa45a7e00fc5"
 }

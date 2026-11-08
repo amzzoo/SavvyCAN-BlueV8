@@ -1,5 +1,13 @@
 # BlueV8 当前状态
 
+## 当前完成：PCAN 回调与资源所有权修复（2026-11-08T21:39:31.054667+08:00）
+
+用户本批三项修复完成并停止。D2分支codex/d2-windows-validation-20261107，基线49ff523a6d32e9e5a2d02d7b172a4a6789629dad；源码f746b748f6cfc847cdc993c902befa45a7e00fc5已普通Push/远程回读。回调源Stop时停用保留，notifier解绑后按SDK释放确认关闭HANDLE；generation隔离旧continuation；Remove/Reset/退出在delete前prepare、迁回GUI并join worker，正常Stop仍能Start。UNKNOWN保留原owner/API/HANDLE/worker，再次Remove/Reset作一次明确worker释放重试。
+
+独立Review无生产阻断。复用本机Qt/CMake/SDK/build：21功能项覆盖通过，3个Windows专属项本机NOT RUN；V1真实GUI重试selection失败及V2修复、V3测试加强原件保留。Windows Run42484810995 / Job128744264267 SUCCESS：应用构建、Qt PCAN105/D1 11 PASS，均0FAIL/0SKIP，四组新用例及Stop/Start已通过；D1为既有CI自动包含。证据reports/Test_Evidence/D2/Lifetime_20261108T205225+0800/results.json、review-summary.md、tester/和windows-result.txt；完整decoded日志及运行时位于reports/Development/backup-runtime/d2-lifetime-20261108T205225+0800/。
+
+剩余约束：对象owner须先prepare成功再delete/replace，析构兜底不承诺任意未经prepare的跨线程raw delete安全；持续释放失败会保留资源至显式重试成功或进程结束。真实硬件、原生SDK采集及Trace写盘验收NOT RUN，D2整体仍PARTIAL。未改接收架构/4096批次/250ms watchdog、旧配置/波特率/时间戳或CI，不合main。源码与已验证提交保持一致，后继仅结果/状态收尾[skip ci]；最终SHA以分支HEAD/回执为准，普通Push核对后释放自有锁。负责人Codex UNKNOWN、会话UNKNOWN。
+
 ## 当前批次完成：两项遗漏修复（2026-11-08T15:08:18.200443+08:00）
 
 用户批准的两项遗漏已修复并验证，停止在本批。负责人Codex UNKNOWN、会话UNKNOWN；沿用分支codex/d2-windows-validation-20261107、既有D2 worktree，基线3a80c08422be4c5f5da272d66b74b843bf45edbc。源码提交4e1b6bf864ef313f8eccef08deaf6e6b92de82d9已普通单ref Push并远程回读一致；后继收尾提交仅本批状态/必要Windows结果和原始证据、使用[skip ci]，源码与已验证提交一致，最终同步SHA见该分支HEAD及本会话工具回执。不改main、公共时间模型、其他设备、SDK或CI，不进入下一批。

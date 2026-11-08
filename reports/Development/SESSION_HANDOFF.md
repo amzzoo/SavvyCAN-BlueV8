@@ -1,5 +1,11 @@
 # BlueV8 会话接续
 
+## PCAN 生命周期修复接续（2026-11-08T21:39:31.055535+08:00）
+
+本批三项修复及定向验证完成，停止。唯一现行状态见根PROJECT_STATUS顶部；源码f746b748f6cfc847cdc993c902befa45a7e00fc5，Windows Run42484810995成功，PCAN105/D1 11 PASS且0FAIL/SKIP。必要原件入口reports/Test_Evidence/D2/Lifetime_20261108T205225+0800/，失败原件已保留。
+
+后续须沿用prepare-before-delete及UNKNOWN保留/显式worker重试契约，参见既有DECISION_LOG的DEC-D2-LIFETIME；不要在普通Stop退出worker。硬件/原生采集/Trace写盘仍NOT RUN；不重跑本批已过CI或扩下一批。主工作区main及其他差异保留；本次最终结果同步并核对远程后释放自有锁，最终收尾SHA见D2分支HEAD/工具回执。
+
 ## 当前批次完成：两项遗漏修复（2026-11-08T15:08:18.200443+08:00）
 
 用户批准的两项遗漏已修复并验证，停止在本批。负责人Codex UNKNOWN、会话UNKNOWN；沿用分支codex/d2-windows-validation-20261107、既有D2 worktree，基线3a80c08422be4c5f5da272d66b74b843bf45edbc。源码提交4e1b6bf864ef313f8eccef08deaf6e6b92de82d9已普通单ref Push并远程回读一致；后继收尾提交仅本批状态/必要Windows结果和原始证据、使用[skip ci]，源码与已验证提交一致，最终同步SHA见该分支HEAD及本会话工具回执。不改main、公共时间模型、其他设备、SDK或CI，不进入下一批。
