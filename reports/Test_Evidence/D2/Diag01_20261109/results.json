@@ -1,0 +1,51 @@
+{
+  "task": "D2-DIAG-01",
+  "baseline": "abed8a39b04972319c0bc2dc466cca6d516c69b2",
+  "recorded_at": "2026-11-09T17:05:33.064091+08:00",
+  "local": {
+    "status": "PASS",
+    "environment": "macOS x86_64; real Qt6.8.3; AppleClang14; existing ASan+UBSan build; Fake SDK injection",
+    "build_exit": 0,
+    "test_exit": 0,
+    "qt_pass": 31,
+    "qt_fail": 0,
+    "qt_skip": 0,
+    "new_diagnostic_rows": 10,
+    "logger_lifecycle_rows": 2,
+    "other_affected_rows": 19,
+    "sanitizer_diagnostics": "none observed",
+    "raw": "targeted-v1-qt.txt / targeted-v1-qt.xml / commands.jsonl"
+  },
+  "review": {
+    "status": "PASS after one P2 fix",
+    "role": "one read-only reviewer; no tester subagent",
+    "finding": "Stop during slow write omitted final due sampling periods",
+    "fix": "first monotonic Stop timestamp; tail_missed_periods excludes post-Stop cleanup",
+    "validation": "diagnosticsSlowDiskAndSafeExit; reviewer targeted delta confirmation",
+    "details": "review-summary.md"
+  },
+  "windows": {
+    "status": "PENDING; will run existing D2 Windows CI on source push"
+  },
+  "source_sha256": {
+    "CMakeLists.txt": "82438d476abe6c361d197456eed726a7248f7bda9345acc5283e8dbdde881811",
+    "connections/pcanbasicconnection.cpp": "09c278d3954cc3a60e218f89739807cd5a12655ac15f5c9515e2e0aa7dd80615",
+    "connections/pcanbasicconnection.h": "d1ca34f4d5f870bdaeb5f26eaa0bcaaa42f91e4f4995f4e14089794b9a4d8b22",
+    "connections/pcandiagnostics.cpp": "4da085c92a8d7c0fdd2daa893a5fff0025ee08dbfbab4a457f20e2ae77034cf2",
+    "connections/pcandiagnostics.h": "b032f6c6db39dccafc107d25343de9be1badc8a0c4ca957268f03fdda4f08276",
+    "mainwindow.cpp": "ce8d3d8467bf6ae36be99100584e81d52e35dbf4368c0e67ada5dba6116d01c0",
+    "utils/lfqueue.h": "ee3c65290bd12b0ae064fb356f97052bdddec520795ac8f67174a427207f6d8d",
+    "unit_tests/d2/CMakeLists.txt": "92d5edd5b45e6759cda13f057050356855103a9021dbc1ffed0455cdc52adcfa",
+    "unit_tests/d2/tst_pcan.cpp": "8d6db636efd2c756bf41e0f9609664b9d85c1a6cbd66aea3127424f6b3f6f1f3"
+  },
+  "limits": [
+    "No real device/native SDK capture or vehicle tests",
+    "GUI aging uses production heartbeat function, not interactive MainWindow freeze",
+    "Trace observes existing Reader API results; file growth/durability/loss-free capture unproven",
+    "flush does not prove power-loss persistence",
+    "One sampling/writing worker can stall on disk; explicit gaps and bounded owner retention",
+    "Initial setup and prior-session join wait up to 2s before acquisition; active Reader never waits for diagnostic disk I/O",
+    "health.jsonl grows for the entire Session; no retention deletion",
+    "Existing events.txt and Trace failure-stop behavior unchanged"
+  ]
+}

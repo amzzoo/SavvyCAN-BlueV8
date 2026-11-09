@@ -175,3 +175,58 @@ worker. UNKNOWN returns false and retains the original object; the next explicit
 Remove/Reset retries resource release in its worker. No automatic retry is added.
 The destructor retains a compatibility fallback, not support for arbitrary
 unprepared cross-thread raw deletion. See this batch's decision and evidence.
+
+## D2-DIAG-01 runtime diagnostics
+
+Each PCAN Start creates an independent session. Before acquisition, a separate
+low-priority worker attempts to create `session.json` and `health.jsonl`. Setup
+wait is bounded to 2 seconds; timeout or diagnostic I/O failure permits CAN
+acquisition and latches diagnostic evidence incomplete. Existing `events.txt`
+and SDK Trace failure/stop behavior is unchanged. Health contains counters and
+state only, never CAN IDs or payloads. No additional PCAN API call is introduced.
+
+The worker retains 3600 actual samples and writes a baseline sample followed by
+one nominal sample per second to the same health file for the whole session.
+`interval_ms` is the actual steady-clock sampling interval; `missed_periods` is
+`max(0, floor(interval_ms/1000)-1)`, with a cumulative total. Samples are never
+backfilled. On shutdown, metadata also counts due but unsampled periods from the
+last sample to the first Stop request (`tail_missed_periods`), excluding disk
+cleanup after Stop. Gaps latch evidence incomplete. `previous_write_ms` and
+`max_write_ms` include health write/flush latency. The file grows with the session;
+there is no rotation/deletion. A short/error write stops further appending behind
+a potentially damaged line, while in-memory sampling continues. Initial metadata
+has `closed_normally=false`; successful diagnostic shutdown commits final counts,
+error flags and `closed_normally=true`. That flag does not assert CAN/Trace
+completeness. QFile flush does not guarantee survival of power loss or OS failure.
+
+Read metrics have a bounded, single-pass consistency observation. The odd/even
+sequence and `read_fields_stable` apply to start/completion/counters/last Read error
+and maximum Read duration. An unstable observation is not an atomic snapshot and
+must not be used to infer exact counter equalities. A blocked Read cannot prevent
+diagnostic sampling. Received counts include API outputs passed to `accept`,
+including health/RTR and outputs subsequently rejected as invalid; display drops
+include intentional suspension as in the existing display counter. Queue depth
+is approximate, excludes the producer's unpublished slot and has capacity N-1;
+it never controls the queue. Storage is fixed while the observer runs. All ages
+use the shared process steady clock, separate from PCAN's timestamp epoch. GUI
+heartbeat is written only after the existing MainWindow tick completes; -1 means
+unobserved. Trace fields are the Reader's existing API observations and their age;
+they do not verify file growth, durability or loss-free capture.
+
+Stop requests diagnostic shutdown after existing capture/events cleanup without
+waiting for diagnostic disk I/O. Start waits up to 2 seconds for the prior worker;
+a pending old worker blocks the new Start. Remove/Reset/destruction preparation
+also waits up to 2 seconds, returning false while preserving the owner and queue.
+After a timed-out destruction preparation, the retired owner can only be removed
+or reset after explicit retry succeeds. No terminate is used. A permanent blocked
+filesystem can therefore prevent clean disposal; legacy unprepared raw deletion
+waits to preserve memory safety. Existing Reader/PCAN calls can themselves block:
+this feature observes them, and does not cancel or redesign those calls.
+
+`diagnostics*` cases cover blocked Read, empty/error counters, GUI heartbeat aging,
+queue/drop pressure, metadata/open/short-write failures, setup timeout, a slow
+sink that does not block the Reader, missed sampling, bounded join failure and
+retry, Stop/Start isolation, and deterministic 3605-sample ring coverage. GUI
+heartbeat aging is simulated through the production heartbeat function; it is
+not an interactive MainWindow freeze or real-device acceptance test. The existing
+GUI Remove/Reset/shutdown and Windows ReceiveEvent cases verify affected owners.

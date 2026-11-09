@@ -143,3 +143,13 @@
 - 析构契约：项目的Remove、Reset→manager.replace及窗口退出均在delete表达式开始前，调用prepareForDestruction，在worker确认释放、静止来源并迁回调用方GUI，再quit/wait/delete worker、清base线程指针。新增CANConnection protected helper仅供此最终销毁路径，其他后端和普通stop语义不变。仅在基类析构才join太晚；worker deleteLater会额外涉及基类线程自等与栈/堆所有权，不采用。PCAN析构内保留兼容兜底，不能宣称支持任意未经prepare的跨线程raw delete；所有项目实际owner必须遵守prepare-before-delete。
 - UNKNOWN重试：一次GUI动作只尝试一次SDK释放；首次正常Stop，后续UNKNOWN动作走明确的worker-thread retryResourceRelease，不靠mStarted=false后的stop空操作。未确认释放时不移出model/manager、不create替代、不delete/quit其worker。窗口退出按快照迭代，UNKNOWN留既有manager，不另造全局owner或自动重试；持续SDK失败时可能保留到进程退出，不能声称已释放。
 - 验证入口：沿用unit_tests/d2/tst_pcan.cpp，四组请求用例及Stop/Start、factory-null终态、窗口退出UNKNOWN保留；旧断言/失败原件保留，复用原Qt/SDK/增量构建。实际本机与Windows结果见本批Lifetime证据，不以Fake结果替代真实设备/SDK采集，硬件相关仍NOT RUN。
+
+## DEC-D2-DIAG-01：独立最小运行诊断（2026-11-09）
+
+用户授权本批在D2独立分支、基线abed8a39实施，Codex参与实现。复用Reader/ReceiveEvent/4096批次/250ms watchdog、MainWindow现有tick及LFQueue；另加一个只读原子指标/近似队列深度的低优先级诊断线程，禁止PCAN API及逐帧数据访问。选择一个health.jsonl保留全Session与3600次实际采样内存环形；不采用原先分钟分卷/60分钟删除方案，不新增RawQueue/UI/重大依赖。
+
+线程负责session.json/health写盘，Reader只更新原子状态；启动前有界等待2秒，诊断文件失败/超时继续CAN并锁存incomplete，既有events/PEAK Trace失败契约不变。Stop在原有采集/events收尾后通知诊断结束；下次Start及owner删除准备有界join 2秒，超时保留对象/队列/worker并拒绝新Session或替换，显式重试后再释放，不terminate。生命周期沿用prepare-before-delete。Read使用奇偶序号进行一次有界观测、不等待API返回；队列深度仅近似诊断、不得用于控制且观察时存储固定。
+
+诊断采样/写盘共享一个线程，因此慢盘可产生采样缺口；记录实际间隔、上一写耗时及遗漏，不伪造补样。Reviewer发现Stop前末段无下一采样可统计遗漏，已以首次Stop单调时间计算tail_missed补齐，排除Stop后收尾耗时。短写后不向损坏行继续追加，保留内存采样和失败标记并尝试更新metadata。初始closed_normally=false，成功诊断收尾才原子改true；该字段不表示CAN采集完整。Trace为Reader既有API观测及年龄，不证明文件增长/落盘/无漏采；flush不证明断电持久化。永久阻塞的文件系统可阻止安全释放，既有阻塞PCAN调用不在本批取消或重构。
+
+验证/Review及平台限制见 [本批结果](../Test_Evidence/D2/Diag01_20261109/results.json) 和 [测试入口](../../unit_tests/d2/README.md)。仅定向软件验证；真实SDK采集、设备、实车与原生Trace写盘仍需另行验收。

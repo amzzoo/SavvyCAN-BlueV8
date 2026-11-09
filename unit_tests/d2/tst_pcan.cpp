@@ -1,5 +1,6 @@
 #include <QtTest>
 #include <QTemporaryDir>
+#include <QJsonDocument>
 #include <QThread>
 #include <deque>
 #include <map>
@@ -161,6 +162,23 @@ static void seedSavedSerialConnections(QSettings& cfg)
     cfg.setValue("connections/futureSetting","preserve unknown connection setting");
 }
 
+// Faults are confined to the diagnostic sink, never the SDK/events/Trace.
+class DiagnosticSink final : public QFile
+{
+public:
+    DiagnosticSink(const QString& path, bool shortWrite, QSemaphore* entered=nullptr, QSemaphore* resume=nullptr)
+        : QFile(path), mShort(shortWrite), mEntered(entered), mResume(resume) {}
+protected:
+    qint64 writeData(const char* data, qint64 size) override {
+        if (mEntered) { mEntered->release(); mResume->acquire(); mEntered=nullptr; }
+        return QFile::writeData(data, mShort ? size/2 : size);
+    }
+private:
+    bool mShort;
+    QSemaphore* mEntered;
+    QSemaphore* mResume;
+};
+
 class PcanTest : public QObject
 {
     Q_OBJECT
@@ -174,6 +192,210 @@ private slots:
         QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,isolatedSettings.path());
         QSettings cfg; cfg.setValue("Main/SaveRestoreConnections",false);
         cfg.setValue("Main/SaveRestorePositions",false); cfg.setValue("Main/TimeClock",false);
+    }
+    void diagnosticsBlockedRead() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        c.start();
+        QSemaphore entered, resume;
+        std::atomic<bool> first{true};
+        auto unblock=qScopeGuard([&] {
+            resume.release();
+            c.prepareForDestruction();
+        });
+        QMetaObject::invokeMethod(&c,[&] {
+            api->readHook=[&] { if (first.exchange(false)) { entered.release(); resume.acquire(); } };
+            c.drain();
+        },Qt::QueuedConnection);
+        QVERIFY(entered.tryAcquire(1,1000));
+        QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics->history().size()>=2,2500);
+        const auto snapshot=c.mDiagnostics->history().last();
+        QVERIFY(snapshot["read_in_progress"].toBool());
+        QVERIFY(!snapshot["read_fields_stable"].toBool());
+        QVERIFY(snapshot["read_in_progress_ms"].toInteger()>0);
+        QVERIFY(snapshot["trace_check_age_ms"].toInteger()>0);
+        resume.release(); unblock.dismiss();
+        worker(c,[&] { api->readHook={}; });
+        QVERIFY(c.mHealth->maxReadMs.load()>0);
+        QVERIFY(c.mHealth->readEmpty.load()>0);
+        QVERIFY(!api->wrongThread.load());
+        c.stop(); QVERIFY(c.prepareForDestruction());
+    }
+    void diagnosticsPressureErrorsAndHeartbeat() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>(); api->data(10);
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        c.start(); PcanHealth::guiTickCompleted();
+        worker(c,[&] {
+            FakeApi::Record r; r.result=PCAN_ERROR_BUSWARNING; api->records.push_back(r); c.drain();
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics->history().size()>=3,3500);
+        const auto snapshot=c.mDiagnostics->history().last();
+        QCOMPARE(snapshot["queue_depth_approx"].toInt(),3);
+        QCOMPARE(snapshot["queue_capacity"].toInt(),3);
+        QCOMPARE(snapshot["display_dropped"].toInteger(),qint64(7));
+        QCOMPARE(snapshot["received"].toInteger(),qint64(10));
+        QCOMPARE(snapshot["read_errors"].toInteger(),qint64(1));
+        QCOMPARE(snapshot["last_read_error"].toInteger(),qint64(PCAN_ERROR_BUSWARNING));
+        QVERIFY(snapshot["read_empty"].toInteger()>0);
+        QVERIFY(snapshot["gui_age_ms"].toInteger()>=1000);
+        PcanHealth::guiTickCompleted();
+        QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics->history().last()["gui_completed_ms"].toInteger()>
+                                snapshot["gui_completed_ms"].toInteger(),2000);
+        c.stop(); QVERIFY(c.prepareForDestruction());
+    }
+    void diagnosticsRingAndSamplingGap() {
+        QTemporaryDir dir; auto state=std::make_shared<PcanHealth::State>();
+        LFQueue<int> queue; queue.setSize(4);
+        PcanDiagnostics d(dir.path(),{},state,[&] { return queue.approximateDepth(); },queue.capacity());
+        for (int i=0;i<3605;++i) d.retain(d.sample(100000+qint64(i)*1000));
+        auto history=d.history(); QCOMPARE(history.size(),3600);
+        QCOMPARE(history.first()["sequence"].toInteger(),qint64(6));
+        QCOMPARE(history.last()["sequence"].toInteger(),qint64(3605));
+        const auto gap=d.sample(100000+3604LL*1000+3500);
+        QCOMPARE(gap["interval_ms"].toInteger(),qint64(3500));
+        QCOMPARE(gap["missed_periods"].toInteger(),qint64(2));
+        QCOMPARE(gap["missed_total"].toInteger(),qint64(2));
+        // Observer never consumes, including across wraparound/discard.
+        for(int i=0;i<3;++i) { *queue.get()=i; queue.queue(); }
+        QCOMPARE(queue.approximateDepth(),3); QCOMPARE(*queue.peek(),0);
+        queue.dequeue(); *queue.get()=3; queue.queue();
+        QCOMPARE(queue.approximateDepth(),3); QCOMPARE(*queue.peek(),1);
+        queue.discardPending(); QCOMPARE(queue.approximateDepth(),0);
+    }
+    void diagnosticsDiskFailure_data() {
+        QTest::addColumn<bool>("shortWrite");
+        QTest::newRow("open-failure")<<false;
+        QTest::newRow("short-write")<<true;
+    }
+    void diagnosticsDiskFailure() {
+        QFETCH(bool,shortWrite);
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>(); api->data(10);
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        c.mDiagnosticSink=[&](const QString& path)->std::unique_ptr<QIODevice> {
+            if (!shortWrite) return {};
+            return std::make_unique<DiagnosticSink>(path,true);
+        };
+        c.start();
+        QTRY_VERIFY_WITH_TIMEOUT(c.mHealth->incomplete.load(),2000);
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED);
+        const auto before=api->reads.load();
+        QTRY_VERIFY_WITH_TIMEOUT(api->reads.load()>before,1500);
+        QVERIFY(c.mHealth->writeErrors.load()>0);
+        QTRY_VERIFY_WITH_TIMEOUT(!c.mDiagnostics->history().isEmpty(),1000);
+        QVERIFY(c.mDiagnostics->history().last()["diagnostic_incomplete"].toBool());
+        const auto session=c.sessionDirectory();
+        c.stop(); QVERIFY(c.prepareForDestruction());
+        QFile metadata(QDir(session).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
+        const auto final=QJsonDocument::fromJson(metadata.readAll()).object();
+        QVERIFY(final["diagnostic_incomplete"].toBool());
+        QVERIFY(final["closed_normally"].toBool());
+        QVERIFY(!api->wrongThread.load());
+    }
+    void diagnosticsSlowDiskAndSafeExit() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        QSemaphore entered, resume;
+        c.mDiagnosticSink=[&](const QString& path)->std::unique_ptr<QIODevice> {
+            return std::make_unique<DiagnosticSink>(path,false,&entered,&resume);
+        };
+        auto unblock=qScopeGuard([&] {
+            resume.release();
+            c.prepareForDestruction();
+        });
+        c.start(); QVERIFY(entered.tryAcquire(1,1000));
+        const auto before=api->reads.load();
+        QTRY_VERIFY_WITH_TIMEOUT(api->reads.load()>before,1000);
+        QTest::qSleep(2100); // Two due samples are blocked behind the first health write.
+        c.stop();
+        QVERIFY(!c.prepareForDestruction()); // bounded join, object/queue remain alive
+        QVERIFY(c.mDiagnostics->isRunning());
+        QCOMPARE(api->uninitializes.load(),1);
+        resume.release(); unblock.dismiss();
+        QVERIFY(c.prepareForDestruction());
+        QVERIFY(!c.mDiagnostics->isRunning());
+        QCOMPARE(c.thread(),QThread::currentThread());
+        QFile metadata(QDir(c.sessionDirectory()).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
+        const auto final=QJsonDocument::fromJson(metadata.readAll()).object();
+        QVERIFY(final["diagnostic_incomplete"].toBool());
+        QVERIFY(final["tail_missed_periods"].toInteger()>=2);
+        QVERIFY(final["missed_total"].toInteger()>=2);
+    }
+    void diagnosticsStartupTimeoutAndStartGate() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        QSemaphore entered, resume;
+        std::atomic<bool> first{true};
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        c.mDiagnosticSink=[&](const QString& path)->std::unique_ptr<QIODevice> {
+            if (first.exchange(false)) { entered.release(); resume.acquire(); }
+            return std::make_unique<QFile>(path);
+        };
+        auto unblock=qScopeGuard([&] { resume.release(); c.prepareForDestruction(); });
+        c.start(); QVERIFY(entered.tryAcquire(1,1000));
+        QVERIFY(c.mHealth->startupTimedOut.load()); QVERIFY(c.mHealth->incomplete.load());
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED);
+        const auto reads=api->reads.load();
+        QTRY_VERIFY_WITH_TIMEOUT(api->reads.load()>reads,1000);
+        const auto original=c.sessionDirectory();
+        c.stop(); c.start(); // Stalled old diagnostic setup prevents replacement, never mixes directories.
+        QCOMPARE(c.sessionDirectory(),original); QCOMPARE(api->initializes.load(),1);
+        resume.release();
+        QVERIFY(c.mDiagnostics->wait(2000));
+        c.start(); QVERIFY(c.sessionDirectory()!=original); QCOMPARE(api->initializes.load(),2);
+        c.stop(); QVERIFY(c.prepareForDestruction()); unblock.dismiss();
+        QFile metadata(QDir(original).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
+        const auto final=QJsonDocument::fromJson(metadata.readAll()).object();
+        QVERIFY(final["startup_timed_out"].toBool()); QVERIFY(final["diagnostic_incomplete"].toBool());
+    }
+    void diagnosticsMetadataFailure() {
+        QTemporaryDir dir; QVERIFY(QDir(dir.path()).mkdir("session.json"));
+        auto state=std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(dir.path(),{},state,[] { return 0; },3);
+        d.start(); QVERIFY(d.waitUntilReady(1000));
+        QTRY_VERIFY_WITH_TIMEOUT(!d.history().isEmpty(),1500);
+        QVERIFY(state->incomplete.load()); QVERIFY(state->writeErrors.load()>0);
+        QVERIFY(d.history().last()["diagnostic_incomplete"].toBool());
+        d.requestStop(); QVERIFY(d.wait(2000));
+        QVERIFY(QFile::exists(QDir(dir.path()).filePath("health.jsonl")));
+    }
+    void diagnosticsSlowWriteGap() {
+        QTemporaryDir dir; auto state=std::make_shared<PcanHealth::State>();
+        QSemaphore entered, resume;
+        PcanDiagnostics d(dir.path(),{},state,[] { return 0; },3,
+            [&](const QString& path)->std::unique_ptr<QIODevice> {
+                return std::make_unique<DiagnosticSink>(path,false,&entered,&resume);
+            });
+        auto unblock=qScopeGuard([&] { resume.release(); d.requestStop(); d.wait(); });
+        d.start(); QVERIFY(d.waitUntilReady(1000)); QVERIFY(entered.tryAcquire(1,1000));
+        QCOMPARE(d.history().size(),1); // Sample retained before the stalled disk write.
+        QTest::qSleep(2200); resume.release();
+        QTRY_VERIFY_WITH_TIMEOUT(d.history().size()>=2,1500);
+        const auto snapshot=d.history().last();
+        QVERIFY(snapshot["interval_ms"].toInteger()>=2200);
+        QVERIFY(snapshot["missed_periods"].toInteger()>=1);
+        QVERIFY(snapshot["previous_write_ms"].toInteger()>=2200);
+        QVERIFY(snapshot["diagnostic_incomplete"].toBool());
+        d.requestStop(); QVERIFY(d.wait(2000)); unblock.dismiss();
+    }
+    void diagnosticsSessionIsolation() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        c.start(); const auto old=c.sessionDirectory();
+        QVERIFY(QFile::exists(QDir(old).filePath("session.json")));
+        QVERIFY(QFile::exists(QDir(old).filePath("health.jsonl")));
+        QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics->history().size()>=2,2000);
+        { QFile initial(QDir(old).filePath("session.json")); QVERIFY(initial.open(QIODevice::ReadOnly));
+          QVERIFY(!QJsonDocument::fromJson(initial.readAll()).object()["closed_normally"].toBool()); }
+        c.stop(); c.start(); const auto next=c.sessionDirectory();
+        QVERIFY(old!=next);
+        QFile oldHealth(QDir(old).filePath("health.jsonl")); QVERIFY(oldHealth.open(QIODevice::ReadOnly));
+        const auto oldBytes=oldHealth.readAll();
+        for (const auto& line : oldBytes.trimmed().split('\n')) {
+            QJsonParseError error; QJsonDocument::fromJson(line,&error); QCOMPARE(error.error,QJsonParseError::NoError);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics->history().size()>=2,2000);
+        oldHealth.seek(0); QCOMPARE(oldHealth.readAll(),oldBytes);
+        c.stop(); QVERIFY(c.prepareForDestruction());
+        QVERIFY(QFile::exists(QDir(next).filePath("health.jsonl")));
     }
     void guiCreationAndReset_data() {
         QTest::addColumn<QString>("fault");

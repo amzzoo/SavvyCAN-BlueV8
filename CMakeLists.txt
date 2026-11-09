@@ -246,7 +246,7 @@ if(BLUEV8_NATIVE_PCAN)
     if(NOT EXISTS "${PCAN_BASIC_INCLUDE_DIR}/PCANBasic.h")
         message(FATAL_ERROR "Set PCAN_BASIC_INCLUDE_DIR to the official SDK Include directory")
     endif()
-    target_sources(SavvyCAN PRIVATE connections/pcanbasicconnection.cpp connections/pcanbasicconnection.h)
+    target_sources(SavvyCAN PRIVATE connections/pcanbasicconnection.cpp connections/pcanbasicconnection.h connections/pcandiagnostics.cpp connections/pcandiagnostics.h)
     target_include_directories(SavvyCAN PRIVATE "${PCAN_BASIC_INCLUDE_DIR}")
     target_compile_definitions(SavvyCAN PRIVATE BLUEV8_NATIVE_PCAN)
     # QLibrary resolves the six native entry points at runtime: no import library required.

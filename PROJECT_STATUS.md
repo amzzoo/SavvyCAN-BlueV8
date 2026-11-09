@@ -1,5 +1,9 @@
 # BlueV8 当前状态
 
+## D2-DIAG-01：本机通过，待Windows定向验证（2026-11-09）
+
+负责人Codex UNKNOWN、会话UNKNOWN。用户授权及四项审计约束已落实；D2分支 `codex/d2-windows-validation-20261107`，基线 `abed8a39b04972319c0bc2dc466cca6d516c69b2`，沿用D2 worktree。原子Read指标/GUI完成心跳/队列近似深度、单独低优先级采样写盘线程、3600次内存环形及全Session health.jsonl/session.json已实现；不新增PCAN API，不改4096/250ms、events/Trace契约。启动及旧诊断join等待2秒上限，超时标不完整或保留owner并阻止替换；首次Stop尾部遗漏准确计入。唯一只读Reviewer的P2已修复并核对，无剩余发现。现有Qt6.8.3/Fake、ASan+UBSan增量构建与定向31PASS/0FAIL/0SKIP；原始证据 `reports/Test_Evidence/D2/Diag01_20261109/`。Windows定向应用/Qt验证需普通Push后沿用现有CI，当前PENDING；真实设备/原生SDK采集/实车/Trace写盘未执行，D2整体仍PARTIAL。仅普通Commit/单ref Push本批差异、Windows结果收尾后远程SHA回读并释放自有锁停止；P1/main引用不动，不扩D3。最终提交以分支HEAD/工具回执为准。
+
 ## 当前完成：PCAN 回调与资源所有权修复（2026-11-08T21:39:31.054667+08:00）
 
 用户本批三项修复完成并停止。D2分支codex/d2-windows-validation-20261107，基线49ff523a6d32e9e5a2d02d7b172a4a6789629dad；源码f746b748f6cfc847cdc993c902befa45a7e00fc5已普通Push/远程回读。回调源Stop时停用保留，notifier解绑后按SDK释放确认关闭HANDLE；generation隔离旧continuation；Remove/Reset/退出在delete前prepare、迁回GUI并join worker，正常Stop仍能Start。UNKNOWN保留原owner/API/HANDLE/worker，再次Remove/Reset作一次明确worker释放重试。
