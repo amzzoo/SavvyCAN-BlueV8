@@ -158,6 +158,14 @@ try {
         Copy-Item $dllPath (Join-Path $appPath 'Release/PCANBasic.dll')
         Copy-Item (Join-Path $appPath 'CMakeCache.txt') (Join-Path $logPath 'app-CMakeCache.txt')
         Copy-Item (Join-Path $appPath 'CMakeFiles/impl-Release.ninja') (Join-Path $logPath 'app-Release.ninja')
+        [ordered]@{
+            cmake = @(Get-Content (Join-Path $appPath 'CMakeCache.txt') | Where-Object {
+                $_ -match '^CMAKE_(CXX_COMPILER|CXX_FLAGS|CXX_FLAGS_RELEASE|CXX_COMPILER_LAUNCHER|GENERATOR|CONFIGURATION_TYPES):'
+            })
+            ninja_compile = @(Get-Content (Join-Path $appPath 'CMakeFiles/impl-Release.ninja') | Where-Object {
+                $_ -match '^  (FLAGS|DEFINES) ='
+            } | Sort-Object -Unique)
+        } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $logPath 'compiler-settings.json')
     }
     if ($Stage -in @('All','BuildTests')) {
         Invoke-Logged 'configure-fake' 'cmake' (@('-S','unit_tests/d2','-B',$fakePath) + $commonArgs + @(

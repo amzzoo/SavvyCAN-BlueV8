@@ -142,6 +142,9 @@ hits, misses, errors and non-cacheable reasons; they are not test evidence.
 Application build, test-program build, D2 tests and D1 tests are separate steps
 on the same runner (`-Stage`); omitting it runs all stages for manual validation.
 Commands, exit codes and elapsed seconds are retained in `logs/exits.jsonl`.
+The small `BlueV8-D2-summary-*` artifact contains Qt case summaries, command
+timings, runner/compiler metadata and cache statistics; read it for successful
+validation without downloading the full validation-log artifact.
 Successful console output contains compact counts, with every Qt case still in
 `*-qt-summary.json` and the original Qt/CTest logs preserved in the artifact.
 Failure output shows the command tail and Qt failure context. Native SDK/Qt DLLs
