@@ -2,7 +2,7 @@
 
 ## P1六项修复完成（2026-11-09）
 
-用户授权的六项P1在独立分支 `codex/p1-fixes-20261109` 完成，基线 `abed8a3`，worktree `reports/Development/backup-runtime/p1-fixes-20261109/worktree/`。负责人Codex UNKNOWN、会话UNKNOWN。ISO-TP/DBC字符串/MQTT边界、UDP逐包处理、回放序列所有权及发送记录线程所有权已修复；独立Review无新增生产阻断。本机真实Qt6.8.3、AppleClang14、ASan+UBSan定向协议28/网络5/UI8 PASS，各0FAIL/0SKIP，协议网络V1+UI定向V2；失败原件保留。必要结果见 `reports/Test_Evidence/P1/20261109/results.json` 及该分支 `unit_tests/p1/README.md`。Windows、硬件及TSan未执行；D2和main引用未改。按授权普通Push/远程回读后释放自有锁并停止，最终SHA以P1分支HEAD/回执为准；不扩P2或下一批。
+用户授权的六项P1在独立分支 `codex/p1-fixes-20261109` 完成，基线 `abed8a3`，worktree `reports/Development/backup-runtime/p1-fixes-20261109/worktree/`。负责人Codex UNKNOWN、会话UNKNOWN。ISO-TP/DBC字符串/MQTT边界、UDP逐包处理、回放序列所有权及发送记录线程所有权已修复；独立Review无新增生产阻断。本机真实Qt6.8.3、AppleClang14、ASan+UBSan定向协议28/网络5/UI8 PASS，各0FAIL/0SKIP，协议网络V1+UI定向V2；失败原件保留。必要结果见 `reports/Test_Evidence/P1/20261109/results.json` 及该分支 `unit_tests/p1/README.md`。Windows、硬件及TSan未执行；D2和main引用未改。源码及测试提交 `70267633aec61b4ee34e784ac09d97384c20506b` 已普通Push并远程回读一致，开发批工作区干净且共享锁已释放。本次仅补最终Checkpoint并同步，随后安全收尾；停止在六项P1，不扩P2或下一批，不合D2/main。后续仅按用户新指令接续。
 
 ## 当前完成：PCAN 回调与资源所有权修复（2026-11-08T21:39:31.054667+08:00）
 
