@@ -270,10 +270,13 @@ bool DBC_SIGNAL::processAsText(const CommFrame &frame, QString &outString, bool 
 
     if (valType == STRING)
     {
+        if (startBit < 0 || signalSize < 0) return false;
+        const QByteArray payload = frame.payload();
         QString buildString;
         int startByte = startBit / 8;
         int bytes = signalSize / 8;
-        for (int x = 0; x < bytes; x++) buildString.append(frame.payload().constData()[startByte + x]);
+        if (startByte > payload.size() || bytes > payload.size() - startByte) return false;
+        for (int x = 0; x < bytes; x++) buildString.append(payload.constData()[startByte + x]);
         outString = buildString;
         cachedValue = outString;
         return true;

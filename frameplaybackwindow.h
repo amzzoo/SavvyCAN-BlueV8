@@ -52,8 +52,8 @@ private:
     QList<int> foundID;
     QList<CommFrame> frameCache;
     const QVector<CommFrame> *modelFrames;
-    QList<SequenceItem> seqItems;
-    SequenceItem *currentSeqItem;
+    QList<QSharedPointer<SequenceItem>> seqItems;
+    QSharedPointer<SequenceItem> currentSeqItem;
     int currentSeqNum;
     FramePlaybackObject playbackObject;
     bool forward;

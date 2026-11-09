@@ -365,7 +365,8 @@ MainWindow::MainWindow(QWidget *parent) :
 MainWindow::~MainWindow()
 {
     updateTimer.stop();
-    frameSender->stopSending();
+    frameSender->finalize();
+    delete frameSender;
     killEmAll(); //Ride the lightning
     delete ui;
     delete model;
@@ -720,16 +721,16 @@ void MainWindow::onSearchFilterChanged(const QString &text)
 void MainWindow::processSenderCellChange(int line, int col)
 {
     qDebug() << "processSenderCellChange";
-    FrameSendData *tempData;
+    FrameSendData record;
+    FrameSendData *tempData = &record;
+    FrameSenderObject::RecordField field;
     QStringList tokens;
     int tempVal;
 
     int numBuses = CANConManager::getInstance()->getNumBuses();
     QByteArray arr;
 
-    tempData = frameSender->getSendRecordRef(line);
-
-    if (!tempData)
+    if (!frameSender->getSendRecord(line, record))
     {
         qDebug() << "Need to set up a new entry in senders";
         FrameSendData dat;
@@ -738,18 +739,15 @@ void MainWindow::processSenderCellChange(int line, int col)
         dat.setFrameCount(0);
         dat.setBus(0);
         frameSender->addSendRecord(dat);
-        tempData = frameSender->getSendRecordRef(line);
+        if (!frameSender->getSendRecord(line, record)) return;
     }
 
-    if (!tempData)
-    {
-        qDebug() << "No data to modify in processSenderCellChange. This is a bug!";
-        return;
-    }
+    if (col < SIMP_COL::SC_COL_EN || col > SIMP_COL::SC_COL_INTERVAL) return;
 
     switch (col)
     {
     case SIMP_COL::SC_COL_EN: //Enable check box
+        field = FrameSenderObject::RecordField::Enabled;
         if (ui->tableSimpleSender->item(line, 0)->checkState() == Qt::Checked)
         {
             tempData->enabled = true;
@@ -758,6 +756,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         qDebug() << "Setting enabled to " << tempData->enabled;
         break;
     case SIMP_COL::SC_COL_BUS: //Bus designation
+        field = FrameSenderObject::RecordField::Bus;
         tempVal = Utility::ParseStringToNum(ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_BUS)->text());
         if (tempVal < -1) tempVal = -1;
         if (tempVal >= numBuses) tempVal = numBuses - 1;
@@ -765,6 +764,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         qDebug() << "Setting bus to " << tempVal;
         break;
     case SIMP_COL::SC_COL_ID: //ID field
+        field = FrameSenderObject::RecordField::Identifier;
         tempVal = Utility::ParseStringToNum(ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_ID)->text());
         if (tempVal < 0) tempVal = 0;
         if (tempVal > 0x7FFFFFFF) tempVal = 0x7FFFFFFF;
@@ -778,6 +778,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         qDebug() << "setting ID to " << tempVal;
         break;
     case SIMP_COL::SC_COL_EXT:
+        field = FrameSenderObject::RecordField::Extended;
         if (ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_EXT)->checkState() == Qt::Checked) {
             tempData->setExtendedFrameFormat(true);
         } else {
@@ -785,6 +786,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         }
         break;
     case SIMP_COL::SC_COL_REM:
+        field = FrameSenderObject::RecordField::Remote;
         if (ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_REM)->checkState() == Qt::Checked) {
             tempData->setFrameType(CommFrame::RemoteRequestFrame);
         } else {
@@ -792,6 +794,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         }
         break;
     case SIMP_COL::SC_COL_DATA: //Data bytes
+        field = FrameSenderObject::RecordField::Payload;
         //for (int i = 0; i < 8; i++) tempData->payload().data()[i] = 0;
 
 #if QT_VERSION >= QT_VERSION_CHECK( 5, 14, 0 )
@@ -808,6 +811,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         tempData->setPayload(arr);
         break;
     case SIMP_COL::SC_COL_INTERVAL: //interval in ms
+        field = FrameSenderObject::RecordField::Triggers;
 
         QString trigger = ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_INTERVAL)->text().toUpper();
 
@@ -836,6 +840,7 @@ void MainWindow::processSenderCellChange(int line, int col)
 
         break;
     }
+    frameSender->setSendRecordField(line, record, field);
 }
 
 void MainWindow::createSenderRow()
@@ -1427,14 +1432,13 @@ void MainWindow::tickGUIUpdate()
         }
 
         //refresh the count for all the frame senders
-        FrameSendData *tempData;
+        FrameSendData record;
         int numRows = ui->tableSimpleSender->rowCount();
         for (int i = 0; i < numRows; i++)
         {
-            tempData = frameSender->getSendRecordRef(i);
-            if (tempData)
+            if (frameSender->getSendRecord(i, record))
             {
-                ui->tableSimpleSender->item(i, SIMP_COL::SC_COL_COUNT)->setText(QString::number( tempData->count ));
+                ui->tableSimpleSender->item(i, SIMP_COL::SC_COL_COUNT)->setText(QString::number( record.count ));
             }
         }
 

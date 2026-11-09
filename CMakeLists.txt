@@ -13,10 +13,16 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 
 option(USE_DBUS "Enable DBus support" OFF)
 option(BUILD_TESTS "Build test target" OFF)
+option(BLUEV8_P1_TESTS "Build focused P1 regression tests using the production application sources" OFF)
+option(BLUEV8_P1_SANITIZERS "Instrument P1 regression tests with ASan/UBSan" OFF)
 option(USE_SANITIZER "Enable sanitizers for Debug builds" OFF)
 option(USE_LIBUSB "pico-flexray (FlexRay over USB) support, if libusb-1.0 is found" ON)
 
-find_package(Qt6 ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS Core Gui PrintSupport SerialBus SerialPort Widgets Help Network OpenGL Qml)
+set(SAVVYCAN_QT_COMPONENTS Core Gui PrintSupport SerialBus SerialPort Widgets Network OpenGL Qml)
+if(NOT BLUEV8_P1_TESTS)
+    list(APPEND SAVVYCAN_QT_COMPONENTS Help)
+endif()
+find_package(Qt6 ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS ${SAVVYCAN_QT_COMPONENTS})
 find_package(OpenGL REQUIRED)
 
 if(Qt6_VERSION VERSION_LESS ${QT_MIN_VERSION})
@@ -197,12 +203,15 @@ target_link_libraries(SavvyCAN PRIVATE
     Qt6::SerialBus
     Qt6::SerialPort
     Qt6::Widgets
-    Qt6::Help
     Qt6::Network
     Qt6::OpenGL
     Qt6::Qml # for QJSEngine
     OpenGL::GL
 )
+
+if(NOT BLUEV8_P1_TESTS)
+    target_link_libraries(SavvyCAN PRIVATE Qt6::Help)
+endif()
 
 if(USE_DBUS AND UNIX AND NOT APPLE)
     target_link_libraries(SavvyCAN PRIVATE Qt6::DBus)
@@ -305,4 +314,34 @@ if(BUILD_TESTS)
     install(TARGETS SavvyCAN_tests
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     )
+endif()
+
+if(BLUEV8_P1_TESTS)
+    find_package(Qt6 ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS Test)
+    # Reuse the application source/dependency lists; no copied production methods
+    # or substitute Qt objects. This opt-in target does not change the app build.
+    get_target_property(P1_SOURCES SavvyCAN SOURCES)
+    list(REMOVE_ITEM P1_SOURCES main.cpp icons/SavvyIcon.rc)
+    add_library(bluev8_p1_core STATIC ${P1_SOURCES})
+    get_target_property(P1_INCLUDES SavvyCAN INCLUDE_DIRECTORIES)
+    get_target_property(P1_DEFINITIONS SavvyCAN COMPILE_DEFINITIONS)
+    get_target_property(P1_LIBRARIES SavvyCAN LINK_LIBRARIES)
+    target_include_directories(bluev8_p1_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${P1_INCLUDES})
+    target_compile_definitions(bluev8_p1_core PUBLIC ${P1_DEFINITIONS})
+    target_link_libraries(bluev8_p1_core PUBLIC ${P1_LIBRARIES})
+    if(BLUEV8_P1_SANITIZERS)
+        if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+            message(FATAL_ERROR "P1 ASan/UBSan requires Clang or GCC")
+        endif()
+        target_compile_options(bluev8_p1_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(bluev8_p1_core PUBLIC -fsanitize=address,undefined)
+    endif()
+    enable_testing()
+    foreach(P1_CASE protocol network ui)
+        add_executable(bluev8_p1_${P1_CASE} unit_tests/p1/tst_${P1_CASE}.cpp)
+        target_link_libraries(bluev8_p1_${P1_CASE} PRIVATE bluev8_p1_core Qt6::Test)
+        add_test(NAME bluev8_p1_${P1_CASE} COMMAND bluev8_p1_${P1_CASE})
+        set_tests_properties(bluev8_p1_${P1_CASE} PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+    endforeach()
 endif()
