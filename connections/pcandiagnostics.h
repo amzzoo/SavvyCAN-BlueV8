@@ -2,6 +2,8 @@
 #ifndef PCANDIAGNOSTICS_H
 #define PCANDIAGNOSTICS_H
 #include <QThread>
+#include <QLockFile>
+#include <QFileInfo>
 #include <QJsonObject>
 #include <QIODevice>
 #include <QMutex>
@@ -14,6 +16,11 @@
 namespace PcanHealth {
 qint64 nowMs(); // process-wide steady clock, shared with the GUI
 void guiTickCompleted();
+struct TraceOperation {
+    std::atomic<bool> attempted{false}, completed{false}, valueValid{false};
+    std::atomic<quint32> result{0}, value{0};
+    std::atomic<qint64> startedMs{-1}, monoMs{-1};
+};
 struct State {
     std::atomic<quint64> readSequence{0}, readOK{0}, readEmpty{0}, readErrors{0}, received{0}, dropped{0};
     std::atomic<qint64> readStart{-1}, readComplete{-1}, maxReadMs{0}, readerProgress{-1}, traceChecked{-1};
@@ -21,18 +28,27 @@ struct State {
     std::atomic<bool> readInProgress{false}, readerActive{false}, traceActive{false}, captureFailure{false};
     std::atomic<bool> incomplete{false}, startupTimedOut{false}, releaseUnknown{false};
     std::atomic<quint64> writeErrors{0};
+    std::atomic<quint64> dataFrames{0}, statusFrames{0}, errorFrames{0}, rtrFrames{0}, errorSequence{0};
+    std::atomic<qint64> lastReadOK{-1}, lastErrorAt{-1}, maxDrainMs{0};
+    TraceOperation traceBeforeClose, traceClose, traceAfterClose;
 };
 }
 
 class PcanDiagnostics final : public QThread
 {
+    Q_OBJECT
 public:
+    enum class Startup { Waiting, Ready, Failed };
     using SinkFactory = std::function<std::unique_ptr<QIODevice>(const QString&)>;
     PcanDiagnostics(QString directory, QJsonObject metadata, std::shared_ptr<PcanHealth::State> state,
                     std::function<int()> depth, int capacity, SinkFactory sink = {});
     ~PcanDiagnostics() override; // owner must stop/join before destroying
     void requestStop();
-    bool waitUntilReady(unsigned long timeoutMs);
+    Startup waitUntilReady(unsigned long timeoutMs);
+    void markEnded(const QString& reason, const QString& utc = {}, qint64 monoMs = -1); // first actual terminal event, independent of disk latency
+signals:
+    void diagnosticError(const QString& message);
+public:
     QList<QJsonObject> history() const;
     std::shared_ptr<PcanHealth::State> state() const { return mState; }
 protected:
@@ -43,6 +59,9 @@ private:
     void retain(const QJsonObject& snapshot);
     void writeFailure(const QString& reason);
     bool saveMetadata(bool finished);
+    bool stopped() const;
+    bool recoverSession(const QFileInfo& directory);
+    QJsonObject finalTrace() const;
     QString mDirectory;
     QJsonObject mMetadata;
     const std::shared_ptr<PcanHealth::State> mState;
@@ -51,7 +70,12 @@ private:
     const SinkFactory mSinkFactory;
     mutable QMutex mMutex;
     QWaitCondition mWake, mReadyWake;
-    bool mStop = false, mReady = false;
+    bool mStop = false;
+    Startup mStartup = Startup::Waiting;
+    QString mEndedUtc, mEndReason;
+    qint64 mEndedMono = -1;
+    int mQueueObservedPeak = 0;
+    quint64 mRecovered = 0;
     qint64 mStopRequestedAt = -1;
     quint64 mTailMissed = 0;
     std::deque<QJsonObject> mHistory;

@@ -1,5 +1,11 @@
 # BlueV8 当前状态
 
+## D2-DIAG-01 恢复与指标增量：本机通过、待Windows（2026-11-09）
+
+负责人Codex UNKNOWN、会话UNKNOWN。用户授权本批基线 `e1f9f563dbca4bbd9ac779cd0820bcc62bfa5aae`，沿用D2分支/worktree。schema2/protocol1 active.lock（QLockFile，staleLockTime=0）覆盖Session写入；同Diagnostics Worker在Ready后分步恢复直接子目录，持锁重读、QSaveFile原子修补，跳过活动/已关闭/已恢复/旧无效及链接/Junction。health统一Session ID；Waiting/Ready/Failed与2秒超时分开，文件失败立即error报告仍继续CAN；结束时刻/首次原因、Trace最终三操作证据、分类/时间/drain/队列采样峰值已增加。不改接收架构/API/4096/250ms/SPSC及MainWindow/Manager，不扩D3。
+
+唯一Reviewer指出的drain末批次终态竞态及测试夹具问题已修复并复核。现有macOS Qt6.8.3/Fake/ASan+UBSan：首轮43PASS/1FAIL/0SKIP（异步信号断言时序），修正夹具后两用例4PASS/0FAIL/0SKIP，42功能行覆盖，无sanitizer诊断；非单轮44PASS。编译/测试失败原件保留，证据 `reports/Test_Evidence/D2/DiagFollowup_20261109/results.json`。Windows真实子进程活动锁/异常恢复及Junction需既有D2 CI，当前PENDING；正常Commit/单ref Push本批差异后验证收尾并回读SHA、释放自有锁停止。设备/原生SDK采集/实车/原生Trace写盘仍未执行；主工作区其他改动保留，main/P1引用不改。
+
 ## D2-DIAG-01 完成（2026-11-09）
 
 负责人Codex UNKNOWN、会话UNKNOWN。用户授权及四项审计约束已落实；D2分支 `codex/d2-windows-validation-20261107`，基线 `abed8a39b04972319c0bc2dc466cca6d516c69b2`，沿用D2 worktree。源码提交 `2e13b4437f495fd4cbd40ae11fc97eae729aba67` 已普通Push/远程回读一致。原子Read指标、GUI完成心跳、LFQueue近似深度、独立低优先级诊断线程、3600次实际采样内存环形与全Session health.jsonl/session.json已实现；不新增PCAN API，不改4096批次/250ms watchdog及events/Trace契约。启动/旧诊断join等待2秒上限；诊断故障不停止CAN，退出超时保留owner并阻止新Session/替换。遗漏/写耗时/首次Stop尾段遗漏及不完整标记已覆盖。

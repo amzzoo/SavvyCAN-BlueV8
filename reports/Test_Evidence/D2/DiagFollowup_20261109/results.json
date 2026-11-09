@@ -1,0 +1,63 @@
+{
+  "task": "D2-DIAG-01 recovery/metrics increment",
+  "baseline": "e1f9f563dbca4bbd9ac779cd0820bcc62bfa5aae",
+  "recorded_at": "2026-11-09T20:42:09.525839+08:00",
+  "status": "Local PASS across V1/V2; Windows PENDING",
+  "local": {
+    "environment": "existing macOS x86_64 Qt6.8.3/Fake/ASan+UBSan build",
+    "build_v1_exit": 2,
+    "build_v1_failure": "test auto declaration mixed QString/QByteArray; fixed; original retained",
+    "build_v3_exit": 0,
+    "build_v4_exit": 0,
+    "v1": {
+      "exit": 1,
+      "PASS": 43,
+      "FAIL": 1,
+      "SKIP": 0
+    },
+    "v1_failure": "metadata failure feedback assertion ran before cross-thread signal arrival",
+    "v2": {
+      "exit": 0,
+      "PASS": 4,
+      "FAIL": 0,
+      "SKIP": 0,
+      "cases": [
+        "diagnosticsMetadataFailure",
+        "diagnosticsSessionIsolation"
+      ]
+    },
+    "coverage": "42 functional rows covered after targeted repair; logger lifecycle counted separately, not a single 44-PASS execution",
+    "new_functional_rows": 13,
+    "production_changed_after_v1": false,
+    "sanitizer_diagnostics": "none observed",
+    "windows_junction": "NOT RUN on macOS; compiled only in Windows branch"
+  },
+  "review": {
+    "status": "one read-only Reviewer; all findings resolved and targeted delta confirmed",
+    "production_fix": "defer diagnostic Stop from fatal drain release until maxDrain duration published",
+    "fixture_fixes": [
+      "mixed auto declaration",
+      "helper original_field population",
+      "matching-identity Junction fixture",
+      "fresh inspector for repeated recovery"
+    ],
+    "scope": "this diff and direct lock/ownership/atomic metadata paths; no dynamic execution by reviewer"
+  },
+  "windows": {
+    "status": "PENDING existing Windows CI after normal source push"
+  },
+  "source_sha256": {
+    "connections/pcanbasicconnection.cpp": "25903d6beae483afd5b9822ed724309da43403c0325f1c25fcf9181677c6d95c",
+    "connections/pcanbasicconnection.h": "edc18dc2647eeba9c49f7b6f080c77f64c810c3762044ca05c9751b941891fcc",
+    "connections/pcandiagnostics.cpp": "8f7e8d820eb74f4e0124266a72409866474ffef119e3932850371a813e607171",
+    "connections/pcandiagnostics.h": "f6f25617835f4f34933e30e45a981c67223bd092ca36d3207e3e41b4d2b96371",
+    "unit_tests/d2/tst_pcan.cpp": "b585414d67034391da823447cf997eb1d15373c9c0b34d39b95dc69403f4c142"
+  },
+  "limits": [
+    "Regular local filesystem and cooperating QLockFile instances; network/virtual/host-clone lock behavior unvalidated",
+    "No native device capture, real vehicle tests or PEAK Trace disk acceptance",
+    "GUI/Reader architecture, API call count, 4096/250ms, LFQueue algorithm unchanged",
+    "flush/QLockFile do not prove power-loss durability",
+    "Disk stalls may cause observed gaps and retained owner/worker after 2-second join timeout"
+  ]
+}

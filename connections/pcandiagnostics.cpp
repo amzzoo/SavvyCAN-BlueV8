@@ -1,10 +1,13 @@
 #include "pcandiagnostics.h"
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
+#include <QDeadlineTimer>
 #include <QFile>
 #include <QJsonDocument>
 #include <QMutexLocker>
 #include <QSaveFile>
+#include <QUuid>
 #include <chrono>
 
 namespace {
@@ -25,15 +28,35 @@ PcanDiagnostics::~PcanDiagnostics() { requestStop(); wait(); }
 void PcanDiagnostics::requestStop()
 {
     QMutexLocker lock(&mMutex);
-    if (!mStop) mStopRequestedAt = PcanHealth::nowMs();
+    if (!mStop) {
+        mStopRequestedAt = PcanHealth::nowMs();
+        if (mEndedUtc.isEmpty()) {
+            mEndedUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+            mEndedMono = mStopRequestedAt; mEndReason = "diagnostics_stopped";
+        }
+    }
     mStop = true;
     mWake.wakeAll();
 }
-bool PcanDiagnostics::waitUntilReady(unsigned long timeoutMs)
+PcanDiagnostics::Startup PcanDiagnostics::waitUntilReady(unsigned long timeoutMs)
+{
+    QDeadlineTimer deadline{qint64(timeoutMs)};
+    QMutexLocker lock(&mMutex);
+    while (mStartup == Startup::Waiting && !deadline.hasExpired()) mReadyWake.wait(&mMutex, deadline);
+    return mStartup;
+}
+void PcanDiagnostics::markEnded(const QString& reason, const QString& utc, qint64 monoMs)
 {
     QMutexLocker lock(&mMutex);
-    if (!mReady) mReadyWake.wait(&mMutex, timeoutMs);
-    return mReady;
+    if (!mEndedUtc.isEmpty()) return;
+    mEndedUtc = utc.isEmpty() ? QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) : utc;
+    mEndedMono = monoMs < 0 ? PcanHealth::nowMs() : monoMs;
+    mEndReason = reason;
+}
+bool PcanDiagnostics::stopped() const
+{
+    QMutexLocker lock(&mMutex);
+    return mStop;
 }
 QList<QJsonObject> PcanDiagnostics::history() const
 {
@@ -63,24 +86,35 @@ QJsonObject PcanDiagnostics::sample(qint64 now)
     const auto ok = s.readOK.load(), empty = s.readEmpty.load(), errors = s.readErrors.load();
     const auto lastReadError = s.lastReadError.load();
     const auto maxReadMs = s.maxReadMs.load();
+    const auto lastReadOK = s.lastReadOK.load();
     const bool busyAfter = s.readInProgress.load();
     const bool stable = !busyBefore && !busyAfter && !(sequenceBefore & 1) && sequenceBefore == s.readSequence.load();
     const auto gui = guiCompleted.load(std::memory_order_relaxed);
     const auto trace = s.traceChecked.load();
-    QJsonObject o{{"sequence", qint64(++mSequence)}, {"utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+    const int depth = mDepth();
+    mQueueObservedPeak = qMax(mQueueObservedPeak, depth);
+    const auto errorSequence = s.errorSequence.load();
+    const auto lastError = s.lastError.load();
+    const auto lastErrorAt = s.lastErrorAt.load();
+    const bool errorStable = !(errorSequence & 1) && errorSequence == s.errorSequence.load();
+    QJsonObject o{{"session_id", mMetadata.value("session_id")}, {"sequence", qint64(++mSequence)}, {"utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
         {"mono_ms", now}, {"interval_ms", interval}, {"missed_periods", qint64(missed)}, {"missed_total", qint64(mMissed)},
         {"reader_active", s.readerActive.load()}, {"reader_progress_ms", s.readerProgress.load()},
         {"read_sequence", qint64(sequenceBefore)}, {"read_fields_stable", stable},
         {"read_in_progress", busyBefore || busyAfter}, {"read_start_ms", started}, {"read_complete_ms", completed},
         {"read_in_progress_ms", (busyBefore && started >= 0) ? qMax<qint64>(0, now-started) : 0},
         {"read_ok", qint64(ok)}, {"read_empty", qint64(empty)}, {"read_errors", qint64(errors)},
+        {"last_successful_read_ms", lastReadOK}, {"max_drain_ms", s.maxDrainMs.load()},
         {"last_read_error", qint64(lastReadError)}, {"max_read_ms", maxReadMs},
         {"received", qint64(s.received.load())}, {"display_dropped", qint64(s.dropped.load())},
         {"gui_completed_ms", gui}, {"gui_age_ms", gui < 0 ? -1 : qMax<qint64>(0, now-gui)},
-        {"queue_depth_approx", mDepth()}, {"queue_capacity", mCapacity},
+        {"queue_depth_approx", depth}, {"queue_observed_peak_approx", mQueueObservedPeak}, {"queue_capacity", mCapacity},
         {"trace_active_observed", s.traceActive.load()}, {"trace_status", qint64(s.traceStatus.load())},
         {"trace_checked_ms", trace}, {"trace_check_age_ms", trace < 0 ? -1 : qMax<qint64>(0, now-trace)},
-        {"last_error", qint64(s.lastError.load())}, {"capture_failure", s.captureFailure.load()},
+        {"last_error", qint64(lastError)}, {"last_error_ms", lastErrorAt}, {"error_fields_stable", errorStable},
+        {"data_frames", qint64(s.dataFrames.load())}, {"status_frames", qint64(s.statusFrames.load())},
+        {"error_frames", qint64(s.errorFrames.load())}, {"rtr_frames", qint64(s.rtrFrames.load())},
+        {"trace_final", finalTrace()}, {"capture_failure", s.captureFailure.load()},
         {"resource_release_unknown", s.releaseUnknown.load()},
         {"startup_timed_out", s.startupTimedOut.load()}, {"previous_write_ms", mLastWriteMs}, {"max_write_ms", mMaxWriteMs},
         {"diagnostic_incomplete", s.incomplete.load()}, {"write_errors", qint64(s.writeErrors.load())},
@@ -92,11 +126,18 @@ void PcanDiagnostics::writeFailure(const QString& reason)
     mState->incomplete = true;
     ++mState->writeErrors;
     mLastWriteError = reason;
+    { QMutexLocker lock(&mMutex);
+      if (mStartup == Startup::Waiting) { mStartup = Startup::Failed; mReadyWake.wakeAll(); } }
+    emit diagnosticError("PCAN diagnostic evidence incomplete: " + reason);
 }
 bool PcanDiagnostics::saveMetadata(bool finished)
 {
     auto o = mMetadata;
-    o.insert("schema", 1);
+    o.insert("schema", 2);
+    o.insert("recovery_protocol", 1);
+    o.insert("lock_file", "active.lock");
+    o.insert("recovery_status", "not_needed");
+    o.insert("interrupted", false);
     o.insert("diagnostic_incomplete", mState->incomplete.load());
     o.insert("write_errors", qint64(mState->writeErrors.load()));
     o.insert("last_write_error", mLastWriteError);
@@ -104,7 +145,15 @@ bool PcanDiagnostics::saveMetadata(bool finished)
     o.insert("samples", qint64(mSequence));
     o.insert("missed_total", qint64(mMissed));
     o.insert("tail_missed_periods", qint64(mTailMissed));
-    { QMutexLocker lock(&mMutex); o.insert("stop_requested_ms", mStopRequestedAt); }
+    { QMutexLocker lock(&mMutex);
+      o.insert("stop_requested_ms", mStopRequestedAt);
+      if (!mEndedUtc.isEmpty()) {
+          o.insert("ended_utc", mEndedUtc); o.insert("ended_mono_ms", mEndedMono); o.insert("end_reason", mEndReason);
+      }
+    }
+    o.insert("trace_final", finalTrace());
+    o.insert("queue_observed_peak_approx", mQueueObservedPeak);
+    o.insert("recovered_sessions", qint64(mRecovered));
     o.insert("capture_completeness", "UNKNOWN");
     o.insert("startup_timed_out", mState->startupTimedOut.load());
     o.insert("max_write_ms", mMaxWriteMs);
@@ -113,7 +162,11 @@ bool PcanDiagnostics::saveMetadata(bool finished)
         {"resource_release_unknown", mState->releaseUnknown.load()}, {"reader_active", mState->readerActive.load()},
         {"last_error", qint64(mState->lastError.load())}, {"read_ok", qint64(mState->readOK.load())},
         {"read_empty", qint64(mState->readEmpty.load())}, {"read_errors", qint64(mState->readErrors.load())},
-        {"received", qint64(mState->received.load())}, {"display_dropped", qint64(mState->dropped.load())}});
+        {"received", qint64(mState->received.load())}, {"display_dropped", qint64(mState->dropped.load())},
+        {"data_frames", qint64(mState->dataFrames.load())}, {"status_frames", qint64(mState->statusFrames.load())},
+        {"error_frames", qint64(mState->errorFrames.load())}, {"rtr_frames", qint64(mState->rtrFrames.load())},
+        {"last_successful_read_ms", mState->lastReadOK.load()}, {"max_drain_ms", mState->maxDrainMs.load()},
+        {"last_error_ms", mState->lastErrorAt.load()}});
     QSaveFile file(QDir(mDirectory).filePath("session.json"));
     const auto data = QJsonDocument(o).toJson();
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
@@ -124,16 +177,24 @@ bool PcanDiagnostics::saveMetadata(bool finished)
 }
 void PcanDiagnostics::run()
 {
-    saveMetadata(false);
+    QLockFile active(QDir(mDirectory).filePath("active.lock"));
+    active.setStaleLockTime(0); // long-lived session: never infer staleness from elapsed wall time
+    const bool locked = active.tryLock(0);
+    if (!locked) writeFailure("active.lock unavailable; diagnostic files disabled");
+    const bool metadataOK = locked && saveMetadata(false);
     const auto path = QDir(mDirectory).filePath("health.jsonl");
-    std::unique_ptr<QIODevice> sink = mSinkFactory ? mSinkFactory(path) : std::make_unique<QFile>(path);
-    bool writable = sink && sink->open(QIODevice::WriteOnly | QIODevice::NewOnly);
+    std::unique_ptr<QIODevice> sink;
+    if (locked) sink = mSinkFactory ? mSinkFactory(path) : std::make_unique<QFile>(path);
+    bool writable = locked && sink && sink->open(QIODevice::WriteOnly | QIODevice::NewOnly);
     if (!writable) writeFailure("health.jsonl open failed");
     {
         QMutexLocker lock(&mMutex);
-        mReady = true;
+        mStartup = metadataOK && writable ? Startup::Ready : Startup::Failed;
         mReadyWake.wakeAll();
     }
+    // Construct after Ready notification. One direct child per sampling cycle;
+    // no recursive scan and no recovery I/O on Reader/GUI threads.
+    QDirIterator recovery(QFileInfo(mDirectory).absolutePath(), QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
     for (;;) {
         { QMutexLocker lock(&mMutex); if (mStop) break; }
         auto snapshot = sample(PcanHealth::nowMs());
@@ -153,8 +214,12 @@ void PcanDiagnostics::run()
                 snapshot.insert("write_errors", qint64(mState->writeErrors.load()));
                 snapshot.insert("last_write_error", mLastWriteError);
                 { QMutexLocker lock(&mMutex); mHistory.back() = snapshot; }
-                saveMetadata(false);
+                if (locked) saveMetadata(false);
             }
+        }
+        if (!stopped() && recovery.hasNext()) {
+            recovery.next();
+            if (!stopped()) recoverSession(recovery.fileInfo());
         }
         // Wait to the next nominal second; a slow sink creates a measurable gap, no invented samples.
         const auto delay = qMax<qint64>(1, 1000 - (PcanHealth::nowMs() - mLastSample));
@@ -170,5 +235,85 @@ void PcanDiagnostics::run()
           mTailMissed = quint64((mStopRequestedAt - mLastSample) / 1000); }
     mMissed += mTailMissed;
     if (mTailMissed) mState->incomplete = true;
-    saveMetadata(true);
+    { QMutexLocker lock(&mMutex);
+      if (mEndedUtc.isEmpty()) { // standalone diagnostics callers (not a capture end timestamp)
+          mEndedUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+          mEndedMono = mStopRequestedAt; mEndReason = "diagnostics_stopped";
+      }
+    }
+    if (locked) saveMetadata(true); // active lock lives through this commit, including slow/failing I/O
+}
+
+namespace {
+QJsonObject readRecoveryMetadata(const QString& directory)
+{
+    const QFileInfo info(QDir(directory).filePath("session.json"));
+    if (!info.isFile() || info.isSymLink() || info.isJunction() || info.size() > 1024*1024) return {};
+    QFile file(info.filePath());
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    QJsonParseError error;
+    const auto doc = QJsonDocument::fromJson(file.readAll(), &error);
+    if (error.error != QJsonParseError::NoError || !doc.isObject()) return {};
+    const auto o = doc.object();
+    const auto id = o.value("session_id").toString();
+    const auto uuid = QUuid(id.right(36));
+    if (uuid.isNull() || uuid.toString(QUuid::WithoutBraces) != id.right(36) ||
+        o.value("schema") != QJsonValue(2) || o.value("recovery_protocol") != QJsonValue(1) || o.value("lock_file") != QJsonValue("active.lock") ||
+        o.value("session_id") != QJsonValue(QFileInfo(directory).fileName()) ||
+        !o.value("closed_normally").isBool() || o.value("closed_normally").toBool() ||
+        !o.value("interrupted").isBool() || o.value("interrupted").toBool() ||
+        o.value("recovery_status") != QJsonValue("not_needed")) return {};
+    return o;
+}
+QJsonObject traceOperation(const PcanHealth::TraceOperation& op)
+{
+    const bool completed = op.completed.load();
+    const bool valid = completed && op.valueValid.load();
+    return {{"attempted", op.attempted.load()}, {"completed", completed},
+        {"api_status", completed ? QJsonValue(qint64(op.result.load())) : QJsonValue()},
+        {"started_mono_ms", op.startedMs.load()}, {"readback_valid", valid}, {"readback", valid ? QJsonValue(qint64(op.value.load())) : QJsonValue()},
+        {"mono_ms", completed ? op.monoMs.load() : -1}};
+}
+}
+QJsonObject PcanDiagnostics::finalTrace() const
+{
+    const auto after = traceOperation(mState->traceAfterClose);
+    QString state = "unknown";
+    // PCAN_PARAMETER_OFF/ON are 0/1. This module deliberately has no SDK dependency.
+    if (after.value("readback_valid").toBool()) {
+        if (after.value("readback").toInt() == 0) state = "confirmed_off";
+        else if (after.value("readback").toInt() == 1) state = "still_on";
+    }
+    auto close = traceOperation(mState->traceClose);
+    close.insert("requested_value", 0);
+    return {{"state", state}, {"before_close", traceOperation(mState->traceBeforeClose)},
+        {"close", close}, {"after_close", after}};
+}
+bool PcanDiagnostics::recoverSession(const QFileInfo& directory)
+{
+    const QString root = QFileInfo(mDirectory).dir().canonicalPath();
+    if (!directory.isDir() || directory.isSymLink() || directory.isJunction() ||
+        directory.absoluteFilePath() == QFileInfo(mDirectory).absoluteFilePath() ||
+        directory.dir().canonicalPath() != root || stopped()) return false;
+    const auto path = directory.absoluteFilePath();
+    if (readRecoveryMetadata(path).isEmpty()) return false;
+    const QFileInfo lockInfo(QDir(path).filePath("active.lock"));
+    if (lockInfo.isSymLink() || lockInfo.isJunction()) return false;
+    QLockFile lock(lockInfo.filePath()); lock.setStaleLockTime(0);
+    if (!lock.tryLock(0)) return false; // contention and I/O errors both forbid modification
+    if (stopped()) return false;
+    auto o = readRecoveryMetadata(path); // revalidate after acquiring; another owner may have finalized
+    if (o.isEmpty()) return false;
+    o.insert("interrupted", true); o.insert("diagnostic_incomplete", true);
+    o.insert("recovery_status", "recovered_interrupted");
+    o.insert("recovered_at_utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+    // Do not fabricate ended_utc or change closed_normally. Preserve all original fields.
+    QSaveFile file(QDir(path).filePath("session.json"));
+    const auto data = QJsonDocument(o).toJson();
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+        emit diagnosticError("PCAN previous Session recovery write failed: " + path + ": " + file.errorString());
+        return false;
+    }
+    ++mRecovered;
+    return true;
 }

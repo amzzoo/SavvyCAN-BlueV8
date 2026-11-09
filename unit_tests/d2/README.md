@@ -230,3 +230,60 @@ retry, Stop/Start isolation, and deterministic 3605-sample ring coverage. GUI
 heartbeat aging is simulated through the production heartbeat function; it is
 not an interactive MainWindow freeze or real-device acceptance test. The existing
 GUI Remove/Reset/shutdown and Windows ReceiveEvent cases verify affected owners.
+
+## D2-DIAG-01 recovery/metrics increment (schema 2)
+
+`PcanDiagnostics` owns `active.lock` through initialization, health writes and the
+final metadata commit attempt. Both owner and recovery use QLockFile with
+`setStaleLockTime(0)`: elapsed file age is not evidence of abandonment. Recovery
+uses Qt's process/native-lock handling, never a force-delete or a home-grown PID
+check. This protocol assumes cooperating instances on a regular local filesystem;
+unknown or unacquirable locks are skipped. A failed final commit leaves the last
+metadata unclosed and emits an error; the worker then releases its session lock
+when it finishes, allowing a later session to recover it. There is no retry loop.
+
+Initial metadata advertises `schema=2`, `recovery_protocol=1`, fixed
+`lock_file=active.lock`, and `recovery_status=not_needed`. Recovery requires a valid
+UUID suffix, matching directory/session ID, the exact supported protocol, explicit
+unclosed/uninterrupted flags and regular metadata/lock paths. Only direct children
+of the current captures root are inspected; symlinks and Windows Junctions are
+excluded. Initialization/Ready is completed before scanning; the same worker
+checks at most one directory per sampling cycle, with Stop checks. Candidate
+metadata is validated before locking and again under the acquired lock. QSaveFile
+patches original fields atomically, sets interrupted/incomplete/recovery status
+and recovery UTC, and preserves closed_normally=false. Recovery is idempotent;
+legacy, malformed, normally closed and already recovered records are unchanged.
+A recovery timestamp never invents the session's actual end time.
+
+Startup has Waiting/Ready/Failed states. Waiting after 2 seconds means timeout;
+known metadata/health/lock creation failure reports immediately through the
+existing CANConnection error signal, independently of the Reader event loop.
+Neither stops CAN acquisition, and memory sampling continues. Runtime diagnostic
+write failure retains its existing incomplete/short-write behavior.
+
+Each health record carries the exact metadata session_id. End UTC/steady time is
+captured at the actual release event before SDK/events/disk cleanup, with the
+first reason preserved: normal_stop, startup_failure, capture_failure or
+resource_release_unknown. Diagnostic initialization failure is separate from CAN
+startup failure. closed_normally still describes diagnostic finalization only.
+Trace final evidence records the existing pre-close Get, close Set and post-close
+Get with attempted/completed flags, API return code, valid readback and steady
+start/completion times. A successful post-close read yields confirmed_off or
+still_on; missing/failed/invalid readback yields unknown. No API call was added.
+
+Exclusive frame classification follows the existing Status-before-Error handling,
+then RTR, then ordinary data; these use the existing received input population,
+including later-rejected API output. Additional observations are last successful
+Read, a bounded last-error code/time consistency check, maximum completed drain
+wall time and maximum sampled approximate queue depth. A drain-fatal path publishes
+its duration before notifying diagnostic shutdown. The queue value is not an
+exact or control-flow high-water mark.
+
+New diagnostics cases use a real QProcess helper holding the production lock;
+the parent verifies active protection, kills the child, then exercises actual
+worker recovery and a fresh inspector's repeated-recovery skip. Compatibility,
+matching-identity directory symlinks and Windows Junctions are tested separately.
+The custom test main dispatches only this helper mode; normal QtTest behavior and
+Windows native-DLL/ReceiveEvent cases are retained. macOS does not execute the
+Windows Junction branch. Fake tests do not validate native capture/Trace files,
+network filesystems, power-loss durability or real-vehicle behavior.

@@ -153,3 +153,11 @@
 诊断采样/写盘共享一个线程，因此慢盘可产生采样缺口；记录实际间隔、上一写耗时及遗漏，不伪造补样。Reviewer发现Stop前末段无下一采样可统计遗漏，已以首次Stop单调时间计算tail_missed补齐，排除Stop后收尾耗时。短写后不向损坏行继续追加，保留内存采样和失败标记并尝试更新metadata。初始closed_normally=false，成功诊断收尾才原子改true；该字段不表示CAN采集完整。Trace为Reader既有API观测及年龄，不证明文件增长/落盘/无漏采；flush不证明断电持久化。永久阻塞的文件系统可阻止安全释放，既有阻塞PCAN调用不在本批取消或重构。
 
 验证/Review及平台限制见 [本批结果](../Test_Evidence/D2/Diag01_20261109/results.json) 和 [测试入口](../../unit_tests/d2/README.md)。仅定向软件验证；真实SDK采集、设备、实车与原生Trace写盘仍需另行验收。
+
+## DEC-D2-DIAG-RECOVERY：协议化异常Session恢复与最终观测（2026-11-09）
+
+基线e1f9f563，用户明确授权的诊断增量，Codex参与实现。复用单个PcanDiagnostics，不改变Reader/4096/watchdog/队列算法及被动Trace行为。schema2/protocol1的Session以QLockFile active.lock、staleLockTime(0)覆盖所有写入；同Worker在Ready后每采样周期最多检查一个captures直接子目录。仅符合协议的未关闭/未恢复Session可在tryLock(0)成功且持锁重读后QSaveFile原子修补，保留原字段与closed_normally=false。跳过符号链接/Junction、旧协议、无效/活动Session；不以年龄猜过期，不手动删锁。最终提交失败报告并保留未关闭证据，线程完成后结束锁所有权，供后续恢复，不无限重试。
+
+锁语义依据已核对的 [Qt6.8.3核心实现](https://github.com/qt/qtbase/blob/v6.8.3/src/corelib/io/qlockfile.cpp) 和 [Windows实现](https://github.com/qt/qtbase/blob/v6.8.3/src/corelib/io/qlockfile_win.cpp)：0禁用时间年龄判断，进程/本机及原生锁机制仍适用；面向合作实例及本地常规文件系统，不保证网络/虚拟/复制主机环境。新Session身份统一写入metadata/health；Waiting/Ready/Failed与调用方2秒超时分开，诊断失败通过既有error信号报告，不依赖Reader调度且不停止CAN。
+
+结束时刻取release入口，首次原因保持；恢复时间不冒充实际结束时间。Trace最终三操作只记录已有调用的执行/返回码/有效读回/时刻，关闭后有效读回才可确认off/on，否则unknown。新增类型计数、成功Read时间、错误码/时间一致性、最大drain和队列采样观测峰值。Reviewer指出drain内fatal release会先Stop诊断、遗漏最后批次耗时，已改为guard发布耗时后再通知诊断Stop；不改变采集控制。Junction夹具使用同身份目标以排除其他校验掩盖保护条件。证据入口 [本批结果](../Test_Evidence/D2/DiagFollowup_20261109/results.json)，Qt/Fake不替代设备/原生Trace验收。
