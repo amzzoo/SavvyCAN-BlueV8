@@ -1,9 +1,11 @@
-# D2 build validation only. Requires Windows x64, PowerShell 7, VS 2022, Qt 6.8.3.
+# D2 build validation only. Requires Windows x64, PowerShell 7, MSVC, Qt 6.8.3.
 # The workflow prepares the pinned SDK separately; no PEAK driver is installed.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$QtRoot,
-    [string]$BuildRoot = 'build/d2-windows'
+    [string]$BuildRoot = 'build/d2-windows',
+    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','Finalize','CacheStats')]
+    [string]$Stage = 'All'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -21,92 +23,163 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 $sdkPath = Join-Path $repoRoot 'build/pcan-sdk'
 $sdkInclude = Join-Path $sdkPath 'Include'
 $dllPath = Join-Path $sdkPath 'x64/PCANBasic.dll'
-$lock = Get-Content -Raw (Join-Path $PSScriptRoot 'pcan-sdk-lock.json') | ConvertFrom-Json
-foreach ($entry in $lock.files.PSObject.Properties) {
-    $path = Join-Path $sdkPath $entry.Name
-    if ((Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant() -ne $entry.Value) {
-        throw "Prepared SDK file does not match lock: $($entry.Name)"
-    }
-}
-[ordered]@{
-    utc = [DateTime]::UtcNow.ToString('o')
-    powershell = $PSVersionTable.PSVersion.ToString()
-    os = [Runtime.InteropServices.RuntimeInformation]::OSDescription
-    processArchitecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
-} | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logPath 'host.json')
-Copy-Item (Join-Path $sdkPath 'sdk-inputs.json') (Join-Path $logPath 'sdk-inputs.json')
-$signature = Get-AuthenticodeSignature $dllPath
-[ordered]@{
-    status = $signature.Status.ToString()
-    message = $signature.StatusMessage
-    scope = 'observed Windows trust result; not redistribution approval'
-} | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logPath 'dll-signature.json')
+$appPath = Join-Path $buildPath 'app'
+$fakePath = Join-Path $buildPath 'fake'
+$d1Path = Join-Path $buildPath 'd1'
+$parallel = [Environment]::ProcessorCount
 
 function Invoke-Logged {
     param([string]$Name, [string]$Program, [string[]]$CommandArgs)
-    [ordered]@{ program=$Program; args=$CommandArgs } | ConvertTo-Json -Compress |
+    [ordered]@{ name=$Name; program=$Program; args=$CommandArgs } | ConvertTo-Json -Compress |
         Add-Content -Encoding utf8 (Join-Path $logPath 'commands.jsonl')
-    & $Program @CommandArgs 2>&1 | Tee-Object -FilePath (Join-Path $logPath "$Name.log")
+    $started = [DateTime]::UtcNow
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    & $Program @CommandArgs > (Join-Path $logPath "$Name.log") 2>&1
     $commandExit = $LASTEXITCODE
-    [ordered]@{ name=$Name; exit=$commandExit } | ConvertTo-Json -Compress |
-        Add-Content -Encoding utf8 (Join-Path $logPath 'exits.jsonl')
-    if ($commandExit -ne 0) { throw "$Name failed with exit $commandExit; original log retained" }
+    $timer.Stop()
+    [ordered]@{ name=$Name; exit=$commandExit; started_utc=$started.ToString('o'); seconds=$timer.Elapsed.TotalSeconds } |
+        ConvertTo-Json -Compress | Add-Content -Encoding utf8 (Join-Path $logPath 'exits.jsonl')
+    Write-Output ("{0}: exit {1}, {2:N2}s" -f $Name,$commandExit,$timer.Elapsed.TotalSeconds)
+    if ($commandExit -ne 0) {
+        Get-Content (Join-Path $logPath "$Name.log") -Tail 80 | Write-Output
+        throw "$Name failed with exit $commandExit; original log retained"
+    }
 }
 function Invoke-QtTest {
     param([string]$Name, [string]$TestPath, [string[]]$RequiredPass)
     $ctestFailure = $null
     try {
-        Invoke-Logged "test-$Name" 'ctest' @('--test-dir',$TestPath,'-C','Release','--output-on-failure','-V',
+        Invoke-Logged "test-$Name" 'ctest' @('--test-dir',$TestPath,'-C','Release','--output-on-failure',
             '--output-junit',(Join-Path $logPath "$Name-junit.xml"))
     } catch { $ctestFailure = $_ }
-    # Preserve and print the actual Qt logger output even when CTest failed.
     foreach ($extension in @('txt','xml')) {
         $source = Join-Path $TestPath "qt-test.$extension"
         if (Test-Path $source) { Copy-Item $source (Join-Path $logPath "$Name-qt.$extension") }
     }
+    # Keep complete Qt output in the artifact; surface only failure context here.
     $textFile = Join-Path $logPath "$Name-qt.txt"
-    if (Test-Path $textFile) { Get-Content $textFile | Write-Output }
-    $summaryArgs = @('tools/ci/qt_test_results.py',(Join-Path $logPath "$Name-qt.xml"),
+    if ($ctestFailure -and (Test-Path $textFile)) {
+        Select-String -Path $textFile -Pattern 'FAIL!|QFATAL|SKIP' -Context 2,6 | Write-Output
+    }
+    $summaryArgs = @('tools/ci/qt_test_results.py',(Join-Path $logPath "$Name-qt.xml"),'--quiet',
         '--json-output',(Join-Path $logPath "$Name-qt-summary.json"))
     foreach ($caseName in $RequiredPass) { $summaryArgs += @('--required-pass',$caseName) }
     $summaryFailure = $null
     try { Invoke-Logged "summarize-$Name-qt" 'python' $summaryArgs }
     catch { $summaryFailure = $_ }
+    if (-not $summaryFailure) {
+        Get-Content (Join-Path $logPath "summarize-$Name-qt.log") | Write-Output
+        if ($env:GITHUB_STEP_SUMMARY) {
+            $summary = Get-Content -Raw (Join-Path $logPath "$Name-qt-summary.json") | ConvertFrom-Json
+            "QtTest $Name : $($summary.counts.PASS) PASS / $($summary.counts.FAIL) FAIL / $($summary.counts.SKIP) SKIP`n" |
+                Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+        }
+    }
     if ($ctestFailure) { throw $ctestFailure }
     if ($summaryFailure) { throw $summaryFailure }
 }
+function Save-CacheStats {
+    # Cache observability must never replace or hide a failed build/test result.
+    if (-not (Get-Command sccache -ErrorAction SilentlyContinue)) {
+        Write-Warning 'sccache unavailable; compiler ran without launcher'
+        return
+    }
+    try {
+        Invoke-Logged 'sccache-stats-json' 'sccache' @('--show-stats','--stats-format','json')
+        Invoke-Logged 'sccache-stats' 'sccache' @('--show-stats')
+        Get-Content (Join-Path $logPath 'sccache-stats.log') | Write-Output
+        if ($env:GITHUB_STEP_SUMMARY) {
+            Get-Content (Join-Path $logPath 'sccache-stats.log') | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+        }
+    } catch { Write-Warning "sccache statistics unavailable: $_" }
+}
 Push-Location $repoRoot
 try {
-    Invoke-Logged 'source-commit' 'git' @('rev-parse','HEAD')
-    Invoke-Logged 'qt-version' (Join-Path $qtPath 'bin/qmake.exe') @('-query','QT_VERSION')
-    Invoke-Logged 'cmake-version' 'cmake' @('--version')
-    Invoke-Logged 'ctest-version' 'ctest' @('--version')
-    $appPath = Join-Path $buildPath 'app'
-    $fakePath = Join-Path $buildPath 'fake'
-    $d1Path = Join-Path $buildPath 'd1'
-    $commonArgs = @('-G','Visual Studio 17 2022','-A','x64',"-DCMAKE_PREFIX_PATH=$qtPath")
-    Invoke-Logged 'configure-app' 'cmake' (@('-S','.','-B',$appPath) + $commonArgs + @(
-        '-DBLUEV8_NATIVE_PCAN=ON',"-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude",'-DUSE_LIBUSB=OFF'))
-    Invoke-Logged 'build-app' 'cmake' @('--build',$appPath,'--config','Release','--parallel','2')
-    Invoke-Logged 'configure-fake' 'cmake' (@('-S','unit_tests/d2','-B',$fakePath) + $commonArgs + @(
-        "-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude"))
-    Invoke-Logged 'build-fake' 'cmake' @('--build',$fakePath,'--config','Release','--parallel','2')
-    Invoke-Logged 'configure-d1' 'cmake' (@('-S','unit_tests/d1','-B',$d1Path) + $commonArgs)
-    Invoke-Logged 'build-d1' 'cmake' @('--build',$d1Path,'--config','Release','--parallel','2')
-    # Provide the actual official x64 DLL to the application-local loader smoke test.
-    # The smoke test creates the adapter but does NOT start/connect a CAN channel.
-    Copy-Item $dllPath (Join-Path $appPath 'Release/PCANBasic.dll')
-    Copy-Item $dllPath (Join-Path $fakePath 'Release/PCANBasic.dll')
+    if ($Stage -eq 'CacheStats') { Save-CacheStats; exit 0 }
+    if ($Stage -in @('All','Prepare')) {
+        $lock = Get-Content -Raw (Join-Path $PSScriptRoot 'pcan-sdk-lock.json') | ConvertFrom-Json
+        foreach ($entry in $lock.files.PSObject.Properties) {
+            $path = Join-Path $sdkPath $entry.Name
+            if ((Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant() -ne $entry.Value) {
+                throw "Prepared SDK file does not match lock: $($entry.Name)"
+            }
+        }
+        if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') { throw 'Initialize the MSVC x64 developer environment first' }
+        [ordered]@{
+            utc = [DateTime]::UtcNow.ToString('o')
+            powershell = $PSVersionTable.PSVersion.ToString()
+            os = [Runtime.InteropServices.RuntimeInformation]::OSDescription
+            processArchitecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
+            cpu_count = $parallel
+            generator = 'Ninja Multi-Config'
+            configuration = 'Release'
+            msvc_tools_version = $env:VCToolsVersion
+            runner_name = $env:RUNNER_NAME
+            runner_image = $env:ImageVersion
+        } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logPath 'host.json')
+        Copy-Item (Join-Path $sdkPath 'sdk-inputs.json') (Join-Path $logPath 'sdk-inputs.json')
+        $signature = Get-AuthenticodeSignature $dllPath
+        [ordered]@{
+            status = $signature.Status.ToString()
+            message = $signature.StatusMessage
+            scope = 'observed Windows trust result; not redistribution approval'
+        } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logPath 'dll-signature.json')
+        Invoke-Logged 'source-commit' 'git' @('rev-parse','HEAD')
+        Invoke-Logged 'qt-version' (Join-Path $qtPath 'bin/qmake.exe') @('-query','QT_VERSION')
+        Invoke-Logged 'cmake-version' 'cmake' @('--version')
+        Invoke-Logged 'ctest-version' 'ctest' @('--version')
+        Invoke-Logged 'ninja-version' 'ninja' @('--version')
+        $env:BLUEV8_SCCACHE_READY = 'false'
+        if (Get-Command sccache -ErrorAction SilentlyContinue) {
+            try {
+                Invoke-Logged 'sccache-version' 'sccache' @('--version')
+                if ((Get-Content -Raw (Join-Path $logPath 'sccache-version.log')).Trim() -ne 'sccache 0.16.0') {
+                    throw 'Unexpected sccache version'
+                }
+                Invoke-Logged 'sccache-start' 'sccache' @('--start-server')
+                Invoke-Logged 'sccache-zero-stats' 'sccache' @('--zero-stats')
+                $env:BLUEV8_SCCACHE_READY = 'true'
+            } catch { Write-Warning "Cache setup failed; using the normal compiler: $_" }
+        }
+        if ($env:GITHUB_ENV) { "BLUEV8_SCCACHE_READY=$env:BLUEV8_SCCACHE_READY" | Add-Content -Encoding utf8 $env:GITHUB_ENV }
+        Write-Output "MSVC x64 Release; Ninja Multi-Config; parallel=$parallel; sccache=$env:BLUEV8_SCCACHE_READY"
+    }
+    $commonArgs = @('-G','Ninja Multi-Config',"-DCMAKE_PREFIX_PATH=$qtPath",'-DCMAKE_CONFIGURATION_TYPES=Release',
+        '-DCMAKE_C_COMPILER=cl','-DCMAKE_CXX_COMPILER=cl')
+    if ($env:BLUEV8_SCCACHE_READY -eq 'true') {
+        $commonArgs += @('-DCMAKE_C_COMPILER_LAUNCHER=sccache','-DCMAKE_CXX_COMPILER_LAUNCHER=sccache')
+    }
+    # Release keeps CMake's /O2 /Ob2 /DNDEBUG /MD defaults, with no /Zi or shared compile PDB.
+    # Do not change production CMake policies or the Debug/RelWithDebInfo configurations.
+    if ($Stage -in @('All','BuildApp')) {
+        Invoke-Logged 'configure-app' 'cmake' (@('-S','.','-B',$appPath) + $commonArgs + @(
+            '-DBLUEV8_NATIVE_PCAN=ON',"-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude",'-DUSE_LIBUSB=OFF'))
+        Invoke-Logged 'build-app' 'cmake' @('--build',$appPath,'--config','Release','--parallel',"$parallel")
+        Copy-Item $dllPath (Join-Path $appPath 'Release/PCANBasic.dll')
+        Copy-Item (Join-Path $appPath 'CMakeCache.txt') (Join-Path $logPath 'app-CMakeCache.txt')
+        Copy-Item (Join-Path $appPath 'CMakeFiles/impl-Release.ninja') (Join-Path $logPath 'app-Release.ninja')
+    }
+    if ($Stage -in @('All','BuildTests')) {
+        Invoke-Logged 'configure-fake' 'cmake' (@('-S','unit_tests/d2','-B',$fakePath) + $commonArgs + @(
+            "-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude"))
+        Invoke-Logged 'build-fake' 'cmake' @('--build',$fakePath,'--config','Release','--parallel',"$parallel")
+        Invoke-Logged 'configure-d1' 'cmake' (@('-S','unit_tests/d1','-B',$d1Path) + $commonArgs)
+        Invoke-Logged 'build-d1' 'cmake' @('--build',$d1Path,'--config','Release','--parallel',"$parallel")
+        # Native DLL constructor/export smoke only; no CAN start/connect.
+        Copy-Item $dllPath (Join-Path $fakePath 'Release/PCANBasic.dll')
+    }
     $env:BLUEV8_PCAN_DLL_SMOKE = '1'
-    Invoke-QtTest 'fake' $fakePath @('windowsReceiveEvent','windowsNativeDllLoader')
-    Invoke-QtTest 'd1' $d1Path @('queueSpsc')
-    Copy-Item (Join-Path $appPath 'CMakeCache.txt') (Join-Path $logPath 'app-CMakeCache.txt')
-    # Only these application/test binary hashes are retained. The workflow uploads logs,
-    # not SDK/Qt DLLs, installers or a distribution package.
-    @((Join-Path $appPath 'Release/SavvyCAN.exe'), (Join-Path $fakePath 'Release/bluev8_d2_fake.exe'),
-      (Join-Path $d1Path 'Release/bluev8_d1_qt.exe')) | ForEach-Object {
-        Get-FileHash -Algorithm SHA256 $_ | Select-Object Path, Hash
-    } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logPath 'build-hashes.json')
+    if ($Stage -in @('All','TestD2')) { Invoke-QtTest 'fake' $fakePath @('windowsReceiveEvent','windowsNativeDllLoader') }
+    if ($Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
+    if ($Stage -in @('All','Finalize')) {
+        # Hash binaries, never upload SDK/Qt DLLs, executables or an installer.
+        @((Join-Path $appPath 'Release/SavvyCAN.exe'), (Join-Path $fakePath 'Release/bluev8_d2_fake.exe'),
+          (Join-Path $d1Path 'Release/bluev8_d1_qt.exe')) | ForEach-Object {
+            Get-FileHash -Algorithm SHA256 $_ | Select-Object Path, Hash
+        } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logPath 'build-hashes.json')
+    }
 } finally {
     Pop-Location
 }
+# A tolerated cache setup failure must not leak its native exit code to pwsh's wrapper.
+exit 0

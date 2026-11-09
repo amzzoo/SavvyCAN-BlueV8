@@ -113,7 +113,9 @@ input. A changed download is rejected; no fallback version is selected. The DLL
 must identify as PE AMD64. The official import library is not linked: the adapter
 uses SDK `decltype` signatures and QLibrary resolution. No ABI shim is defined
 on Windows. The job builds the complete app with `BLUEV8_NATIVE_PCAN=ON`, the Fake
-target and D1 Qt target via the existing CMake projects, using VS 2022 `-A x64`.
+target and D1 Qt target via the existing CMake projects, using MSVC x64 with
+`Ninja Multi-Config` and `--config Release`. Initialize the MSVC x64 developer
+environment before invoking the script manually; VS-only `-A` is not used.
 Optional libusb is disabled for this D2 validation job.
 
 Only after all builds finish does CTest run, once per target. The actual DLL is
@@ -127,6 +129,31 @@ The job observes Authenticode status without calling it redistribution approval.
 It uploads only command/output logs, JUnit, input/binary hashes and build metadata;
 SDK/Qt files and application binaries are not uploaded or packaged. Actual Windows
 results, input commits and preserved failures are linked from the root checkpoint.
+The D2 job caches the same Qt 6.8.3 architecture/modules via install-qt-action.
+It uses pinned sccache-action v0.0.11 and prebuilt sccache v0.16.0, with the GitHub
+Actions cache backend for reuse across runners on this branch. Only Ninja
+compiler launchers are enabled; Release retains `/O2 /Ob2 /DNDEBUG /MD` and no
+shared compile PDB (`/Zi`). Parallelism follows the runner's actual CPU count.
+Cache install/start failures fall back to the normal compiler, server I/O errors
+use sccache's compiler fallback, and cache backend errors can reduce hits. None
+of these paths ignore a compiler or test failure. Cache statistics include
+hits, misses, errors and non-cacheable reasons; they are not test evidence.
+
+Application build, test-program build, D2 tests and D1 tests are separate steps
+on the same runner (`-Stage`); omitting it runs all stages for manual validation.
+Commands, exit codes and elapsed seconds are retained in `logs/exits.jsonl`.
+Successful console output contains compact counts, with every Qt case still in
+`*-qt-summary.json` and the original Qt/CTest logs preserved in the artifact.
+Failure output shows the command tail and Qt failure context. Native SDK/Qt DLLs
+and plugins remain available locally to tests but are never uploaded.
+
+For CI inspection, check run/job/step status first. Read the small Qt JSON/JUnit
+only for exact counts. On failure, obtain the failed step's log through
+`GET /repos/{owner}/{repo}/actions/jobs/{job_id}/steps/{step_number}/logs`, filter
+errors and nearby context before returning it to the session, and expand to the
+full job only if that evidence is insufficient. Successful full job logs are
+not downloaded by default. Timing comparison uses the prior validated run and
+one cold/one fresh-runner warm run with identical product and test sources.
 Local actionlint/PowerShell parsing are only configuration checks.
 No PCAN driver is installed; hardware Trace output and device behavior stay untested.
 
