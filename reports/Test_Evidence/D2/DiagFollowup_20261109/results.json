@@ -1,8 +1,8 @@
 {
   "task": "D2-DIAG-01 recovery/metrics increment",
   "baseline": "e1f9f563dbca4bbd9ac779cd0820bcc62bfa5aae",
-  "recorded_at": "2026-11-09T20:42:09.525839+08:00",
-  "status": "Local PASS across V1/V2; Windows PENDING",
+  "recorded_at": "2026-11-09T20:54:52.824836+08:00",
+  "status": "PASS within authorized software scope",
   "local": {
     "environment": "existing macOS x86_64 Qt6.8.3/Fake/ASan+UBSan build",
     "build_v1_exit": 2,
@@ -44,7 +44,29 @@
     "scope": "this diff and direct lock/ownership/atomic metadata paths; no dynamic execution by reviewer"
   },
   "windows": {
-    "status": "PENDING existing Windows CI after normal source push"
+    "status": "PASS",
+    "run_id": 42619283420,
+    "job_id": 129166951695,
+    "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42619283420",
+    "source_commit": "617a952c54433eb98e09f071c67e2dd3d490a55d",
+    "app_build": "PASS",
+    "qt_d2": {
+      "PASS": 128,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "qt_d1": {
+      "PASS": 11,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "new_rows": "13 PASS; QProcess live-lock/crash/repeated recovery and actual symlink/Junction branches executed",
+    "d1_reason": "Automatically included by existing D2 CI; no extra manual D1 run",
+    "environment": "Windows 2022 x64 / MSVC / Qt6.8.3 / Release",
+    "selected_log": "windows-result.txt",
+    "full_job_log_local": "reports/Development/backup-runtime/d2-diag-followup-20261109/windows-job-decoded.log",
+    "full_job_log_sha256": "99d4680a6c9e701800a4fa5965431616f066ecc670f573d761bb070a1703cd26",
+    "artifacts_downloaded": false
   },
   "source_sha256": {
     "connections/pcanbasicconnection.cpp": "25903d6beae483afd5b9822ed724309da43403c0325f1c25fcf9181677c6d95c",
@@ -59,5 +81,7 @@
     "GUI/Reader architecture, API call count, 4096/250ms, LFQueue algorithm unchanged",
     "flush/QLockFile do not prove power-loss durability",
     "Disk stalls may cause observed gaps and retained owner/worker after 2-second join timeout"
-  ]
+  ],
+  "source_commit": "617a952c54433eb98e09f071c67e2dd3d490a55d",
+  "raw_output": "Original compiler/test failures retained; Qt warning whitespace preserved without rewriting originals"
 }

@@ -1,10 +1,12 @@
 # BlueV8 当前状态
 
-## D2-DIAG-01 恢复与指标增量：本机通过、待Windows（2026-11-09）
+## D2-DIAG-01 恢复与指标增量完成（2026-11-09）
 
-负责人Codex UNKNOWN、会话UNKNOWN。用户授权本批基线 `e1f9f563dbca4bbd9ac779cd0820bcc62bfa5aae`，沿用D2分支/worktree。schema2/protocol1 active.lock（QLockFile，staleLockTime=0）覆盖Session写入；同Diagnostics Worker在Ready后分步恢复直接子目录，持锁重读、QSaveFile原子修补，跳过活动/已关闭/已恢复/旧无效及链接/Junction。health统一Session ID；Waiting/Ready/Failed与2秒超时分开，文件失败立即error报告仍继续CAN；结束时刻/首次原因、Trace最终三操作证据、分类/时间/drain/队列采样峰值已增加。不改接收架构/API/4096/250ms/SPSC及MainWindow/Manager，不扩D3。
+负责人Codex UNKNOWN、会话UNKNOWN。用户授权本批基线 `e1f9f563dbca4bbd9ac779cd0820bcc62bfa5aae`，沿用D2分支/worktree。源码 `617a952c54433eb98e09f071c67e2dd3d490a55d` 已普通Push并回读一致。schema2/protocol1 active.lock（QLockFile，staleLockTime=0）覆盖Session写入；同Diagnostics Worker在Ready后分步恢复直接子目录，持锁重读、QSaveFile原子修补，跳过活动/已关闭/已恢复/旧无效及链接/Junction。health统一Session ID；Waiting/Ready/Failed与2秒超时分开，文件失败立即error报告仍继续CAN；实际结束时刻/首次原因、Trace最终三操作、分类/时间/drain/队列采样峰值已增加。不改接收架构/API/4096/250ms/SPSC及MainWindow/Manager，不扩D3。
 
-唯一Reviewer指出的drain末批次终态竞态及测试夹具问题已修复并复核。现有macOS Qt6.8.3/Fake/ASan+UBSan：首轮43PASS/1FAIL/0SKIP（异步信号断言时序），修正夹具后两用例4PASS/0FAIL/0SKIP，42功能行覆盖，无sanitizer诊断；非单轮44PASS。编译/测试失败原件保留，证据 `reports/Test_Evidence/D2/DiagFollowup_20261109/results.json`。Windows真实子进程活动锁/异常恢复及Junction需既有D2 CI，当前PENDING；正常Commit/单ref Push本批差异后验证收尾并回读SHA、释放自有锁停止。设备/原生SDK采集/实车/原生Trace写盘仍未执行；主工作区其他改动保留，main/P1引用不改。
+唯一Reviewer指出的drain末批次终态竞态和测试夹具问题已修复并复核，无剩余发现。本机Qt6.8.3/Fake/ASan+UBSan首轮43PASS/1FAIL/0SKIP（异步反馈断言时序），修正夹具后两用例4PASS/0FAIL/0SKIP，42功能行覆盖，无sanitizer诊断；非单轮44PASS，原始编译/测试失败保留。Windows Run42619283420 / Job129166951695 SUCCESS：完整应用构建成功，D2 Qt128/D1 Qt11 PASS，均0FAIL/0SKIP，本批13行均PASS，实际QProcess活动锁/异常退出恢复/重复跳过及符号链接/Junction已执行。D1为既有CI自动包含。证据 `reports/Test_Evidence/D2/DiagFollowup_20261109/results.json`、原始Qt/commands及windows-result.txt；完整decoded日志本机runtime保留，未下载SDK/应用制品。
+
+源码与已验证提交保持一致，后继仅结果/状态/必要交接收尾[skip ci]；最终同步SHA以分支HEAD/工具回执为准，普通Push回读后释放自有锁停止。适用合作实例和本地常规文件系统；网络/虚拟FS/主机克隆、设备/原生SDK采集、实车与原生Trace写盘未验证。Trace仅API观测，不证明文件完整持久；慢盘可能造成采样缺口/保留对象，flush不证明断电持久化。主工作区其他改动保留，main/P1引用不改。
 
 ## D2-DIAG-01 完成（2026-11-09）
 
