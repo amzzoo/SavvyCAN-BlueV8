@@ -38,6 +38,7 @@ void ISOTP_HANDLER::setPadByte(char newpad)
 
 void ISOTP_HANDLER::setExtendedAddressing(bool mode)
 {
+    if (useExtendedAddressing != mode) messageBuffer.clear();
     useExtendedAddressing = mode;
     updateIsoTpCanFrameInfo();
 }
@@ -199,13 +200,15 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
         frameLen = canData[0] & 0xF;
     }
 
+    const ReceptionKey key{frame.frameId(), frame.getBus(), frame.hasExtendedFrameFormat(),
+                           frame.isReceived(), useExtendedAddressing ? int(canData[0]) : -1};
     switch(frameType)
     {
     case 0: //single frame message
         if (frameLen == 0) return; //length of zero isn't valid.
         if (frameLen > frameInfo.sfFrameLen) return;
         if (frameLen > frameDataBytes.size() - frameInfo.cfAndSfPciOffset) return;
-        checkNeedFlush(ID);
+        checkNeedFlush(key);
 
         msg.setBus(frame.getBus());
         msg.setFrameType(CommFrame::FrameType::CANDataFrame);
@@ -231,7 +234,6 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
 
     case 1: //first frame of a multi-frame message
         if (frameDataBytes.size() < CAN_FRAME_SIZE) return; //The first frame needs all 8 bytes.
-        checkNeedFlush(ID);
         msg.setBus(frame.getBus());
         msg.setExtendedFrameFormat( frame.hasExtendedFrameFormat() );
 
@@ -244,6 +246,8 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
         frameLen = frameLen << 8; // upper nibble already in frameLen
         frameLen += useExtendedAddressing ? canData[2] : canData[1]; // add lower length byte
         frameLen &= 0xFFF; // mask to 12 bits
+        if (frameLen <= frameInfo.sfFrameLen) return; // must actually require multiple frames
+        checkNeedFlush(key);
         dataBytes.reserve(frameLen);
         msg.reportedLength = frameLen;
 
@@ -252,9 +256,9 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
             dataBytes.append(canData[frameInfo.ffPciOffset + j]);
         }
 
-        msg.lastSequence = -1;
+        msg.lastSequence = 0; // the first consecutive frame must have sequence 1
         msg.setPayload(dataBytes);
-        messageBuffer.insert(msg.frameId(), msg);
+        messageBuffer.insert(key, msg);
 
         //The sending ID is set to the last ID we used to send from this class which is
         //very likely to be correct. But, caution, there is a chance that it isn't. Beware.
@@ -275,12 +279,18 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
 
     case 2: //subsequent frames for multi-frame messages
         pMsg = nullptr;
-        if (messageBuffer.contains(ID))
+        if (messageBuffer.contains(key))
         {
-            pMsg = &messageBuffer[ID];
+            pMsg = &messageBuffer[key];
         }
         if (!pMsg) return;
         if (!pMsg->isMultiframe) return; //if we didn't get a frame type 1 (start of multiframe) first then ignore this frame.
+        if (frameLen != ((pMsg->lastSequence + 1) & 0xF)) {
+            // Never turn repeated or missing fragments into a complete message.
+            // A fresh first frame is required to restart this stream.
+            messageBuffer.remove(key);
+            return;
+        }
 
         dataBytes.clear();
         dataBytes.append(pMsg->payload());
@@ -294,10 +304,11 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
         }
 
         pMsg->setPayload(dataBytes);
+        pMsg->lastSequence = frameLen;
         if (pMsg->reportedLength <= pMsg->payload().length())
         {
             qDebug() << "Emitting multiframe ISOTP message";
-            checkNeedFlush(pMsg->frameId());
+            checkNeedFlush(key);
         }
         break;
 
@@ -330,12 +341,12 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
     }
 }
 
-void ISOTP_HANDLER::checkNeedFlush(uint64_t ID)
+void ISOTP_HANDLER::checkNeedFlush(const ReceptionKey &key)
 {
     ISOTP_MESSAGE *msg;
-    if (messageBuffer.contains(ID))
+    if (messageBuffer.contains(key))
     {
-        msg = &messageBuffer[ID];
+        msg = &messageBuffer[key];
         if (msg->reportedLength <= msg->payload().length())
         {
             qDebug() << "Flushing full frame" << QString::number(msg->frameId(), 16) << "  " << msg->reportedLength << "  " << msg->payload().length();
@@ -350,7 +361,7 @@ void ISOTP_HANDLER::checkNeedFlush(uint64_t ID)
             }
             else qDebug() << "Have a partial message but sending of such is disabled. Throwing it away";
         }
-        messageBuffer.remove(ID);
+        messageBuffer.remove(key);
     }
 }
 

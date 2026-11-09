@@ -1,0 +1,211 @@
+UpdateCTestConfiguration  from :/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/DartConfiguration.tcl
+Test project /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+    Start 1: bluev8_p1_protocol
+
+1: Test command: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/bluev8_p1_protocol
+1: Working Directory: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build
+1: Environment variables: 
+1:  QT_QPA_PLATFORM=offscreen
+1: Test timeout computed to be: 60
+1: ********* Start testing of TestP1Protocol *********
+1: Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+1: PASS   : TestP1Protocol::initTestCase()
+1: QDEBUG : TestP1Protocol::shortHeaders(normal-0) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(normal-0)
+1: QDEBUG : TestP1Protocol::shortHeaders(normal-1) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(normal-1)
+1: QDEBUG : TestP1Protocol::shortHeaders(normal-2) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(normal-2)
+1: QDEBUG : TestP1Protocol::shortHeaders(normal-3) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(normal-3)
+1: QDEBUG : TestP1Protocol::shortHeaders(normal-4) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(normal-4)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-5) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-5)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-6) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-6)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-7) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-7)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-8) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-8)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-9) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-9)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-10) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-10)
+1: QDEBUG : TestP1Protocol::singleFrameBounds(normal) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::singleFrameBounds(normal) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::singleFrameBounds(normal) the framelen  2  the payloadlen  3
+1: QDEBUG : TestP1Protocol::singleFrameBounds(normal) Emitting single frame ISOTP message
+1: PASS   : TestP1Protocol::singleFrameBounds(normal)
+1: QDEBUG : TestP1Protocol::singleFrameBounds(extended) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::singleFrameBounds(extended) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::singleFrameBounds(extended) the framelen  2  the payloadlen  4
+1: QDEBUG : TestP1Protocol::singleFrameBounds(extended) Emitting single frame ISOTP message
+1: PASS   : TestP1Protocol::singleFrameBounds(extended)
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-full-cf) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-full-cf) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-full-cf) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-full-cf) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-full-cf) Flushing full frame "123"    13    13
+1: PASS   : TestP1Protocol::consecutiveFrameBounds(normal-full-cf)
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final) Flushing full frame "123"    8    8
+1: PASS   : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final)
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final) Flushing full frame "123aa"    8    8
+1: PASS   : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final)
+1: QDEBUG : TestP1Protocol::flowControlBounds(normal) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::flowControlBounds(normal) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::flowControlBounds(normal)
+1: QDEBUG : TestP1Protocol::flowControlBounds(extended) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::flowControlBounds(extended) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::flowControlBounds(extended)
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-zero) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-zero) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-zero) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-zero) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-zero) received  "3"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-zero) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-zero) Flushing full frame "123"    20    20
+1: PASS   : TestP1Protocol::sequenceErrors(first-zero)
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-two) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-two) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-two) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-two) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-two) received  "3"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-two) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::sequenceErrors(first-two) Flushing full frame "123"    20    20
+1: PASS   : TestP1Protocol::sequenceErrors(first-two)
+1: QDEBUG : TestP1Protocol::sequenceErrors(duplicate) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(duplicate) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(duplicate) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(duplicate) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(duplicate) received  "3"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(duplicate) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::sequenceErrors(duplicate) Flushing full frame "123"    20    20
+1: PASS   : TestP1Protocol::sequenceErrors(duplicate)
+1: QDEBUG : TestP1Protocol::sequenceErrors(skip) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(skip) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(skip) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(skip) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(skip) received  "3"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceErrors(skip) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::sequenceErrors(skip) Flushing full frame "123"    20    20
+1: PASS   : TestP1Protocol::sequenceErrors(skip)
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::sequenceWrap() Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::sequenceWrap() Flushing full frame "123"    125    125
+1: PASS   : TestP1Protocol::sequenceWrap()
+1: QDEBUG : TestP1Protocol::streamIdentity(bus) received  "2"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(bus) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(bus) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::streamIdentity(bus) Flushing full frame "123"    12    12
+1: QDEBUG : TestP1Protocol::streamIdentity(bus) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(bus) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::streamIdentity(bus) Flushing full frame "123"    12    12
+1: PASS   : TestP1Protocol::streamIdentity(bus)
+1: QDEBUG : TestP1Protocol::streamIdentity(standard-extended) received  "2"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(standard-extended) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(standard-extended) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::streamIdentity(standard-extended) Flushing full frame "123"    12    12
+1: QDEBUG : TestP1Protocol::streamIdentity(standard-extended) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(standard-extended) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::streamIdentity(standard-extended) Flushing full frame "123"    12    12
+1: PASS   : TestP1Protocol::streamIdentity(standard-extended)
+1: QDEBUG : TestP1Protocol::streamIdentity(rx-tx) received  "2"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(rx-tx) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(rx-tx) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::streamIdentity(rx-tx) Flushing full frame "123"    12    12
+1: QDEBUG : TestP1Protocol::streamIdentity(rx-tx) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(rx-tx) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::streamIdentity(rx-tx) Flushing full frame "123"    12    12
+1: PASS   : TestP1Protocol::streamIdentity(rx-tx)
+1: QDEBUG : TestP1Protocol::streamIdentity(extended-address) received  "2"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(extended-address) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(extended-address) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(extended-address) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::streamIdentity(extended-address) Flushing full frame "123bb"    12    12
+1: QDEBUG : TestP1Protocol::streamIdentity(extended-address) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(extended-address) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(extended-address) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::streamIdentity(extended-address) Flushing full frame "123aa"    12    12
+1: PASS   : TestP1Protocol::streamIdentity(extended-address)
+1: QDEBUG : TestP1Protocol::streamIdentity(can-id) received  "2"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(can-id) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(can-id) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::streamIdentity(can-id) Flushing full frame "124"    12    12
+1: QDEBUG : TestP1Protocol::streamIdentity(can-id) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::streamIdentity(can-id) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::streamIdentity(can-id) Flushing full frame "123"    12    12
+1: PASS   : TestP1Protocol::streamIdentity(can-id)
+1: QDEBUG : TestP1Protocol::foreignFrameDoesNotFlushStream() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::foreignFrameDoesNotFlushStream() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::foreignFrameDoesNotFlushStream() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::foreignFrameDoesNotFlushStream() the framelen  1  the payloadlen  2
+1: QDEBUG : TestP1Protocol::foreignFrameDoesNotFlushStream() Emitting single frame ISOTP message
+1: QDEBUG : TestP1Protocol::foreignFrameDoesNotFlushStream() received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::foreignFrameDoesNotFlushStream() Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::foreignFrameDoesNotFlushStream() Flushing full frame "123"    8    8
+1: QDEBUG : TestP1Protocol::foreignFrameDoesNotFlushStream() received  "2"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::foreignFrameDoesNotFlushStream()
+1: PASS   : TestP1Protocol::floatingPoint(float-le)
+1: PASS   : TestP1Protocol::floatingPoint(float-be)
+1: PASS   : TestP1Protocol::floatingPoint(float-negative)
+1: PASS   : TestP1Protocol::floatingPoint(float-offset-le)
+1: PASS   : TestP1Protocol::floatingPoint(float-offset-be)
+1: PASS   : TestP1Protocol::floatingPoint(double-le)
+1: PASS   : TestP1Protocol::floatingPoint(double-be)
+1: PASS   : TestP1Protocol::floatingPoint(double-offset-be)
+1: PASS   : TestP1Protocol::floatingPoint(short-float)
+1: PASS   : TestP1Protocol::floatingPoint(short-double-offset)
+1: PASS   : TestP1Protocol::floatingPoint(negative-start)
+1: PASS   : TestP1Protocol::floatingPoint(overflow-start)
+1: PASS   : TestP1Protocol::dbcStringBounds(short)
+1: PASS   : TestP1Protocol::dbcStringBounds(exact)
+1: PASS   : TestP1Protocol::dbcStringBounds(offset-exact)
+1: PASS   : TestP1Protocol::dbcStringBounds(offset-short)
+1: PASS   : TestP1Protocol::dbcStringBounds(negative-start)
+1: PASS   : TestP1Protocol::dbcStringBounds(negative-size)
+1: PASS   : TestP1Protocol::dbcStringBounds(large-start)
+1: PASS   : TestP1Protocol::dbcStringBounds(large-size)
+1: PASS   : TestP1Protocol::cleanupTestCase()
+1: Totals: 51 passed, 0 failed, 0 skipped, 0 blacklisted, 27ms
+1: ********* Finished testing of TestP1Protocol *********
+1/1 Test #1: bluev8_p1_protocol ...............   Passed    2.88 sec
+
+The following tests passed:
+	bluev8_p1_protocol
+
+100% tests passed out of 1
+
+Total Test time (real) =   2.90 sec

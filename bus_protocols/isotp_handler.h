@@ -47,7 +47,21 @@ signals:
     void newISOMessage(ISOTP_MESSAGE msg);
 
 private:
-    QHash<uint32_t, ISOTP_MESSAGE> messageBuffer;
+    struct ReceptionKey {
+        uint32_t id;
+        int bus;
+        bool extended;
+        bool received;
+        int address; // -1 for normal addressing, otherwise the address byte
+        bool operator==(const ReceptionKey &other) const noexcept {
+            return id == other.id && bus == other.bus && extended == other.extended &&
+                   received == other.received && address == other.address;
+        }
+        friend size_t qHash(const ReceptionKey &key, size_t seed = 0) noexcept {
+            return qHashMulti(seed, key.id, key.bus, key.extended, key.received, key.address);
+        }
+    };
+    QHash<ReceptionKey, ISOTP_MESSAGE> messageBuffer;
     QList<CommFrame> sendingFrames;
     QList<CANFilter> filters;
     const QVector<CommFrame> &modelFrames;
@@ -64,7 +78,7 @@ private:
     char padByte;
 
     void processFrame(const CommFrame &frame);
-    void checkNeedFlush(uint64_t ID);
+    void checkNeedFlush(const ReceptionKey &key);
     void updateIsoTpCanFrameInfo();
 
     CanSendCallback canSendCallback;

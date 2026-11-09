@@ -56,3 +56,25 @@ and the first test failure are preserved with the final results at
 [results.json](../../reports/Test_Evidence/P1/20261109/results.json).
 Independent source review found no new production blocker. Windows, hardware
 and TSan were not run; this is not full GUI or backend startup acceptance.
+
+## Subsequent priority fixes: floating values and ISO-TP streams
+
+Text and graph consumers now share floating-point extraction, using the DBC
+signal's Intel/Motorola order, actual byte bounds and memcpy bit conversion.
+Both single and double precision retain factor/bias processing. Invalid ranges
+return false without replacing the caller's output.
+
+ISO-TP reassembly keys include the original CAN ID, bus, standard/extended
+format, Rx/Tx direction and optional address byte. CF sequence starts at 1 and
+wraps from 15 to 0. Duplicate/skipped sequence discards only that stream,
+requiring a fresh FF; corrupt prefixes are not emitted as complete messages.
+Ordinary partial emission on replacement and the legacy output ID encoding
+remain unchanged. Addressing-mode changes discard pending reassembly state.
+
+The protocol target adds known floating bit patterns, range failures, CF errors,
+wraparound and concurrent stream identities. Results for this later batch are
+kept separately at [priority results](../../reports/Test_Evidence/P2/20261109-priority/results.json).
+
+Later-batch validation: incremental real-Qt ASan/UBSan build passed; protocol
+target 51 PASS, 0 FAIL, 0 SKIP (23 new + 26 retained functional/data rows,
+plus 2 lifecycle rows). Windows and hardware were not exercised.

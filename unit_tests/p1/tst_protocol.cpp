@@ -131,6 +131,145 @@ private slots:
         QCOMPARE(sent.size(), 2);
     }
 
+    void sequenceErrors_data() {
+        QTest::addColumn<QByteArray>("sequences");
+        QTest::newRow("first-zero") << QByteArray::fromHex("000102");
+        QTest::newRow("first-two") << QByteArray::fromHex("020102");
+        QTest::newRow("duplicate") << QByteArray::fromHex("010102");
+        QTest::newRow("skip") << QByteArray::fromHex("010302");
+    }
+    void sequenceErrors() {
+        QFETCH(QByteArray, sequences);
+        QVector<CommFrame> frames;
+        QList<ISOTP_MESSAGE> received;
+        ISOTP_HANDLER handler(frames, [](const CommFrame &) {}, [] { return 1; }, {});
+        handler.setProcessAll(true);
+        connect(&handler, &ISOTP_HANDLER::newISOMessage, this,
+                [&](ISOTP_MESSAGE msg) { received.append(msg); });
+        const CommFrame first = frame(QByteArray::fromHex("1014010203040506"));
+        handler.rapidFrames({first});
+        for (char seq : sequences)
+            handler.rapidFrames({frame(QByteArray(1, char(0x20 | seq)) + QByteArray(7, 'x'))});
+        QVERIFY(received.isEmpty());
+        // An error must not poison a subsequent fresh, correctly ordered stream.
+        handler.rapidFrames({first, frame(QByteArray::fromHex("210708090a0b0c0d")),
+                            frame(QByteArray::fromHex("220e0f1011121314"))});
+        QCOMPARE(received.size(), 1);
+        QCOMPARE(received.first().payload(), QByteArray::fromHex("0102030405060708090a0b0c0d0e0f1011121314"));
+    }
+    void sequenceWrap() {
+        QVector<CommFrame> frames;
+        QList<ISOTP_MESSAGE> received;
+        ISOTP_HANDLER handler(frames, [](const CommFrame &) {}, [] { return 1; }, {});
+        handler.setProcessAll(true);
+        connect(&handler, &ISOTP_HANDLER::newISOMessage, this,
+                [&](ISOTP_MESSAGE msg) { received.append(msg); });
+        QByteArray expected;
+        for (int i = 0; i < 125; ++i) expected.append(char(i));
+        handler.rapidFrames({frame(QByteArray::fromHex("107d") + expected.left(6))});
+        for (int n = 1; n <= 17; ++n)
+            handler.rapidFrames({frame(QByteArray(1, char(0x20 | (n & 15))) + expected.mid(6 + (n-1)*7, 7))});
+        QCOMPARE(received.size(), 1);
+        QCOMPARE(received.first().payload(), expected);
+        QCOMPARE(received.first().lastSequence, 1);
+    }
+    void streamIdentity_data() {
+        QTest::addColumn<int>("kind");
+        QTest::newRow("bus") << 0;
+        QTest::newRow("standard-extended") << 1;
+        QTest::newRow("rx-tx") << 2;
+        QTest::newRow("extended-address") << 3;
+        QTest::newRow("can-id") << 4;
+    }
+    void streamIdentity() {
+        QFETCH(int, kind);
+        QVector<CommFrame> frames;
+        QList<ISOTP_MESSAGE> received;
+        ISOTP_HANDLER handler(frames, [](const CommFrame &) {}, [] { return 2; }, {});
+        handler.setProcessAll(true);
+        handler.setExtendedAddressing(kind == 3);
+        connect(&handler, &ISOTP_HANDLER::newISOMessage, this,
+                [&](ISOTP_MESSAGE msg) { received.append(msg); });
+        auto packet = [&](bool second, QByteArray bytes) {
+            if (kind == 3) bytes.prepend(second ? char(0xbb) : char(0xaa));
+            auto f = frame(bytes);
+            f.setFrameId(kind == 4 && second ? 0x124 : 0x123);
+            f.setBus(kind == 0 && second ? 1 : 0);
+            f.setExtendedFrameFormat(kind == 1 && second);
+            f.setReceived(!(kind == 2 && second));
+            return f;
+        };
+        const int prefix = kind == 3 ? 5 : 6, chunk = kind == 3 ? 6 : 7;
+        const QByteArray a(12, 'a'), b(12, 'b');
+        handler.rapidFrames({packet(false, QByteArray::fromHex("100c") + a.left(prefix)),
+                            packet(true, QByteArray::fromHex("100c") + b.left(prefix))});
+        // Finish B first, then A; neither FF may overwrite the other stream.
+        for (bool second : {true, false}) {
+            const QByteArray data = second ? b : a;
+            int seq = 1;
+            for (int offset = prefix; offset < data.size(); offset += chunk, ++seq)
+                handler.rapidFrames({packet(second, QByteArray(1, char(0x20 | seq)) + data.mid(offset, chunk))});
+        }
+        QCOMPARE(received.size(), 2);
+        QCOMPARE(received[0].payload(), b);
+        QCOMPARE(received[1].payload(), a);
+        QCOMPARE(received[0].getBus(), kind == 0 ? 1 : 0);
+    }
+    void foreignFrameDoesNotFlushStream() {
+        QVector<CommFrame> frames;
+        QList<ISOTP_MESSAGE> received;
+        ISOTP_HANDLER handler(frames, [](const CommFrame &) {}, [] { return 2; }, {});
+        handler.setProcessAll(true);
+        connect(&handler, &ISOTP_HANDLER::newISOMessage, this,
+                [&](ISOTP_MESSAGE msg) { received.append(msg); });
+        handler.rapidFrames({frame(QByteArray::fromHex("1008010203040506"))});
+        auto foreign = frame(QByteArray::fromHex("210708")); foreign.setBus(1);
+        handler.rapidFrames({foreign}); QVERIFY(received.isEmpty());
+        foreign.setPayload(QByteArray::fromHex("01ff"));
+        handler.rapidFrames({foreign}); QCOMPARE(received.size(), 1);
+        handler.rapidFrames({frame(QByteArray::fromHex("210708"))});
+        QCOMPARE(received.size(), 2);
+        QCOMPARE(received[1].payload(), QByteArray::fromHex("0102030405060708"));
+        // Invalid FF lengths must not manufacture a "complete" message.
+        handler.rapidFrames({frame(QByteArray::fromHex("1000010203040506")),
+                            frame(QByteArray::fromHex("210708090a0b0c0d"))});
+        QCOMPARE(received.size(), 2);
+    }
+    void floatingPoint_data() {
+        QTest::addColumn<bool>("single"); QTest::addColumn<bool>("intel");
+        QTest::addColumn<int>("start"); QTest::addColumn<QByteArray>("payload");
+        QTest::addColumn<bool>("valid"); QTest::addColumn<double>("expected");
+        QTest::newRow("float-le") << true << true << 0 << QByteArray::fromHex("0000c03f") << true << 1.5;
+        QTest::newRow("float-be") << true << false << 7 << QByteArray::fromHex("3fc00000") << true << 1.5;
+        QTest::newRow("float-negative") << true << true << 0 << QByteArray::fromHex("000020c0") << true << -2.5;
+        QTest::newRow("float-offset-le") << true << true << 8 << QByteArray::fromHex("ff0000c03f") << true << 1.5;
+        QTest::newRow("float-offset-be") << true << false << 15 << QByteArray::fromHex("ff3fc00000") << true << 1.5;
+        QTest::newRow("double-le") << false << true << 0 << QByteArray::fromHex("000000000000f83f") << true << 1.5;
+        QTest::newRow("double-be") << false << false << 7 << QByteArray::fromHex("3ff8000000000000") << true << 1.5;
+        QTest::newRow("double-offset-be") << false << false << 15 << QByteArray::fromHex("ff3ff8000000000000") << true << 1.5;
+        QTest::newRow("short-float") << true << false << 7 << QByteArray::fromHex("3fc000") << false << 0.0;
+        QTest::newRow("short-double-offset") << false << false << 15 << QByteArray(8, 0) << false << 0.0;
+        QTest::newRow("negative-start") << true << true << -1 << QByteArray(8, 0) << false << 0.0;
+        QTest::newRow("overflow-start") << true << true << INT_MAX << QByteArray(8, 0) << false << 0.0;
+    }
+    void floatingPoint() {
+        QFETCH(bool, single); QFETCH(bool, intel); QFETCH(int, start);
+        QFETCH(QByteArray, payload); QFETCH(bool, valid); QFETCH(double, expected);
+        DBC_SIGNAL signal;
+        signal.valType = single ? SP_FLOAT : DP_FLOAT;
+        signal.startBit = start; signal.signalSize = single ? 32 : 64;
+        signal.intelByteOrder = intel; signal.factor = 2.0; signal.bias = 0.5;
+        double value = 123.0; QString text("unchanged");
+        QCOMPARE(signal.processAsDouble(frame(payload), value), valid);
+        QCOMPARE(signal.processAsText(frame(payload), text, false, false), valid);
+        if (valid) {
+            QCOMPARE(value, expected * 2.0 + 0.5);
+            QCOMPARE(text.toDouble(), value);
+        } else {
+            QCOMPARE(value, 123.0); QCOMPARE(text, QString("unchanged"));
+        }
+    }
+
     void dbcStringBounds_data()
     {
         QTest::addColumn<int>("startBit");

@@ -1,5 +1,9 @@
 # BlueV8 当前状态
 
+## 两项优先P2修复完成（2026-11-09）
+
+用户批准的DBC浮点端序与ISO-TP序号/跨流重组两项已完成，沿用独立分支 `codex/p1-fixes-20261109`、worktree `reports/Development/backup-runtime/p1-fixes-20261109/worktree/`，基线 `7d04d0b`。负责人Codex UNKNOWN、会话UNKNOWN。文本/图形共用按信号端序的浮点解码和实际字节范围检查；重组按bus/原CAN ID/格式/方向/扩展地址隔离，校验递增及回绕序号，重复/跳号丢弃该流。复用现有Qt6.8.3/CMake和ASan+UBSan构建目录，协议目标51PASS/0FAIL/0SKIP（23新增+26保留功能/数据行、2生命周期行），无sanitizer诊断。证据 `reports/Test_Evidence/P2/20261109-priority/results.json`；兼容理由及运行入口见分支 `unit_tests/p1/README.md`。Windows/硬件未执行，本批主会话完成，无子代理。只普通Push本分支并回读后释放自有锁停止，不扩其他P2，不合D2/main；最终提交以分支HEAD/工具回执为准。
+
 ## P1六项修复完成（2026-11-09）
 
 用户授权的六项P1在独立分支 `codex/p1-fixes-20261109` 完成，基线 `abed8a3`，worktree `reports/Development/backup-runtime/p1-fixes-20261109/worktree/`。负责人Codex UNKNOWN、会话UNKNOWN。ISO-TP/DBC字符串/MQTT边界、UDP逐包处理、回放序列所有权及发送记录线程所有权已修复；独立Review无新增生产阻断。本机真实Qt6.8.3、AppleClang14、ASan+UBSan定向协议28/网络5/UI8 PASS，各0FAIL/0SKIP，协议网络V1+UI定向V2；失败原件保留。必要结果见 `reports/Test_Evidence/P1/20261109/results.json` 及该分支 `unit_tests/p1/README.md`。Windows、硬件及TSan未执行；D2和main引用未改。源码及测试提交 `70267633aec61b4ee34e784ac09d97384c20506b` 已普通Push并远程回读一致，开发批工作区干净且共享锁已释放。本次仅补最终Checkpoint并同步，随后安全收尾；停止在六项P1，不扩P2或下一批，不合D2/main。后续仅按用户新指令接续。

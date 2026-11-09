@@ -2,6 +2,7 @@
 #include "dbchandler.h"
 #include "utility.h"
 #include <QtMath>
+#include <cstring>
 
 DBC_MESSAGE::DBC_MESSAGE()
 {
@@ -259,6 +260,34 @@ s 5   47 46 45 44 43 42 41 40
   So, the bits are 12, 11, 10, 9, 8, 23, 22, 21. Yes, that's confusing. They now go in reverse value order too.
   Bit 12 is worth 128, 11 is worth 64, etc until bit 21 is worth 1.
 */
+// Both text and graph consumers must interpret the same IEEE bit pattern.
+// Validate the actual byte range, including Motorola's descending bit order.
+static bool decodeFloatingSignal(const CommFrame &frame, int startBit, bool intelByteOrder,
+                                 bool singlePrecision, int64_t &raw, double &value)
+{
+    if (startBit < 0) return false;
+    const int width = singlePrecision ? 32 : 64;
+    const qint64 first = intelByteOrder ? qint64(startBit) :
+        (qint64(startBit) / 8) * 8 + 7 - (startBit % 8);
+    const qint64 lastByte = (first + width - 1) / 8;
+    const QByteArray payload = frame.payload();
+    // The common integer extractor handles at most 256 bytes.
+    if (lastByte >= payload.size() || lastByte >= 256) return false;
+    raw = Utility::processIntegerSignal(payload, startBit, width, intelByteOrder, false);
+    if (singlePrecision) {
+        const quint32 bits = static_cast<quint32>(raw);
+        float decoded;
+        static_assert(sizeof(decoded) == sizeof(bits));
+        std::memcpy(&decoded, &bits, sizeof(decoded));
+        value = decoded;
+    } else {
+        const quint64 bits = static_cast<quint64>(raw);
+        static_assert(sizeof(value) == sizeof(bits));
+        std::memcpy(&value, &bits, sizeof(value));
+    }
+    return true;
+}
+
 bool DBC_SIGNAL::processAsText(const CommFrame &frame, QString &outString, bool outputName, bool outputUnit)
 {
     int64_t result = 0;
@@ -291,27 +320,12 @@ bool DBC_SIGNAL::processAsText(const CommFrame &frame, QString &outString, bool 
         // if factor is an integer, we don't need the possibly human-unreadable float representation
         isInteger = (factor == qFloor(factor));
     }
-    else if (valType == SP_FLOAT)
+    else //single or double precision float
     {
-        //The theory here is that we force the integer signal code to treat this as
-        //a 32 bit unsigned integer. This integer is then cast into a float in such a way
-        //that the bytes that make up the integer are instead treated as having made up
-        //a 32 bit single precision float. That's evil incarnate but it is very fast and small
-        //in terms of new code.
-        result = Utility::processIntegerSignal(frame.payload(), startBit, 32, intelByteOrder, false);
-        endResult = (*((float *)(&result)) * factor) + bias; //look away! This is awful. I don't even know for sure if it works. Should test that.
-    }
-    else //double precision float
-    {
-        if ( frame.payload().length() < 8 )
-        {
-            result = 0;
+        double decoded;
+        if (!decodeFloatingSignal(frame, startBit, intelByteOrder, valType == SP_FLOAT, result, decoded))
             return false;
-        }
-        //like the above, this is rotten and evil and wrong in so many ways. Force
-        //calculation of a 64 bit integer and then cast it into a double.
-        result = Utility::processIntegerSignal(frame.payload(), startBit, 64, intelByteOrder, false);
-        endResult = (*((double *)(&result)) * factor) + bias;
+        endResult = decoded * factor + bias;
     }
 
     outString = makePrettyOutput(endResult, result, outputName, isInteger, outputUnit);
@@ -437,33 +451,12 @@ bool DBC_SIGNAL::processAsDouble(const CommFrame &frame, double &outValue)
         endResult = ((double)result * factor) + bias;
         result = (int64_t)endResult;
     }
-    /*TODO: It should be noted that the below floating point has not even been tested. For shame! Test it!*/
-    else if (valType == SP_FLOAT)
+    else //single or double precision float
     {
-        if ( frame.payload().length() * 8 < (startBit + 32) )
-        {
-            result = 0;
+        double decoded;
+        if (!decodeFloatingSignal(frame, startBit, intelByteOrder, valType == SP_FLOAT, result, decoded))
             return false;
-        }
-        //The theory here is that we force the integer signal code to treat this as
-        //a 32 bit unsigned integer. This integer is then cast into a float in such a way
-        //that the bytes that make up the integer are instead treated as having made up
-        //a 32 bit single precision float. That's evil incarnate but it is very fast and small
-        //in terms of new code.
-        result = Utility::processIntegerSignal(frame.payload(), startBit, 32, false, false);
-        endResult = (*((float *)(&result)) * factor) + bias;
-    }
-    else //double precision float
-    {
-        if ( frame.payload().length() < 8 )
-        {
-            result = 0;
-            return false;
-        }
-        //like the above, this is rotten and evil and wrong in so many ways. Force
-        //calculation of a 64 bit integer and then cast it into a double.
-        result = Utility::processIntegerSignal(frame.payload(), startBit, 64, false, false);
-        endResult = (*((double *)(&result)) * factor) + bias;
+        endResult = decoded * factor + bias;
     }
     cachedValue = endResult;
     outValue = endResult;
