@@ -1,5 +1,17 @@
 # BlueV8 当前状态
 
+## D2 CI 优化验证完成（2026-11-10）
+
+本批负责人Codex UNKNOWN、会话UNKNOWN，主会话完成，无子代理。D2分支 `codex/d2-windows-validation-20261107`，基线 `2686daf32ebbeaf9cf853b3f8565efa94c295e5a`；经验证的CI配置提交 `fae9155e296c4a49a3cf7524d8aad02858c58e0b` 已普通单ref Push并回读一致。仅改workflow/CI脚本及直接相关说明、结果；未改产品源码、测试用例/阈值、SDK、main/P1引用，不扩D3。
+
+同一Job拆分应用构建、测试程序构建、D2/D1测试；成功只输出摘要，完整原件继续留CI制品，另有约4.3KB的独立小摘要制品供计数/时标/编译参数/缓存统计。固定Qt安装Action、sccache-action v0.0.11与预编译sccache v0.16.0；Qt6.8.3/架构/模块保持原值并启用缓存。MSVC x64 + Ninja Multi-Config + Release，按实际2 CPU并行，实际launcher/宏/参数已核对，无共享/Zi编译PDB。缓存安装/启动失败及server I/O配置了正常编译回退，不吞编译/测试失败。
+
+复用旧Windows Run42619283420 / Job129166951695的603秒Job基线；新Run42658438396：冷Attempt1 / Job129303156013成功，806秒（慢203秒、33.7%）；不同Runner热Attempt2 / Job129311387095成功，219秒（省384秒、63.7%）。三者Job排队均2秒，workflow调度到Job开始另为3/3/4秒，均单列；Qt准备84/107/70秒。冷/热产品源码及测试内容相同，两轮均D2 Qt128、D1 Qt11 PASS，0FAIL/0SKIP，原生DLL装载/事件及queueSpsc必需项PASS。冷缓存0命中/129未命中，热126命中/3未命中（97.7%）；不可缓存均0。每轮各1次非致命缓存写入错误，详细原因未追加调查，不据此承诺固定提速。
+
+本机actionlint、PowerShell语法、日志退出码及Qt摘要拒绝路径检查通过。首轮Run42657747760在MSVC cmd引号处失败，修正后才取有效冷/热样本；失败原件保留，未以失败样本比较性能。必要证据 `reports/Test_Evidence/D2/CIOptimization_20261110/results.json` 及原始小摘要/时标；成功全Job日志未下载。仅此一次有效冷/热比较，不追加跑快。D2整体仍PARTIAL；设备/实车/原生采集/Trace持久化与网络文件系统未验证。
+
+后继收尾仅本批结果/必要Checkpoint与交接 `[skip ci]`，源码与已验证提交相同；最终同步SHA以本分支HEAD/交付回读为准。普通Push/回读并释放自有共享锁后停止，不自动继续下一批。
+
 ## D2-DIAG-01 恢复与指标增量完成（2026-11-09）
 
 负责人Codex UNKNOWN、会话UNKNOWN。用户授权本批基线 `e1f9f563dbca4bbd9ac779cd0820bcc62bfa5aae`，沿用D2分支/worktree。源码 `617a952c54433eb98e09f071c67e2dd3d490a55d` 已普通Push并回读一致。schema2/protocol1 active.lock（QLockFile，staleLockTime=0）覆盖Session写入；同Diagnostics Worker在Ready后分步恢复直接子目录，持锁重读、QSaveFile原子修补，跳过活动/已关闭/已恢复/旧无效及链接/Junction。health统一Session ID；Waiting/Ready/Failed与2秒超时分开，文件失败立即error报告仍继续CAN；实际结束时刻/首次原因、Trace最终三操作、分类/时间/drain/队列采样峰值已增加。不改接收架构/API/4096/250ms/SPSC及MainWindow/Manager，不扩D3。
