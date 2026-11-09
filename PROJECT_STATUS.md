@@ -1,8 +1,12 @@
 # BlueV8 当前状态
 
-## D2-DIAG-01：本机通过，待Windows定向验证（2026-11-09）
+## D2-DIAG-01 完成（2026-11-09）
 
-负责人Codex UNKNOWN、会话UNKNOWN。用户授权及四项审计约束已落实；D2分支 `codex/d2-windows-validation-20261107`，基线 `abed8a39b04972319c0bc2dc466cca6d516c69b2`，沿用D2 worktree。原子Read指标/GUI完成心跳/队列近似深度、单独低优先级采样写盘线程、3600次内存环形及全Session health.jsonl/session.json已实现；不新增PCAN API，不改4096/250ms、events/Trace契约。启动及旧诊断join等待2秒上限，超时标不完整或保留owner并阻止替换；首次Stop尾部遗漏准确计入。唯一只读Reviewer的P2已修复并核对，无剩余发现。现有Qt6.8.3/Fake、ASan+UBSan增量构建与定向31PASS/0FAIL/0SKIP；原始证据 `reports/Test_Evidence/D2/Diag01_20261109/`。Windows定向应用/Qt验证需普通Push后沿用现有CI，当前PENDING；真实设备/原生SDK采集/实车/Trace写盘未执行，D2整体仍PARTIAL。仅普通Commit/单ref Push本批差异、Windows结果收尾后远程SHA回读并释放自有锁停止；P1/main引用不动，不扩D3。最终提交以分支HEAD/工具回执为准。
+负责人Codex UNKNOWN、会话UNKNOWN。用户授权及四项审计约束已落实；D2分支 `codex/d2-windows-validation-20261107`，基线 `abed8a39b04972319c0bc2dc466cca6d516c69b2`，沿用D2 worktree。源码提交 `2e13b4437f495fd4cbd40ae11fc97eae729aba67` 已普通Push/远程回读一致。原子Read指标、GUI完成心跳、LFQueue近似深度、独立低优先级诊断线程、3600次实际采样内存环形与全Session health.jsonl/session.json已实现；不新增PCAN API，不改4096批次/250ms watchdog及events/Trace契约。启动/旧诊断join等待2秒上限；诊断故障不停止CAN，退出超时保留owner并阻止新Session/替换。遗漏/写耗时/首次Stop尾段遗漏及不完整标记已覆盖。
+
+唯一只读Reviewer的P2已修复并核对，无剩余发现。现有Qt6.8.3/Fake、ASan+UBSan本机定向31PASS/0FAIL/0SKIP，无sanitizer诊断；Windows Run42590816754 / Job129071691426 SUCCESS，完整应用构建及D2 Qt115/D1 Qt11 PASS，均0FAIL/0SKIP，本批10个诊断测试行均PASS。D1为既有CI自动包含。原始必要证据 `reports/Test_Evidence/D2/Diag01_20261109/results.json`、Qt日志及windows-result.txt；完整decoded job日志本机runtime保留，不下载SDK/应用制品。源码与经验证提交保持一致，后继仅结果/状态收尾[skip ci]；最终同步SHA以本分支HEAD/工具回执为准，普通Push回读后释放自有锁停止。
+
+Trace仅Reader已有API观测及年龄，不证明文件增长/落盘/无漏采；真实设备/原生SDK采集/实车/原生Trace写盘与长时性能未执行，D2整体仍PARTIAL。慢盘可能造成采样缺口，永久阻塞磁盘会阻止安全释放，flush不证明断电持久化；legacy raw delete仍要求prepare-before-delete，不提供驱动取消。P1/main引用未改，不扩D3。
 
 ## 当前完成：PCAN 回调与资源所有权修复（2026-11-08T21:39:31.054667+08:00）
 
