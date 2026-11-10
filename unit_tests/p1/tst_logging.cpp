@@ -14,6 +14,7 @@
 #endif
 #include "mainwindow.h"
 #include "framefileio.h"
+#include "logging_faults.h"
 #include "ui_mainwindow.h"
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
@@ -60,6 +61,33 @@ class TestP1Logging : public QObject
         if (!FrameFileIO::beginContinuousNative(path())) return false;
         window->startContinuousLog(filtered); return true;
     }
+    void chooseLog(bool filtered, bool accept, const QString &filename = {}) {
+        QTimer::singleShot(0, window, [=] {
+            auto *dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            if (!dialog) qFatal("Expected the production file dialog");
+            if (!accept) { dialog->reject(); return; }
+            dialog->setDirectory(temp.path());
+            dialog->selectFile(filename);
+            if (!QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection))
+                qFatal("Could not accept the production file dialog");
+        });
+        if (filtered) window->handleContinousLoggingFiltered();
+        else window->handleContinousLogging();
+    }
+    QByteArray readFile(const QString &filename) {
+        QFile file(filename);
+        if (!file.open(QIODevice::ReadOnly)) return {};
+        return file.readAll();
+    }
+    void assertFailedGui() {
+        QVERIFY(!window->continuousLogging);
+        QVERIFY(!FrameFileIO::continuousFile.isOpen());
+        QVERIFY(!FrameFileIO::continuousLogError().isEmpty());
+        QVERIFY(window->ui->lblContMsg->text().contains("FAILED"));
+        QVERIFY(window->ui->lblContMsg->text().contains("incomplete"));
+        QVERIFY(window->ui->actionSave_Continuous_Logfile->text().startsWith("Start"));
+        QVERIFY(window->ui->actionSave_Continuous_Filtered_Logfile->text().startsWith("Start"));
+    }
     // A buffered QFile accepting bytes can still fail on its next flush.
     bool breakBufferedFile() {
         if (!FrameFileIO::closeContinuousNative()) return false;
@@ -94,6 +122,7 @@ private slots:
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket*>()) socket->close();
         window->show();
     }
+    void init() { P1LoggingFaults::reset(); }
     void cleanup() {
         if (FrameFileIO::continuousFile.isOpen()) FrameFileIO::closeContinuousNative();
         window->continuousLogging = false;
@@ -209,6 +238,179 @@ private slots:
         QCOMPARE(retained->last().payload(), burst.last().payload());
         window->model->clearFrames();
     }
+    void headerFailures_data() {
+        QTest::addColumn<bool>("flush"); QTest::addColumn<qint64>("written");
+        QTest::newRow("header-negative") << false << qint64(-1);
+        QTest::newRow("header-short") << false << qint64(3);
+        QTest::newRow("header-flush") << true << qint64(0);
+    }
+    void headerFailures() {
+        QFETCH(bool, flush); QFETCH(qint64, written);
+        const QString filename = path();
+        if (flush) P1LoggingFaults::failFlush(1);
+        else P1LoggingFaults::failWrite(1, written);
+        chooseLog(false, true, filename);
+        assertFailedGui();
+        QCOMPARE(window->continuousFrameCount, qint64(0));
+        QCOMPARE(P1LoggingFaults::writeCalls(), 1);
+        const QByteArray partial = readFile(filename);
+        QVERIFY(QFile::exists(filename));
+        if (!flush) QCOMPARE(partial, QByteArray("Time Stamp").left(qMax(qint64(0), written)));
+        else QVERIFY(partial.startsWith("Time Stamp,ID,") && partial.endsWith('\n'));
+        const QString first = FrameFileIO::continuousLogError();
+        window->logReceivedFrame(nullptr, {frame(99)});
+        QCOMPARE(P1LoggingFaults::writeCalls(), 1);
+        QCOMPARE(readFile(filename), partial);
+        QCOMPARE(FrameFileIO::continuousLogError(), first);
+    }
+    void nthRowFailure_data() {
+        QTest::addColumn<int>("nth"); QTest::addColumn<qint64>("written"); QTest::addColumn<bool>("filtered");
+        QTest::newRow("first-row-negative") << 1 << qint64(-1) << false;
+        QTest::newRow("third-row-negative") << 3 << qint64(-1) << false;
+        QTest::newRow("third-row-short") << 3 << qint64(7) << false;
+        QTest::newRow("filtered-third-row-short") << 3 << qint64(7) << true;
+    }
+    void nthRowFailure() {
+        QFETCH(int, nth); QFETCH(qint64, written); QFETCH(bool, filtered);
+        const QVector<CommFrame> baseline{frame(10), frame(11)};
+        const QVector<CommFrame> batch{frame(20), frame(21), frame(22), frame(23)};
+        auto all = baseline; all += batch;
+        window->model->addFrames(nullptr, all); window->model->setAllFilters(true);
+        const QString goldenPath = path();
+        QVERIFY(FrameFileIO::saveNativeCSVFile(goldenPath, &all));
+        const QList<QByteArray> lines = readFile(goldenPath).split('\n');
+        QVERIFY(start(filtered));
+        const QString filename = FrameFileIO::continuousFileName();
+        window->logReceivedFrame(nullptr, baseline);
+        QVERIFY(FrameFileIO::flushContinuousNative());
+        const qint64 priorCount = window->continuousFrameCount;
+        const int priorWrites = P1LoggingFaults::writeCalls();
+        P1LoggingFaults::failWrite(priorWrites + nth, written);
+        window->logReceivedFrame(nullptr, batch);
+        assertFailedGui();
+        QCOMPARE(window->continuousFrameCount, priorCount); // no whole-batch success
+        QCOMPARE(P1LoggingFaults::writeCalls(), priorWrites + nth);
+        QByteArray expected;
+        for (int i = 0; i < 1 + baseline.size() + nth - 1; ++i) expected += lines[i] + '\n';
+        if (written > 0) expected += (lines[baseline.size() + nth] + '\n').left(written);
+        QCOMPARE(readFile(filename), expected);
+        const QString first = FrameFileIO::continuousLogError();
+        window->logReceivedFrame(nullptr, batch);
+        QVERIFY(!FrameFileIO::writeContinuousNative(&batch, 0));
+        QCOMPARE(P1LoggingFaults::writeCalls(), priorWrites + nth);
+        QCOMPARE(readFile(filename), expected); QCOMPARE(FrameFileIO::continuousLogError(), first);
+        const int warnings = window->findChildren<QMessageBox*>().size();
+        QVERIFY(!window->stopContinuousLog());
+        QCOMPARE(window->findChildren<QMessageBox*>().size(), warnings);
+        P1LoggingFaults::reset();
+        const QString restarted = path(); chooseLog(false, true, restarted);
+        QVERIFY(window->continuousLogging); QVERIFY(FrameFileIO::continuousLogError().isEmpty());
+        QCOMPARE(window->continuousFrameCount, qint64(0));
+        window->logReceivedFrame(nullptr, {frame(88)});
+        QCOMPARE(window->continuousFrameCount, qint64(1));
+        QVERIFY(window->stopContinuousLog());
+        QCOMPARE(readFile(filename), expected); // restart never rewrites the failed file
+        QVector<CommFrame> parsed; QVERIFY(FrameFileIO::loadNativeCSVFile(restarted, &parsed));
+        QCOMPARE(parsed.size(), 1); QCOMPARE(parsed.first().payload(), frame(88).payload());
+    }
+    void emptyAndSingleBatch() {
+        QVERIFY(start());
+        const int priorWrites = P1LoggingFaults::writeCalls();
+        window->logReceivedFrame(nullptr, {});
+        QCOMPARE(P1LoggingFaults::writeCalls(), priorWrites);
+        QCOMPARE(window->continuousFrameCount, qint64(0)); QVERIFY(window->continuousLogging);
+        window->logReceivedFrame(nullptr, {frame(3)});
+        QCOMPARE(window->continuousFrameCount, qint64(1));
+        QVERIFY(window->stopContinuousLog());
+        QVector<CommFrame> parsed;
+        QVERIFY(FrameFileIO::loadNativeCSVFile(FrameFileIO::continuousFileName(), &parsed));
+        QCOMPARE(parsed.size(), 1); QCOMPARE(parsed.first().payload(), frame(3).payload());
+    }
+    void displayCapacityBoundaries_data() {
+        QTest::addColumn<int>("count");
+        QTest::newRow("below") << 19999; QTest::newRow("at") << 20000;
+        QTest::newRow("above") << 20001; QTest::newRow("double-above") << 40001;
+    }
+    void displayCapacityBoundaries() {
+        QFETCH(int, count); QVector<CommFrame> batch;
+        for (int n = 0; n < count; ++n) batch.append(frame(n));
+        window->model->addFrames(nullptr, batch);
+        const auto *retained = window->model->getListReference();
+        QVERIFY(!retained->isEmpty()); QVERIFY(retained->size() <= 20000);
+        if (count <= 20000) QCOMPARE(retained->size(), count);
+        const int first = count - retained->size();
+        for (int i = 0; i < retained->size(); ++i)
+            QCOMPARE(retained->at(i).payload(), frame(first + i).payload());
+    }
+    void repeatedStopIsIdempotent() {
+        QVERIFY(start()); window->logReceivedFrame(nullptr, {frame(1)});
+        QVERIFY(window->stopContinuousLog());
+        const QString filename = FrameFileIO::continuousFileName(); const QByteArray bytes = readFile(filename);
+        const int flushes = P1LoggingFaults::flushCalls();
+        QVERIFY(window->stopContinuousLog());
+        QVERIFY(FrameFileIO::continuousLogError().isEmpty());
+        QCOMPARE(P1LoggingFaults::flushCalls(), flushes);
+        QCOMPARE(window->findChildren<QMessageBox*>().size(), 0);
+        QCOMPARE(readFile(filename), bytes);
+    }
+    void menuStartStopAndModeSwitch() {
+        QStringList files;
+        for (int cycle = 0; cycle < 3; ++cycle) {
+            const QString filename = path(); files.append(filename);
+            chooseLog(false, true, filename);
+            QVERIFY(window->continuousLogging); QCOMPARE(window->continuousFrameCount, qint64(0));
+            window->logReceivedFrame(nullptr, {frame(cycle)});
+            window->handleContinousLogging(); // actual menu Stop, no dialog when notes disabled
+            QVERIFY(!window->continuousLogging); QCOMPARE(window->continuousFrameCount, qint64(1));
+        }
+        for (int i = 0; i < files.size(); ++i) {
+            QVector<CommFrame> parsed; QVERIFY(FrameFileIO::loadNativeCSVFile(files[i], &parsed));
+            QCOMPARE(parsed.size(), 1); QCOMPARE(parsed[0].payload(), frame(i).payload());
+        }
+        const QVector<CommFrame> pair{frame(4), frame(5)};
+        window->model->addFrames(nullptr, pair); window->model->setAllFilters(true);
+        const QString ordinary = path(), filtered = path(), last = path();
+        chooseLog(false, true, ordinary); window->logReceivedFrame(nullptr, {pair.first()});
+        chooseLog(true, true, filtered);
+        QVERIFY(window->continuousLogging && window->continuousLoggingUseFilter);
+        window->logReceivedFrame(nullptr, {pair.last()});
+        chooseLog(false, true, last);
+        QVERIFY(window->continuousLogging && !window->continuousLoggingUseFilter);
+        QCOMPARE(window->continuousFrameCount, qint64(0));
+        window->handleContinousLogging();
+        for (const auto &filename : {ordinary, filtered}) {
+            QVector<CommFrame> parsed; QVERIFY(FrameFileIO::loadNativeCSVFile(filename, &parsed));
+            QCOMPARE(parsed.size(), 1);
+        }
+    }
+    void cancelLogCreation_data() {
+        QTest::addColumn<bool>("switching"); QTest::addColumn<bool>("failed");
+        QTest::newRow("idle") << false << false;
+        QTest::newRow("switch-mode") << true << false;
+        QTest::newRow("after-failure") << false << true;
+    }
+    void cancelLogCreation() {
+        QFETCH(bool, switching); QFETCH(bool, failed);
+        QString previous; QByteArray before;
+        if (switching || failed) {
+            QVERIFY(start()); previous = FrameFileIO::continuousFileName();
+            if (failed) {
+                P1LoggingFaults::failWrite(P1LoggingFaults::writeCalls() + 1, -1);
+                window->logReceivedFrame(nullptr, {frame(7)});
+            } else window->logReceivedFrame(nullptr, {frame(7)});
+        }
+        const int warnings = window->findChildren<QMessageBox*>().size();
+        const QString label = window->ui->lblContMsg->text();
+        chooseLog(switching, false);
+        QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
+        QVERIFY(FrameFileIO::continuousLogError().isEmpty()); // cancellation is not an I/O error
+        QCOMPARE(window->findChildren<QMessageBox*>().size(), warnings);
+        if (failed) QCOMPARE(window->ui->lblContMsg->text(), label);
+        if (switching) {
+            QVector<CommFrame> parsed; QVERIFY(FrameFileIO::loadNativeCSVFile(previous, &parsed));
+            QCOMPARE(parsed.size(), 1); QCOMPARE(parsed[0].payload(), frame(7).payload());
+        }
+    }
     void sustainedInputThroughMainWindow() {
         QVERIFY(start());
         auto *manager = CANConManager::getInstance();
@@ -263,5 +465,10 @@ private slots:
         QCOMPARE(lines, 100001); // header plus every accepted input frame
     }
 };
-QTEST_MAIN(TestP1Logging)
+int main(int argc, char **argv) {
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication app(argc, argv);
+    TestP1Logging tests;
+    return QTest::qExec(&tests, argc, argv);
+}
 #include "tst_logging.moc"

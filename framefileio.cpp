@@ -16,6 +16,27 @@
 #include "blfhandler.h"
 #include "lognotes.h"
 
+#ifdef BLUEV8_LOGGING_TEST_IO
+#include "unit_tests/p1/logging_faults.h"
+namespace P1LoggingFaults {
+namespace {
+int writes = 0, flushes = 0, badWrite = 0, badFlush = 0;
+qint64 writeResult = -1;
+}
+void reset() { writes = flushes = badWrite = badFlush = 0; writeResult = -1; }
+void failWrite(int call, qint64 result) { badWrite = call; writeResult = result; }
+void failFlush(int call) { badFlush = call; }
+int writeCalls() { return writes; }
+int flushCalls() { return flushes; }
+qint64 write(QIODevice &device, const QByteArray &bytes) {
+    if (++writes != badWrite) return device.write(bytes);
+    if (writeResult <= 0) return writeResult;
+    return device.write(bytes.left(writeResult));
+}
+bool flushFails() { return ++flushes == badFlush; }
+}
+#endif
+
 QFile FrameFileIO::continuousFile;
 QString FrameFileIO::continuousError;
 
@@ -2489,7 +2510,11 @@ bool FrameFileIO::failContinuousNative(const QString &error)
 bool FrameFileIO::writeContinuousBytes(QIODevice &device, const QByteArray &bytes)
 {
     if (!continuousError.isEmpty()) return false;
+#ifdef BLUEV8_LOGGING_TEST_IO
+    const qint64 written = P1LoggingFaults::write(device, bytes);
+#else
     const qint64 written = device.write(bytes);
+#endif
     if (written != bytes.size())
         return failContinuousNative(tr("Log write failed (%1 of %2 bytes): %3")
                                     .arg(written).arg(bytes.size()).arg(device.errorString()));
@@ -2535,6 +2560,9 @@ bool FrameFileIO::flushContinuousNative()
 {
     if (!continuousError.isEmpty()) return false;
     if (!continuousFile.isOpen()) return failContinuousNative(tr("The log file is closed."));
+#ifdef BLUEV8_LOGGING_TEST_IO
+    if (P1LoggingFaults::flushFails()) return failContinuousNative(tr("Injected flush failure."));
+#endif
     if (!continuousFile.flush()) return failContinuousNative(continuousFile.errorString());
     return true;
 }

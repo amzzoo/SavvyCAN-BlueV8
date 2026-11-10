@@ -2135,6 +2135,9 @@ void MainWindow::continuousLogFailed()
 
 bool MainWindow::stopContinuousLog()
 {
+    // Stop is idempotent: preserve a previous failure without repeating I/O or
+    // opening another warning; an already successful Stop remains successful.
+    if (!continuousLogging) return FrameFileIO::continuousLogError().isEmpty();
     continuousLogging = false;
     ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
     ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));

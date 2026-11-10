@@ -124,3 +124,40 @@ source queue drops 0, retained receive frames 20,000, measured elapsed 10,016 ms
 maximum GUI heartbeat gap 261 ms including the controlled stall, final flush 7 ms.
 These are one short software run, not hardware throughput or durability results.
 Evidence and original failures: [results.json](../../reports/Test_Evidence/P2/20261110-logging/results.json).
+
+## 2026-11-10 follow-up: header/batch failures and key transitions
+
+This independent batch uses `logging_io.cpp` to compile the unchanged production
+serializer source with `BLUEV8_LOGGING_TEST_IO`. Only that test translation unit
+has deterministic header/row/flush operation faults. Positive short writes leave
+the prefix in a real QFile. The application continues to compile framefileio.cpp
+directly without the fault macro; regenerated CMake rules were checked. No public
+header or serialized format was changed. Existing real-QFile buffered-flush tests
+are also retained; the injected operation results do not claim a physical disk fault.
+
+Focused command (same existing build/environment, no 100,000-frame repeat):
+
+```sh
+QT_QPA_PLATFORM=offscreen <p1-build>/bluev8_p1_logging \
+  headerFailures nthRowFailure emptyAndSingleBatch displayCapacityBoundaries \
+  repeatedStopIsIdempotent menuStartStopAndModeSwitch cancelLogCreation \
+  flushFailureStopsGui finalFlushFailureRejectsClose successfulRoundTripAndNewSessionCounts
+```
+
+The cases check failed Header writes/flush, first/third-row negative/short results,
+exact preserved complete rows plus partial prefix, rejection of later writes,
+unchanged failed-batch counts, first-error retention, successful new-file restart,
+empty/single input and 19,999/20,000/20,001/40,001 receive-frame boundaries.
+Actual non-native file dialogs and menu handlers cover three Start/Stop sessions,
+ordinary/filtered switching and cancellation while idle, switching or after failure.
+Settings and files remain isolated. Normal and failed Stop are idempotent: prior
+success/failure is returned without extra I/O or another error dialog.
+
+First run: 18 PASS/5 FAIL/0 SKIP. All five failures exposed repeated Stop treating
+an already closed file as a fresh failure/repeating the warning. After the three-line
+production guard, the same cases passed: 23 PASS/0 FAIL/0 SKIP (21 functional/data
+rows plus init/cleanup), 2,172 ms, no ASan/UBSan diagnostics. Raw failures remain.
+Results and risk-to-acceptance mapping:
+[follow-up evidence](../../reports/Test_Evidence/P2/20261110-logging-followup/results.json).
+The earlier short-load evidence is reused. PCAN isolation/integration, long-run
+RSS/CPU behavior and a portable file-level incomplete marker remain separate work.

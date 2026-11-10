@@ -322,6 +322,9 @@ if(BLUEV8_P1_TESTS)
     # or substitute Qt objects. This opt-in target does not change the app build.
     get_target_property(P1_SOURCES SavvyCAN SOURCES)
     list(REMOVE_ITEM P1_SOURCES main.cpp icons/SavvyIcon.rc)
+    # Same production implementation; fault injection exists only in this test TU.
+    list(REMOVE_ITEM P1_SOURCES framefileio.cpp)
+    list(APPEND P1_SOURCES unit_tests/p1/logging_io.cpp)
     add_library(bluev8_p1_core STATIC ${P1_SOURCES})
     get_target_property(P1_INCLUDES SavvyCAN INCLUDE_DIRECTORIES)
     get_target_property(P1_DEFINITIONS SavvyCAN COMPILE_DEFINITIONS)

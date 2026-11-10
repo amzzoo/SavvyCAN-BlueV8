@@ -165,3 +165,14 @@
 在Ui释放前卸载自身及四个列表事件过滤器。仅限制显示历史，不修改输入批次或连续日志数据；
 不改变队列生产消费协议、Manager排空算法或新建Writer。旧文件导入/其他入口及overwrite哈希
 不据此宣称得到通用内存上限；测试只证明本批接收批次路径和所设模式。
+
+
+## DEC-CSV-FAULT-FOLLOWUP-20261110 — 确定性故障与重复Stop
+
+基线74fef48，用户批准P0/P1独立补验。P1的logging_io.cpp通过include编译生产源文件，
+仅该translation unit定义测试宏；在实际Header/行/flush操作边界返回可控结果，正短写先把前缀写入真实QFile。
+应用仍直接编译framefileio.cpp，不带测试宏；公共头与文件格式不变。选择该测试装配以覆盖完整入口，
+避免只测共享辅助函数，也避免增加产品可切换的I/O后端。已有真实QFile缓冲flush故障用例继续使用。
+首轮真实失败证明：已停止后再次Stop应返回既有成功/失败，不再I/O或重复警告；相应最小守卫修复后同组23PASS。
+完整风险/可观察结果/通过标准见reports/Test_Evidence/P2/20261110-logging-followup/results.json。
+文件级不完整标记、PCAN events新增异常记录与D2集成仍为后续契约/范围决定，不由补验自动引入。
