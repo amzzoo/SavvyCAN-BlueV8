@@ -131,6 +131,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # Keep Qt's Python dependencies on a version with prebuilt Windows wheels.
+      - name: Prepare Python for Qt tools
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14'
+
       - name: Prepare Qt Libraries
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
@@ -140,6 +146,7 @@ jobs:
           modules: 'qtserialbus qtserialport'
           cache: true
           cache-key-prefix: 'bluev8-d2-qt-v2'
+          setup-python: false
 
       - name: Initialize MSVC x64
         shell: pwsh
@@ -221,5 +228,6 @@ jobs:
             build/d2-windows/logs/exits.jsonl
             build/d2-windows/logs/host.json
             build/d2-windows/logs/compiler-settings.json
+            build/d2-windows/logs/*-ninja-timing.json
             build/d2-windows/logs/sccache-stats-json.log
           if-no-files-found: warn

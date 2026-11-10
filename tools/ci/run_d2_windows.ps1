@@ -45,6 +45,48 @@ function Invoke-Logged {
         throw "$Name failed with exit $commandExit; original log retained"
     }
 }
+function Save-NinjaTiming {
+    param([string]$Name, [string]$TestPath)
+    # Diagnostic only. Work intervals overlap; their sum is not build wall time.
+    try {
+        $source = Join-Path $TestPath '.ninja_log'
+        Copy-Item $source (Join-Path $logPath "$Name-ninja.log")
+        $lines = @(Get-Content $source)
+        if ($lines[0] -ne '# ninja log v5') { throw 'Unsupported Ninja log format' }
+        $commands = @{}
+        foreach ($line in $lines | Select-Object -Skip 1) {
+            $fields = $line -split "`t"
+            if ($fields.Count -ne 5) { throw 'Malformed Ninja log entry' }
+            $key = "$($fields[0]):$($fields[1]):$($fields[4])"
+            if ($commands.ContainsKey($key)) { continue } # Multi-output commands run once.
+            $kind = if ($fields[3] -match '\.obj$') { 'compile' }
+                elseif ($fields[3] -match '\.exe$') { 'link' }
+                elseif ($fields[3] -match '_autogen[/\\]') { 'qt-autogen' }
+                else { 'generate-or-other' }
+            $commands[$key] = [pscustomobject]@{
+                kind = $kind
+                output = $fields[3]
+                started_ms = [long]$fields[0]
+                finished_ms = [long]$fields[1]
+                seconds = ([long]$fields[1] - [long]$fields[0]) / 1000.0
+            }
+        }
+        $entries = @($commands.Values)
+        if ($entries.Count -eq 0) { throw 'No Ninja timing entries' }
+        [ordered]@{
+            scope = 'Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup'
+            command_count = $entries.Count
+            command_span_seconds = (($entries | Measure-Object finished_ms -Maximum).Maximum -
+                ($entries | Measure-Object started_ms -Minimum).Minimum) / 1000.0
+            groups = @($entries | Group-Object kind | Sort-Object Name | ForEach-Object {
+                [ordered]@{ kind=$_.Name; commands=$_.Count
+                    work_seconds=($_.Group | Measure-Object seconds -Sum).Sum
+                    longest_command_seconds=($_.Group | Measure-Object seconds -Maximum).Maximum }
+            })
+            longest_commands = @($entries | Sort-Object seconds -Descending | Select-Object -First 8)
+        } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $logPath "$Name-ninja-timing.json")
+    } catch { Write-Warning "Ninja timing unavailable for $Name : $_" }
+}
 function Invoke-QtTest {
     param([string]$Name, [string]$TestPath, [string[]]$RequiredPass)
     $ctestFailure = $null
@@ -129,6 +171,7 @@ try {
         Invoke-Logged 'cmake-version' 'cmake' @('--version')
         Invoke-Logged 'ctest-version' 'ctest' @('--version')
         Invoke-Logged 'ninja-version' 'ninja' @('--version')
+        Invoke-Logged 'python-version' 'python' @('--version')
         $env:BLUEV8_SCCACHE_READY = 'false'
         if (Get-Command sccache -ErrorAction SilentlyContinue) {
             try {
@@ -155,6 +198,7 @@ try {
         Invoke-Logged 'configure-app' 'cmake' (@('-S','.','-B',$appPath) + $commonArgs + @(
             '-DBLUEV8_NATIVE_PCAN=ON',"-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude",'-DUSE_LIBUSB=OFF'))
         Invoke-Logged 'build-app' 'cmake' @('--build',$appPath,'--config','Release','--parallel',"$parallel")
+        Save-NinjaTiming 'app' $appPath
         Copy-Item $dllPath (Join-Path $appPath 'Release/PCANBasic.dll')
         Copy-Item (Join-Path $appPath 'CMakeCache.txt') (Join-Path $logPath 'app-CMakeCache.txt')
         Copy-Item (Join-Path $appPath 'CMakeFiles/impl-Release.ninja') (Join-Path $logPath 'app-Release.ninja')
@@ -171,8 +215,10 @@ try {
         Invoke-Logged 'configure-fake' 'cmake' (@('-S','unit_tests/d2','-B',$fakePath) + $commonArgs + @(
             "-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude"))
         Invoke-Logged 'build-fake' 'cmake' @('--build',$fakePath,'--config','Release','--parallel',"$parallel")
+        Save-NinjaTiming 'fake' $fakePath
         Invoke-Logged 'configure-d1' 'cmake' (@('-S','unit_tests/d1','-B',$d1Path) + $commonArgs)
         Invoke-Logged 'build-d1' 'cmake' @('--build',$d1Path,'--config','Release','--parallel',"$parallel")
+        Save-NinjaTiming 'd1' $d1Path
         # Native DLL constructor/export smoke only; no CAN start/connect.
         Copy-Item $dllPath (Join-Path $fakePath 'Release/PCANBasic.dll')
     }

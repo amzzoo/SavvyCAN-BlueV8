@@ -130,6 +130,8 @@ It uploads only command/output logs, JUnit, input/binary hashes and build metada
 SDK/Qt files and application binaries are not uploaded or packaged. Actual Windows
 results, input commits and preserved failures are linked from the root checkpoint.
 The D2 job caches the same Qt 6.8.3 architecture/modules via install-qt-action.
+Python 3.14 is selected explicitly before Qt setup so its installer dependencies
+can use prebuilt Windows wheels instead of compiling them on newer Python.
 It uses pinned sccache-action v0.0.11 and prebuilt sccache v0.16.0, with the GitHub
 Actions cache backend for reuse across runners on this branch. Only Ninja
 compiler launchers are enabled; Release retains `/O2 /Ob2 /DNDEBUG /MD` and no
@@ -143,7 +145,7 @@ Application build, test-program build, D2 tests and D1 tests are separate steps
 on the same runner (`-Stage`); omitting it runs all stages for manual validation.
 Commands, exit codes and elapsed seconds are retained in `logs/exits.jsonl`.
 The small `BlueV8-D2-summary-*` artifact contains Qt case summaries, command
-timings, runner/compiler metadata and cache statistics; read it for successful
+timings, Ninja phase timings, runner/compiler metadata and cache statistics; read it for successful
 validation without downloading the full validation-log artifact.
 Successful console output contains compact counts, with every Qt case still in
 `*-qt-summary.json` and the original Qt/CTest logs preserved in the artifact.
@@ -155,8 +157,15 @@ only for exact counts. On failure, obtain the failed step's log through
 `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/steps/{step_number}/logs`, filter
 errors and nearby context before returning it to the session, and expand to the
 full job only if that evidence is insufficient. Successful full job logs are
-not downloaded by default. Timing comparison uses the prior validated run and
-one cold/one fresh-runner warm run with identical product and test sources.
+not downloaded by default. Ordinary speed checks use one run with existing caches.
+Cold/warm or concurrency/cache matrices are separate controlled experiments with
+an explicit question and identical product/test sources. Report queue, job/step
+execution and the agent's analysis/delivery time separately; report CI completion
+promptly while any necessary delivery work continues. Prefer one relevant CI run
+per logical change rather than triggering builds for evidence-only follow-up commits.
+The initial cache validation used one cold/one fresh-runner warm run.
+Ninja command intervals are retained in the full logs and summarized by phase in
+`*-ninja-timing.json`; overlapping command durations must not be added as wall time.
 Local actionlint/PowerShell parsing are only configuration checks.
 No PCAN driver is installed; hardware Trace output and device behavior stay untested.
 
