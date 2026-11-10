@@ -162,6 +162,34 @@ Results and risk-to-acceptance mapping:
 The earlier short-load evidence is reused. PCAN isolation/integration, long-run
 RSS/CPU behavior and a portable file-level incomplete marker remain separate work.
 
+## Main-window PCAN capture controls and scenarios
+
+New/restored PCAN configurations wait for the main-window Start Capture button;
+other backend startup behavior is unchanged. The button controls the existing
+PCAN reader/Trace lifecycle, retains displayed frames on Stop and starts a fresh
+session next time. Unknown release or unfinished file naming offers Retry Stop,
+never a new Start. Reset remains an explicit restart and preserves the scenario.
+The former capture-pause button is labelled Pause Display / Resume Display.
+
+An editable scenario list defaults to 巡航 and includes 怠速, 加速 and 减速.
+Custom text is entered directly (1–80 characters); the scenario locks during
+capture and is retained in `session.json` as `capture_scenario`. It does not change
+CAN settings or filter the recording. The save-folder link opens the session.
+
+The [SDK fixes the Trace basename](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/23dd49ef-09fc-4048-935a-cf6345656ebc.htm).
+After confirmed Trace OFF and device release, completed channel files gain a
+`timestamp_scenario_` prefix; volume numbers and contents remain intact. Windows
+filename characters are replaced with underscores while metadata keeps the text.
+No overwrite is allowed. Naming failure preserves original files, reports the
+failure and blocks Start until Retry Stop succeeds. Active/unverified files are
+not renamed. An empty Fake session does not prove native Trace file generation.
+
+`bluev8_p1_isolation` covers real button clicks, blank/default/custom scenarios,
+locked editing, fresh sessions, display-only pause, initialization/Trace-enable
+failures, release retry and filename collision/retry. Naming uses explicit
+filesystem fixtures, not fabricated claims of native SDK Trace output. Existing
+CSV isolation cases are retained. See CaptureControl/20261110 evidence.
+
 ## D2/P1 integration and CSV/PCAN isolation
 
 Enable `BLUEV8_PCAN_ISOLATION_TESTS=ON` alongside P1 tests and set

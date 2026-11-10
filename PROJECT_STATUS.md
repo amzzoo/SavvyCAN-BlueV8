@@ -1,5 +1,19 @@
 # BlueV8 当前状态
 
+## 当前批次：主界面采集控制与场景标签（2026-11-10）
+
+用户批准主界面开始/停止PCAN接收与Trace、显示暂停改名、可编辑场景框（默认巡航，含怠速/加速/减速），
+并补充场景附在Trace文件名；不扩Mac发行/打包。负责人Codex UNKNOWN，当前会话，L2，无子代理，自有guard。
+沿用集成分支与P1 worktree，基线2d88902；只改UI/既有可选控制接口、PCAN会话标签/停止后命名、配置入口与必要测试/CI。
+PCAN新建/恢复配置等待显式开始；其他后端兼容。复用start/stop、被动拒发与释放UNKNOWN保护；不新增Writer/线程或CSV功能。
+场景1–80字符，采集中固定，保存在session.json；SDK不支持自定义basename，确认Trace OFF且设备释放后加timestamp_场景_前缀。
+非法文件名字符替换下划线，不覆盖；重名失败保留原件并要求重试停止，不能开始新会话；原始分卷号/内容保留。
+Mac真实Qt6.8.3/ASan+UBSan首轮9PASS/2FAIL，定位新连接首次操作错误文字被刷新清空；修正后相同控制/故障/CSV隔离
+11PASS/0FAIL/0SKIP，现有UI8PASS/0FAIL/0SKIP，无sanitizer诊断。文件命名使用显式软件夹具，不冒充原生Trace。
+证据：worktree reports/Test_Evidence/CaptureControl/20261110/results.json 与原始失败/复测输出、界面截图。
+生产公共接口与PCAN配置行为变化需Windows验证；本次普通Commit/单ref Push将触发既有CI，当前PENDING。
+真实设备/Trace文件完整性仍未验收，不重跑持续压力或无关研究。验证收尾同步、远程回读、释放自有guard后停止。
+
 ## 关闭CSV的接收与UI定向验证完成（2026-11-10）
 
 用户明确普通CSV不属于当前使用/验收目标，并批准开始下一步。负责人Codex UNKNOWN，当前会话，L2，无子代理。

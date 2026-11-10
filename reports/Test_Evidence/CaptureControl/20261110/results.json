@@ -1,0 +1,33 @@
+{
+  "status": "Mac targeted tests PASS; Windows validation pending",
+  "mac": {
+    "first": {
+      "PASS": 9,
+      "FAIL": 2,
+      "SKIP": 0,
+      "cause": "First action on a new connection could clear its failure text during refresh; original outputs retained"
+    },
+    "final": {
+      "isolation": {
+        "PASS": 11,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "ui": {
+        "PASS": 8,
+        "FAIL": 0,
+        "SKIP": 0
+      }
+    },
+    "sanitizer_diagnostics": 0
+  },
+  "windows": {
+    "status": "PENDING"
+  },
+  "limitations": [
+    "Fake control state is not native SDK Trace persistence",
+    "Filesystem naming fixtures do not prove SDK file generation/closure",
+    "No vehicle/device or sustained-load rerun",
+    "Mac distribution excluded by user preference"
+  ]
+}

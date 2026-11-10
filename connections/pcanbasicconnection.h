@@ -42,6 +42,9 @@ public:
                                 QString captureRoot = {}, std::shared_ptr<PCANBasicApi> api = {},
                                 int displayQueueSize = 4000);
     ~PCANBasicConnection() override;
+    CaptureControlState captureControlState() const override;
+    bool startCapture(const QString& scenario) override;
+    bool stopCapture() override;
     quint64 displayDroppedFrames() const { return mDisplayDropped.load(); }
     bool hasCaptureFailure() const { return mFailure.load(); }
     bool resourceReleaseUnknown() const { return mReleaseUnknown.load(); }
@@ -53,7 +56,7 @@ public:
     // Immutable requested setting, available even when initialization failed.
     // This says nothing about device/Trace readiness; use getStatus() for that.
     int requestedBitrate() const { return mBusData[0].mBus.getSpeed(); }
-    QString sessionDirectory() const { return mSessionDirectory; } // Inspect after blocking start/stop.
+    QString sessionDirectory() const { QMutexLocker lock(&mCaptureMetadataMutex); return mSessionDirectory; }
 protected:
     void piStarted() override;
     void piStop() override;
@@ -74,11 +77,16 @@ private:
     void release(const char* reason = "capture_failure");
     void recordError(TPCANStatus);
     void accept(const TPCANMsg&, const TPCANTimestamp&, TPCANStatus);
+    bool finalizeTraceNames(); // worker only, after verified Trace close and device release
     std::shared_ptr<PCANBasicApi> mApi;
     std::shared_ptr<PcanHealth::State> mHealth;
     std::unique_ptr<PcanDiagnostics> mDiagnostics;
     PcanDiagnostics::SinkFactory mDiagnosticSink; // test friend injects I/O faults
     QString mCaptureRoot, mSessionDirectory;
+    mutable QMutex mCaptureMetadataMutex;
+    QString mCaptureScenario = QStringLiteral("巡航");
+    std::atomic<bool> mCaptureStopPending{false};
+    std::atomic<bool> mTraceNamingPending{false};
     QFile mEvents;
     QElapsedTimer mClock;
     QTimer* mMonitor = nullptr;

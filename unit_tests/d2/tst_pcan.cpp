@@ -835,6 +835,9 @@ private slots:
         QCOMPARE(window.connModel->rowCount(),3); QCOMPARE(manager->getConnections().size(),3);
         auto* restored=static_cast<PCANBasicConnection*>(window.connModel->getAtIdx(0));
         QVERIFY(restored); QCOMPARE(restored->requestedBitrate(),250000);
+        QCOMPARE(restored->getStatus(),CANCon::NOT_CONNECTED);
+        QCOMPARE(guiApis.last()->initializes.load(),0); // restored settings do not start Trace
+        QVERIFY(restored->startCapture(QStringLiteral("巡航")));
         QCOMPARE(restored->getStatus(),CANCon::CONNECTED); QVERIFY(!restored->hasCaptureFailure());
         QCOMPARE(guiApis.size(),2); QCOMPARE(guiApis.last()->initializedBitrate.load(),TPCANBaudrate(PCAN_BAUD_250K));
         QVERIFY(restored->getBusSettings(0,bus)); QCOMPARE(bus.getSpeed(),250000);

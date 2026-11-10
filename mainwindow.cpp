@@ -24,6 +24,10 @@
 #include <QClipboard>
 #include <QInputDialog>
 #include <QTimer>
+#include <QPointer>
+#include <QLineEdit>
+#include <QUrl>
+#include <memory>
 /*
 Some notes on things I'd like to put into the program but haven't put on github (yet)
 
@@ -33,6 +37,49 @@ allow scripts to load DBC files in support of the script - maybe the graphing sy
 
 QString MainWindow::loadedFileName = "";
 MainWindow *MainWindow::selfRef = nullptr;
+
+namespace {
+struct CaptureUiState {
+    QPointer<CANConnection> owner;
+    bool busy = false;
+    QString error;
+};
+CANConnection* captureConnection(int& count)
+{
+    CANConnection* selected = nullptr; count = 0;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        if (connection->captureControlState().supported) { selected = connection; ++count; }
+    }
+    return count == 1 ? selected : nullptr;
+}
+void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
+{
+    if (state.busy) return;
+    int count = 0; auto* connection = captureConnection(count);
+    if (state.owner != connection) { state.owner = connection; state.error.clear(); }
+    ui->btnTraceCapture->setEnabled(connection != nullptr);
+    if (!connection) {
+        ui->cbCaptureScenario->setEnabled(count == 0);
+        ui->btnTraceCapture->setText(QObject::tr("开始采集"));
+        ui->lblTraceCaptureStatus->setText(count ? QObject::tr("请仅保留一个 PCAN 连接") : QObject::tr("请先配置 PCAN 连接"));
+        ui->lblTraceCaptureDirectory->clear(); return;
+    }
+    const auto info = connection->captureControlState();
+    const bool stopping = info.releaseUnknown || info.stopPending;
+    ui->cbCaptureScenario->setEnabled(!info.active && !stopping);
+    if (info.active || stopping) ui->cbCaptureScenario->setCurrentText(info.scenario);
+    ui->btnTraceCapture->setText(stopping ? QObject::tr("重试停止") : info.active ? QObject::tr("停止采集") : QObject::tr("开始采集"));
+    QString status = stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? QObject::tr("采集异常") :
+                     info.active ? QObject::tr("采集中") : QObject::tr("未采集");
+    if (!state.error.isEmpty()) status = state.error;
+    if (info.displayDropped) status += QObject::tr("；显示缺帧：%1").arg(info.displayDropped);
+    ui->lblTraceCaptureStatus->setText(status);
+    ui->lblTraceCaptureDirectory->setText(info.directory.isEmpty() ? QString() :
+        QObject::tr("保存位置：<a href=\"%1\">打开采集文件夹</a>")
+            .arg(QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped()));
+    ui->lblTraceCaptureDirectory->setToolTip(info.directory);
+}
+}
 
 MainWindow *MainWindow::getReference()
 {
@@ -44,6 +91,30 @@ MainWindow::MainWindow(QWidget *parent) :
     ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
+    ui->cbCaptureScenario->lineEdit()->setMaxLength(80);
+    auto captureUi = std::make_shared<CaptureUiState>();
+    connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi); });
+    connect(ui->btnTraceCapture, &QPushButton::clicked, this, [this, captureUi] {
+        if (captureUi->busy) return;
+        int count = 0; auto* connection = captureConnection(count);
+        if (!connection) { refreshCaptureControls(ui, *captureUi); return; }
+        if (captureUi->owner != connection) { captureUi->owner = connection; captureUi->error.clear(); }
+        const auto info = connection->captureControlState();
+        const bool stopping = info.active || info.releaseUnknown || info.stopPending;
+        const QString scenario = ui->cbCaptureScenario->currentText().simplified();
+        if (!stopping && scenario.isEmpty()) {
+            captureUi->error = tr("请输入采集场景"); refreshCaptureControls(ui, *captureUi); return;
+        }
+        captureUi->busy = true; captureUi->error.clear();
+        ui->btnTraceCapture->setEnabled(false); ui->cbCaptureScenario->setEnabled(false);
+        ui->lblTraceCaptureStatus->setText(stopping ? tr("停止中") : tr("开始中"));
+        // The GUI owns queue consumption; discard only old published display
+        // records before starting a new session, never the producer's index.
+        if (!stopping) connection->getQueue().discardPending();
+        const bool ok = stopping ? connection->stopCapture() : connection->startCapture(scenario);
+        if (!ok) captureUi->error = stopping ? tr("停止未完成，请重试停止") : tr("启动失败，请检查连接状态");
+        captureUi->busy = false; refreshCaptureControls(ui, *captureUi);
+    });
 #if QT_VERSION < QT_VERSION_CHECK( 6, 0, 0 )
     qRegisterMetaTypeStreamOperators<QVector<QString>>();
     qRegisterMetaTypeStreamOperators<QVector<int>>();
@@ -2573,9 +2644,9 @@ void MainWindow::toggleCapture()
 {
     allowCapture = !allowCapture;
     if (allowCapture)
-        ui->btnCaptureToggle->setText("Suspend Capturing");
+        ui->btnCaptureToggle->setText(tr("暂停显示"));
     else
-        ui->btnCaptureToggle->setText("Restart Capturing");
+        ui->btnCaptureToggle->setText(tr("恢复显示"));
 
     emit suspendCapturing(!allowCapture);
 }

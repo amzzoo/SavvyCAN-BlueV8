@@ -43,6 +43,19 @@ protected:
 
 public:
 
+    // Optional session control. Other backends retain their existing behavior.
+    // Snapshots must be safe on the GUI thread; control methods serialize with
+    // the backend worker. Trace file completeness is not implied by active.
+    struct CaptureControlState {
+        bool supported = false, active = false, failed = false;
+        bool releaseUnknown = false, stopPending = false;
+        QString scenario, directory;
+        quint64 displayDropped = 0;
+    };
+    virtual CaptureControlState captureControlState() const { return {}; }
+    virtual bool startCapture(const QString&) { return false; }
+    virtual bool stopCapture() { return false; }
+
     /**
      * @brief CANConnection destructor
      */
@@ -90,7 +103,7 @@ public:
      * @brief getStatus
      * @return the @ref CANCon::status of the device (either connected or not)
      */
-    CANCon::status getStatus();
+    CANCon::status getStatus() const;
 
     /**
      * @brief setConsoleOutput

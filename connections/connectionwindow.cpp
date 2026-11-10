@@ -299,7 +299,7 @@ void ConnectionWindow::handleNewConn()
             newActive = cfg.value("Main/LastSerialBusActive", true).toBool();
         }
 
-        conn = create(newType, newPort, newDriver, newSerialSpeed, newBusSpeed, newCanFd, newDataRate, newListenOnly, newActive);
+        conn = create(newType, newPort, newDriver, newSerialSpeed, newBusSpeed, newCanFd, newDataRate, newListenOnly, newActive, newType != CANCon::PCAN_BASIC);
         if (conn)
         {
             connModel->add(conn);
@@ -356,6 +356,7 @@ void ConnectionWindow::handleResetConn()
     if(!conn_p) return;
 
     type = conn_p->getType();
+    const auto capture = conn_p->captureControlState();
     port = conn_p->getPort();
     driver = conn_p->getDriver();
     serSpeed = conn_p->getSerialSpeed();
@@ -405,8 +406,10 @@ void ConnectionWindow::handleResetConn()
 #endif
     conn_p = nullptr;
 
-    conn_p = create(type, port, driver, serSpeed, busSpeed, canFd, dataRate, listenOnly, active);
+    conn_p = create(type, port, driver, serSpeed, busSpeed, canFd, dataRate, listenOnly, active, !capture.supported);
     if (conn_p) {
+        // Reset remains an explicit restart; retain the selected session label.
+        if (capture.supported) conn_p->startCapture(capture.scenario);
         connModel->replace(selIdx, conn_p);
     }
 }
@@ -611,7 +614,7 @@ void ConnectionWindow::handleSendText() {
     emit sendDebugData(bytes);
 }
 
-CANConnection* ConnectionWindow::create(CANCon::type pTye, QString pPortName, QString pDriver, int pSerialSpeed, int pBusSpeed, bool pCanFd, int pDataRate, bool pListenOnly, bool pActive)
+CANConnection* ConnectionWindow::create(CANCon::type pTye, QString pPortName, QString pDriver, int pSerialSpeed, int pBusSpeed, bool pCanFd, int pDataRate, bool pListenOnly, bool pActive, bool autoStart)
 {
     CANConnection* conn_p = nullptr;
 
@@ -627,7 +630,7 @@ CANConnection* ConnectionWindow::create(CANCon::type pTye, QString pPortName, QS
             connect(conn_p, &CANConnection::debugOutput, this, &ConnectionWindow::getDebugText, Qt::UniqueConnection);
         }
         /*TODO add return value and checks */
-        conn_p->start();
+        if (autoStart) conn_p->start();
     }
     return conn_p;
 }
@@ -756,7 +759,7 @@ void ConnectionWindow::loadConnections()
 
     for(int i = 0 ; i < portNames.count() ; i++)
     {
-        CANConnection* conn_p = create((CANCon::type)devTypes[i], portNames[i], driverNames[i], serialSpeeds[i], busSpeeds[i], isCanFds[i] ? true : false, DataRates[i], listenOnlys[i] ? true : false, actives[i] ? true : false);
+        CANConnection* conn_p = create((CANCon::type)devTypes[i], portNames[i], driverNames[i], serialSpeeds[i], busSpeeds[i], isCanFds[i] ? true : false, DataRates[i], listenOnlys[i] ? true : false, actives[i] ? true : false, devTypes[i] != CANCon::PCAN_BASIC);
         if (!conn_p) {
             qWarning() << "Cannot restore saved connection: backend unavailable or configuration unsupported; type="
                        << devTypes[i] << "port=" << portNames[i];

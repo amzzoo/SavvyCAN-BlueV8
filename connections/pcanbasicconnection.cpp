@@ -8,6 +8,7 @@
 #include <QUuid>
 #include <QThread>
 #include <QScopeGuard>
+#include <QRegularExpression>
 #ifdef Q_OS_WIN
 #include <QWinEventNotifier>
 #endif
@@ -15,6 +16,15 @@
 namespace {
 constexpr TPCANStatus lossBits = PCAN_ERROR_OVERRUN | PCAN_ERROR_QOVERRUN;
 constexpr TPCANStatus busBits = PCAN_ERROR_ANYBUSERR;
+QString tracePrefix(const QString& directory, const QString& scenario)
+{
+    QString safe = scenario;
+    for (qsizetype i = 0; i < safe.size(); ++i)
+        if (safe[i].unicode() < 32 || QStringLiteral("<>:\"/\\|?*").contains(safe[i])) safe[i] = '_';
+    while (safe.endsWith('.') || safe.endsWith(' ')) safe.chop(1);
+    if (safe.isEmpty()) safe = QStringLiteral("自定义");
+    return QFileInfo(directory).fileName().section('-', 0, 0) + '_' + safe + '_';
+}
 void finishTraceObservation(PcanHealth::TraceOperation& op, TPCANStatus status, DWORD value, bool readback)
 {
     op.result = status; op.value = value; op.valueValid = readback && status == PCAN_ERROR_OK;
@@ -78,6 +88,52 @@ PCANBasicConnection::PCANBasicConnection(QString port, int speed, QString root,
     if (!mApi) mApi = std::make_shared<NativeApi>();
 #endif
 }
+CANConnection::CaptureControlState PCANBasicConnection::captureControlState() const
+{
+    CaptureControlState info;
+    info.supported = true; info.active = getStatus() == CANCon::CONNECTED;
+    info.failed = mFailure.load(); info.releaseUnknown = mReleaseUnknown.load();
+    info.stopPending = mCaptureStopPending.load() || mTraceNamingPending.load(); info.displayDropped = mDisplayDropped.load();
+    QMutexLocker lock(&mCaptureMetadataMutex);
+    info.scenario = mCaptureScenario; info.directory = mSessionDirectory;
+    return info;
+}
+
+bool PCANBasicConnection::startCapture(const QString& input)
+{
+    const QString scenario = input.simplified();
+    if (scenario.isEmpty() || scenario.size() > 80) {
+        emit error("Capture scenario must contain 1 to 80 characters"); return false;
+    }
+    bool started = false;
+    auto action = [this, &scenario, &started] {
+        if (mRetired || mInitialized || mEvents.isOpen() || mReleaseUnknown || mCaptureStopPending || mTraceNamingPending) return;
+        { QMutexLocker lock(&mCaptureMetadataMutex); mCaptureScenario = scenario; }
+        start();
+        started = getStatus() == CANCon::CONNECTED && !mFailure.load();
+    };
+    if (QThread::currentThread() == thread()) action();
+    else if (!QMetaObject::invokeMethod(this, action, Qt::BlockingQueuedConnection)) return false;
+    return started;
+}
+
+bool PCANBasicConnection::stopCapture()
+{
+    mCaptureStopPending = true;
+    bool released = false;
+    auto action = [this, &released] {
+        if (mReleaseUnknown) retryResourceRelease();
+        else stop();
+        released = !mReleaseUnknown.load() && !mInitialized && !mTrace;
+        if (released && mTraceNamingPending) released = finalizeTraceNames();
+    };
+    if (QThread::currentThread() == thread()) action();
+    else if (!QMetaObject::invokeMethod(this, action, Qt::BlockingQueuedConnection)) return false;
+    const bool finished = released && finishDiagnostics();
+    mCaptureStopPending = !finished;
+    return finished;
+}
+
 PCANBasicConnection::~PCANBasicConnection()
 {
     // Compatibility cleanup for already-quiescent stack/legacy callers. Actual
@@ -188,6 +244,7 @@ bool PCANBasicConnection::setChecked(TPCANParameter p, DWORD value, const char* 
 }
 void PCANBasicConnection::piStarted()
 {
+    if (mTraceNamingPending) { emit error("Trace file naming is incomplete; retry Stop before starting a new session"); return; }
     if (mRetired) { emit error("PCAN connection retired for destruction; create a new connection"); return; }
     if (mInitialized || mEvents.isOpen()) return; // no duplicate start/session ownership
     if (!finishDiagnostics()) { emit error("Previous PCAN diagnostics still closing; Start deferred"); return; }
@@ -203,10 +260,13 @@ void PCANBasicConnection::piStarted()
     if (!dir.mkpath(".") || !dir.mkdir(name)) {
         mFailure = true; emit error("Cannot create independent PCAN capture directory: " + root); return;
     }
-    mSessionDirectory = dir.filePath(name);
+    QString scenario;
+    { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory = dir.filePath(name); scenario = mCaptureScenario; }
     QJsonObject metadata{{"session_id", name}, {"started_utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
         {"started_mono_ms", PcanHealth::nowMs()}, {"port", getPort()}, {"bitrate", requestedBitrate()},
-        {"mode", "passive Classic CAN"}, {"health_file", "health.jsonl"}, {"events_file", "events.txt"},
+        {"mode", "passive Classic CAN"}, {"capture_scenario", scenario},
+        {"trace_filename_prefix", tracePrefix(mSessionDirectory, scenario)},
+        {"health_file", "health.jsonl"}, {"events_file", "events.txt"},
         {"trace", "PEAK segmented TRC 1.1; file presence/durability unverified"},
         {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"}};
     mDiagnostics = std::make_unique<PcanDiagnostics>(mSessionDirectory, metadata, mHealth,
@@ -413,6 +473,30 @@ void PCANBasicConnection::monitor()
         publishStatus(getStatus()); // at most 4 GUI updates/second; acquisition stays in this worker
     }
 }
+bool PCANBasicConnection::finalizeTraceNames()
+{
+    // The SDK fixes the basename. Never rename an active, unverified or
+    // driver-owned file. No files in a Fake run is not proof of native tracing.
+    if (!mHealth || mInitialized || mTrace || mReleaseUnknown ||
+        !mHealth->traceAfterClose.completed.load() || !mHealth->traceAfterClose.valueValid.load() ||
+        mHealth->traceAfterClose.value.load() != PCAN_PARAMETER_OFF) return !mTraceNamingPending.load();
+    const QRegularExpression original(QStringLiteral("^PCAN_USBBUS1(?:_[0-9]+)?\\.trc$"), QRegularExpression::CaseInsensitiveOption);
+    const QDir dir(mSessionDirectory);
+    const QString prefix = tracePrefix(mSessionDirectory, mCaptureScenario);
+    mTraceNamingPending = false;
+    for (const auto& file : dir.entryInfoList(QDir::Files | QDir::NoSymLinks)) {
+        if (!original.match(file.fileName()).hasMatch()) continue;
+        QFile source(file.absoluteFilePath());
+        if (!source.rename(dir.filePath(prefix + file.fileName()))) {
+            mTraceNamingPending = true; mFailure = true;
+            const QString message = "Trace file naming failed; original retained: " + file.fileName() + ": " + source.errorString();
+            if (mEvents.isOpen()) event(message, PCAN_ERROR_RESOURCE);
+            emit error(message);
+        }
+    }
+    return !mTraceNamingPending.load();
+}
+
 void PCANBasicConnection::release(const char* reason)
 {
     if (mClosing) return;
@@ -467,6 +551,7 @@ void PCANBasicConnection::release(const char* reason)
     // Do not free an event still potentially owned by the driver after failed uninitialize.
     if (mReceiveEvent && !mInitialized) { CloseHandle(mReceiveEvent); mReceiveEvent = nullptr; }
 #endif
+    if (!mInitialized && !mReleaseUnknown) finalizeTraceNames();
     publishStatus(CANCon::NOT_CONNECTED);
     if (mEvents.isOpen()) {
         event(QString("session stopped; displayDroppedFrames=%1; completeness=%2 (no end-to-end proof); release=%3")

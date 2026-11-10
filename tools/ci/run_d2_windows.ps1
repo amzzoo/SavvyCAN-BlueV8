@@ -241,7 +241,9 @@ try {
         foreach ($case in @('protocol','network','ui','logging','isolation')) {
             $required = if ($case -eq 'isolation') { @('csvFailureKeepsPcanCapture(row)',
                 'csvFailureKeepsPcanCapture(filtered-row)','csvFailureKeepsPcanCapture(flush)',
-                'csvFailureKeepsPcanCapture(header)') } else { @() }
+                'csvFailureKeepsPcanCapture(header)','captureControlsStartStopAndScenario',
+                'captureControlFailures(initialize)','captureControlFailures(trace-enable)',
+                'captureControlFailures(release)','captureControlFailures(filename-conflict)') } else { @() }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
         }
     }

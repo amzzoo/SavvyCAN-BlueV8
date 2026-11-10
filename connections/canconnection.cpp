@@ -303,7 +303,7 @@ CANCon::type CANConnection::getType() {
 }
 
 
-CANCon::status CANConnection::getStatus()
+CANCon::status CANConnection::getStatus() const
 {
 //    qDebug() << "CANConnection::getStatus = " << mStatus.loadRelaxed();
     return (CANCon::status) mStatus.loadRelaxed();

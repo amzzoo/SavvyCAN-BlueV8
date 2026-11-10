@@ -3,6 +3,8 @@
 #include <QCloseEvent>
 #include <QLabel>
 #include <QMessageBox>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <atomic>
@@ -418,6 +420,123 @@ private slots:
         }
     }
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
+    void captureControlsStartStopAndScenario() {
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("controls"), api);
+        auto *manager = CANConManager::getInstance(); manager->add(&capture);
+        auto cleanup = qScopeGuard([&] { manager->remove(&capture); capture.prepareForDestruction(); });
+        auto worker = [&](const std::function<void()>& f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QCOMPARE(api->initializes.load(), 0);
+        QCOMPARE(window->ui->cbCaptureScenario->currentText(), QStringLiteral("巡航"));
+        QCOMPARE(window->ui->cbCaptureScenario->count(), 4);
+        window->ui->cbCaptureScenario->setEditText("  ");
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QCOMPARE(api->initializes.load(), 0);
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QVERIFY(capture.captureControlState().active);
+        QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
+        const QString first = capture.sessionDirectory();
+        QVERIFY(!capture.startCapture(QStringLiteral("不能切换")));
+        QCOMPARE(capture.sessionDirectory(), first); QCOMPARE(api->initializes.load(), 1);
+        QVERIFY(worker([&] { api->data(8); }));
+        QTRY_VERIFY(window->model->rowCount() >= 8);
+        // Filesystem fixture only: Fake PCAN does not generate native Trace.
+        const QString originalTrace = first + "/PCAN_USBBUS1_1.trc";
+        { QFile f(originalTrace); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write("software naming fixture"), qint64(23)); }
+        if (!qEnvironmentVariable("BLUEV8_CAPTURE_SCREENSHOT").isEmpty()) {
+            window->resize(1200, 850);
+            QVERIFY(window->grab().save(qEnvironmentVariable("BLUEV8_CAPTURE_SCREENSHOT")));
+        }
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QVERIFY(!capture.captureControlState().active); QCOMPARE(api->uninitializes.load(), 1);
+        QVERIFY(window->ui->cbCaptureScenario->isEnabled());
+        QVERIFY(window->model->rowCount() >= 8);
+        auto metadata = QJsonDocument::fromJson(readFile(first + "/session.json")).object();
+        QCOMPARE(metadata["capture_scenario"].toString(), QStringLiteral("巡航"));
+        QCOMPARE(metadata["trace_final"].toObject()["state"].toString(), QString("confirmed_off"));
+        const QString namedTrace = first + '/' + metadata["trace_filename_prefix"].toString() + "PCAN_USBBUS1_1.trc";
+        QVERIFY(!QFile::exists(originalTrace)); QCOMPARE(readFile(namedTrace), QByteArray("software naming fixture"));
+        const QString custom = QStringLiteral("冷车/启动:自定义");
+        window->ui->cbCaptureScenario->setEditText(custom);
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QVERIFY(capture.captureControlState().active);
+        const QString second = capture.sessionDirectory(); QVERIFY(second != first);
+        QCOMPARE(capture.captureControlState().scenario, custom);
+        { QFile f(second + "/PCAN_USBBUS1_2.trc"); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write("custom fixture"), qint64(14)); }
+        QTest::mouseClick(window->ui->btnCaptureToggle, Qt::LeftButton);
+        QVERIFY(worker([&] { api->data(8); }));
+        QTRY_COMPARE(capture.displayDroppedFrames(), quint64(8));
+        QVERIFY(capture.captureControlState().active); QCOMPARE(api->uninitializes.load(), 1);
+        QTest::mouseClick(window->ui->btnCaptureToggle, Qt::LeftButton);
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        metadata = QJsonDocument::fromJson(readFile(second + "/session.json")).object();
+        QCOMPARE(metadata["capture_scenario"].toString(), custom);
+        QVERIFY(metadata["trace_filename_prefix"].toString().contains(QStringLiteral("冷车_启动_自定义")));
+        QCOMPARE(readFile(second + '/' + metadata["trace_filename_prefix"].toString() + "PCAN_USBBUS1_2.trc"), QByteArray("custom fixture"));
+        QCOMPARE(metadata["trace_final"].toObject()["state"].toString(), QString("confirmed_off"));
+        QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
+        QVERIFY(!api->wrongThread.load());
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+    }
+    void captureControlFailures_data() {
+        QTest::addColumn<QString>("fault");
+        QTest::newRow("initialize") << QString("initialize");
+        QTest::newRow("trace-enable") << QString("trace-enable");
+        QTest::newRow("release") << QString("release");
+        QTest::newRow("filename-conflict") << QString("filename-conflict");
+    }
+    void captureControlFailures() {
+        QFETCH(QString, fault);
+        auto api = std::make_shared<FakeApi>();
+        if (fault == "initialize") api->initResult = PCAN_ERROR_ILLHW;
+        if (fault == "trace-enable") api->failSet = PCAN_TRACE_STATUS;
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("controls-faults"), api);
+        auto* manager = CANConManager::getInstance(); manager->add(&capture);
+        auto cleanup = qScopeGuard([&] {
+            QMetaObject::invokeMethod(&capture, [&] { api->uninitResult = PCAN_ERROR_OK; }, Qt::BlockingQueuedConnection);
+            manager->remove(&capture); capture.prepareForDestruction();
+        });
+        auto worker = [&](const std::function<void()>& f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        if (fault == "release" || fault == "filename-conflict") {
+            QVERIFY(capture.captureControlState().active);
+            QString originalTrace, conflictingTrace;
+            if (fault == "release") {
+                QVERIFY(worker([&] { api->uninitResult = PCAN_ERROR_ILLHW; }));
+            } else {
+                const QString dir = capture.sessionDirectory();
+                const auto meta = QJsonDocument::fromJson(readFile(dir + "/session.json")).object();
+                originalTrace = dir + "/PCAN_USBBUS1_1.trc";
+                conflictingTrace = dir + '/' + meta["trace_filename_prefix"].toString() + "PCAN_USBBUS1_1.trc";
+                { QFile f(originalTrace); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write("original"), qint64(8)); }
+                { QFile f(conflictingTrace); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write("existing"), qint64(8)); }
+            }
+            QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            if (fault == "release") QVERIFY(capture.resourceReleaseUnknown());
+            else { QCOMPARE(readFile(originalTrace), QByteArray("original")); QCOMPARE(readFile(conflictingTrace), QByteArray("existing")); }
+            QVERIFY(capture.captureControlState().stopPending);
+            QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
+            QVERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("重试")));
+            QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            QCOMPARE(api->initializes.load(), 1); // retry Stop must never start a session
+            if (fault == "release") { QVERIFY(worker([&] { api->uninitResult = PCAN_ERROR_OK; })); }
+            else QVERIFY(QFile::remove(conflictingTrace)); // remove only our conflicting test fixture
+            QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            QVERIFY(!capture.resourceReleaseUnknown()); QVERIFY(!capture.captureControlState().stopPending);
+            if (fault == "filename-conflict") { QVERIFY(!QFile::exists(originalTrace)); QCOMPARE(readFile(conflictingTrace), QByteArray("original")); }
+        } else {
+            QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
+            QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("失败")));
+            QVERIFY(worker([&] { api->initResult = PCAN_ERROR_OK; api->failSet = -1; }));
+        }
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QVERIFY(capture.captureControlState().active);
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QVERIFY(!capture.captureControlState().active); QVERIFY(!api->wrongThread.load());
+    }
     void csvFailureKeepsPcanCapture_data() {
         QTest::addColumn<QString>("fault");
         QTest::newRow("row") << QString("row");
