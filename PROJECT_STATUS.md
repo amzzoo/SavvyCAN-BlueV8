@@ -8,6 +8,8 @@
 
 复用旧Windows Run42619283420 / Job129166951695的603秒Job基线；新Run42658438396：冷Attempt1 / Job129303156013成功，806秒（慢203秒、33.7%）；不同Runner热Attempt2 / Job129311387095成功，219秒（省384秒、63.7%）。三者Job排队均2秒，workflow调度到Job开始另为3/3/4秒，均单列；Qt准备84/107/70秒。冷/热产品源码及测试内容相同，两轮均D2 Qt128、D1 Qt11 PASS，0FAIL/0SKIP，原生DLL装载/事件及queueSpsc必需项PASS。冷缓存0命中/129未命中，热126命中/3未命中（97.7%）；不可缓存均0。每轮各1次非致命缓存写入错误，详细原因未追加调查，不据此承诺固定提速。
 
+2026-11-10 公开Runner单次复测（用户明确要求重跑一次，未清缓存/未另做冷热两轮）：同一配置提交fae9155，Run42658438396 Attempt3 / Job129591086516 SUCCESS，实际cpu_count=4、同MSVC/镜像/编译参数，Job191秒，相对上次2核219秒少28秒（12.8%）。应用编译56.78→43.82秒；缓存125命中/4未命中（96.9%），不可缓存0、非致命写入错误1；D2 Qt128/D1 Qt11 PASS且0FAIL/0SKIP，必需项PASS。仅下载4.3KB小摘要。内存未由原脚本采样，16GB仅为官方公开Runner规格。此为单次观察，不能单独归因于CPU、内存或Ninja；用户随后提出精确对照，目标正在澄清，尚未启动。结果 `reports/Test_Evidence/D2/CIOptimization_20261110/public-runner-single-results.json`，原结果冻结。
+
 本机actionlint、PowerShell语法、日志退出码及Qt摘要拒绝路径检查通过。首轮Run42657747760在MSVC cmd引号处失败，修正后才取有效冷/热样本；失败原件保留，未以失败样本比较性能。必要证据 `reports/Test_Evidence/D2/CIOptimization_20261110/results.json` 及原始小摘要/时标；成功全Job日志未下载。仅此一次有效冷/热比较，不追加跑快。D2整体仍PARTIAL；设备/实车/原生采集/Trace持久化与网络文件系统未验证。
 
 后继收尾仅本批结果/必要Checkpoint与交接 `[skip ci]`，源码与已验证提交相同；最终同步SHA以本分支HEAD/交付回读为准。普通Push/回读并释放自有共享锁后停止，不自动继续下一批。
