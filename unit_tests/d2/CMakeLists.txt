@@ -22,6 +22,7 @@ string(SUBSTRING "${IMPORT_SOURCE}" ${START} ${LENGTH} IMPORT_METHODS)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp"
     "#include \"framefileio.h\"\n#include <cmath>\n#include <limits>\n${IMPORT_METHODS}")
 add_executable(bluev8_d2_fake tst_pcan.cpp
+    "${ROOT}/connections/pcandiagnostics.cpp" "${ROOT}/connections/pcandiagnostics.h"
     "${ROOT}/connections/pcanbasicconnection.cpp" "${ROOT}/connections/pcanbasicconnection.h"
     "${ROOT}/connections/canconnection.cpp" "${ROOT}/connections/canconnection.h"
     "${ROOT}/connections/canconmanager.cpp" "${ROOT}/connections/canconmanager.h"

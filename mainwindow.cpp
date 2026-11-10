@@ -1,3 +1,6 @@
+#ifdef BLUEV8_NATIVE_PCAN
+#include "connections/pcandiagnostics.h"
+#endif
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "can_structs.h"
@@ -1456,6 +1459,9 @@ void MainWindow::tickGUIUpdate()
 
         rxFrames = 0;
     //}
+#ifdef BLUEV8_NATIVE_PCAN
+    PcanHealth::guiTickCompleted();
+#endif
 }
 
 void MainWindow::gotFrames(int framesSinceLastUpdate)

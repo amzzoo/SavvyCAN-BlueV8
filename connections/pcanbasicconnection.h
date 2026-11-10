@@ -2,6 +2,7 @@
 #ifndef PCANBASICCONNECTION_H
 #define PCANBASICCONNECTION_H
 #include "canconnection.h"
+#include "pcandiagnostics.h"
 #include <QFile>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -64,14 +65,19 @@ protected:
 private:
     friend class PcanTest; // Focused journal failure injection, no public production control.
     void drain();
+    bool finishDiagnostics();
     void monitor();
     bool event(const QString&, TPCANStatus = PCAN_ERROR_OK);
     void fail(const QString&, TPCANStatus, bool stopCapture = true);
     bool setChecked(TPCANParameter, DWORD, const char*);
     void publishStatus(CANCon::status);
-    void release();
+    void release(const char* reason = "capture_failure");
+    void recordError(TPCANStatus);
     void accept(const TPCANMsg&, const TPCANTimestamp&, TPCANStatus);
     std::shared_ptr<PCANBasicApi> mApi;
+    std::shared_ptr<PcanHealth::State> mHealth;
+    std::unique_ptr<PcanDiagnostics> mDiagnostics;
+    PcanDiagnostics::SinkFactory mDiagnosticSink; // test friend injects I/O faults
     QString mCaptureRoot, mSessionDirectory;
     QFile mEvents;
     QElapsedTimer mClock;
@@ -80,6 +86,8 @@ private:
     bool mInitialized = false, mTrace = false, mDraining = false, mContinuation = false;
     bool mClosing = false;
     bool mRetired = false;
+    bool mCaptureStarted = false;
+    bool mDiagnosticStopPending = false;
     quint64 mGeneration = 0;
     TPCANStatus mLastStatus = PCAN_ERROR_OK;
     quint64 mReportedDisplayDropped = 0;

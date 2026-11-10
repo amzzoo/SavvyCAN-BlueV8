@@ -9,6 +9,7 @@ on:
     branches:
       - "fork-ci"
       - "codex/d2-windows-validation-20261107"
+      - "codex/d2-windows-integration-20261110"
   workflow_dispatch:
 
 jobs:
@@ -121,19 +122,57 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+    env:
+      SCCACHE_GHA_ENABLED: 'true'
+      SCCACHE_GHA_VERSION: 'bluev8-d2-msvc-release-v1'
+      SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
     steps:
       - name: Clone
         uses: actions/checkout@v4
         with:
           persist-credentials: false
 
+      # Keep Qt's Python dependencies on a version with prebuilt Windows wheels.
+      - name: Prepare Python for Qt tools
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14'
+
       - name: Prepare Qt Libraries
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: '6.8.3'
           host: 'windows'
           arch: 'win64_msvc2022_64'
           modules: 'qtserialbus qtserialport'
+          cache: true
+          cache-key-prefix: 'bluev8-d2-qt-v2'
+          setup-python: false
+
+      - name: Initialize MSVC x64
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC x64 tools not found' }
+          $vcvars = Join-Path $vs 'VC/Auxiliary/Build/vcvars64.bat'
+          $batch = Join-Path $env:RUNNER_TEMP 'bluev8-msvc-env.cmd'
+          @('@echo off',"call `"$vcvars`" >nul",'if errorlevel 1 exit /b 1','set') | Set-Content -Encoding ascii $batch
+          $lines = & $env:ComSpec /d /c $batch
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC environment initialization failed' }
+          $export = @('PATH','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VCToolsVersion','VCToolsInstallDir','VCINSTALLDIR','WindowsSdkDir','WindowsSDKVersion','UniversalCRTSdkDir','UCRTVersion')
+          foreach ($line in $lines) {
+            $pair = $line -split '=',2
+            if ($pair.Count -eq 2 -and $pair[0] -in $export) { $line | Add-Content -Encoding utf8 $env:GITHUB_ENV }
+          }
+
+      - name: Set up pinned sccache
+        continue-on-error: true # Cache availability cannot prevent a normal build.
+        uses: Mozilla-Actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: 'v0.16.0'
+          disable_annotations: true
 
       - name: Prepare pinned official PCAN SDK
         shell: pwsh
@@ -143,14 +182,57 @@ jobs:
           python tools/ci/prepare_pcan_sdk.py --output build/pcan-sdk 2>&1 | Tee-Object build/d2-windows/logs/prepare-sdk.log
           if ($LASTEXITCODE -ne 0) { throw 'PCAN SDK preparation failed; do not use a different SDK automatically' }
 
-      - name: Compile and test Windows x64
+      - name: Prepare Windows validation and compiler cache
         shell: pwsh
-        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Prepare
+
+      - name: Build complete application
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildApp
+
+      - name: Build D2, D1 and integrated P1 test programs
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildTests
+
+      - name: Run D2 Qt Fake and native DLL smoke tests
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestD2
+
+      - name: Run D1 Qt tests
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestD1
+
+      - name: Run integrated P1 and CSV-PCAN isolation tests
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestP1
+
+      - name: Record binary hashes
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Finalize
+
+      - name: Report compiler cache statistics
+        if: always() && env.QT_ROOT_DIR != ''
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage CacheStats
 
       - name: Preserve Windows validation logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: BlueV8-D2-Windows-x64-validation-${{ github.sha }}
+          name: BlueV8-D2-Windows-x64-validation-${{ github.sha }}-${{ github.run_attempt }}
           path: build/d2-windows/logs/
+          if-no-files-found: warn
+
+      - name: Preserve compact validation summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlueV8-D2-summary-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            build/d2-windows/logs/*-qt-summary.json
+            build/d2-windows/logs/exits.jsonl
+            build/d2-windows/logs/host.json
+            build/d2-windows/logs/compiler-settings.json
+            build/d2-windows/logs/*-ninja-timing.json
+            build/d2-windows/logs/sccache-stats-json.log
           if-no-files-found: warn

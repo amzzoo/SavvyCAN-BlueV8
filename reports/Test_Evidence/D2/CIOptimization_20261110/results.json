@@ -1,0 +1,753 @@
+{
+  "task": "Approved D2 Windows CI optimization",
+  "baseline": "2686daf32ebbeaf9cf853b3f8565efa94c295e5a",
+  "configuration_commit": "fae9155e296c4a49a3cf7524d8aad02858c58e0b",
+  "owner_session": "Codex UNKNOWN",
+  "scope": "D2 workflow, CI scripts, directly related README/evidence and necessary checkpoint delta; no product/test/SDK changes, no subagents",
+  "local_checks": [
+    {
+      "name": "actionlint",
+      "exit": 0,
+      "log": "actionlint.log"
+    },
+    {
+      "name": "powershell-parse",
+      "exit": 0,
+      "log": "powershell-parse.log"
+    },
+    {
+      "name": "inline-parse-0",
+      "exit": 0,
+      "log": "inline-parse-0.log"
+    },
+    {
+      "name": "inline-parse-1",
+      "exit": 0,
+      "log": "inline-parse-1.log"
+    },
+    {
+      "name": "qt-default",
+      "exit": 1,
+      "log": "qt-default.log"
+    },
+    {
+      "name": "logging-behavior",
+      "exit": 0,
+      "log": "logging-behavior.log"
+    },
+    {
+      "name": "qt-v1-default",
+      "exit": 1,
+      "log": "qt-v1-default.log"
+    },
+    {
+      "name": "qt-v1-quiet",
+      "exit": 1,
+      "log": "qt-v1-quiet.log"
+    },
+    {
+      "name": "qt-v2-default",
+      "exit": 0,
+      "log": "qt-v2-default.log"
+    },
+    {
+      "name": "qt-v2-quiet",
+      "exit": 0,
+      "log": "qt-v2-quiet.log"
+    },
+    {
+      "name": "qt-missing-required",
+      "exit": 1,
+      "log": "qt-missing-required.log"
+    },
+    {
+      "name": "qt-fail-skip",
+      "exit": 1,
+      "log": "qt-fail-skip.log"
+    },
+    {
+      "name": "fixed-parse-0",
+      "exit": 0,
+      "log": "fixed-parse-0.log"
+    },
+    {
+      "name": "fixed-parse-1",
+      "exit": 0,
+      "log": "fixed-parse-1.log"
+    },
+    {
+      "name": "fixed-parse-2",
+      "exit": 0,
+      "log": "fixed-parse-2.log"
+    },
+    {
+      "name": "fixed-parse-3",
+      "exit": 0,
+      "log": "fixed-parse-3.log"
+    }
+  ],
+  "local_check_notes": [
+    "qt-default first selected historical failing XML and rejected it as expected; initial harness expected success and stopped, corrected harness used explicit V1/V2 inputs. No product test was rerun.",
+    "Quiet/default JSON case records matched for real preserved PASS and FAIL reports; required missing/skipped and actual FAIL returned 1.",
+    "Invoke-Logged tested with a real child pwsh: success raw output hidden, raw retained; native exit 7 still thrown and recorded.",
+    "actionlint and native PowerShell AST parse passed; these are configuration checks, not Windows validation."
+  ],
+  "failed_windows_attempts": [
+    {
+      "run_id": 42657747760,
+      "job_id": 129300718986,
+      "commit": "5f3a663b265a92270c28ebef6edcc52304d6f74d",
+      "failed_step": "Initialize MSVC x64",
+      "reason": "Nested command quoting produced '\"\"C:\\Program' not recognized; app/tests/cache compiler not reached.",
+      "fix": "Import vcvars64 via a temporary cmd file instead of nested cmd /s quoting.",
+      "original_local": "reports/Development/backup-runtime/d2-ci-20261110/failed-run-42657747760.log",
+      "original_sha256": "c473b8a1e1ea9a272645ccb184b4a82f741ff695721cbb3dcf43b63cdca1957c"
+    }
+  ],
+  "inspection": {
+    "success": "Run/job/step metadata and compact summary artifact only; no successful full job logs downloaded.",
+    "failure": "Step log URL was rejected by connector allowlist. Full failed-job log fetched once and filtered in tool; original retained.",
+    "rest_fallback": "User approved in-memory existing-keychain use; token returned 403 Actions permission. Stopped this route and used connector generic read/rerun capabilities; no credentials changed.",
+    "cache_namespace": "Qt v2 is the valid cold sample namespace; failed setup attempt populated only Qt v1, never sccache."
+  },
+  "windows": {
+    "baseline": {
+      "run_id": 42619283420,
+      "attempt": 1,
+      "job_id": 129166951695,
+      "source_commit": "617a952c54433eb98e09f071c67e2dd3d490a55d",
+      "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42619283420/job/129166951695",
+      "runner_name": "GitHub Actions 1000000009",
+      "runner_id": 1000000009,
+      "job_seconds": 603.0,
+      "job_queued_seconds": 2.0,
+      "attempt_to_job_start_seconds": 3.0,
+      "attempt_elapsed_seconds": 607.0,
+      "step_seconds": {
+        "Set up job": 5.0,
+        "Clone": 7.0,
+        "Prepare Qt Libraries": 84.0,
+        "Prepare pinned official PCAN SDK": 2.0,
+        "Compile and test Windows x64": 500.0,
+        "Preserve Windows validation logs": 2.0,
+        "Post Prepare Qt Libraries": 0.0,
+        "Post Clone": 2.0,
+        "Complete job": 0.0
+      },
+      "app_build": "PASS",
+      "qt_d2": {
+        "PASS": 128,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "qt_d1": {
+        "PASS": 11,
+        "FAIL": 0,
+        "SKIP": 0
+      }
+    },
+    "cold": {
+      "run_id": 42658438396,
+      "attempt": 1,
+      "job_id": 129303156013,
+      "source_commit": "fae9155e296c4a49a3cf7524d8aad02858c58e0b",
+      "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42658438396/job/129303156013",
+      "runner_name": "GitHub Actions 1000000011",
+      "runner_id": 1000000011,
+      "job_seconds": 806.0,
+      "job_queued_seconds": 2.0,
+      "attempt_to_job_start_seconds": 3.0,
+      "attempt_elapsed_seconds": 810.0,
+      "step_seconds": {
+        "Set up job": 5.0,
+        "Clone": 7.0,
+        "Prepare Qt Libraries": 107.0,
+        "Initialize MSVC x64": 2.0,
+        "Set up pinned sccache": 1.0,
+        "Prepare pinned official PCAN SDK": 4.0,
+        "Prepare Windows validation and compiler cache": 3.0,
+        "Build complete application": 538.0,
+        "Build D2 and D1 test programs": 100.0,
+        "Run D2 Qt Fake and native DLL smoke tests": 27.0,
+        "Run D1 Qt tests": 1.0,
+        "Record binary hashes": 1.0,
+        "Report compiler cache statistics": 1.0,
+        "Preserve Windows validation logs": 1.0,
+        "Preserve compact validation summary": 2.0,
+        "Post Set up pinned sccache": 0.0,
+        "Post Prepare Qt Libraries": 0.0,
+        "Post Clone": 2.0,
+        "Complete job": 0.0
+      },
+      "app_build": "PASS",
+      "qt_d2": {
+        "PASS": 128,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "qt_d1": {
+        "PASS": 11,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "host": {
+        "utc": "2026-11-09T16:50:28.6501786Z",
+        "powershell": "7.6.9",
+        "os": "Microsoft Windows 10.0.20348",
+        "processArchitecture": "X64",
+        "cpu_count": 2,
+        "generator": "Ninja Multi-Config",
+        "configuration": "Release",
+        "msvc_tools_version": "14.44.35207",
+        "runner_name": "GitHub Actions 1000000011",
+        "runner_image": "20261101.353.1"
+      },
+      "commands": [
+        {
+          "name": "source-commit",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:50:28.7986389Z",
+          "seconds": 0.0497401
+        },
+        {
+          "name": "qt-version",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:50:28.8587432Z",
+          "seconds": 0.0265126
+        },
+        {
+          "name": "cmake-version",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:50:28.8873428Z",
+          "seconds": 0.6708795
+        },
+        {
+          "name": "ctest-version",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:50:29.5612886Z",
+          "seconds": 0.5704497
+        },
+        {
+          "name": "ninja-version",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:50:30.1357167Z",
+          "seconds": 0.1200984
+        },
+        {
+          "name": "sccache-version",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:50:30.2686969Z",
+          "seconds": 0.0887214
+        },
+        {
+          "name": "sccache-start",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:50:30.3621780Z",
+          "seconds": 1.0544526
+        },
+        {
+          "name": "sccache-zero-stats",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:50:31.4189286Z",
+          "seconds": 0.0579506
+        },
+        {
+          "name": "configure-app",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:50:32.0785171Z",
+          "seconds": 10.6891777
+        },
+        {
+          "name": "build-app",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:50:42.7816215Z",
+          "seconds": 526.1888054
+        },
+        {
+          "name": "configure-fake",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:59:29.6070529Z",
+          "seconds": 2.9082448
+        },
+        {
+          "name": "build-fake",
+          "exit": 0,
+          "started_utc": "2026-11-09T16:59:32.5267291Z",
+          "seconds": 75.078859
+        },
+        {
+          "name": "configure-d1",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:00:47.6097106Z",
+          "seconds": 2.5373922
+        },
+        {
+          "name": "build-d1",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:00:50.1492506Z",
+          "seconds": 19.1726948
+        },
+        {
+          "name": "test-fake",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:01:09.9078218Z",
+          "seconds": 26.6532036
+        },
+        {
+          "name": "summarize-fake-qt",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:01:36.5856034Z",
+          "seconds": 0.0731092
+        },
+        {
+          "name": "test-d1",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:01:37.2607805Z",
+          "seconds": 0.2676639
+        },
+        {
+          "name": "summarize-d1-qt",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:01:37.5524026Z",
+          "seconds": 0.0724472
+        },
+        {
+          "name": "sccache-stats-json",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:01:38.8997121Z",
+          "seconds": 0.0319192
+        },
+        {
+          "name": "sccache-stats",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:01:38.9440770Z",
+          "seconds": 0.0186329
+        }
+      ],
+      "sccache": {
+        "stats": {
+          "compile_requests": 129,
+          "requests_unsupported_compiler": 0,
+          "requests_not_compile": 0,
+          "requests_not_cacheable": 0,
+          "requests_executed": 129,
+          "cache_errors": {
+            "counts": {},
+            "adv_counts": {}
+          },
+          "cache_hits": {
+            "counts": {},
+            "adv_counts": {}
+          },
+          "cache_misses": {
+            "counts": {
+              "C/C++": 129
+            },
+            "adv_counts": {
+              "c++ [msvc]": 129
+            }
+          },
+          "cache_timeouts": 0,
+          "cache_read_errors": 0,
+          "non_cacheable_compilations": 0,
+          "forced_recaches": 0,
+          "cache_write_errors": 1,
+          "cache_writes": 128,
+          "cache_write_duration": {
+            "secs": 92,
+            "nanos": 103648500
+          },
+          "cache_read_hit_duration": {
+            "secs": 0,
+            "nanos": 0
+          },
+          "compilations": 129,
+          "compiler_write_duration": {
+            "secs": 941,
+            "nanos": 534253900
+          },
+          "compile_fails": 0,
+          "not_cached": {},
+          "dist_compiles": {},
+          "dist_errors": 0,
+          "multi_level": null
+        },
+        "cache_location": "ghac, name: 99e28cb8f71b6d50d5f13c3aad4071cdd7b178b407985d5d4f6127f8233f1e8f, prefix: /sccache/",
+        "cache_size": null,
+        "max_cache_size": null,
+        "use_preprocessor_cache_mode": false,
+        "version": "0.16.0",
+        "basedirs": []
+      },
+      "cache_hit_percent": 0.0
+    },
+    "warm": {
+      "run_id": 42658438396,
+      "attempt": 2,
+      "job_id": 129311387095,
+      "source_commit": "fae9155e296c4a49a3cf7524d8aad02858c58e0b",
+      "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42658438396/job/129311387095",
+      "runner_name": "GitHub Actions 1000000012",
+      "runner_id": 1000000012,
+      "job_seconds": 219.0,
+      "job_queued_seconds": 2.0,
+      "attempt_to_job_start_seconds": 4.0,
+      "attempt_elapsed_seconds": 224.0,
+      "step_seconds": {
+        "Set up job": 4.0,
+        "Clone": 9.0,
+        "Prepare Qt Libraries": 70.0,
+        "Initialize MSVC x64": 2.0,
+        "Set up pinned sccache": 2.0,
+        "Prepare pinned official PCAN SDK": 3.0,
+        "Prepare Windows validation and compiler cache": 3.0,
+        "Build complete application": 70.0,
+        "Build D2 and D1 test programs": 17.0,
+        "Run D2 Qt Fake and native DLL smoke tests": 30.0,
+        "Run D1 Qt tests": 1.0,
+        "Record binary hashes": 0.0,
+        "Report compiler cache statistics": 1.0,
+        "Preserve Windows validation logs": 1.0,
+        "Preserve compact validation summary": 1.0,
+        "Post Set up pinned sccache": 0.0,
+        "Post Prepare Qt Libraries": 1.0,
+        "Post Clone": 1.0,
+        "Complete job": 1.0
+      },
+      "app_build": "PASS",
+      "qt_d2": {
+        "PASS": 128,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "qt_d1": {
+        "PASS": 11,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "host": {
+        "utc": "2026-11-09T17:04:22.7631873Z",
+        "powershell": "7.6.9",
+        "os": "Microsoft Windows 10.0.20348",
+        "processArchitecture": "X64",
+        "cpu_count": 2,
+        "generator": "Ninja Multi-Config",
+        "configuration": "Release",
+        "msvc_tools_version": "14.44.35207",
+        "runner_name": "GitHub Actions 1000000012",
+        "runner_image": "20261101.353.1"
+      },
+      "commands": [
+        {
+          "name": "source-commit",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:04:22.9201073Z",
+          "seconds": 0.0358915
+        },
+        {
+          "name": "qt-version",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:04:23.2580129Z",
+          "seconds": 0.0303686
+        },
+        {
+          "name": "cmake-version",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:04:23.2903749Z",
+          "seconds": 0.7906644
+        },
+        {
+          "name": "ctest-version",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:04:24.0854737Z",
+          "seconds": 0.6635713
+        },
+        {
+          "name": "ninja-version",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:04:24.7513038Z",
+          "seconds": 0.1408126
+        },
+        {
+          "name": "sccache-version",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:04:24.9039603Z",
+          "seconds": 0.2276619
+        },
+        {
+          "name": "sccache-start",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:04:25.1352035Z",
+          "seconds": 0.4750222
+        },
+        {
+          "name": "sccache-zero-stats",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:04:25.6118895Z",
+          "seconds": 0.0488489
+        },
+        {
+          "name": "configure-app",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:04:26.2997440Z",
+          "seconds": 12.2207261
+        },
+        {
+          "name": "build-app",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:04:38.5323084Z",
+          "seconds": 56.7786609
+        },
+        {
+          "name": "configure-fake",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:05:35.8254836Z",
+          "seconds": 2.4572935
+        },
+        {
+          "name": "build-fake",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:05:38.2939830Z",
+          "seconds": 9.7139165
+        },
+        {
+          "name": "configure-d1",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:05:48.0111983Z",
+          "seconds": 1.9849908
+        },
+        {
+          "name": "build-d1",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:05:49.9979010Z",
+          "seconds": 2.6563466
+        },
+        {
+          "name": "test-fake",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:05:53.1021837Z",
+          "seconds": 29.2789495
+        },
+        {
+          "name": "summarize-fake-qt",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:06:22.3997781Z",
+          "seconds": 0.0540862
+        },
+        {
+          "name": "test-d1",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:06:22.9272948Z",
+          "seconds": 0.2373337
+        },
+        {
+          "name": "summarize-d1-qt",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:06:23.1839392Z",
+          "seconds": 0.0531346
+        },
+        {
+          "name": "sccache-stats-json",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:06:24.2496244Z",
+          "seconds": 0.0261852
+        },
+        {
+          "name": "sccache-stats",
+          "exit": 0,
+          "started_utc": "2026-11-09T17:06:24.2867424Z",
+          "seconds": 0.0154764
+        }
+      ],
+      "sccache": {
+        "stats": {
+          "compile_requests": 129,
+          "requests_unsupported_compiler": 0,
+          "requests_not_compile": 0,
+          "requests_not_cacheable": 0,
+          "requests_executed": 129,
+          "cache_errors": {
+            "counts": {},
+            "adv_counts": {}
+          },
+          "cache_hits": {
+            "counts": {
+              "C/C++": 126
+            },
+            "adv_counts": {
+              "c++ [msvc]": 126
+            }
+          },
+          "cache_misses": {
+            "counts": {
+              "C/C++": 3
+            },
+            "adv_counts": {
+              "c++ [msvc]": 3
+            }
+          },
+          "cache_timeouts": 0,
+          "cache_read_errors": 0,
+          "non_cacheable_compilations": 0,
+          "forced_recaches": 0,
+          "cache_write_errors": 1,
+          "cache_writes": 2,
+          "cache_write_duration": {
+            "secs": 0,
+            "nanos": 875094500
+          },
+          "cache_read_hit_duration": {
+            "secs": 17,
+            "nanos": 255343800
+          },
+          "compilations": 3,
+          "compiler_write_duration": {
+            "secs": 5,
+            "nanos": 160560200
+          },
+          "compile_fails": 0,
+          "not_cached": {},
+          "dist_compiles": {},
+          "dist_errors": 0,
+          "multi_level": null
+        },
+        "cache_location": "ghac, name: 99e28cb8f71b6d50d5f13c3aad4071cdd7b178b407985d5d4f6127f8233f1e8f, prefix: /sccache/",
+        "cache_size": null,
+        "max_cache_size": null,
+        "use_preprocessor_cache_mode": false,
+        "version": "0.16.0",
+        "basedirs": []
+      },
+      "cache_hit_percent": 97.67441860465117
+    }
+  },
+  "comparison": {
+    "definition": "Job execution excludes scheduling/queue. Separate job_queued_seconds is job creation to start; attempt_to_job_start_seconds also includes workflow scheduling. attempt_elapsed_seconds includes queue and workflow finalization.",
+    "old_build_timing": {
+      "source": "existing local original baseline log; not downloaded again",
+      "units": "seconds",
+      "build_intervals": {
+        "app": {
+          "start_line": "2026-11-09T12:44:47.7576243Z MSBuild version 17.14.60+43b635718 for .NET Framework",
+          "end_line": "2026-11-09T12:51:14.2793006Z   SavvyCAN.vcxproj -> D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\app\\Release\\SavvyCAN.exe",
+          "seconds": 386.521676
+        },
+        "d2": {
+          "start_line": "2026-11-09T12:51:18.5797188Z MSBuild version 17.14.60+43b635718 for .NET Framework",
+          "end_line": "2026-11-09T12:52:01.6784930Z   bluev8_d2_fake.vcxproj -> D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\fake\\Release\\bluev8_d2_fake.exe",
+          "seconds": 43.098775
+        },
+        "d1": {
+          "start_line": "2026-11-09T12:52:05.5385368Z MSBuild version 17.14.60+43b635718 for .NET Framework",
+          "end_line": "2026-11-09T12:52:18.4848297Z   bluev8_d1_qt.vcxproj -> D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\d1\\Release\\bluev8_d1_qt.exe",
+          "seconds": 12.946293
+        }
+      },
+      "ctest_reported_seconds": {
+        "d2": 26.8,
+        "d1": 0.22
+      },
+      "precision": "Build intervals are MSBuild banner to final executable line, not exact command exit times; Qt/Job/queue use GitHub API timestamps."
+    },
+    "precision": "Old build times use existing MSBuild banner-to-executable log intervals; new command times use Stopwatch. They are approximate comparable build boundaries, not an exact old command profiler. Step/Job metadata has second precision.",
+    "cold_vs_old": {
+      "seconds_saved": -203.0,
+      "percent_saved": -33.66500829187397
+    },
+    "warm_vs_old": {
+      "seconds_saved": 384.0,
+      "percent_saved": 63.681592039801
+    },
+    "timing_seconds": {
+      "baseline": {
+        "job_execution": 603.0,
+        "job_queue": 2.0,
+        "qt_prepare": 84.0,
+        "app_build": 386.521676,
+        "test_program_builds": 56.045068,
+        "test_execution": 27.02
+      },
+      "cold": {
+        "job_execution": 806.0,
+        "job_queue": 2.0,
+        "qt_prepare": 107.0,
+        "app_build": 526.1888054,
+        "test_program_builds": 94.2515538,
+        "test_execution": 26.9208675
+      },
+      "warm": {
+        "job_execution": 219.0,
+        "job_queue": 2.0,
+        "qt_prepare": 70.0,
+        "app_build": 56.7786609,
+        "test_program_builds": 12.370263099999999,
+        "test_execution": 29.5162832
+      }
+    },
+    "cache_overhead": {
+      "cold": {
+        "sccache_action_step_seconds": 1.0,
+        "cache_preflight_commands_seconds": 1.2011246000000002,
+        "cache_stats_commands_seconds": 0.0505521,
+        "backend_cumulative_write_seconds": 92.1036485,
+        "backend_cumulative_read_hit_seconds": 0.0,
+        "note": "Backend durations sum operations and overlap compilation; already included in build wall time, not additive to Job time. Qt caching overhead is included in the Qt preparation step; it was not separately instrumented."
+      },
+      "warm": {
+        "sccache_action_step_seconds": 2.0,
+        "cache_preflight_commands_seconds": 0.751533,
+        "cache_stats_commands_seconds": 0.0416616,
+        "backend_cumulative_write_seconds": 0.8750945,
+        "backend_cumulative_read_hit_seconds": 17.2553438,
+        "note": "Backend durations sum operations and overlap compilation; already included in build wall time, not additive to Job time. Qt caching overhead is included in the Qt preparation step; it was not separately instrumented."
+      }
+    }
+  },
+  "summary_artifacts": [
+    {
+      "id": 13695175553,
+      "name": "BlueV8-D2-summary-fae9155e296c4a49a3cf7524d8aad02858c58e0b-2",
+      "size_in_bytes": 4355,
+      "digest": "sha256:cf632c9ce859e407155f3cfb45abaea6e1437130a128941cf3969e76934f3a34",
+      "created_at": "2026-11-09T17:06:26Z"
+    },
+    {
+      "id": 13693648595,
+      "name": "BlueV8-D2-summary-fae9155e296c4a49a3cf7524d8aad02858c58e0b-1",
+      "size_in_bytes": 4358,
+      "digest": "sha256:05967e9baa807fabfdb0f9a1c0cea42fa5623b4c6ad2c03a2b5c37f11eb3bbfc",
+      "created_at": "2026-11-09T17:01:41Z"
+    }
+  ],
+  "status": "PASS within approved software/CI scope; cold regression and cache write errors retained",
+  "recorded_at": "2026-11-10T01:09:04.682088+08:00",
+  "review": "Main session reviewed task diff and direct build/test/error paths; no subagents.",
+  "compatibility": [
+    "Product source, SDK lock, test cases and required-case gates unchanged against the prior Windows source baseline.",
+    "Actual MSVC Ninja flags include /DWIN32 /D_WINDOWS /O2 /Ob2 /DNDEBUG -MD, C++17 and BLUEV8_NATIVE_PCAN; no /Zi or /ZI; Release launcher is sccache. Cold/warm compiler metadata matches exactly.",
+    "Both samples used 2 CPUs, Windows 2022 image 20261101.353.1, MSVC tools 14.44.35207 and the same Qt6.8.3 modules; runner identity differs.",
+    "No PCH/Unity/library refactor, new SDK, package/EXE/Qt/SDK upload or hardware action."
+  ],
+  "limitations": [
+    "One valid cold and one fresh-runner warm sample; does not promise fixed speedups on changed sources/toolchains or absent/evicted caches.",
+    "Cold job took 806s vs old 603s (+203s, +33.67%); warm took 219s (-384s, -63.68%).",
+    "Each sample observed one nonfatal cache write error. Detailed backend cause was not investigated: tests/builds passed, warm reuse was demonstrated; statistics do not expose a reason.",
+    "Warm had 126 hits and 3 misses; no non-cacheable requests, unsupported compilers, timeouts or compile failures in either sample. No additional run to improve timing.",
+    "Cache install/start fallback and server-I/O fallback are configured; not every failure mode was fault-injected. Actual write errors did not mask compiler/test failures.",
+    "No device/vehicle/native capture/Trace persistence or network filesystem validation; D2 overall remains PARTIAL."
+  ],
+  "evidence_format_check": {
+    "default_git_diff_check_exit": 2,
+    "reason": "Windows original summary files and failure excerpt retain CRLF; no normalization of originals.",
+    "crlf_aware_args": [
+      "git",
+      "-c",
+      "core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol",
+      "diff",
+      "--cached",
+      "--check"
+    ],
+    "crlf_aware_exit": 0,
+    "log_local": "reports/Development/backup-runtime/d2-ci-20261110/evidence-format-check.log"
+  }
+}

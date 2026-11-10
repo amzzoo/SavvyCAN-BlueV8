@@ -36,12 +36,14 @@ def main():
     parser.add_argument("xml", type=Path)
     parser.add_argument("--json-output", type=Path, required=True)
     parser.add_argument("--required-pass", action="append", default=[])
+    parser.add_argument("--quiet", action="store_true", help="Print counts and non-PASS cases only; retain every case in JSON")
     args = parser.parse_args()
     try:
         result = summarize(args.xml)
         args.json_output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         for case in result["cases"]:
-            print(f"QtTest {case['status']}: {case['class']}::{case['name']}")
+            if not args.quiet or case["status"] != "PASS":
+                print(f"QtTest {case['status']}: {case['class']}::{case['name']}")
         print("QtTest actual counts: " + json.dumps(result["counts"], sort_keys=True))
         for name in args.required_pass:
             matching = [case for case in result["cases"] if case["name"] == name]

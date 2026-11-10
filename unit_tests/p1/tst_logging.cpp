@@ -15,6 +15,9 @@
 #include "mainwindow.h"
 #include "framefileio.h"
 #include "logging_faults.h"
+#ifdef BLUEV8_PCAN_ISOLATION_TESTS
+#include "fake_pcan_api.h"
+#endif
 #include "ui_mainwindow.h"
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
@@ -411,6 +414,81 @@ private slots:
             QCOMPARE(parsed.size(), 1); QCOMPARE(parsed[0].payload(), frame(7).payload());
         }
     }
+#ifdef BLUEV8_PCAN_ISOLATION_TESTS
+    void csvFailureKeepsPcanCapture_data() {
+        QTest::addColumn<QString>("fault");
+        QTest::newRow("row") << QString("row");
+        QTest::newRow("filtered-row") << QString("filtered-row");
+        QTest::newRow("flush") << QString("flush");
+        QTest::newRow("header") << QString("header");
+    }
+    void csvFailureKeepsPcanCapture() {
+        QFETCH(QString, fault);
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("captures"), api, 64);
+        auto *manager = CANConManager::getInstance(); manager->add(&capture);
+        qint64 received = 0;
+        const auto observation = connect(manager, &CANConManager::framesReceived, window,
+            [&](CANConnection *source, const QVector<CommFrame> &batch) {
+                if (source == &capture) received += batch.size();
+            });
+        auto cleanup = qScopeGuard([&] {
+            disconnect(observation); manager->remove(&capture); capture.prepareForDestruction();
+        });
+        auto onWorker = [&](const std::function<void()> &f) {
+            return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection);
+        };
+        QSignalSpy errors(&capture, &CANConnection::error);
+        capture.start(); QCOMPARE(capture.getStatus(), CANCon::CONNECTED);
+        const QString session = capture.sessionDirectory(); QVERIFY(!session.isEmpty());
+        int traceSetsBefore = 0;
+        QVERIFY(onWorker([&] { traceSetsBefore = api->sets.count(PCAN_TRACE_STATUS); api->data(4); }));
+        QTRY_COMPARE_WITH_TIMEOUT(received, qint64(4), 3000);
+        if (fault == "header") {
+            P1LoggingFaults::failWrite(P1LoggingFaults::writeCalls() + 1, -1);
+            chooseLog(false, true, path());
+        } else {
+            QVERIFY(start(fault == "filtered-row"));
+            if (fault == "flush") P1LoggingFaults::failFlush(P1LoggingFaults::flushCalls() + 1);
+            else P1LoggingFaults::failWrite(P1LoggingFaults::writeCalls() + 2, 7);
+            QVERIFY(onWorker([&] { api->data(4); }));
+            QTRY_COMPARE_WITH_TIMEOUT(received, qint64(8), 3000);
+            if (fault == "flush") { window->continuousLogFlushCounter = 8; window->tickGUIUpdate(); }
+        }
+        assertFailedGui();
+        const auto before = received;
+        QVERIFY(onWorker([&] { api->data(8); }));
+        QTRY_COMPARE_WITH_TIMEOUT(received, before + 8, 3000); // actual post-fault frames reached MainWindow
+        QCOMPARE(capture.getStatus(), CANCon::CONNECTED);
+        QVERIFY(!capture.hasCaptureFailure()); QVERIFY(!capture.resourceReleaseUnknown());
+        QCOMPARE(capture.sessionDirectory(), session);
+        QCOMPARE(api->initializes.load(), 1); QCOMPARE(api->uninitializes.load(), 0);
+        bool traceOn = false; int traceSetsAfter = 0;
+        QVERIFY(onWorker([&] {
+            traceOn = api->values[PCAN_TRACE_STATUS] == PCAN_PARAMETER_ON;
+            traceSetsAfter = api->sets.count(PCAN_TRACE_STATUS);
+        }));
+        QVERIFY(traceOn); QCOMPARE(traceSetsAfter, traceSetsBefore); QCOMPARE(errors.count(), 0);
+        const QByteArray events = readFile(session + "/events.txt");
+        QVERIFY(events.contains("Trace active")); QVERIFY(events.contains("completeness UNKNOWN"));
+        QVERIFY(!events.contains("FAILED")); QVERIFY(!events.contains("session stopped"));
+        // Restart only the CSV file: no PCAN release/reinitialize is allowed.
+        P1LoggingFaults::reset(); QVERIFY(start());
+        QVERIFY(onWorker([&] { api->data(4); }));
+        QTRY_COMPARE_WITH_TIMEOUT(window->continuousFrameCount, qint64(4), 3000);
+        QVERIFY(window->stopContinuousLog());
+        QVector<CommFrame> parsed;
+        QVERIFY(FrameFileIO::loadNativeCSVFile(FrameFileIO::continuousFileName(), &parsed));
+        QCOMPARE(parsed.size(), 4); QCOMPARE(api->initializes.load(), 1); QCOMPARE(api->uninitializes.load(), 0);
+        capture.stop(); QCOMPARE(capture.getStatus(), CANCon::NOT_CONNECTED);
+        QCOMPARE(api->uninitializes.load(), 1);
+        QVERIFY(onWorker([&] { traceOn = api->values[PCAN_TRACE_STATUS] == PCAN_PARAMETER_ON; }));
+        QVERIFY(!traceOn); QVERIFY(!api->wrongThread.load());
+        const auto stopped = readFile(session + "/events.txt");
+        QVERIFY(stopped.contains("session stopped")); QVERIFY(stopped.contains("completeness=UNKNOWN"));
+        QVERIFY(capture.prepareForDestruction());
+    }
+#endif
     void sustainedInputThroughMainWindow() {
         QVERIFY(start());
         auto *manager = CANConManager::getInstance();

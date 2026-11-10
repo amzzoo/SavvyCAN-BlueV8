@@ -1,0 +1,26 @@
+{
+  "source": "existing local original baseline log; not downloaded again",
+  "units": "seconds",
+  "build_intervals": {
+    "app": {
+      "start_line": "2026-11-09T12:44:47.7576243Z MSBuild version 17.14.60+43b635718 for .NET Framework",
+      "end_line": "2026-11-09T12:51:14.2793006Z   SavvyCAN.vcxproj -> D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\app\\Release\\SavvyCAN.exe",
+      "seconds": 386.521676
+    },
+    "d2": {
+      "start_line": "2026-11-09T12:51:18.5797188Z MSBuild version 17.14.60+43b635718 for .NET Framework",
+      "end_line": "2026-11-09T12:52:01.6784930Z   bluev8_d2_fake.vcxproj -> D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\fake\\Release\\bluev8_d2_fake.exe",
+      "seconds": 43.098775
+    },
+    "d1": {
+      "start_line": "2026-11-09T12:52:05.5385368Z MSBuild version 17.14.60+43b635718 for .NET Framework",
+      "end_line": "2026-11-09T12:52:18.4848297Z   bluev8_d1_qt.vcxproj -> D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\d1\\Release\\bluev8_d1_qt.exe",
+      "seconds": 12.946293
+    }
+  },
+  "ctest_reported_seconds": {
+    "d2": 26.8,
+    "d1": 0.22
+  },
+  "precision": "Build intervals are MSBuild banner to final executable line, not exact command exit times; Qt/Job/queue use GitHub API timestamps."
+}

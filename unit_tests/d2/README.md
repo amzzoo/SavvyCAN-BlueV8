@@ -113,7 +113,9 @@ input. A changed download is rejected; no fallback version is selected. The DLL
 must identify as PE AMD64. The official import library is not linked: the adapter
 uses SDK `decltype` signatures and QLibrary resolution. No ABI shim is defined
 on Windows. The job builds the complete app with `BLUEV8_NATIVE_PCAN=ON`, the Fake
-target and D1 Qt target via the existing CMake projects, using VS 2022 `-A x64`.
+target and D1 Qt target via the existing CMake projects, using MSVC x64 with
+`Ninja Multi-Config` and `--config Release`. Initialize the MSVC x64 developer
+environment before invoking the script manually; VS-only `-A` is not used.
 Optional libusb is disabled for this D2 validation job.
 
 Only after all builds finish does CTest run, once per target. The actual DLL is
@@ -127,6 +129,43 @@ The job observes Authenticode status without calling it redistribution approval.
 It uploads only command/output logs, JUnit, input/binary hashes and build metadata;
 SDK/Qt files and application binaries are not uploaded or packaged. Actual Windows
 results, input commits and preserved failures are linked from the root checkpoint.
+The D2 job caches the same Qt 6.8.3 architecture/modules via install-qt-action.
+Python 3.14 is selected explicitly before Qt setup so its installer dependencies
+can use prebuilt Windows wheels instead of compiling them on newer Python.
+It uses pinned sccache-action v0.0.11 and prebuilt sccache v0.16.0, with the GitHub
+Actions cache backend for reuse across runners on this branch. Only Ninja
+compiler launchers are enabled; Release retains `/O2 /Ob2 /DNDEBUG /MD` and no
+shared compile PDB (`/Zi`). Parallelism follows the runner's actual CPU count.
+Cache install/start failures fall back to the normal compiler, server I/O errors
+use sccache's compiler fallback, and cache backend errors can reduce hits. None
+of these paths ignore a compiler or test failure. Cache statistics include
+hits, misses, errors and non-cacheable reasons; they are not test evidence.
+
+Application build, test-program build, D2 tests and D1 tests are separate steps
+on the same runner (`-Stage`); omitting it runs all stages for manual validation.
+Commands, exit codes and elapsed seconds are retained in `logs/exits.jsonl`.
+The small `BlueV8-D2-summary-*` artifact contains Qt case summaries, command
+timings, Ninja phase timings, runner/compiler metadata and cache statistics; read it for successful
+validation without downloading the full validation-log artifact.
+Successful console output contains compact counts, with every Qt case still in
+`*-qt-summary.json` and the original Qt/CTest logs preserved in the artifact.
+Failure output shows the command tail and Qt failure context. Native SDK/Qt DLLs
+and plugins remain available locally to tests but are never uploaded.
+
+For CI inspection, check run/job/step status first. Read the small Qt JSON/JUnit
+only for exact counts. On failure, obtain the failed step's log through
+`GET /repos/{owner}/{repo}/actions/jobs/{job_id}/steps/{step_number}/logs`, filter
+errors and nearby context before returning it to the session, and expand to the
+full job only if that evidence is insufficient. Successful full job logs are
+not downloaded by default. Ordinary speed checks use one run with existing caches.
+Cold/warm or concurrency/cache matrices are separate controlled experiments with
+an explicit question and identical product/test sources. Report queue, job/step
+execution and the agent's analysis/delivery time separately; report CI completion
+promptly while any necessary delivery work continues. Prefer one relevant CI run
+per logical change rather than triggering builds for evidence-only follow-up commits.
+The initial cache validation used one cold/one fresh-runner warm run.
+Ninja command intervals are retained in the full logs and summarized by phase in
+`*-ninja-timing.json`; overlapping command durations must not be added as wall time.
 Local actionlint/PowerShell parsing are only configuration checks.
 No PCAN driver is installed; hardware Trace output and device behavior stay untested.
 
@@ -175,3 +214,115 @@ worker. UNKNOWN returns false and retains the original object; the next explicit
 Remove/Reset retries resource release in its worker. No automatic retry is added.
 The destructor retains a compatibility fallback, not support for arbitrary
 unprepared cross-thread raw deletion. See this batch's decision and evidence.
+
+## D2-DIAG-01 runtime diagnostics
+
+Each PCAN Start creates an independent session. Before acquisition, a separate
+low-priority worker attempts to create `session.json` and `health.jsonl`. Setup
+wait is bounded to 2 seconds; timeout or diagnostic I/O failure permits CAN
+acquisition and latches diagnostic evidence incomplete. Existing `events.txt`
+and SDK Trace failure/stop behavior is unchanged. Health contains counters and
+state only, never CAN IDs or payloads. No additional PCAN API call is introduced.
+
+The worker retains 3600 actual samples and writes a baseline sample followed by
+one nominal sample per second to the same health file for the whole session.
+`interval_ms` is the actual steady-clock sampling interval; `missed_periods` is
+`max(0, floor(interval_ms/1000)-1)`, with a cumulative total. Samples are never
+backfilled. On shutdown, metadata also counts due but unsampled periods from the
+last sample to the first Stop request (`tail_missed_periods`), excluding disk
+cleanup after Stop. Gaps latch evidence incomplete. `previous_write_ms` and
+`max_write_ms` include health write/flush latency. The file grows with the session;
+there is no rotation/deletion. A short/error write stops further appending behind
+a potentially damaged line, while in-memory sampling continues. Initial metadata
+has `closed_normally=false`; successful diagnostic shutdown commits final counts,
+error flags and `closed_normally=true`. That flag does not assert CAN/Trace
+completeness. QFile flush does not guarantee survival of power loss or OS failure.
+
+Read metrics have a bounded, single-pass consistency observation. The odd/even
+sequence and `read_fields_stable` apply to start/completion/counters/last Read error
+and maximum Read duration. An unstable observation is not an atomic snapshot and
+must not be used to infer exact counter equalities. A blocked Read cannot prevent
+diagnostic sampling. Received counts include API outputs passed to `accept`,
+including health/RTR and outputs subsequently rejected as invalid; display drops
+include intentional suspension as in the existing display counter. Queue depth
+is approximate, excludes the producer's unpublished slot and has capacity N-1;
+it never controls the queue. Storage is fixed while the observer runs. All ages
+use the shared process steady clock, separate from PCAN's timestamp epoch. GUI
+heartbeat is written only after the existing MainWindow tick completes; -1 means
+unobserved. Trace fields are the Reader's existing API observations and their age;
+they do not verify file growth, durability or loss-free capture.
+
+Stop requests diagnostic shutdown after existing capture/events cleanup without
+waiting for diagnostic disk I/O. Start waits up to 2 seconds for the prior worker;
+a pending old worker blocks the new Start. Remove/Reset/destruction preparation
+also waits up to 2 seconds, returning false while preserving the owner and queue.
+After a timed-out destruction preparation, the retired owner can only be removed
+or reset after explicit retry succeeds. No terminate is used. A permanent blocked
+filesystem can therefore prevent clean disposal; legacy unprepared raw deletion
+waits to preserve memory safety. Existing Reader/PCAN calls can themselves block:
+this feature observes them, and does not cancel or redesign those calls.
+
+`diagnostics*` cases cover blocked Read, empty/error counters, GUI heartbeat aging,
+queue/drop pressure, metadata/open/short-write failures, setup timeout, a slow
+sink that does not block the Reader, missed sampling, bounded join failure and
+retry, Stop/Start isolation, and deterministic 3605-sample ring coverage. GUI
+heartbeat aging is simulated through the production heartbeat function; it is
+not an interactive MainWindow freeze or real-device acceptance test. The existing
+GUI Remove/Reset/shutdown and Windows ReceiveEvent cases verify affected owners.
+
+## D2-DIAG-01 recovery/metrics increment (schema 2)
+
+`PcanDiagnostics` owns `active.lock` through initialization, health writes and the
+final metadata commit attempt. Both owner and recovery use QLockFile with
+`setStaleLockTime(0)`: elapsed file age is not evidence of abandonment. Recovery
+uses Qt's process/native-lock handling, never a force-delete or a home-grown PID
+check. This protocol assumes cooperating instances on a regular local filesystem;
+unknown or unacquirable locks are skipped. A failed final commit leaves the last
+metadata unclosed and emits an error; the worker then releases its session lock
+when it finishes, allowing a later session to recover it. There is no retry loop.
+
+Initial metadata advertises `schema=2`, `recovery_protocol=1`, fixed
+`lock_file=active.lock`, and `recovery_status=not_needed`. Recovery requires a valid
+UUID suffix, matching directory/session ID, the exact supported protocol, explicit
+unclosed/uninterrupted flags and regular metadata/lock paths. Only direct children
+of the current captures root are inspected; symlinks and Windows Junctions are
+excluded. Initialization/Ready is completed before scanning; the same worker
+checks at most one directory per sampling cycle, with Stop checks. Candidate
+metadata is validated before locking and again under the acquired lock. QSaveFile
+patches original fields atomically, sets interrupted/incomplete/recovery status
+and recovery UTC, and preserves closed_normally=false. Recovery is idempotent;
+legacy, malformed, normally closed and already recovered records are unchanged.
+A recovery timestamp never invents the session's actual end time.
+
+Startup has Waiting/Ready/Failed states. Waiting after 2 seconds means timeout;
+known metadata/health/lock creation failure reports immediately through the
+existing CANConnection error signal, independently of the Reader event loop.
+Neither stops CAN acquisition, and memory sampling continues. Runtime diagnostic
+write failure retains its existing incomplete/short-write behavior.
+
+Each health record carries the exact metadata session_id. End UTC/steady time is
+captured at the actual release event before SDK/events/disk cleanup, with the
+first reason preserved: normal_stop, startup_failure, capture_failure or
+resource_release_unknown. Diagnostic initialization failure is separate from CAN
+startup failure. closed_normally still describes diagnostic finalization only.
+Trace final evidence records the existing pre-close Get, close Set and post-close
+Get with attempted/completed flags, API return code, valid readback and steady
+start/completion times. A successful post-close read yields confirmed_off or
+still_on; missing/failed/invalid readback yields unknown. No API call was added.
+
+Exclusive frame classification follows the existing Status-before-Error handling,
+then RTR, then ordinary data; these use the existing received input population,
+including later-rejected API output. Additional observations are last successful
+Read, a bounded last-error code/time consistency check, maximum completed drain
+wall time and maximum sampled approximate queue depth. A drain-fatal path publishes
+its duration before notifying diagnostic shutdown. The queue value is not an
+exact or control-flow high-water mark.
+
+New diagnostics cases use a real QProcess helper holding the production lock;
+the parent verifies active protection, kills the child, then exercises actual
+worker recovery and a fresh inspector's repeated-recovery skip. Compatibility,
+matching-identity directory symlinks and Windows Junctions are tested separately.
+The custom test main dispatches only this helper mode; normal QtTest behavior and
+Windows native-DLL/ReceiveEvent cases are retained. macOS does not execute the
+Windows Junction branch. Fake tests do not validate native capture/Trace files,
+network filesystems, power-loss durability or real-vehicle behavior.

@@ -161,3 +161,28 @@ Results and risk-to-acceptance mapping:
 [follow-up evidence](../../reports/Test_Evidence/P2/20261110-logging-followup/results.json).
 The earlier short-load evidence is reused. PCAN isolation/integration, long-run
 RSS/CPU behavior and a portable file-level incomplete marker remain separate work.
+
+## D2/P1 integration and CSV/PCAN isolation
+
+Enable `BLUEV8_PCAN_ISOLATION_TESTS=ON` alongside P1 tests and set
+`PCAN_BASIC_INCLUDE_DIR` to the existing official SDK Include directory. Build
+`bluev8_p1_isolation`; CTest runs only `csvFailureKeepsPcanCapture` for this target.
+The shared `unit_tests/d2/fake_pcan_api.h` is the existing D2 SDK boundary fake,
+not a second Reader implementation. Header, ordinary/filtered row and flush
+failures are injected only into CSV, while events/Trace storage remains healthy.
+
+New frames must reach MainWindow after the CSV fault, with the PCAN session still
+CONNECTED, one Initialize, no Uninitialize, no extra Trace Set, Trace ON and no
+capture failure/error. The existing events journal must retain UNKNOWN and no
+stop/failure; it does not gain a CSV error event. Restarting CSV must not restart
+PCAN. Explicit PCAN Stop must then disable Trace and release exactly once.
+These observations validate software control/isolation, not native Trace files.
+
+On macOS the isolation executable adds production Reader/Diagnostics plus the
+existing scalar shim beside the unchanged non-native application test core;
+the Mac application's PCAN factory remains disabled. Windows uses the native
+Reader already linked in the core with Fake API injection. P1 CTest writes
+per-target Qt txt/XML. Logging CTest selects the affected fault/state cases and
+reuses the recorded 100,000-frame result. Integrated Windows CI runs the complete
+application plus D2/D1/P1/isolation on the same source commit, preserving actual
+Qt results and the existing native DLL/event/queue required cases.

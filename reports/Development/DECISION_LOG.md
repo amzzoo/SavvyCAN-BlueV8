@@ -176,3 +176,34 @@
 首轮真实失败证明：已停止后再次Stop应返回既有成功/失败，不再I/O或重复警告；相应最小守卫修复后同组23PASS。
 完整风险/可观察结果/通过标准见reports/Test_Evidence/P2/20261110-logging-followup/results.json。
 文件级不完整标记、PCAN events新增异常记录与D2集成仍为后续契约/范围决定，不由补验自动引入。
+
+## DEC-D2-DIAG-01：独立最小运行诊断（2026-11-09）
+
+用户授权本批在D2独立分支、基线abed8a39实施，Codex参与实现。复用Reader/ReceiveEvent/4096批次/250ms watchdog、MainWindow现有tick及LFQueue；另加一个只读原子指标/近似队列深度的低优先级诊断线程，禁止PCAN API及逐帧数据访问。选择一个health.jsonl保留全Session与3600次实际采样内存环形；不采用原先分钟分卷/60分钟删除方案，不新增RawQueue/UI/重大依赖。
+
+线程负责session.json/health写盘，Reader只更新原子状态；启动前有界等待2秒，诊断文件失败/超时继续CAN并锁存incomplete，既有events/PEAK Trace失败契约不变。Stop在原有采集/events收尾后通知诊断结束；下次Start及owner删除准备有界join 2秒，超时保留对象/队列/worker并拒绝新Session或替换，显式重试后再释放，不terminate。生命周期沿用prepare-before-delete。Read使用奇偶序号进行一次有界观测、不等待API返回；队列深度仅近似诊断、不得用于控制且观察时存储固定。
+
+诊断采样/写盘共享一个线程，因此慢盘可产生采样缺口；记录实际间隔、上一写耗时及遗漏，不伪造补样。Reviewer发现Stop前末段无下一采样可统计遗漏，已以首次Stop单调时间计算tail_missed补齐，排除Stop后收尾耗时。短写后不向损坏行继续追加，保留内存采样和失败标记并尝试更新metadata。初始closed_normally=false，成功诊断收尾才原子改true；该字段不表示CAN采集完整。Trace为Reader既有API观测及年龄，不证明文件增长/落盘/无漏采；flush不证明断电持久化。永久阻塞的文件系统可阻止安全释放，既有阻塞PCAN调用不在本批取消或重构。
+
+验证/Review及平台限制见 [本批结果](../Test_Evidence/D2/Diag01_20261109/results.json) 和 [测试入口](../../unit_tests/d2/README.md)。仅定向软件验证；真实SDK采集、设备、实车与原生Trace写盘仍需另行验收。
+
+## DEC-D2-DIAG-RECOVERY：协议化异常Session恢复与最终观测（2026-11-09）
+
+基线e1f9f563，用户明确授权的诊断增量，Codex参与实现。复用单个PcanDiagnostics，不改变Reader/4096/watchdog/队列算法及被动Trace行为。schema2/protocol1的Session以QLockFile active.lock、staleLockTime(0)覆盖所有写入；同Worker在Ready后每采样周期最多检查一个captures直接子目录。仅符合协议的未关闭/未恢复Session可在tryLock(0)成功且持锁重读后QSaveFile原子修补，保留原字段与closed_normally=false。跳过符号链接/Junction、旧协议、无效/活动Session；不以年龄猜过期，不手动删锁。最终提交失败报告并保留未关闭证据，线程完成后结束锁所有权，供后续恢复，不无限重试。
+
+锁语义依据已核对的 [Qt6.8.3核心实现](https://github.com/qt/qtbase/blob/v6.8.3/src/corelib/io/qlockfile.cpp) 和 [Windows实现](https://github.com/qt/qtbase/blob/v6.8.3/src/corelib/io/qlockfile_win.cpp)：0禁用时间年龄判断，进程/本机及原生锁机制仍适用；面向合作实例及本地常规文件系统，不保证网络/虚拟/复制主机环境。新Session身份统一写入metadata/health；Waiting/Ready/Failed与调用方2秒超时分开，诊断失败通过既有error信号报告，不依赖Reader调度且不停止CAN。
+
+结束时刻取release入口，首次原因保持；恢复时间不冒充实际结束时间。Trace最终三操作只记录已有调用的执行/返回码/有效读回/时刻，关闭后有效读回才可确认off/on，否则unknown。新增类型计数、成功Read时间、错误码/时间一致性、最大drain和队列采样观测峰值。Reviewer指出drain内fatal release会先Stop诊断、遗漏最后批次耗时，已改为guard发布耗时后再通知诊断Stop；不改变采集控制。Junction夹具使用同身份目标以排除其他校验掩盖保护条件。证据入口 [本批结果](../Test_Evidence/D2/DiagFollowup_20261109/results.json)，Qt/Fake不替代设备/原生Trace验收。
+
+
+## DEC-D2-P1-INTEGRATION-20261110 — 同一版本与CSV故障隔离
+
+用户明确批准独立集成与Fake PCAN隔离。独立分支从P1 a7f92c0合入D2 98e5a9c，复用干净P1 worktree与构建路径，
+保留原P1/D2/main分支引用；产品源码无文本冲突，状态与决策文档保留双方历史，唯一现行状态仍在主工作区。
+复用原FakeApi定义到共享测试头，SDK边界注入；同一MainWindow/Manager/Reader链路在CSV Header/行/flush失败后
+继续接收新帧，检查未释放/未重初始化、Trace ON/无额外Set、events仍UNKNOWN且无停止/失败，以及CSV新文件重启。
+Mac隔离目标在P1核心旁编译真实Reader/Diagnostics与已有Windows标量替身，不启用Mac应用的PCAN工厂；
+Windows使用集成核心的原生Reader类型与Fake注入。Mac不声称验证原生Windows ABI、应用GUI诊断心跳或Trace文件写盘。
+普通CSV故障单独注入，events/Trace存储保持健康；同盘故障破坏后两者仍遵循PCAN自身失败契约。
+不新增CSV错误写events的产品行为，不定义可移植文件级不完整标记，不跑无指标长时压力或解析模糊测试。
+集成改变了最终组合与Windows P1执行范围，触发一次Windows完整应用及既有D2/D1/P1/隔离验证，沿用Qt/SDK/缓存。

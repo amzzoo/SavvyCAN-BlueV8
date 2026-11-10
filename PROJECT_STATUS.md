@@ -1,5 +1,18 @@
 # BlueV8 当前状态
 
+## D2/P1 集成与普通日志故障隔离进行中（2026-11-10）
+
+用户明确“开始”执行独立集成+Fake PCAN隔离批次；L2，负责人Codex，当前会话，无子代理。
+集成分支codex/d2-windows-integration-20261110，复用原P1 worktree
+reports/Development/backup-runtime/p1-fixes-20261109/worktree；原P1 a7f92c0与D2 98e5a9c分支引用保留。
+由P1新建分支并merge --no-commit D2，产品代码自动合并，PROJECT_STATUS/DECISION_LOG冲突已合并保留双方记录，
+尚未提交merge。共享锁归本会话。编辑范围：集成冲突、P1/D2直接测试与CI、必要证据/状态；不合main/原P1/原D2。
+新增隔离目标复用D2既有FakeApi，注入CSV Header/行/flush故障，观察实际故障后报文、Trace控制值和释放次数；
+不增加events.txt普通日志异常记录，不定义可移植文件级不完整标记，不做长时压力或硬件操作。
+本机复用原Qt/SDK/ASan构建目录进行受影响P1/隔离验证；计划同一集成源码一次Windows应用+D2/D1/P1/隔离CI。
+完成主会话审查与必要验证、正常Commit/单ref Push、远程回读与安全释放自有锁后停止。
+
+
 ## 日志故障与状态边界独立补验完成（2026-11-10）
 
 用户明确“开始 并且重命名”，范围为上一轮确认的P0故障注入与少量P1状态边界，完成后停止。
@@ -50,6 +63,48 @@ CSV日志保留全部接受帧，不改Manager排空算法/队列协议。显示
 ## P1六项修复完成（2026-11-09）
 
 用户授权的六项P1在独立分支 `codex/p1-fixes-20261109` 完成，基线 `abed8a3`，worktree `reports/Development/backup-runtime/p1-fixes-20261109/worktree/`。负责人Codex UNKNOWN、会话UNKNOWN。ISO-TP/DBC字符串/MQTT边界、UDP逐包处理、回放序列所有权及发送记录线程所有权已修复；独立Review无新增生产阻断。本机真实Qt6.8.3、AppleClang14、ASan+UBSan定向协议28/网络5/UI8 PASS，各0FAIL/0SKIP，协议网络V1+UI定向V2；失败原件保留。必要结果见 `reports/Test_Evidence/P1/20261109/results.json` 及该分支 `unit_tests/p1/README.md`。Windows、硬件及TSan未执行；D2和main引用未改。源码及测试提交 `70267633aec61b4ee34e784ac09d97384c20506b` 已普通Push并远程回读一致，开发批工作区干净且共享锁已释放。本次仅补最终Checkpoint并同步，随后安全收尾；停止在六项P1，不扩P2或下一批，不合D2/main。后续仅按用户新指令接续。
+
+## D2 CI Qt/Python 优化与阶段计时完成（2026-11-10）
+
+接续：用户自行新建 Astra 会话，先基于已有结果只读分析 CI/工作流程优化；本会话未启动分析。公开复测及 Ninja v7 Windows 验证见 `reports/Test_Evidence/D2/CIOptimization_20261110/qt-python-repeat-results.json`，私有结果见本节下文，复用已有证据。缓存保持10GB以内为用户约束，仓库实际驱逐上限未核实。
+
+用户授权检查现有流程规则并测试CI优化；负责人Codex UNKNOWN、会话UNKNOWN，主会话L1，无子代理。沿用D2分支/worktree，基线ceba72f；仅workflow、CI脚本、直接README和必要证据/状态。Python安装工具固定3.14（实际3.14.10），复用原Qt缓存键/Qt6.8.3/模块与sccache命名空间，不改产品、用例/阈值、SDK或main/P1引用。现有AGENTS/Skill/工程协议已覆盖证据复用、定向验证、避免重复CI和必要交付；D2 README补充普通测速单次保留缓存、冷热/并行矩阵需明确问题、CI与分析交付耗时分开及尽快报告终态，不重复增加通用规则副本。
+
+配置提交c1cbc4bbd9b00e65a650a6f7f8d2a2f37be72a2f普通Push并回读一致；Run42751322079 / Job129615379808 SUCCESS，2026-11-10 11:44:01→11:46:37+08，Job156秒（2分36秒），workflow调度到Job3秒。相比上次4核191秒少35秒/18.3%；Qt步骤66→25秒，Python依赖56.21→14.43秒，Qt缓存恢复7.32→7.89秒，原3个源码wheel均改用预编译包。实际4CPU、同镜像/MSVC/编译参数，缓存126/129命中，1次既有非致命写入错误；完整应用及D2 Qt128/D1 Qt11 PASS，0FAIL/0SKIP、必需项PASS。单次热缓存观察，不据此隔离所有因果收益，未另做冷热/并行矩阵。
+
+新增Ninja计时初版只认v5，本次Runner的Ninja1.13.2输出v7，计时摘要缺失而构建/测试正常。已修正兼容，实际PowerShell函数对本次3份原始Windows日志本机解码通过；未为此重跑完整Windows CI。应用纯构建36.26秒；自动生成主命令11.84秒、链接0.96秒，CMake配置另15.13秒；并发命令累计时间不能当墙钟。必要原件/比较/真实验证见 `reports/Test_Evidence/D2/CIOptimization_20261110/qt-python-optimization/results.json`；失败/完整诊断原件本机runtime保留。后继仅计时读取修正与结果收尾[skip ci]，正常单ref Push/回读、自有锁释放后停止，不继续产品优化或D3。
+
+2026-11-10 用户改为私有后明确要求单次复测：Run42753449532 / Job129622206716 SUCCESS，源871c8d9，实际2CPU、同镜像/MSVC/编译参数，Job189秒（3分09秒），相对公开4CPU的156秒多33秒。Qt准备25→37秒，依赖安装13.51→16.18秒、缓存恢复8.94→17.14秒；缓存仍命中，未现场编译Python依赖，下载后恢复阶段约4.91→11.60秒。应用步骤51→70秒，D2 Qt128/D1 Qt11 PASS、0FAIL/0SKIP，编译缓存仍126/129命中、既有非致命写入错误1。只读一次小摘要；因用户追问Qt原因，另取对应两份Job日志分析内部时标，原件runtime保留。结果 `reports/Test_Evidence/D2/CIOptimization_20261110/private-qt-python-results.json`；仅单次环境对比，不隔离CPU/网络因果。仓库当前私有，脚本无需修改。
+
+## D2 CI 优化验证完成（2026-11-10）
+
+本批负责人Codex UNKNOWN、会话UNKNOWN，主会话完成，无子代理。D2分支 `codex/d2-windows-validation-20261107`，基线 `2686daf32ebbeaf9cf853b3f8565efa94c295e5a`；经验证的CI配置提交 `fae9155e296c4a49a3cf7524d8aad02858c58e0b` 已普通单ref Push并回读一致。仅改workflow/CI脚本及直接相关说明、结果；未改产品源码、测试用例/阈值、SDK、main/P1引用，不扩D3。
+
+同一Job拆分应用构建、测试程序构建、D2/D1测试；成功只输出摘要，完整原件继续留CI制品，另有约4.3KB的独立小摘要制品供计数/时标/编译参数/缓存统计。固定Qt安装Action、sccache-action v0.0.11与预编译sccache v0.16.0；Qt6.8.3/架构/模块保持原值并启用缓存。MSVC x64 + Ninja Multi-Config + Release，按实际2 CPU并行，实际launcher/宏/参数已核对，无共享/Zi编译PDB。缓存安装/启动失败及server I/O配置了正常编译回退，不吞编译/测试失败。
+
+复用旧Windows Run42619283420 / Job129166951695的603秒Job基线；新Run42658438396：冷Attempt1 / Job129303156013成功，806秒（慢203秒、33.7%）；不同Runner热Attempt2 / Job129311387095成功，219秒（省384秒、63.7%）。三者Job排队均2秒，workflow调度到Job开始另为3/3/4秒，均单列；Qt准备84/107/70秒。冷/热产品源码及测试内容相同，两轮均D2 Qt128、D1 Qt11 PASS，0FAIL/0SKIP，原生DLL装载/事件及queueSpsc必需项PASS。冷缓存0命中/129未命中，热126命中/3未命中（97.7%）；不可缓存均0。每轮各1次非致命缓存写入错误，详细原因未追加调查，不据此承诺固定提速。
+
+2026-11-10 公开Runner单次复测（用户明确要求重跑一次，未清缓存/未另做冷热两轮）：同一配置提交fae9155，Run42658438396 Attempt3 / Job129591086516 SUCCESS，实际cpu_count=4、同MSVC/镜像/编译参数，Job191秒，相对上次2核219秒少28秒（12.8%）。应用编译56.78→43.82秒；缓存125命中/4未命中（96.9%），不可缓存0、非致命写入错误1；D2 Qt128/D1 Qt11 PASS且0FAIL/0SKIP，必需项PASS。仅下载4.3KB小摘要。内存未由原脚本采样，16GB仅为官方公开Runner规格。此为单次观察，不能单独归因于CPU、内存或Ninja；用户随后提出精确对照，目标正在澄清，尚未启动。结果 `reports/Test_Evidence/D2/CIOptimization_20261110/public-runner-single-results.json`，原结果冻结。
+
+本机actionlint、PowerShell语法、日志退出码及Qt摘要拒绝路径检查通过。首轮Run42657747760在MSVC cmd引号处失败，修正后才取有效冷/热样本；失败原件保留，未以失败样本比较性能。必要证据 `reports/Test_Evidence/D2/CIOptimization_20261110/results.json` 及原始小摘要/时标；成功全Job日志未下载。仅此一次有效冷/热比较，不追加跑快。D2整体仍PARTIAL；设备/实车/原生采集/Trace持久化与网络文件系统未验证。
+
+后继收尾仅本批结果/必要Checkpoint与交接 `[skip ci]`，源码与已验证提交相同；最终同步SHA以本分支HEAD/交付回读为准。普通Push/回读并释放自有共享锁后停止，不自动继续下一批。
+
+## D2-DIAG-01 恢复与指标增量完成（2026-11-09）
+
+负责人Codex UNKNOWN、会话UNKNOWN。用户授权本批基线 `e1f9f563dbca4bbd9ac779cd0820bcc62bfa5aae`，沿用D2分支/worktree。源码 `617a952c54433eb98e09f071c67e2dd3d490a55d` 已普通Push并回读一致。schema2/protocol1 active.lock（QLockFile，staleLockTime=0）覆盖Session写入；同Diagnostics Worker在Ready后分步恢复直接子目录，持锁重读、QSaveFile原子修补，跳过活动/已关闭/已恢复/旧无效及链接/Junction。health统一Session ID；Waiting/Ready/Failed与2秒超时分开，文件失败立即error报告仍继续CAN；实际结束时刻/首次原因、Trace最终三操作、分类/时间/drain/队列采样峰值已增加。不改接收架构/API/4096/250ms/SPSC及MainWindow/Manager，不扩D3。
+
+唯一Reviewer指出的drain末批次终态竞态和测试夹具问题已修复并复核，无剩余发现。本机Qt6.8.3/Fake/ASan+UBSan首轮43PASS/1FAIL/0SKIP（异步反馈断言时序），修正夹具后两用例4PASS/0FAIL/0SKIP，42功能行覆盖，无sanitizer诊断；非单轮44PASS，原始编译/测试失败保留。Windows Run42619283420 / Job129166951695 SUCCESS：完整应用构建成功，D2 Qt128/D1 Qt11 PASS，均0FAIL/0SKIP，本批13行均PASS，实际QProcess活动锁/异常退出恢复/重复跳过及符号链接/Junction已执行。D1为既有CI自动包含。证据 `reports/Test_Evidence/D2/DiagFollowup_20261109/results.json`、原始Qt/commands及windows-result.txt；完整decoded日志本机runtime保留，未下载SDK/应用制品。
+
+源码与已验证提交保持一致，后继仅结果/状态/必要交接收尾[skip ci]；最终同步SHA以分支HEAD/工具回执为准，普通Push回读后释放自有锁停止。适用合作实例和本地常规文件系统；网络/虚拟FS/主机克隆、设备/原生SDK采集、实车与原生Trace写盘未验证。Trace仅API观测，不证明文件完整持久；慢盘可能造成采样缺口/保留对象，flush不证明断电持久化。主工作区其他改动保留，main/P1引用不改。
+
+## D2-DIAG-01 完成（2026-11-09）
+
+负责人Codex UNKNOWN、会话UNKNOWN。用户授权及四项审计约束已落实；D2分支 `codex/d2-windows-validation-20261107`，基线 `abed8a39b04972319c0bc2dc466cca6d516c69b2`，沿用D2 worktree。源码提交 `2e13b4437f495fd4cbd40ae11fc97eae729aba67` 已普通Push/远程回读一致。原子Read指标、GUI完成心跳、LFQueue近似深度、独立低优先级诊断线程、3600次实际采样内存环形与全Session health.jsonl/session.json已实现；不新增PCAN API，不改4096批次/250ms watchdog及events/Trace契约。启动/旧诊断join等待2秒上限；诊断故障不停止CAN，退出超时保留owner并阻止新Session/替换。遗漏/写耗时/首次Stop尾段遗漏及不完整标记已覆盖。
+
+唯一只读Reviewer的P2已修复并核对，无剩余发现。现有Qt6.8.3/Fake、ASan+UBSan本机定向31PASS/0FAIL/0SKIP，无sanitizer诊断；Windows Run42590816754 / Job129071691426 SUCCESS，完整应用构建及D2 Qt115/D1 Qt11 PASS，均0FAIL/0SKIP，本批10个诊断测试行均PASS。D1为既有CI自动包含。原始必要证据 `reports/Test_Evidence/D2/Diag01_20261109/results.json`、Qt日志及windows-result.txt；完整decoded job日志本机runtime保留，不下载SDK/应用制品。源码与经验证提交保持一致，后继仅结果/状态收尾[skip ci]；最终同步SHA以本分支HEAD/工具回执为准，普通Push回读后释放自有锁停止。
+
+Trace仅Reader已有API观测及年龄，不证明文件增长/落盘/无漏采；真实设备/原生SDK采集/实车/原生Trace写盘与长时性能未执行，D2整体仍PARTIAL。慢盘可能造成采样缺口，永久阻塞磁盘会阻止安全释放，flush不证明断电持久化；legacy raw delete仍要求prepare-before-delete，不提供驱动取消。P1/main引用未改，不扩D3。
 
 ## 当前完成：PCAN 回调与资源所有权修复（2026-11-08T21:39:31.054667+08:00）
 

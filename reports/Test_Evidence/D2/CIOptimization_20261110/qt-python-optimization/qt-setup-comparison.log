@@ -1,0 +1,36 @@
+Baseline Job129591086516 excerpt:
+2026-11-10T02:35:51.8740062Z Successfully set up CPython (3.15.2)
+2026-11-10T02:35:52.4476575Z ##[group]Install Python dependencies
+2026-11-10T02:35:52.5789437Z [command]C:\hostedtoolcache\windows\Python\3.15.2\x64\python.exe -m pip install setuptools>=70.1.0 py7zr==1.1.0
+2026-11-10T02:36:15.0743220Z   Building wheel for inflate64 (pyproject.toml): started
+2026-11-10T02:36:28.1542237Z   Building wheel for inflate64 (pyproject.toml): finished with status 'done'
+2026-11-10T02:36:28.1604248Z   Created wheel for inflate64: filename=inflate64-1.0.4-cp315-cp315-win_amd64.whl size=36120 sha256=76be6662120d5feb0e229f990c2ea817904f181b5588b7f2b0795960121a5ab6
+2026-11-10T02:36:28.1659330Z   Building wheel for pybcj (pyproject.toml): started
+2026-11-10T02:36:30.8884243Z   Building wheel for pybcj (pyproject.toml): finished with status 'done'
+2026-11-10T02:36:30.8902808Z   Created wheel for pybcj: filename=pybcj-1.0.8-cp315-cp315-win_amd64.whl size=25065 sha256=f2349bd93f67e8bc2cef8b81d790cda9bacddb820eeee7bcda5c1f38cce77e1c
+2026-11-10T02:36:30.9010182Z   Building wheel for pyppmd (pyproject.toml): started
+2026-11-10T02:36:35.7931860Z   Building wheel for pyppmd (pyproject.toml): finished with status 'done'
+2026-11-10T02:36:35.7949510Z   Created wheel for pyppmd: filename=pyppmd-1.3.1-cp315-cp315-win_amd64.whl size=47778 sha256=27753faeab1c02e9b925ad4e20a06f84966f15e2a055d9a532b0081bf3f1b4dd
+2026-11-10T02:36:39.4579574Z [notice] To update, run: python.exe -m pip install --upgrade pip
+2026-11-10T02:36:40.0340100Z [command]C:\hostedtoolcache\windows\Python\3.15.2\x64\python.exe -m pip install aqtinstall==3.3.*
+2026-11-10T02:36:48.5706172Z [notice] To update, run: python.exe -m pip install --upgrade pip
+2026-11-10T02:36:50.0888761Z Cache hit for: bluev8-d2-qt-v2-windows-10.0.20348-desktop-win64_msvc2022_64-6.8.3-D:\a\SavvyCAN-BlueV8\Qt-==1.1.0-==3.3.*-qtserialbus-qtserialport
+2026-11-10T02:36:52.2895035Z Received 341545871 of 341545871 (100.0%), 151.6 MBs/sec
+2026-11-10T02:36:52.2900514Z Cache Size: ~326 MB (341545871 B)
+2026-11-10T02:36:57.1998758Z Cache restored successfully
+2026-11-10T02:36:57.2162316Z Automatic cache hit with key "bluev8-d2-qt-v2-windows-10.0.20348-desktop-win64_msvc2022_64-6.8.3-D:\a\SavvyCAN-BlueV8\Qt-==1.1.0-==3.3.*-qtserialbus-qtserialport"
+2026-11-10T02:36:57.2474521Z ##[end-action id=__jurplel_install-qt-action.aqtinstall;outcome=success;conclusion=success;duration_ms=65359]
+
+Optimized Job129615379808 excerpt:
+2026-11-10T03:44:14.4240832Z Successfully set up CPython (3.14.10)
+2026-11-10T03:44:16.1073264Z ##[group]Install Python dependencies
+2026-11-10T03:44:16.2003230Z [command]C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe -m pip install setuptools>=70.1.0 py7zr==1.1.0
+2026-11-10T03:44:21.2325454Z Downloading inflate64-1.0.4-cp314-cp314-win_amd64.whl (36 kB)
+2026-11-10T03:44:21.3216842Z Downloading pybcj-1.0.8-cp314-cp314-win_amd64.whl (25 kB)
+2026-11-10T03:44:21.4442526Z Downloading pyppmd-1.3.1-cp314-cp314-win_amd64.whl (47 kB)
+2026-11-10T03:44:25.1358311Z [notice] To update, run: python.exe -m pip install --upgrade pip
+2026-11-10T03:44:25.3100959Z [command]C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe -m pip install aqtinstall==3.3.*
+2026-11-10T03:44:30.4619121Z [notice] To update, run: python.exe -m pip install --upgrade pip
+2026-11-10T03:44:32.2162095Z Cache hit for: bluev8-d2-qt-v2-windows-10.0.20348-desktop-win64_msvc2022_64-6.8.3-D:\a\SavvyCAN-BlueV8\Qt-==1.1.0-==3.3.*-qtserialbus-qtserialport
+2026-11-10T03:44:39.8207421Z Cache restored successfully
+2026-11-10T03:44:39.8389518Z Automatic cache hit with key "bluev8-d2-qt-v2-windows-10.0.20348-desktop-win64_msvc2022_64-6.8.3-D:\a\SavvyCAN-BlueV8\Qt-==1.1.0-==3.3.*-qtserialbus-qtserialport"

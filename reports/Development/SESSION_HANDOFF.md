@@ -1,5 +1,13 @@
 # BlueV8 会话接续
 
+## D2 CI 工具与证据接续（2026-11-10）
+
+状态和停止点见主工作区PROJECT_STATUS的D2 CI优化段；结果入口 `reports/Test_Evidence/D2/CIOptimization_20261110/results.json`。该结果的inspection/limitations记录本批访问限制及未覆盖故障路径，后续直接复用。专用Job/Step工具丢弃时标，连接器通用github_fetch可读取actions/runs及attempts/jobs的原始时标；按Step日志URL目前被连接器白名单拒绝。已获本次限定授权的现有钥匙串PAT访问Actions仍返回403，未改凭据，不重复试探。成功仅需独立summary制品，不下载完整成功日志；完整失败原件仅本机 `reports/Development/backup-runtime/d2-ci-20261110/failed-run-42657747760.log`，提交的摘录不替代原件。两次成功样本无需重跑，接续须有新授权/相关新证据。
+
+## D2-DIAG-01 恢复协议接续（2026-11-09）
+
+本批已完成，状态与验证见主工作区唯一PROJECT_STATUS的恢复/指标增量段。协议定义及复核入口在D2的unit_tests/d2/README.md和本批results.json。captures中的active.lock是产品运行锁，不是开发用共享guard，不能用bluev8_backup工具操作；旧Session不得自动升级协议，恢复不得补造结束时间。原始失败及V1/V2记录保留，V2仅两用例复测。完整Windows decoded日志仅本机 `reports/Development/backup-runtime/d2-diag-followup-20261109/windows-job-decoded.log`，已同步必要摘录，不假定远程clone含全部本机运行时材料。后续按新授权接续，不重跑本批成功CI。
+
 ## PCAN 生命周期修复接续（2026-11-08T21:39:31.055535+08:00）
 
 本批三项修复及定向验证完成，停止。唯一现行状态见根PROJECT_STATUS顶部；源码f746b748f6cfc847cdc993c902befa45a7e00fc5，Windows Run42484810995成功，PCAN105/D1 11 PASS且0FAIL/SKIP。必要原件入口reports/Test_Evidence/D2/Lifetime_20261108T205225+0800/，失败原件已保留。
