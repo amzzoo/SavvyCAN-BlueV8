@@ -1,13 +1,13 @@
 # BlueV8 当前状态
 
-## 显示丢帧定位与帧表格式化修复：Mac通过，Windows待验（2026-11-11）
+## 显示丢帧定位与帧表格式化修复：Mac/Windows定向验证通过（2026-11-11）
 
 用户明确接续排查、必要改码与验证；负责人Codex UNKNOWN、会话UNKNOWN，L2，主会话完成，无子代理。功能分支codex/d2-windows-integration-20261110，批前HEAD df3270f；只改帧表字节格式化、定向测试和必要证据，不改Reader/Trace/队列/负载/SDK。
 复用已完成10分钟与60秒诊断。有效60秒原件复现120帧显示丢弃：约11.127–11.540秒GUI更新占住主线程，内含378ms viewport Paint；11.539秒首次显示丢弃，期间Reader仍以约250ms间隔读取。模型追加峰值58ms、GUI刷新函数13ms，故障机制是长绘制阻止GUI消费显示队列；这轮Mac/Fake没有Windows接收事件，不据此宣称原生唤醒故障。
 补验确认慢viewport属于canFramesView；原事件约360ms非CPU时间尚未完整归因。内存观测轮无pageins且零显示丢弃，不能据单轮成功证明故障消失。一次原生采样工具干扰时序，导致补采轮心跳超2秒失败；Qt原失败、启动器误选辅助PID的异常及原始sample均保留，排除其对应用延迟的归因。
 局部修复减少hex/ASCII逐字节临时QString分配，保持换行/大小写/十进制/RTR/Error/64B输出。固定20,000轮格式化269.9→42.4ms，单次下降84.27%，不等同整体UI提速。Mac真实Qt6.8.3/ASan+UBSan：UI16、日志32 PASS；修改后60秒/600,000帧全部交付UI、显示丢弃0、心跳188ms、排空221ms、Stop/释放60ms，Qt3PASS且无sanitizer诊断。
 **未证明所有显示丢弃已消除，也未生成原生.trc；官方Trace写盘完整性仍UNKNOWN。** 既有未修复前零丢弃轮也完整保留，不能用本次零丢弃独占归因优化。
-证据：功能工作区reports/Test_Evidence/Soak/20261110-ui-diagnosis/results.json（含原始诊断、采样失败、修改前后格式和定向测试）；Windows因生产UI源码变化将由本批源码Push触发现有CI，当前PENDING。后续只完成对应验证、必要结果同步和自有guard释放，不扩压力矩阵或硬件操作。
+证据：功能工作区reports/Test_Evidence/Soak/20261110-ui-diagnosis/results.json（含原始诊断、采样失败、修改前后格式和定向测试）；源码a5ccb3b已普通Push并远程回读一致；Windows Run42880450940 / Job130055003143 SUCCESS：完整应用构建及Qt245PASS（含生命周期/数据行）、0FAIL/SKIP，新格式8行逐项PASS。仅下载校验10,182字节summary，SHA256 4579f0bc5f8b207b2e4766f230973821b447fd7ff95915bdd4cbece937f1be21，完整成功制品未下载。后续仅本批结果正常同步、远程回读和自有guard释放后停止，不扩压力矩阵或硬件操作。
 
 ## 10分钟软件验证完成：官方 Trace 写盘仍未验证（2026-11-10）
 

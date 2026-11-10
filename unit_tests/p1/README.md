@@ -346,6 +346,13 @@ is fixed. Reader/Trace/queue/rate/retention are unchanged; actual TRC persistenc
 remains UNKNOWN. Original outputs, failures and comparison:
 `reports/Test_Evidence/Soak/20261110-ui-diagnosis/results.json`.
 
+Windows source `a5ccb3b`, Run 42880450940 / Job 130055003143: SUCCESS, complete
+application build and Qt 245 PASS / 0 FAIL/SKIP (including lifecycle/data rows).
+All seven formatting fixtures and the fixed-work measurement uniquely PASS.
+Only the 10,182-byte compact summary was downloaded and SHA256-verified; the
+complete success artifact was not downloaded. This is Windows software/API
+fixture evidence, not native device capture or Trace-file persistence.
+
 ## Opt-in macOS 20-minute steady-load soak
 
 `BLUEV8_PCAN_SOAK_TESTS=ON` adds only `bluev8_p1_soak` on macOS; it is OFF by

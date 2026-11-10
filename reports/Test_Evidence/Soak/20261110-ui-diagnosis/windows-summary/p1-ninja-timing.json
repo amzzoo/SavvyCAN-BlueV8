@@ -1,0 +1,89 @@
+{
+  "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+  "command_count": 132,
+  "command_span_seconds": 83.246,
+  "groups": [
+    {
+      "kind": "compile",
+      "commands": 118,
+      "work_seconds": 110.64899999999992,
+      "longest_command_seconds": 9.632
+    },
+    {
+      "kind": "generate-or-other",
+      "commands": 1,
+      "work_seconds": 0.229,
+      "longest_command_seconds": 0.229
+    },
+    {
+      "kind": "link",
+      "commands": 5,
+      "work_seconds": 3.7110000000000003,
+      "longest_command_seconds": 0.804
+    },
+    {
+      "kind": "qt-autogen",
+      "commands": 8,
+      "work_seconds": 26.932000000000006,
+      "longest_command_seconds": 21.138
+    }
+  ],
+  "longest_commands": [
+    {
+      "kind": "qt-autogen",
+      "output": "bluev8_p1_core_autogen/timestamp_Release",
+      "started_ms": 14,
+      "finished_ms": 21152,
+      "seconds": 21.138
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_ui.dir/Release/unit_tests/p1/tst_ui.cpp.obj",
+      "started_ms": 73068,
+      "finished_ms": 82700,
+      "seconds": 9.632
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/canframemodel.cpp.obj",
+      "started_ms": 26917,
+      "finished_ms": 34923,
+      "seconds": 8.006
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_isolation.dir/Release/unit_tests/p1/tst_logging.cpp.obj",
+      "started_ms": 75367,
+      "finished_ms": 77155,
+      "seconds": 1.788
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/bluev8_p1_core_autogen/mocs_compilation_Release.cpp.obj",
+      "started_ms": 21229,
+      "finished_ms": 23008,
+      "seconds": 1.779
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/connections/canserver.cpp.obj",
+      "started_ms": 33500,
+      "finished_ms": 35163,
+      "seconds": 1.663
+    },
+    {
+      "kind": "qt-autogen",
+      "output": "bluev8_p1_isolation_autogen/timestamp_Release",
+      "started_ms": 71065,
+      "finished_ms": 72660,
+      "seconds": 1.595
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/connections/canlogserver.cpp.obj",
+      "started_ms": 31908,
+      "finished_ms": 33500,
+      "seconds": 1.592
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-11-11T02:55:43.974220+08:00",
+  "recorded_at": "2026-11-11T03:07:17.500860+08:00",
   "owner": "Codex UNKNOWN",
   "session": "UNKNOWN",
   "risk_level": "L2 receive/UI chain diagnosis; localized formatting change, no queue/interface/reader changes",
@@ -187,7 +187,76 @@
     "sanitizer_diagnostics_observed": 0
   },
   "windows": {
-    "status": "PENDING source commit push; existing Windows workflow required because production UI code changed"
+    "status": "SUCCESS",
+    "source_commit": "a5ccb3b6598a41d26d89ade80b49cc83dab61fa6",
+    "run_id": 42880450940,
+    "job_id": 130055003143,
+    "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42880450940",
+    "application_build": "PASS",
+    "qt_counts": {
+      "p1-protocol-qt-summary.json": {
+        "PASS": 51,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-ui-qt-summary.json": {
+        "PASS": 16,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-logging-qt-summary.json": {
+        "PASS": 23,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "d1-qt-summary.json": {
+        "PASS": 11,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "fake-qt-summary.json": {
+        "PASS": 128,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-network-qt-summary.json": {
+        "PASS": 5,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-isolation-qt-summary.json": {
+        "PASS": 11,
+        "FAIL": 0,
+        "SKIP": 0
+      }
+    },
+    "qt_total": {
+      "PASS": 245,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "count_scope": "Actual Qt case records including lifecycle and data rows; not 245 distinct functional cases",
+    "new_format_rows": "Seven output fixture rows and fixed-work measurement uniquely PASS",
+    "summary_artifact": {
+      "id": 13794426707,
+      "zip_bytes": 10182,
+      "sha256": "4579f0bc5f8b207b2e4766f230973821b447fd7ff95915bdd4cbece937f1be21",
+      "verified": true
+    },
+    "full_success_artifact_not_downloaded": 13793248765,
+    "host": {
+      "utc": "2026-11-10T18:58:50.6795259Z",
+      "powershell": "7.6.9",
+      "os": "Microsoft Windows 10.0.20348",
+      "processArchitecture": "X64",
+      "cpu_count": 2,
+      "generator": "Ninja Multi-Config",
+      "configuration": "Release",
+      "msvc_tools_version": "14.44.35207",
+      "runner_name": "GitHub Actions 1000000022",
+      "runner_image": "20261101.353.1"
+    },
+    "limits": "Windows compile/Fake/native DLL/event fixture scope only; no device/driver capture or native Trace persistence evidence"
   },
   "limitations": [
     "No native SDK Trace writer/device or Windows receive-event timing is exercised locally; native .trc integrity remains UNKNOWN",
