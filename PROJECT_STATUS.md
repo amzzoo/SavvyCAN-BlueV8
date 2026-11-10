@@ -1,18 +1,23 @@
 # BlueV8 当前状态
 
-## 当前批次：主界面采集控制与场景标签（2026-11-10）
+## 主界面采集控制与场景标签完成（2026-11-10）
 
 用户批准主界面开始/停止PCAN接收与Trace、显示暂停改名、可编辑场景框（默认巡航，含怠速/加速/减速），
-并补充场景附在Trace文件名；不扩Mac发行/打包。负责人Codex UNKNOWN，当前会话，L2，无子代理，自有guard。
-沿用集成分支与P1 worktree，基线2d88902；只改UI/既有可选控制接口、PCAN会话标签/停止后命名、配置入口与必要测试/CI。
-PCAN新建/恢复配置等待显式开始；其他后端兼容。复用start/stop、被动拒发与释放UNKNOWN保护；不新增Writer/线程或CSV功能。
+并补充场景附在Trace文件名；Mac只提供实际Qt/Fake测试截图，不扩独立Mac发行/打包。
+负责人Codex UNKNOWN，当前会话，L2，无子代理；沿用集成分支与P1 worktree，基线2d88902，源码d255534已Push。
+PCAN新建/恢复配置等待显式开始；其他后端兼容。复用start/stop、被动拒发与释放UNKNOWN保护，无新Writer/线程或CSV功能。
 场景1–80字符，采集中固定，保存在session.json；SDK不支持自定义basename，确认Trace OFF且设备释放后加timestamp_场景_前缀。
 非法文件名字符替换下划线，不覆盖；重名失败保留原件并要求重试停止，不能开始新会话；原始分卷号/内容保留。
-Mac真实Qt6.8.3/ASan+UBSan首轮9PASS/2FAIL，定位新连接首次操作错误文字被刷新清空；修正后相同控制/故障/CSV隔离
+Mac真实Qt6.8.3/ASan+UBSan首轮9PASS/2FAIL，发现新连接首次操作错误文字被刷新清空；修正后控制/故障/CSV隔离
 11PASS/0FAIL/0SKIP，现有UI8PASS/0FAIL/0SKIP，无sanitizer诊断。文件命名使用显式软件夹具，不冒充原生Trace。
-证据：worktree reports/Test_Evidence/CaptureControl/20261110/results.json 与原始失败/复测输出、界面截图。
-生产公共接口与PCAN配置行为变化需Windows验证；本次普通Commit/单ref Push将触发既有CI，当前PENDING。
-真实设备/Trace文件完整性仍未验收，不重跑持续压力或无关研究。验证收尾同步、远程回读、释放自有guard后停止。
+Windows Run42817094855 / Job129832823107 SUCCESS：完整应用及D2 128/D1 11/协议51/网络5/UI8/日志23/隔离11
+PASS，合计237行（含生命周期/数据行）、0FAIL/0SKIP；新增五个采集控制必需行、原生DLL/事件/queue必需行均PASS。
+实际2CPU，Job789秒/workflow792秒；应用构建296.68秒、P1构建321.02秒；缓存138命中/109未命中/0错误。
+Qt准备步骤26秒，未隔离纯解压。此轮混合缓存，不能用作全冷缓存2/4核基准；用户询问性能对比方法，尚未启动新测速。
+证据：worktree reports/Test_Evidence/CaptureControl/20261110/results.json、原始Mac失败/复测、截图及Windows小摘要。
+只下载校验10,146字节summary（SHA256 30c6b6bf5599e67dc7072a8ad1d8990900061de3b8f09a9b5376384dd804cb86），
+全量成功制品13764643943仍在GitHub，未重复下载。真实设备/Trace生成、关闭及完整性仍未验收；不重跑压力/无关研究。
+本批代码及必要验证完成；后继仅结果/文档同步[skip ci]、远程回读和释放自有guard后停止，不自动进入2/4核测速。
 
 ## 关闭CSV的接收与UI定向验证完成（2026-11-10）
 

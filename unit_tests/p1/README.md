@@ -190,6 +190,12 @@ failures, release retry and filename collision/retry. Naming uses explicit
 filesystem fixtures, not fabricated claims of native SDK Trace output. Existing
 CSV isolation cases are retained. See CaptureControl/20261110 evidence.
 
+Windows confirmation on source `d255534`: run42817094855 succeeded. Complete
+application and D2 128 / D1 11 / protocol51 / network5 / UI8 / logging23 / isolation11
+Qt rows PASS (237 total including lifecycle/data rows), 0 FAIL/SKIP. All five new
+control/scenario/failure rows and native DLL/event/queue required rows passed.
+Native device/SDK Trace file generation and closure remain separate acceptance.
+
 ## D2/P1 integration and CSV/PCAN isolation
 
 Enable `BLUEV8_PCAN_ISOLATION_TESTS=ON` alongside P1 tests and set
