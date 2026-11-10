@@ -202,3 +202,51 @@ native DLL/event/queue and all four isolation data rows uniquely PASS. Job286s,
 cache241 hits/6 misses/0errors. Initial failed cold run and raw fixture failure
 are preserved. Native SDK capture/Trace file writes and vehicle behavior remain
 untested. Full results: reports/Test_Evidence/Integration/20261110/results.json.
+
+## Opt-in macOS 20-minute steady-load soak
+
+`BLUEV8_PCAN_SOAK_TESTS=ON` adds only `bluev8_p1_soak` on macOS; it is OFF by
+default and is not registered in ordinary CTest/Windows CI. It reuses the existing
+P1 core, production PCAN Reader/Diagnostics and official header plus existing
+scalar shim. No production or existing test source/threshold is changed.
+
+The executable requires `BLUEV8_SOAK_SECONDS=1200`, `BLUEV8_SOAK_ROOT` for local
+raw files, and `BLUEV8_SOAK_METRICS` for a new JSONL file. Use the existing Qt/SDK
+build and `QTEST_FUNCTION_TIMEOUT=1500000`; the independent runner also limits
+the process group to 25 minutes. An idle-sleep assertion is scoped to that process.
+Synthetic SDK reads are paced at 10,000/s for 20 minutes with 8-byte little-endian
+sequence payloads. The default 4,000 queue slots and configured 20,000-frame GUI
+history are used. The source represents idealized scheduled backlog, not an
+actual finite native-driver buffer. Fake Trace confirms API control only.
+
+A first-row CSV preflight validates the independent streaming checker early.
+At completion every CSV row is streamed and checked for field layout, timestamp,
+sequence and total count (12,000,000), without loading the entire file into RAM.
+Stop/CSV flush must complete within 5 seconds; a separate 5-second phase watchdog
+also covers final restart/stop. The same owner must Start again, log 32 fresh
+frames, and release exactly once per session. Earlier fault-injection evidence is
+reused; no error-combination or rate ladder is added to this run.
+
+Each minute records actual interval, current RSS (Mach task info), CPU (getrusage,
+100% means one core), generated/received/CSV-accepted frames, display drops,
+approximately sampled queue peak, simulated source backlog peak, heartbeat peak,
+retained GUI frames and current CSV size. Zero drops/order errors, retained frames
+<=20,000, heartbeat peak<2s and CSV<=1.5GiB are the batch criteria. After a 3-minute
+warmup, reject RSS growth exceeding baseline+128MiB for 3 consecutive minute
+samples, or a post-warmup fitted slope above 2MiB/min. These diagnostic thresholds
+apply to this Mac/ASan configuration, not vehicle throughput or leak-free proof.
+
+Raw CSV and complete Qt output remain in the local ignored runtime directory;
+only the small configuration, metrics, summaries and actual result are committed.
+Failure/interruption preserves raw files; the test does not repeat until it passes.
+Product and all existing Windows compilation inputs remain unchanged, so the
+existing integrated Windows evidence is reused for this Mac-only test addition.
+
+2026-11-10 outcome: FAIL before the 20-minute target. At capture mono104,838ms,
+994 display drops were observed; the process finished safely after109.96s. Raw
+CSV contains1,047,335 contiguous valid rows; API read_ok1,050,318 and Read errors0.
+The remaining difference includes the unconsumed shutdown tail and is not another
+measured runtime-drop count. RSS warmup was not reached, so no long-term memory
+or20-minute stability PASS is claimed. No lower-rate or larger-queue rerun was made.
+Evidence: reports/Test_Evidence/Soak/20261110-20min/results.json. The producer's
+idealized scheduling versus actual worker/GUI transient backlog remains to diagnose.

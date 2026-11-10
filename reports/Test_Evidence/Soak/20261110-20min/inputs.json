@@ -1,0 +1,43 @@
+{
+  "baseline": "9ef8f14e5c0968f43fc1ea3a5865cecd07b12a11",
+  "branch": "codex/d2-windows-integration-20261110",
+  "duration_seconds": 1200,
+  "fps": 10000,
+  "payload_bytes": 8,
+  "goal": 12000000,
+  "reader_queue_slots": 4000,
+  "display_limit": 20000,
+  "disk_budget_bytes": 1610612736,
+  "warmup_seconds": 180,
+  "rss_growth_allowance_bytes": 134217728,
+  "consecutive_excess_limit": 3,
+  "rss_slope_limit_mib_per_minute": 2,
+  "heartbeat_limit_ms": 2000,
+  "stop_deadline_ms": 5000,
+  "overall_timeout_seconds": 1500,
+  "platform": "macOS real Qt6.8.3 ASan+UBSan, Fake PCAN only",
+  "source_sha256": "0f93b70b7ce27270371ad2221ac2d1475552b006fe506a2825cf82504c8ec316",
+  "executable_sha256": "7eef575095d549cd6bdec5911bf084927d9ea63aa9dda944dd0dcdf7cc7832f9",
+  "raw_directory": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/soak20-20261110T101654Z",
+  "command": [
+    "/usr/bin/caffeinate",
+    "-i",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/bluev8_p1_soak",
+    "sustainedPcanCsv",
+    "-o",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/soak20-20261110T101654Z/qt-soak.txt,txt",
+    "-o",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/soak20-20261110T101654Z/qt-soak.xml,junitxml"
+  ],
+  "environment": {
+    "QT_QPA_PLATFORM": "offscreen",
+    "LC_ALL": "en_US.UTF-8",
+    "BLUEV8_SOAK_ROOT": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/soak20-20261110T101654Z",
+    "BLUEV8_SOAK_METRICS": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/reports/Test_Evidence/Soak/20261110-20min/metrics.jsonl",
+    "BLUEV8_SOAK_SECONDS": "1200",
+    "QTEST_FUNCTION_TIMEOUT": "1500000"
+  },
+  "started_utc": "2026-11-10T10:16:54.718367+00:00",
+  "trace_limit": "API state only; Fake source pacing is an idealized scheduled backlog, not a native SDK buffer",
+  "state": "RUNNING"
+}

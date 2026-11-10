@@ -1,5 +1,28 @@
 # BlueV8 当前状态
 
+## 20分钟固定负载试验未通过，已提前停止（2026-11-10）
+
+用户批准20分钟持续压力验证；L2，负责人Codex当前会话，无子代理。沿用集成分支与既有Mac Qt/SDK/ASan构建，
+基线9ef8f14；只增加默认OFF、Mac专用、普通CTest不执行的独立soak程序，不改生产/既有测试或现有Windows目标输入。
+计划10k帧/秒、8B、1200秒/12,000,000帧，默认4000槽队列与20,000显示上限，CSV预算1.5GiB；阈值见inputs.json。
+未进入阶梯加压或崩溃极限测试。
+
+实际UTC10:16:54启动，进程约109.96秒后FAIL退出；采集约104.838秒首次记录994帧displayDropped，随后正常Stop并释放。
+Qt2PASS（init/cleanup）/1FAIL（soak）/0SKIP，无sanitizer诊断。测试没有崩溃、没有修改阈值/队列或减负载重跑。
+API最终read_ok/received1,050,318、read_errors0，capture_failure=false，release released，Fake Trace显式Stop前ON后OFF。
+原CSV58,587,042字节、1,047,335完整行，序列0..1,047,334连续、无坏行；明确display drops994，其他差额1,989含未排空
+停止尾部，未直接测得其归属，不把所有差额都算作运行丢帧。原始CSV/Qt输出/完整health留本机忽略runtime。
+
+最后资源采样在60.002秒：约59.8万帧、RSS515,588,096字节、CPU59.4%单核、心跳峰值317ms、采样队列峰值2714。
+这不是失败瞬间的资源快照。采样峰值不能否定瞬时队列满；GUI延迟与Fake源/worker突发调度的具体根因仍未证明。
+未到180秒RSS预热完成，无法判定长期内存趋势；专门的成功后Stop/Start阶段与12M行终验未执行，20分钟稳定性未获得。
+本次为Mac ASan/offscreen+Fake PCAN，不代表原生SDK/设备/Trace写盘或实车；正常Windows集成证据仍复用，不冒称长测通过。
+
+证据在当前worktree reports/Test_Evidence/Soak/20261110-20min/results.json、实际命令/输入与二进制哈希、metrics、Qt失败
+及events/session；大CSV不上传。本批就此保留失败并停止，后续先按时间点定向定位显示消费/worker节拍，再决定修复或其他负载。
+正常Commit/单ref Push当前集成分支、远程回读后释放自有锁；Mac专用可选目标的变更不改变既有Windows编译输入，复用旧CI，
+不因发布此失败证据重复Windows验证。最终SHA以分支与本会话回执为准。
+
 ## D2/P1 集成与普通日志故障隔离完成（2026-11-10）
 
 用户批准独立集成与Fake PCAN隔离；L2，负责人Codex，当前会话，无子代理。集成分支
