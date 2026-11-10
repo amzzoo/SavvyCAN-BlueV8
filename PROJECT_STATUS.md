@@ -2,6 +2,8 @@
 
 ## D2 CI Qt/Python 优化与阶段计时完成（2026-11-10）
 
+接续：用户自行新建 Astra 会话，先基于已有结果只读分析 CI/工作流程优化；本会话未启动分析。公开复测及 Ninja v7 Windows 验证见 `reports/Test_Evidence/D2/CIOptimization_20261110/qt-python-repeat-results.json`，私有结果见本节下文，复用已有证据。缓存保持10GB以内为用户约束，仓库实际驱逐上限未核实。
+
 用户授权检查现有流程规则并测试CI优化；负责人Codex UNKNOWN、会话UNKNOWN，主会话L1，无子代理。沿用D2分支/worktree，基线ceba72f；仅workflow、CI脚本、直接README和必要证据/状态。Python安装工具固定3.14（实际3.14.10），复用原Qt缓存键/Qt6.8.3/模块与sccache命名空间，不改产品、用例/阈值、SDK或main/P1引用。现有AGENTS/Skill/工程协议已覆盖证据复用、定向验证、避免重复CI和必要交付；D2 README补充普通测速单次保留缓存、冷热/并行矩阵需明确问题、CI与分析交付耗时分开及尽快报告终态，不重复增加通用规则副本。
 
 配置提交c1cbc4bbd9b00e65a650a6f7f8d2a2f37be72a2f普通Push并回读一致；Run42751322079 / Job129615379808 SUCCESS，2026-11-10 11:44:01→11:46:37+08，Job156秒（2分36秒），workflow调度到Job3秒。相比上次4核191秒少35秒/18.3%；Qt步骤66→25秒，Python依赖56.21→14.43秒，Qt缓存恢复7.32→7.89秒，原3个源码wheel均改用预编译包。实际4CPU、同镜像/MSVC/编译参数，缓存126/129命中，1次既有非致命写入错误；完整应用及D2 Qt128/D1 Qt11 PASS，0FAIL/0SKIP、必需项PASS。单次热缓存观察，不据此隔离所有因果收益，未另做冷热/并行矩阵。
