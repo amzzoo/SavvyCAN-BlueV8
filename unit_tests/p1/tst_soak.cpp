@@ -116,10 +116,16 @@ private slots:
     // reported and accounted for, not mistaken for loss from native Trace.
     // Fake API state proves control flow only, never actual Trace persistence.
     void sustainedPcanUiWithoutCsv() {
-        constexpr int seconds = 180, fps = 10000;
-        constexpr quint64 goal = quint64(seconds) * fps;
+        const int requestedSeconds = qEnvironmentVariableIntValue("BLUEV8_SOAK_SECONDS");
+        const int seconds = requestedSeconds == 0 ? 180 : requestedSeconds;
+        QVERIFY(seconds == 180 || seconds == 600);
+        constexpr int fps = 10000;
+        const quint64 goal = quint64(seconds) * fps;
+        const bool pauseCheck = seconds == 600;
         const QString rawRoot = qEnvironmentVariable("BLUEV8_SOAK_ROOT");
         QVERIFY(!rawRoot.isEmpty()); QVERIFY(QDir().mkpath(rawRoot));
+        QFile metrics(rawRoot + "/ui-only-metrics.jsonl");
+        QVERIFY(metrics.open(QIODevice::WriteOnly | QIODevice::NewOnly));
         QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
         auto api = std::make_shared<PacedApi>();
         PCANBasicConnection capture("PCAN_USBBUS1", 500000, rawRoot + "/captures", api);
@@ -150,23 +156,88 @@ private slots:
         capture.start(); QCOMPARE(capture.getStatus(), CANCon::CONNECTED);
         QVERIFY(worker([&] { api->begin(goal, fps); }));
         heartbeat.start(); QElapsedTimer elapsed; elapsed.start();
-        qint64 nextSample = 60000;
+        qint64 nextSample = 0, queuePeak = 0, lastCpu = cpuUs(), lastWall = 0, baselineRss = -1;
+        QList<QPair<double,double>> memoryTrend;
+        int excessSamples = 0, traceChecks = 0;
+        bool paused = false, resumed = false;
+        quint64 pauseFirst = 0, pauseLast = 0;
+        quint64 pauseDrops = 0;
+        qint64 pauseMs = -1, resumeMs = -1;
+        auto traceOn = [&] {
+            DWORD trace = 0; TPCANStatus status = PCAN_ERROR_UNKNOWN;
+            if (!worker([&] { status = api->get(PCAN_USBBUS1, PCAN_TRACE_STATUS, &trace, sizeof(trace)); })) return false;
+            ++traceChecks;
+            return status == PCAN_ERROR_OK && trace == PCAN_PARAMETER_ON && api->uninitializes.load() == 0;
+        };
+        auto writeMetric = [&](bool final) {
+            const auto wall = elapsed.elapsed(), memory = rss(), cpu = cpuUs();
+            const double cpuPercent = wall > lastWall ? double(cpu - lastCpu) / (wall - lastWall) / 10.0 : 0;
+            if (wall >= 180000) {
+                if (baselineRss < 0) baselineRss = memory;
+                memoryTrend.append({wall / 60000.0, memory / double(1024*1024)});
+                excessSamples = memory > baselineRss + 128LL*1024*1024 ? excessSamples + 1 : 0;
+            }
+            const QJsonObject row{{"elapsed_ms",wall},{"rss_bytes",memory},{"cpu_percent_one_core",cpuPercent},
+                {"api_frames",qint64(api->generated.load())},{"ui_frames",qint64(received)},
+                {"display_drops",qint64(capture.displayDroppedFrames())},{"sampled_queue_peak",queuePeak},
+                {"sampled_queue_depth",qint64(capture.getQueue().approximateDepth())},
+                {"simulated_sdk_backlog_peak",qint64(api->backlogPeak.load())},{"heartbeat_peak_ms",heartbeatPeak},
+                {"retained_frames",window->model->getListReference()->size()},
+                {"display_paused",paused && !resumed},{"csv_enabled",false},{"final",final}};
+            const auto bytes = QJsonDocument(row).toJson(QJsonDocument::Compact) + '\n';
+            const bool saved = metrics.write(bytes) == bytes.size() && metrics.flush();
+            qInfo().noquote() << "UI_ONLY" << QJsonDocument(row).toJson(QJsonDocument::Compact);
+            lastCpu = cpu; lastWall = wall;
+            return saved && memory > 0 && cpu >= 0 && excessSamples < 3;
+        };
         while (elapsed.elapsed() < seconds * 1000) {
             QTest::qWait(10);
+            queuePeak = qMax(queuePeak, qint64(capture.getQueue().approximateDepth()));
             QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
             QVERIFY(!capture.hasCaptureFailure()); QVERIFY(ordered);
             QVERIFY(window->model->getListReference()->size() <= 20000);
+            QVERIFY(heartbeatPeak < 2000);
+            if (pauseCheck && !paused && elapsed.elapsed() >= 300000) {
+                QTest::mouseClick(window->ui->btnCaptureToggle, Qt::LeftButton);
+                QVERIFY(!window->allowCapture); QVERIFY(traceOn());
+                paused = true; pauseMs = elapsed.elapsed(); pauseFirst = api->generated.load();
+                pauseDrops = capture.displayDroppedFrames();
+                qInfo() << "DISPLAY_PAUSE" << pauseMs << "api_frames" << pauseFirst;
+            }
+            if (paused && !resumed && elapsed.elapsed() >= 330000) {
+                pauseLast = api->generated.load(); resumeMs = elapsed.elapsed();
+                QVERIFY(pauseLast > pauseFirst); QVERIFY(traceOn());
+                QVERIFY(capture.displayDroppedFrames() > pauseDrops);
+                QTest::mouseClick(window->ui->btnCaptureToggle, Qt::LeftButton);
+                QVERIFY(window->allowCapture); resumed = true;
+                qInfo() << "DISPLAY_RESUME" << resumeMs << "api_frames" << pauseLast;
+            }
             if (elapsed.elapsed() >= nextSample) {
-                qInfo() << "UI_ONLY" << elapsed.elapsed() << "ms read" << api->generated.load()
-                        << "delivered" << received << "display_drops" << capture.displayDroppedFrames();
+                QVERIFY(traceOn()); QVERIFY2(writeMetric(false), "metrics/RSS bound failed");
                 nextSample += 60000;
             }
         }
+        const qint64 loadMs = elapsed.elapsed();
+        // Seal input first. Only Stop after the Reader and GUI have accounted
+        // for every scheduled frame; shutdown must not create an unexplained tail.
+        QElapsedTimer drainTime; drainTime.start();
         QVERIFY(worker([&] { api->seal(); }));
         QTRY_COMPARE_WITH_TIMEOUT(api->generated.load(), goal, 5000);
         QTRY_COMPARE_WITH_TIMEOUT(received + capture.displayDroppedFrames(), goal, 5000);
         if (expected < goal) missing += goal - expected;
         QCOMPARE(missing, capture.displayDroppedFrames());
+        const qint64 drainMs = drainTime.elapsed();
+        QCOMPARE(capture.getQueue().approximateDepth(), 0);
+        QVERIFY(writeMetric(true));
+        double slope = 0;
+        if (pauseCheck) {
+            QVERIFY(paused && resumed); QVERIFY(pauseLast > pauseFirst);
+            double sx=0, sy=0, sxx=0, sxy=0;
+            for (const auto &p : memoryTrend) { sx+=p.first; sy+=p.second; sxx+=p.first*p.first; sxy+=p.first*p.second; }
+            const double n = memoryTrend.size(); QVERIFY(n >= 8);
+            slope = (n*sxy-sx*sy)/(n*sxx-sx*sx);
+            QVERIFY2(slope <= 2.0, "post-warmup RSS trend exceeds 2 MiB/min");
+        }
         QCOMPARE(errors.count(), 0); QVERIFY(!api->wrongThread.load());
         DWORD trace = 0; TPCANStatus traceStatus = PCAN_ERROR_UNKNOWN;
         QVERIFY(worker([&] { traceStatus = api->get(PCAN_USBBUS1, PCAN_TRACE_STATUS, &trace, sizeof(trace)); }));
@@ -181,8 +252,12 @@ private slots:
             {"ui_frames",qint64(received)},{"display_drops",qint64(capture.displayDroppedFrames())},
             {"sequence_gaps",qint64(missing)},{"ordered",ordered},{"csv_enabled",false},
             {"retained_frames",window->model->getListReference()->size()},{"heartbeat_peak_ms",heartbeatPeak},
-            {"stop_ms",stopMs},{"fake_trace_on_before_stop",trace == PCAN_PARAMETER_ON},
-            {"native_trace_file_verified",false}};
+            {"load_duration_ms",loadMs},{"drain_ms",drainMs},{"stop_ms",stopMs},
+            {"rss_slope_mib_per_minute",slope},{"sampled_queue_peak",queuePeak},
+            {"simulated_sdk_backlog_peak",qint64(api->backlogPeak.load())},
+            {"pause_ms",pauseMs},{"resume_ms",resumeMs},{"api_frames_during_pause",qint64(pauseLast-pauseFirst)},
+            {"fake_trace_on_before_stop",trace == PCAN_PARAMETER_ON},{"fake_trace_on_checks",traceChecks},
+            {"native_trace_file_verified",false},{"capture_completeness","UNKNOWN"}};
         QFile output(rawRoot + "/ui-only-result.json"); QVERIFY(output.open(QIODevice::WriteOnly | QIODevice::NewOnly));
         const auto bytes = QJsonDocument(result).toJson(QJsonDocument::Indented);
         QCOMPARE(output.write(bytes), qint64(bytes.size())); QVERIFY(output.flush());

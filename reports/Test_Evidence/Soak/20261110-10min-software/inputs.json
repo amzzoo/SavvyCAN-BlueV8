@@ -1,0 +1,42 @@
+{
+  "baseline": "0a9e0449f65e04edd7c92f0b15618228fd43a477",
+  "implementation_commit": "d2555341f8ba440cb67d64b5bf221e643814aecb",
+  "branch": "codex/d2-windows-integration-20261110",
+  "duration_seconds": 600,
+  "fps": 10000,
+  "payload_bytes": 8,
+  "goal": 6000000,
+  "reader_queue_slots": 4000,
+  "display_limit": 20000,
+  "pause_at_seconds": 300,
+  "resume_at_seconds": 330,
+  "csv_enabled": false,
+  "platform": "macOS / real Qt 6.8.3 / ASan+UBSan / Fake PCAN; existing build reused",
+  "command": [
+    "/usr/bin/caffeinate",
+    "-i",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/bluev8_p1_soak",
+    "sustainedPcanUiWithoutCsv",
+    "-o",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/reports/Test_Evidence/Soak/20261110-10min-software/qt-10min.txt,txt",
+    "-o",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/reports/Test_Evidence/Soak/20261110-10min-software/qt-10min.xml,junitxml"
+  ],
+  "environment": {
+    "QT_QPA_PLATFORM": "offscreen",
+    "LC_ALL": "en_US.UTF-8",
+    "BLUEV8_SOAK_ROOT": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/ui-only-10min-20261110",
+    "BLUEV8_SOAK_SECONDS": "600",
+    "QTEST_FUNCTION_TIMEOUT": "720000"
+  },
+  "overall_timeout_seconds": 750,
+  "source_sha256": "20468dde9a14315c27da224234cf56bf3a8feaf7f2b7bb98e4fd98430cf071e4",
+  "executable_sha256": "1986d502aa460d6311e0c45e31f15ddb2bbbfbdc24d21ee458692deed6cd8fd9",
+  "native_trace_file_verified": false,
+  "capture_completeness": "UNKNOWN",
+  "raw_directory": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/ui-only-10min-20261110",
+  "limits": [
+    "No official Trace writer is exercised; no actual TRC is created",
+    "10k/s is synthetic software load, not attainable utilization at configured 500 kbit/s"
+  ]
+}

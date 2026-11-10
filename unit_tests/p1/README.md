@@ -261,6 +261,56 @@ Stop and confirmed OFF afterward. This single run does not establish the cause
 of the earlier CSV failure or long-term/native Trace stability.
 Evidence: `reports/Test_Evidence/Soak/20261110-ui-only/results.json`.
 
+## CSV-disabled 10-minute software validation
+
+Use the same opt-in `bluev8_p1_soak sustainedPcanUiWithoutCsv` entry with
+`BLUEV8_SOAK_SECONDS=600`, a fresh `BLUEV8_SOAK_ROOT`, and
+`QTEST_FUNCTION_TIMEOUT=720000`. The existing 180-second default remains available.
+The load is 10,000 scheduled Fake frames/s, 8-byte sequence payloads, for exactly
+6,000,000 frames. This is a software stress rate, not measured bus utilization at
+the configured 500 kbit/s. CSV stays closed; production code, queue size and UI
+history limit are unchanged.
+
+At minute 5 the real UI button pauses display; after 30 seconds it resumes.
+Reader progress and Fake Trace ON are checked during this interval. At the end,
+seal the input, wait for all scheduled frames to be read and accounted for as UI
+delivery or separately counted display drops, then Stop/release within 5 seconds.
+UI sequence gaps must equal display drops, with no duplicate/out-of-order frames
+or unexplained tail. Display loss is reported independently of Trace integrity.
+
+`ui-only-metrics.jsonl` records minute samples of RSS/CPU, sampled queue depth and
+peak, simulated source backlog peak, UI retention, drops and heartbeat latency.
+Reuse the earlier Mac diagnostic bounds: heartbeat <2 seconds, <=20,000 retained
+frames; after 3 minutes, no RSS above baseline+128 MiB for 3 consecutive samples
+and fitted RSS growth <=2 MiB/minute. These observations do not prove leak freedom.
+An external process deadline must preserve logs and stop a hung software test.
+
+The existing Fake only models Trace API state: **this run creates no native
+`.trc` and cannot answer whether official Trace reliably persists the load**.
+It does not add a test writer or treat synthetic files as SDK evidence. Capture
+completeness stays UNKNOWN, including after a software PASS.
+
+Reuse short fault evidence rather than rerun unchanged cases: D2
+`sessionDirectoryFailure`, `startFailures:trace_location/trace_enable/trace_verify`,
+`watchdogTraceFailure`, `releaseFaults:trace_disable/trace_readback`, and
+`journalWriteFailures`; P1 `captureControlFailures:filename-conflict` preserves
+both original and conflicting filesystem fixtures and shows retry Stop.
+The current software baseline is covered by
+`reports/Test_Evidence/CaptureControl/20261110/results.json` (Windows Run
+42817094855, Fake 128 PASS, isolation 11 PASS). Directory failure and injected
+API errors do not exercise the SDK's actual file-create/write failure. Fixture
+preservation is not evidence of native partial-Trace preservation; that remains
+unverified. No crash-limit test, rate ladder or repeat CI is part of this batch.
+
+2026-11-10 outcome: software PASS, 600.010 seconds / 6,000,000 reads, zero Read
+errors; 5,696,652 delivered plus 303,348 display drops, exactly accounted for.
+The sampled pause interval accounts for 297,494 drops, leaving 5,854 outside it.
+Drain 52 ms, Stop/release 51 ms, heartbeat peak 623 ms; final RSS 483.8 MiB,
+post-warmup slope -2.23 MiB/min. Qt 3 PASS (one case plus lifecycle), 0 FAIL/SKIP.
+Fake Trace was observed ON 13 times and confirmed OFF at closure. No CSV/TRC was
+created; completeness remains UNKNOWN. Results and original failure/logs:
+`reports/Test_Evidence/Soak/20261110-10min-software/results.json`.
+
 ## Opt-in macOS 20-minute steady-load soak
 
 `BLUEV8_PCAN_SOAK_TESTS=ON` adds only `bluev8_p1_soak` on macOS; it is OFF by

@@ -1,5 +1,18 @@
 # BlueV8 当前状态
 
+## 10分钟软件验证完成：官方 Trace 写盘仍未验证（2026-11-10）
+
+用户明确没有硬件、本批使用软件测试；负责人Codex UNKNOWN、会话UNKNOWN，主会话，L2。仅扩展既有Mac可选用例至600秒及必要证据，不改生产代码、Fake API、队列容量、SDK或Windows CI输入。
+沿用功能分支codex/d2-windows-integration-20261110、实现d255534（批前HEAD 0a9e044）；真实Qt6.8.3/macOS ASan+UBSan，Fake输入10,000帧/秒、8B、CSV始终关闭。
+600.010秒共6,000,000次成功Read、Read错误0；向UI交付5,696,652帧＋显示丢弃303,348帧，顺序核对无未说明缺口，终态队列空。
+第5分钟通过UI暂停显示约30秒，Reader继续读取297,494帧、Fake Trace保持ON；该段显示丢弃单列，其他显示丢弃5,854帧。显示丢弃不作Trace丢帧结论。
+输入封口后排空52ms，Stop/释放51ms；心跳峰值623ms，显示保留19,652帧（上限20,000），队列采样峰值3,999（默认4,000槽）。
+RSS分钟采样峰值520.84MiB、最终483.79MiB，3分钟后拟合-2.23MiB/min，满足本批既定门槛；单轮结果不证明无泄漏。Qt3PASS（1功能＋生命周期）、0FAIL/SKIP，无ASan/UBSan诊断；首次用例编译访问protected方法失败原件保留，改用UI状态和丢帧计数后编译通过，产品测试只运行一次。
+复用11项有效短时故障用例，不靠压崩、不重跑CI。目录拒绝/注入API错误/重名夹具只覆盖软件行为，SDK真实写失败及部分Trace文件保留仍未验证。
+**本批没有创建CSV或原生.trc；Fake只验证Trace控制状态，不能据软件PASS声称官方Trace持续可靠存盘，采集完整性仍UNKNOWN。**
+证据：功能工作区reports/Test_Evidence/Soak/20261110-10min-software/results.json、metrics/Qt原件/session/events及reused-faults.json；完整原始health留在同结果注明的本机runtime目录。Qt默认消息上限被既有重复debug触发，独立分钟指标与终态文件完整保留，不据消息截断推断无错误。
+本批软件验证完成，仅正常Commit/Push本批差异、远程回读及释放自有guard后停止；不扩负载矩阵、原生/硬件操作或压力轮次。
+
 ## 原生 Trace 最小补验：环境核对后未执行（2026-11-10）
 
 本次用户授权只补一个最小原生验证批次；负责人Codex UNKNOWN、会话UNKNOWN、主会话完成。按L2采集/持久化验收边界核对，本批仅记录环境与未执行结果，不改生产代码。
