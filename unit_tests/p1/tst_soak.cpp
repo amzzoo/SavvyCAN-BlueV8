@@ -6,6 +6,7 @@
 #include <QStorageInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QFileInfo>
 #include <QtEndian>
 #include <mach/mach.h>
@@ -16,6 +17,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <time.h>
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "framefileio.h"
@@ -23,12 +25,67 @@
 #include "connections/connectionwindow.h"
 #include "fake_pcan_api.h"
 
+// Opt-in, GUI-thread-only observations. Keep a bounded buffer so logging does
+// not add synchronous file I/O to the event being measured.
+struct SoakProbe {
+    inline static bool active = false;
+    inline static QJsonArray rows;
+    inline static int omitted = 0;
+    static qint64 nowUs() {
+        return std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+    static qint64 threadCpuUs() {
+        timespec t{};
+        return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) == 0 ? t.tv_sec*1000000LL+t.tv_nsec/1000 : -1;
+    }
+    static task_events_info_data_t memoryEvents() {
+        task_events_info_data_t info{}; mach_msg_type_number_t size = TASK_EVENTS_INFO_COUNT;
+        task_info(mach_task_self(),TASK_EVENTS_INFO,reinterpret_cast<task_info_t>(&info),&size);
+        return info;
+    }
+    static void finish(const QString &kind, qint64 start, qint64 cpu, int event = -1, int frames = 0,
+                       const task_events_info_data_t *before = nullptr) {
+        const auto end = nowUs(), cpuEnd = threadCpuUs();
+        if (end-start < 1000) return;
+        if (rows.size() >= 4096) { ++omitted; return; }
+        QJsonObject row{{"kind",kind},{"start_mono_us",start},{"wall_us",end-start},
+            {"thread_cpu_us",cpu >= 0 && cpuEnd >= 0 ? cpuEnd-cpu : -1},{"event_type",event},{"frames",frames}};
+        if (before) {
+            const auto after = memoryEvents();
+            row.insert("process_vm_faults",qint64(after.faults)-before->faults);
+            row.insert("process_pageins",qint64(after.pageins)-before->pageins);
+            row.insert("process_context_switches",qint64(after.csw)-before->csw);
+        }
+        rows.append(row);
+    }
+};
+class SoakApplication : public QApplication {
+public:
+    using QApplication::QApplication;
+    bool notify(QObject *receiver, QEvent *event) override {
+        if (QThread::currentThread() != thread() || !SoakProbe::active) return QApplication::notify(receiver,event);
+        const auto start = SoakProbe::nowUs(), cpu = SoakProbe::threadCpuUs();
+        const auto memory = SoakProbe::memoryEvents();
+        QString name = QString::fromLatin1(receiver->metaObject()->className()) + ':' + receiver->objectName();
+        if (auto *parent = receiver->parent())
+            name += " parent=" + QString::fromLatin1(parent->metaObject()->className()) + ':' + parent->objectName();
+        const int type = event->type();
+        const bool result = QApplication::notify(receiver,event);
+        SoakProbe::finish(name,start,cpu,type,0,&memory);
+        return result;
+    }
+};
+
 class PacedApi final : public FakeApi {
     QElapsedTimer clock;
     quint64 goal = 0;
     int rate = 0;
     bool sealed = false;
+    qint64 lastReadNs = 0;
 public:
+    bool diagnose = false;
+    QJsonArray batches; // worker writes; GUI reads only after Stop/release
     std::atomic<quint64> generated{0}, backlogPeak{0};
     void begin(quint64 count, int fps) {
         goal = count; rate = fps; generated = 0; backlogPeak = 0; sealed = false; clock.start();
@@ -37,7 +94,13 @@ public:
     TPCANStatus read(TPCANHandle, TPCANMsg *msg, TPCANTimestamp *stamp) override {
         checkThread(); ++reads;
         if (!clock.isValid()) return PCAN_ERROR_QRCVEMPTY;
-        const auto due = sealed ? goal : qMin(goal, quint64(clock.nsecsElapsed()) * quint64(rate) / 1000000000ULL);
+        const auto now = clock.nsecsElapsed();
+        const auto due = sealed ? goal : qMin(goal, quint64(now) * quint64(rate) / 1000000000ULL);
+        if (diagnose && now-lastReadNs >= 50000000 && batches.size() < 1024)
+            batches.append(QJsonObject{{"mono_us",SoakProbe::nowUs()},{"read_gap_us",(now-lastReadNs)/1000},
+                {"sequence",qint64(generated.load())},{"due",qint64(due)},
+                {"backlog",qint64(due-generated.load())}});
+        lastReadNs = now;
         const quint64 n = generated.load();
         if (due <= n) return PCAN_ERROR_QRCVEMPTY;
         backlogPeak.store(qMax(backlogPeak.load(), due - n));
@@ -118,7 +181,8 @@ private slots:
     void sustainedPcanUiWithoutCsv() {
         const int requestedSeconds = qEnvironmentVariableIntValue("BLUEV8_SOAK_SECONDS");
         const int seconds = requestedSeconds == 0 ? 180 : requestedSeconds;
-        QVERIFY(seconds == 180 || seconds == 600);
+        const bool diagnose = qEnvironmentVariableIntValue("BLUEV8_SOAK_DIAGNOSE") == 1;
+        QVERIFY(seconds == 180 || seconds == 600 || (diagnose && seconds == 60));
         constexpr int fps = 10000;
         const quint64 goal = quint64(seconds) * fps;
         const bool pauseCheck = seconds == 600;
@@ -128,8 +192,26 @@ private slots:
         QVERIFY(metrics.open(QIODevice::WriteOnly | QIODevice::NewOnly));
         QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
         auto api = std::make_shared<PacedApi>();
+        api->diagnose = diagnose;
         PCANBasicConnection capture("PCAN_USBBUS1", 500000, rawRoot + "/captures", api);
         auto *manager = CANConManager::getInstance(); manager->add(&capture);
+        QMetaObject::Connection modelProbe, guiProbe;
+        if (diagnose) {
+            disconnect(manager,&CANConManager::framesReceived,window->model,&CommFrameModel::addFrames);
+            modelProbe = connect(manager,&CANConManager::framesReceived,window->model,
+                [&](const CANConnection *source, const QVector<CommFrame> &frames) {
+                    const auto start = SoakProbe::nowUs(), cpu = SoakProbe::threadCpuUs();
+                    window->model->addFrames(source,frames);
+                    SoakProbe::finish("model.addFrames",start,cpu,-1,frames.size());
+                });
+            disconnect(&window->updateTimer,&QTimer::timeout,window,&MainWindow::tickGUIUpdate);
+            guiProbe = connect(&window->updateTimer,&QTimer::timeout,window,[&] {
+                const auto start = SoakProbe::nowUs(), cpu = SoakProbe::threadCpuUs();
+                window->tickGUIUpdate(); SoakProbe::finish("mainwindow.tickGUIUpdate",start,cpu);
+            });
+            window->updateTimer.setObjectName("GUI-update-250ms");
+            SoakProbe::active = true;
+        }
         quint64 received = 0, expected = 0, missing = 0;
         bool ordered = true;
         const auto observer = connect(manager, &CANConManager::framesReceived, window,
@@ -150,6 +232,18 @@ private slots:
         auto cleanup = qScopeGuard([&] {
             heartbeat.stop(); disconnect(beat); disconnect(observer); manager->remove(&capture);
             capture.stop(); capture.prepareForDestruction();
+            if (diagnose) {
+                SoakProbe::active = false;
+                disconnect(modelProbe);
+                connect(manager,&CANConManager::framesReceived,window->model,&CommFrameModel::addFrames);
+                disconnect(guiProbe);
+                connect(&window->updateTimer,&QTimer::timeout,window,&MainWindow::tickGUIUpdate);
+                QFile file(rawRoot + "/ui-probe.json");
+                QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+                const auto bytes = QJsonDocument(QJsonObject{{"ui_events",SoakProbe::rows},
+                    {"ui_events_omitted",SoakProbe::omitted},{"reader_batches",api->batches}}).toJson();
+                QCOMPARE(file.write(bytes),qint64(bytes.size())); QVERIFY(file.flush());
+            }
         });
         auto worker = [&](const std::function<void()> &f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
         QSignalSpy errors(&capture, &CANConnection::error);
@@ -213,8 +307,9 @@ private slots:
                 qInfo() << "DISPLAY_RESUME" << resumeMs << "api_frames" << pauseLast;
             }
             if (elapsed.elapsed() >= nextSample) {
-                QVERIFY(traceOn()); QVERIFY2(writeMetric(false), "metrics/RSS bound failed");
-                nextSample += 60000;
+                if (!diagnose || nextSample % 60000 == 0) QVERIFY(traceOn());
+                QVERIFY2(writeMetric(false), "metrics/RSS bound failed");
+                nextSample += diagnose ? 1000 : 60000;
             }
         }
         const qint64 loadMs = elapsed.elapsed();
@@ -380,5 +475,5 @@ private slots:
         qInfo().noquote()<<"SOAK_RESULT"<<QJsonDocument(result).toJson(QJsonDocument::Compact);
     }
 };
-QTEST_MAIN(TestP1Logging)
+QTEST_MAIN_WRAPPER(TestP1Logging, QTEST_QAPP_SETUP(SoakApplication) QTEST_DISABLE_KEYPAD_NAVIGATION)
 #include "tst_soak.moc"

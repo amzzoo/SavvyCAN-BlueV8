@@ -7,6 +7,7 @@
 #include "framesenderobject.h"
 #include "frameplaybackobject.h"
 #include "frameplaybackwindow.h"
+#include "canframemodel.h"
 
 class TestP1UI : public QObject
 {
@@ -46,6 +47,50 @@ private slots:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
         QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
+    }
+
+    void frameCellFormatting_data() {
+        QTest::addColumn<QByteArray>("payload");
+        QTest::addColumn<int>("bytesPerLine");
+        QTest::addColumn<int>("kind"); // data, RTR, error
+        QTest::addColumn<bool>("hex");
+        QTest::addColumn<QString>("ascii");
+        QTest::addColumn<QString>("text");
+        const auto bytes = QByteArray::fromHex("00417e7f80ff2009");
+        QTest::newRow("hex-8") << bytes << 8 << 0 << true << QString(".A~... .") << QString("00 41 7E 7F 80 FF 20 09 ");
+        QTest::newRow("hex-wrap") << bytes << 4 << 0 << true << QString(".A~.\n.. .") << QString("00 41 7E 7F\n80 FF 20 09 ");
+        QTest::newRow("decimal-wrap") << bytes << 4 << 0 << false << QString(".A~.\n.. .") << QString("0 65 126 127\n128 255 32 9 ");
+        QTest::newRow("empty") << QByteArray() << 8 << 0 << true << QString() << QString();
+        QTest::newRow("rtr") << bytes << 8 << 1 << true << QString() << QString();
+        QTest::newRow("error") << bytes << 8 << 2 << true << QString("ERROR") << QString("00 41 7E 7F 80 FF 20 09 \nUnknown error type");
+        QTest::newRow("fd-64") << bytes.repeated(8) << 8 << 0 << true
+            << QString(".A~... .\n").repeated(7) + ".A~... ."
+            << QString("00 41 7E 7F 80 FF 20 09\n").repeated(7) + "00 41 7E 7F 80 FF 20 09 ";
+    }
+    void frameCellFormatting() {
+        QFETCH(QByteArray,payload); QFETCH(int,bytesPerLine); QFETCH(int,kind);
+        QFETCH(bool,hex); QFETCH(QString,ascii); QFETCH(QString,text);
+        CommFrameModel model;
+        model.setBytesPerLine(bytesPerLine); model.setHexMode(hex); model.setInterpretMode(false);
+        auto f = frame(0x321); f.setPayload(payload);
+        if (kind == 1) f.setFrameType(CommFrame::RemoteRequestFrame);
+        if (kind == 2) { f.setFrameType(CommFrame::ErrorFrame); f.setError(CommFrame::UnknownError); }
+        model.addFrame(f,false);
+        QCOMPARE(model.data(model.index(0,int(Column::ASCII)),Qt::DisplayRole).toString(),ascii);
+        QCOMPARE(model.data(model.index(0,int(Column::Data)),Qt::DisplayRole).toString(),text);
+    }
+    void frameFormattingCost() {
+        CommFrameModel model; model.setHexMode(true); model.setInterpretMode(false);
+        auto f = frame(0x321); f.setPayload(QByteArray::fromHex("00417e7f80ff2009")); model.addFrame(f,false);
+        const auto hex = model.index(0,int(Column::Data)), ascii = model.index(0,int(Column::ASCII));
+        constexpr int iterations = 20000;
+        qint64 characters = 0; QElapsedTimer timer; timer.start();
+        for (int i=0;i<iterations;++i) {
+            characters += model.data(hex,Qt::DisplayRole).toString().size();
+            characters += model.data(ascii,Qt::DisplayRole).toString().size();
+        }
+        QCOMPARE(characters,qint64(iterations*32));
+        qInfo() << "FRAME_FORMAT_COST" << "iterations" << iterations << "elapsed_ns" << timer.nsecsElapsed();
     }
 
     void senderSnapshotIsolation() {

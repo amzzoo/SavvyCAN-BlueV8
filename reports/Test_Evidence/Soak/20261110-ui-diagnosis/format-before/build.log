@@ -1,0 +1,24 @@
+[  0%] Built target bluev8_p1_core_autogen_timestamp_deps
+[  0%] Built target bluev8_p1_core_autogen
+[ 95%] Built target bluev8_p1_core
+[ 95%] Built target bluev8_p1_ui_autogen_timestamp_deps
+[ 97%] Automatic MOC and UIC for target bluev8_p1_ui
+[ 97%] Built target bluev8_p1_ui_autogen
+[100%] Building CXX object CMakeFiles/bluev8_p1_ui.dir/unit_tests/p1/tst_ui.cpp.o
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/unit_tests/p1/tst_ui.cpp:78:25: error: too few arguments to function call, expected 2, have 1
+        model.addFrame(f);
+        ~~~~~~~~~~~~~~  ^
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/canframemodel.h:84:10: note: 'addFrame' declared here
+    void addFrame(const CommFrame&, bool);
+         ^
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/unit_tests/p1/tst_ui.cpp:84:103: error: too few arguments to function call, expected 2, have 1
+        auto f = frame(0x321); f.setPayload(QByteArray::fromHex("00417e7f80ff2009")); model.addFrame(f);
+                                                                                      ~~~~~~~~~~~~~~  ^
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/canframemodel.h:84:10: note: 'addFrame' declared here
+    void addFrame(const CommFrame&, bool);
+         ^
+2 errors generated.
+make[3]: *** [CMakeFiles/bluev8_p1_ui.dir/unit_tests/p1/tst_ui.cpp.o] Error 1
+make[2]: *** [CMakeFiles/bluev8_p1_ui.dir/all] Error 2
+make[1]: *** [CMakeFiles/bluev8_p1_ui.dir/rule] Error 2
+make: *** [bluev8_p1_ui] Error 2

@@ -311,6 +311,41 @@ Fake Trace was observed ON 13 times and confirmed OFF at closure. No CSV/TRC was
 created; completeness remains UNKNOWN. Results and original failure/logs:
 `reports/Test_Evidence/Soak/20261110-10min-software/results.json`.
 
+## CSV-disabled display-overflow diagnosis (2026-11-11)
+
+The 60-second diagnostic mode uses `BLUEV8_SOAK_SECONDS=60` and
+`BLUEV8_SOAK_DIAGNOSE=1` with the same opt-in executable, rate, queue and CSV OFF.
+It records bounded GUI event/callback wall versus thread CPU times, receiver
+batch gaps, and process VM counters in `ui-probe.json`; metrics are sampled each
+second. Logging is buffered until cleanup. There is no external profiler during
+the valid diagnostic runs. The extra observation can still affect scheduling.
+
+The first run reproduced 120 display drops at session 11.539 seconds. A GUI
+update occupied 11.127--11.540 seconds, including a 378 ms viewport paint, while
+the Reader continued batches at 11.293 and 11.536 seconds. Model append peaked
+at 58 ms and the GUI update slot at 13 ms. The GUI-owned display queue can fill
+while painting prevents its 20 ms consumer timer from running. This Mac/Fake
+path has no Windows receive event; its nominal 250 ms polling batches amplify
+burst pressure. It does not establish a Windows event-wakeup failure or Trace loss.
+
+A follow-up identified the viewport as `canFramesView` and observed no pageins
+in its measured paints, but did not reproduce drops. The >300 ms off-CPU portion
+of the original event is not fully attributed. An attempted native stack sample
+disrupted timing and caused a separate test failure; that evidence is retained
+and excluded from application latency conclusions.
+
+The localized production change reduces per-byte temporary strings in the
+frame table's hex/ASCII rendering. Fixed 20,000-iteration formatting cost was
+269.9 ms before versus 42.4 ms after in this single Mac ASan comparison. That is
+not an 84% whole-UI improvement claim. Seven formatting fixture rows cover high
+bytes, wrapping, decimal, empty/RTR/error and 64-byte frames. After-change UI
+16 PASS, logging 32 PASS, and the 60-second software case 3 PASS; 600,000 reads
+and UI deliveries, 0 display drops, heartbeat peak 188 ms, Stop/release 60 ms.
+The pre-change zero-drop follow-up means this does not prove all display loss
+is fixed. Reader/Trace/queue/rate/retention are unchanged; actual TRC persistence
+remains UNKNOWN. Original outputs, failures and comparison:
+`reports/Test_Evidence/Soak/20261110-ui-diagnosis/results.json`.
+
 ## Opt-in macOS 20-minute steady-load soak
 
 `BLUEV8_PCAN_SOAK_TESTS=ON` adds only `bluev8_p1_soak` on macOS; it is OFF by

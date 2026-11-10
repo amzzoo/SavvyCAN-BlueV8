@@ -477,8 +477,9 @@ QVariant CommFrameModel::data(const QModelIndex &index, int role) const
 
     thisFrame = filteredFrames.at(index.row());
 
-    const unsigned char *data = reinterpret_cast<const unsigned char *>(thisFrame.payload().constData());
-    int dataLen = thisFrame.payload().length();
+    const QByteArray payload = thisFrame.payload();
+    const unsigned char *data = reinterpret_cast<const unsigned char *>(payload.constData());
+    int dataLen = payload.length();
 
     if (role == Qt::BackgroundRole)
     {
@@ -602,13 +603,12 @@ QVariant CommFrameModel::data(const QModelIndex &index, int role) const
             if (thisFrame.isDataFrame()) { //CAN, CAN FD and FlexRay data frames
                 if (dataLen < 0) dataLen = 0;
                 //if (dLen > 8) dLen = 8;
+                tempString.reserve(dataLen * 2);
                 for (int i = 0; i < dataLen; i++)
                 {
-                    char byt = thisFrame.payload()[i];
                     //0x20 through 0x7E are printable characters. Outside of that range they aren't. So use dots instead
-                    if (byt < 0x20) byt = 0x2E; //dot character
-                    if (byt > 0x7E) byt = 0x2E;
-                    tempString.append(QString::fromUtf8(&byt, 1));
+                    const char byt = data[i] >= 0x20 && data[i] <= 0x7E ? char(data[i]) : '.';
+                    tempString.append(QLatin1Char(byt));
                     if (!((i+1) % bytesPerLine) && (i != (dataLen - 1))) tempString.append("\n");
                 }
             }
@@ -623,9 +623,14 @@ QVariant CommFrameModel::data(const QModelIndex &index, int role) const
             if (thisFrame.frameType() == CommFrame::RemoteRequestFrame) {
                 return tempString;
             }
+            if (useHexMode) tempString.reserve(dataLen * 3);
             for (int i = 0; i < dataLen; i++)
             {
-                if (useHexMode) tempString.append( QString::number(data[i], 16).toUpper().rightJustified(2, '0'));
+                if (useHexMode) {
+                    static constexpr char hex[] = "0123456789ABCDEF";
+                    tempString.append(QLatin1Char(hex[data[i] >> 4]));
+                    tempString.append(QLatin1Char(hex[data[i] & 0x0F]));
+                }
                 else tempString.append(QString::number(data[i], 10));
                 if (!((i+1) % bytesPerLine) && (i != (dataLen - 1))) tempString.append("\n");
                 else tempString.append(" ");

@@ -1,0 +1,204 @@
+{
+  "recorded_at": "2026-11-11T02:55:43.974220+08:00",
+  "owner": "Codex UNKNOWN",
+  "session": "UNKNOWN",
+  "risk_level": "L2 receive/UI chain diagnosis; localized formatting change, no queue/interface/reader changes",
+  "baseline": "df3270fc5e2f0bdd1d3caf29ba478edf6a69d056",
+  "diagnosis": {
+    "status": "Display consumer can be held in frame-table painting while receiver continues; native Windows event wakeup not exercised",
+    "baseline_60s": {
+      "api_frames": 600000,
+      "api_frames_during_pause": 0,
+      "capture_completeness": "UNKNOWN",
+      "csv_enabled": false,
+      "display_drops": 120,
+      "drain_ms": 66,
+      "duration_seconds": 60,
+      "fake_trace_on_before_stop": true,
+      "fake_trace_on_checks": 2,
+      "fps": 10000,
+      "heartbeat_peak_ms": 418,
+      "load_duration_ms": 60009,
+      "native_trace_file_verified": false,
+      "ordered": true,
+      "pause_ms": -1,
+      "resume_ms": -1,
+      "retained_frames": 19880,
+      "rss_slope_mib_per_minute": 0,
+      "sampled_queue_peak": 2563,
+      "sequence_gaps": 120,
+      "simulated_sdk_backlog_peak": 2636,
+      "stop_ms": 55,
+      "ui_frames": 599880
+    },
+    "first_drop_session_ms": 11539,
+    "overlapping_main_update": {
+      "start_session_ms": 11127.01,
+      "wall_ms": 412.613,
+      "thread_cpu_ms": 52.806
+    },
+    "overlapping_viewport_paint": {
+      "start_session_ms": 11127.6,
+      "wall_ms": 378.041,
+      "thread_cpu_ms": 45.925
+    },
+    "reader_batches_during_update": [
+      {
+        "start_session_ms": 11293.287,
+        "read_gap_ms": 251.319,
+        "backlog": 2514
+      },
+      {
+        "start_session_ms": 11536.458,
+        "read_gap_ms": 220.068,
+        "backlog": 2200
+      }
+    ],
+    "baseline_callback_max_ms": {
+      "model.addFrames": 57.57,
+      "mainwindow.tickGUIUpdate": 13.034
+    },
+    "inference": "The long GUI paint/update prevents the GUI timer consumer from draining its 3999-usable-slot queue across two ~2500-frame receive batches. The next read batch reaches a full display queue; this does not stop CAN_Read. Timing establishes this failure mechanism, not the deeper source of the off-CPU wait.",
+    "memory_followup": {
+      "observed": {
+        "api_frames": 600000,
+        "api_frames_during_pause": 0,
+        "capture_completeness": "UNKNOWN",
+        "csv_enabled": false,
+        "display_drops": 0,
+        "drain_ms": 84,
+        "duration_seconds": 60,
+        "fake_trace_on_before_stop": true,
+        "fake_trace_on_checks": 2,
+        "fps": 10000,
+        "heartbeat_peak_ms": 171,
+        "load_duration_ms": 60003,
+        "native_trace_file_verified": false,
+        "ordered": true,
+        "pause_ms": -1,
+        "resume_ms": -1,
+        "retained_frames": 20000,
+        "rss_slope_mib_per_minute": 0,
+        "sampled_queue_peak": 2692,
+        "sequence_gaps": 0,
+        "simulated_sdk_backlog_peak": 3171,
+        "stop_ms": 56,
+        "ui_frames": 600000
+      },
+      "probe": {
+        "events": 2164,
+        "omitted": 0,
+        "frame_table_paint_observations": 459,
+        "frame_table_paint_max_wall_ms": 159.688,
+        "frame_table_paint_max_cpu_ms": 106.749,
+        "observed_frame_table_paint_cpu_ms": 11715.759,
+        "observed_frame_table_pageins": 0,
+        "reader_gap_max_us": 301712
+      },
+      "interpretation": "Identifies slow viewport as canFramesView; no pageins observed in measured paints. This 0-drop run already preceded the production change, so 0 drops after the change cannot by itself prove a fix."
+    },
+    "external_profile": {
+      "qt": {
+        "PASS": 2,
+        "FAIL": 1,
+        "SKIP": 0
+      },
+      "validity": "EXCLUDED from application latency diagnosis: external sampling paused/disrupted scheduling and produced >7s heartbeat gap. Runner helper-target assertion failed first; test OS exit UNKNOWN, Qt actual failure retained.",
+      "evidence": "profile/execution-recovery.json",
+      "full_sample_original": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/ui-diagnosis-profile-20261111/sample-late.txt"
+    }
+  },
+  "change": {
+    "production_file": "canframemodel.cpp",
+    "behavior": "Build hex/ASCII cell strings with reserved storage and direct characters rather than per-byte temporary QStrings; preserve uppercase, delimiters, wrapping, decimal, RTR/error/FD output",
+    "scope_unchanged": [
+      "Reader",
+      "Windows receive event",
+      "official Trace controls",
+      "queue capacity",
+      "UI retention limit",
+      "SDK/dependencies",
+      "CSV OFF"
+    ]
+  },
+  "format_cost": {
+    "iterations": 20000,
+    "before_ns": 269887423,
+    "after_ns": 42449165,
+    "reduction_percent": 84.27152902193593,
+    "note": "Single fixed-workload Mac ASan observation of hex+ASCII formatting; not a whole-paint or end-to-end throughput improvement claim"
+  },
+  "mac_validation": {
+    "before_format_cases": {
+      "PASS": 10,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "ui": {
+      "PASS": 16,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "logging": {
+      "PASS": 32,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "after_60s": {
+      "api_frames": 600000,
+      "api_frames_during_pause": 0,
+      "capture_completeness": "UNKNOWN",
+      "csv_enabled": false,
+      "display_drops": 0,
+      "drain_ms": 221,
+      "duration_seconds": 60,
+      "fake_trace_on_before_stop": true,
+      "fake_trace_on_checks": 2,
+      "fps": 10000,
+      "heartbeat_peak_ms": 188,
+      "load_duration_ms": 60014,
+      "native_trace_file_verified": false,
+      "ordered": true,
+      "pause_ms": -1,
+      "resume_ms": -1,
+      "retained_frames": 20000,
+      "rss_slope_mib_per_minute": 0,
+      "sampled_queue_peak": 2534,
+      "sequence_gaps": 0,
+      "simulated_sdk_backlog_peak": 2952,
+      "stop_ms": 60,
+      "ui_frames": 600000
+    },
+    "after_qt": {
+      "PASS": 3,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "after_probe": {
+      "events": 2177,
+      "omitted": 0,
+      "frame_table_paint_observations": 459,
+      "frame_table_paint_max_wall_ms": 173.947,
+      "frame_table_paint_max_cpu_ms": 48.666,
+      "observed_frame_table_paint_cpu_ms": 10868.017,
+      "observed_frame_table_pageins": 0,
+      "reader_gap_max_us": 295177
+    },
+    "sanitizer_diagnostics_observed": 0
+  },
+  "windows": {
+    "status": "PENDING source commit push; existing Windows workflow required because production UI code changed"
+  },
+  "limitations": [
+    "No native SDK Trace writer/device or Windows receive-event timing is exercised locally; native .trc integrity remains UNKNOWN",
+    "No claim that all UI drops are eliminated; finite best-effort display queue remains exposed to sufficiently long UI or process stalls",
+    "Single fixed formatting comparison does not establish all causes of the prior 413ms event or prove absence of UI latency tails",
+    "Process VM counters are diagnostic, not per-thread I/O attribution; zero pageins does not exclude all scheduler/memory waits",
+    "Profiling failure and initial addFrame test compilation failure retained; no assertion/threshold/queue/rate was relaxed"
+  ],
+  "decision": {
+    "reason": "Measured GUI paint/update blocks queue consumption; per-byte temporary strings are avoidable work within the frame-table paint path. The fixed-work comparison demonstrates reduced formatting cost.",
+    "alternatives": "No queue enlargement/rate reduction, receive timer/event redesign or new consumer thread; those would change capacity/test meaning or expand ownership without evidence of a native wakeup bug.",
+    "compatibility": "Seven before/after output fixtures plus full UI/logging checks preserve visible formatting; reader, official Trace and persistence paths unchanged."
+  }
+}
