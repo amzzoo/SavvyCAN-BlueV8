@@ -1,0 +1,20 @@
+# ninja log v7
+8	1660	8159855495923638	bluev8_d2_fake_autogen/timestamp_Release	578779c881067588
+8	1660	8159855495923638	bluev8_d2_fake_autogen/mocs_compilation_Release.cpp	578779c881067588
+8	1660	8159855495923638	D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/fake/bluev8_d2_fake_autogen/timestamp_Release	578779c881067588
+8	1660	8159855495923638	D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/fake/bluev8_d2_fake_autogen/mocs_compilation_Release.cpp	578779c881067588
+1668	2257	8159855496548624	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/pcandiagnostics.cpp.obj	d8d16ea58fcf04a3
+1665	2841	8159855496548624	CMakeFiles/bluev8_d2_fake.dir/Release/bluev8_d2_fake_autogen/mocs_compilation_Release.cpp.obj	5951422b06bbc828
+2258	2870	8159855502491341	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnection.cpp.obj	33f7354c148e6285
+1666	3129	8159855496548624	CMakeFiles/bluev8_d2_fake.dir/Release/tst_pcan.cpp.obj	56f1b984019f8888
+2842	3449	8159855508279223	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconmanager.cpp.obj	754d87293db32cd0
+3131	3680	8159855511093102	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canbus.cpp.obj	28d90e098f696ba8
+2870	3988	8159855508591738	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnectionmodel.cpp.obj	6e51306f8d0bb52
+3680	4453	8159855516727212	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/newconnectiondialog.cpp.obj	ca6131e27a316b76
+3989	4544	8159855519697922	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/picoflexray.cpp.obj	2796b109f0e0906e
+3449	4909	8159855514376567	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/connectionwindow.cpp.obj	19672ab0412c2e9b
+4453	4954	8159855524393429	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/picoflexrayparser.cpp.obj	d3ff9ee160f0d3f2
+4545	5126	8159855525332212	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/helpwindow.cpp.obj	a861b72a9f5bf64c
+4910	5549	8159855528925853	CMakeFiles/bluev8_d2_fake.dir/Release/trc_import.cpp.obj	bb4f9dfec95e5065
+1669	8021	8159855496548624	CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/pcanbasicconnection.cpp.obj	874de44088546fab
+8021	8215	8159855560055503	Release/bluev8_d2_fake.exe	73b43e029a1b8f5b

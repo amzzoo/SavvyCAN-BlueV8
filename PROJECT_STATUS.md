@@ -1,5 +1,13 @@
 # BlueV8 当前状态
 
+## D2 CI Qt/Python 优化与阶段计时完成（2026-11-10）
+
+用户授权检查现有流程规则并测试CI优化；负责人Codex UNKNOWN、会话UNKNOWN，主会话L1，无子代理。沿用D2分支/worktree，基线ceba72f；仅workflow、CI脚本、直接README和必要证据/状态。Python安装工具固定3.14（实际3.14.10），复用原Qt缓存键/Qt6.8.3/模块与sccache命名空间，不改产品、用例/阈值、SDK或main/P1引用。现有AGENTS/Skill/工程协议已覆盖证据复用、定向验证、避免重复CI和必要交付；D2 README补充普通测速单次保留缓存、冷热/并行矩阵需明确问题、CI与分析交付耗时分开及尽快报告终态，不重复增加通用规则副本。
+
+配置提交c1cbc4bbd9b00e65a650a6f7f8d2a2f37be72a2f普通Push并回读一致；Run42751322079 / Job129615379808 SUCCESS，2026-11-10 11:44:01→11:46:37+08，Job156秒（2分36秒），workflow调度到Job3秒。相比上次4核191秒少35秒/18.3%；Qt步骤66→25秒，Python依赖56.21→14.43秒，Qt缓存恢复7.32→7.89秒，原3个源码wheel均改用预编译包。实际4CPU、同镜像/MSVC/编译参数，缓存126/129命中，1次既有非致命写入错误；完整应用及D2 Qt128/D1 Qt11 PASS，0FAIL/0SKIP、必需项PASS。单次热缓存观察，不据此隔离所有因果收益，未另做冷热/并行矩阵。
+
+新增Ninja计时初版只认v5，本次Runner的Ninja1.13.2输出v7，计时摘要缺失而构建/测试正常。已修正兼容，实际PowerShell函数对本次3份原始Windows日志本机解码通过；未为此重跑完整Windows CI。应用纯构建36.26秒；自动生成主命令11.84秒、链接0.96秒，CMake配置另15.13秒；并发命令累计时间不能当墙钟。必要原件/比较/真实验证见 `reports/Test_Evidence/D2/CIOptimization_20261110/qt-python-optimization/results.json`；失败/完整诊断原件本机runtime保留。后继仅计时读取修正与结果收尾[skip ci]，正常单ref Push/回读、自有锁释放后停止，不继续产品优化或D3。
+
 ## D2 CI 优化验证完成（2026-11-10）
 
 本批负责人Codex UNKNOWN、会话UNKNOWN，主会话完成，无子代理。D2分支 `codex/d2-windows-validation-20261107`，基线 `2686daf32ebbeaf9cf853b3f8565efa94c295e5a`；经验证的CI配置提交 `fae9155e296c4a49a3cf7524d8aad02858c58e0b` 已普通单ref Push并回读一致。仅改workflow/CI脚本及直接相关说明、结果；未改产品源码、测试用例/阈值、SDK、main/P1引用，不扩D3。

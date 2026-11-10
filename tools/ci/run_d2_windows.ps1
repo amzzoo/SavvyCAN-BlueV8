@@ -52,7 +52,9 @@ function Save-NinjaTiming {
         $source = Join-Path $TestPath '.ninja_log'
         Copy-Item $source (Join-Path $logPath "$Name-ninja.log")
         $lines = @(Get-Content $source)
-        if ($lines[0] -ne '# ninja log v5') { throw 'Unsupported Ninja log format' }
+        # Both versions store five tab-separated fields with start/end milliseconds.
+        # Treat mtime and command hashes as opaque; only use the hash to deduplicate.
+        if ($lines[0] -notin @('# ninja log v5', '# ninja log v7')) { throw 'Unsupported Ninja log format' }
         $commands = @{}
         foreach ($line in $lines | Select-Object -Skip 1) {
             $fields = $line -split "`t"
