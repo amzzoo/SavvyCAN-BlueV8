@@ -1,0 +1,24 @@
+{
+  "baseline_run": 42779450232,
+  "baseline_job": 129705679206,
+  "baseline_source": "0e018177edf045e8c417db5b200d923dc275f957",
+  "baseline_cpu_count": 2,
+  "baseline_cache": {
+    "hits": 0,
+    "misses": 247,
+    "mode": "sccache cold misses; cache writes were enabled"
+  },
+  "replay_branch": "codex/d2-windows-cold-replay-20261110",
+  "application_and_test_source": "Unchanged from baseline; tracked diff limited to CI and Checkpoint",
+  "compiler_cache": "Bypassed: C/CXX compiler launchers explicitly empty; no remote cache deletion",
+  "qt_install_cache": false,
+  "expected_runner_cpu": 4,
+  "actual_runner_cpu": "PENDING host.json",
+  "run_limit": 1,
+  "functional_tests": "NOT EXECUTED: build-only benchmark; old fixture failure not rerun",
+  "limitations": [
+    "Original cold misses included sccache lookup/upload; replay bypasses launcher",
+    "Qt setup includes network/extraction; total is not pure decompression",
+    "Runner memory differs; one sample does not isolate CPU causality"
+  ]
+}

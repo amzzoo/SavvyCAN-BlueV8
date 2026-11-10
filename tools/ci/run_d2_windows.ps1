@@ -126,6 +126,10 @@ function Invoke-QtTest {
     if ($summaryFailure) { throw $summaryFailure }
 }
 function Save-CacheStats {
+    if ($env:BLUEV8_COLD_REPLAY -eq '1') {
+        Write-Output 'Compiler cache explicitly disabled for cold replay; no sccache statistics apply.'
+        return
+    }
     # Cache observability must never replace or hide a failed build/test result.
     if (-not (Get-Command sccache -ErrorAction SilentlyContinue)) {
         Write-Warning 'sccache unavailable; compiler ran without launcher'
@@ -178,7 +182,7 @@ try {
         Invoke-Logged 'ninja-version' 'ninja' @('--version')
         Invoke-Logged 'python-version' 'python' @('--version')
         $env:BLUEV8_SCCACHE_READY = 'false'
-        if (Get-Command sccache -ErrorAction SilentlyContinue) {
+        if ($env:BLUEV8_COLD_REPLAY -ne '1' -and (Get-Command sccache -ErrorAction SilentlyContinue)) {
             try {
                 Invoke-Logged 'sccache-version' 'sccache' @('--version')
                 if ((Get-Content -Raw (Join-Path $logPath 'sccache-version.log')).Trim() -ne 'sccache 0.16.0') {
@@ -189,6 +193,13 @@ try {
                 $env:BLUEV8_SCCACHE_READY = 'true'
             } catch { Write-Warning "Cache setup failed; using the normal compiler: $_" }
         }
+        [ordered]@{
+            cold_replay = $env:BLUEV8_COLD_REPLAY -eq '1'
+            sccache_ready = $env:BLUEV8_SCCACHE_READY -eq 'true'
+            qt_install_cache = 'disabled in replay workflow'
+            baseline_source = '0e018177edf045e8c417db5b200d923dc275f957'
+            functional_tests = 'NOT EXECUTED: build-only benchmark'
+        } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logPath 'compiler-cache-mode.json')
         if ($env:GITHUB_ENV) { "BLUEV8_SCCACHE_READY=$env:BLUEV8_SCCACHE_READY" | Add-Content -Encoding utf8 $env:GITHUB_ENV }
         Write-Output "MSVC x64 Release; Ninja Multi-Config; parallel=$parallel; sccache=$env:BLUEV8_SCCACHE_READY"
     }
@@ -196,6 +207,9 @@ try {
         '-DCMAKE_C_COMPILER=cl','-DCMAKE_CXX_COMPILER=cl')
     if ($env:BLUEV8_SCCACHE_READY -eq 'true') {
         $commonArgs += @('-DCMAKE_C_COMPILER_LAUNCHER=sccache','-DCMAKE_CXX_COMPILER_LAUNCHER=sccache')
+    }
+    if ($env:BLUEV8_COLD_REPLAY -eq '1') {
+        $commonArgs += @('-DCMAKE_C_COMPILER_LAUNCHER=', '-DCMAKE_CXX_COMPILER_LAUNCHER=')
     }
     # Release keeps CMake's /O2 /Ob2 /DNDEBUG /MD defaults, with no /Zi or shared compile PDB.
     # Do not change production CMake policies or the Debug/RelWithDebInfo configurations.

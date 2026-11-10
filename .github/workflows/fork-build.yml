@@ -7,6 +7,7 @@ name: Fork Build (Linux + Windows)
 on:
   push:
     branches:
+      - "codex/d2-windows-cold-replay-20261110"
       - "fork-ci"
       - "codex/d2-windows-validation-20261107"
       - "codex/d2-windows-integration-20261110"
@@ -116,14 +117,15 @@ jobs:
   # selected for explicit dispatch or code pushes to the authorized D2 branch.
   # Documentation/evidence closeout commits use [skip ci] after source validation.
   d2windows:
-    name: D2 Windows x64 compile and Fake API
+    name: D2 Windows x64 cold build replay
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
     runs-on: windows-2022
     timeout-minutes: 40
     permissions:
       contents: read
     env:
-      SCCACHE_GHA_ENABLED: 'true'
+      BLUEV8_COLD_REPLAY: '1'
+      SCCACHE_GHA_ENABLED: 'false'
       SCCACHE_GHA_VERSION: 'bluev8-d2-msvc-release-v1'
       SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
     steps:
@@ -145,7 +147,7 @@ jobs:
           host: 'windows'
           arch: 'win64_msvc2022_64'
           modules: 'qtserialbus qtserialport'
-          cache: true
+          cache: false # Explicit one-run cold setup; existing caches are not deleted.
           cache-key-prefix: 'bluev8-d2-qt-v2'
           setup-python: false
 
@@ -167,13 +169,6 @@ jobs:
             if ($pair.Count -eq 2 -and $pair[0] -in $export) { $line | Add-Content -Encoding utf8 $env:GITHUB_ENV }
           }
 
-      - name: Set up pinned sccache
-        continue-on-error: true # Cache availability cannot prevent a normal build.
-        uses: Mozilla-Actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-        with:
-          version: 'v0.16.0'
-          disable_annotations: true
-
       - name: Prepare pinned official PCAN SDK
         shell: pwsh
         run: |
@@ -194,17 +189,8 @@ jobs:
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildTests
 
-      - name: Run D2 Qt Fake and native DLL smoke tests
-        shell: pwsh
-        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestD2
-
-      - name: Run D1 Qt tests
-        shell: pwsh
-        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestD1
-
-      - name: Run integrated P1 and CSV-PCAN isolation tests
-        shell: pwsh
-        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestP1
+      # Build-only comparison: old source contains a known failing I/O fixture.
+      # Functional tests are intentionally NOT EXECUTED, never reported as PASS.
 
       - name: Record binary hashes
         shell: pwsh
@@ -235,4 +221,5 @@ jobs:
             build/d2-windows/logs/compiler-settings.json
             build/d2-windows/logs/*-ninja-timing.json
             build/d2-windows/logs/sccache-stats-json.log
+            build/d2-windows/logs/compiler-cache-mode.json
           if-no-files-found: warn
