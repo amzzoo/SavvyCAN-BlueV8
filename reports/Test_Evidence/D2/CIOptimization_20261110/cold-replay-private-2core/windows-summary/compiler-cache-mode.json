@@ -1,0 +1,7 @@
+{
+  "cold_replay": true,
+  "sccache_ready": false,
+  "qt_install_cache": "disabled in replay workflow",
+  "baseline_source": "0e018177edf045e8c417db5b200d923dc275f957",
+  "functional_tests": "NOT EXECUTED: build-only benchmark"
+}

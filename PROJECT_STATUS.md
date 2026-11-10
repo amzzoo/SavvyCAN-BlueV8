@@ -1,5 +1,20 @@
 # BlueV8 当前状态
 
+## Private同条件2核冷编译复测完成（2026-11-10）
+
+用户切为Private并明确“好了”；API核验private=true后只复跑一次。L1，负责人Codex UNKNOWN，当前会话，无子代理。
+复用测速工作区reports/Development/backup-runtime/d2-cold-replay-20261110/worktree；无CI/业务源码修改。
+同一Run42821355613：Attempt1 / Job129847395804为Public4核，Attempt2 / Job129855269058为Private2核，均SUCCESS。
+两轮CI提交完全相同56f8b46、业务源码0e01817；host确认4/2CPU，同Windows镜像20261101.353.1、MSVC14.44.35207、Release/Ninja。
+两轮编译缓存均完全绕过（launcher为空、sccache_ready=false），Qt安装缓存关闭；相同构建目标，功能测试均NOT EXECUTED。
+Private2核→Public4核：应用476.19→170.02秒（4核约减少64.3%）；P1程序482.50→178.64秒（约减少63.0%）；
+Fake53.15→19.38秒、D1 15.81→5.76秒；整轮Job1134→467秒（18分54秒→7分47秒）。
+Qt准备49→42秒，仍包含下载/安装/解压，不是纯解压；单次配对还含内存/宿主机/I/O差异，不把全部收益归因核数。
+Private轮13:20:48Z→13:39:42Z；只下载校验4,665字节summary，SHA256 d190199df7645d7b9bb6755bc7c40ad9946e2b51d4719506632eaea9f326e14e。
+证据：测速worktree reports/Test_Evidence/D2/CIOptimization_20261110/cold-replay-private-2core/results.json及windows-summary；
+原4核与旧零命中结果冻结保留。当前功能分支1e15f3b与源码不动，仓库保持用户设置的Private；不自动切回Public或追加测速。
+本批比较完成，后继仅结果同步[skip ci]、远程回读和释放本会话guard后停止。
+
 ## 旧零命中任务的4核冷编译复跑完成（2026-11-10）
 
 用户要求找出今天零命中任务并只复跑一次。L1，负责人Codex UNKNOWN，当前会话，无子代理。
