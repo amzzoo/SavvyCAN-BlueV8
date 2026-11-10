@@ -203,6 +203,30 @@ cache241 hits/6 misses/0errors. Initial failed cold run and raw fixture failure
 are preserved. Native SDK capture/Trace file writes and vehicle behavior remain
 untested. Full results: reports/Test_Evidence/Integration/20261110/results.json.
 
+## CSV-disabled PCAN/UI check (2026-11-10)
+
+The current capture requirement uses official Trace as the primary record; CSV
+logging is optional and excluded from this check. Run the existing opt-in executable
+with `sustainedPcanUiWithoutCsv` and a fresh `BLUEV8_SOAK_ROOT`. It drives the same
+10,000 frames/s, 8-byte paced Fake source for 180 seconds, with the unchanged
+4,000-slot application queue and 20,000-frame display limit. CSV must stay closed.
+
+Acceptance covers 1,800,000 API frames, ordered/bounded display, displayed frames
+plus explicitly counted display drops equalling API frames, Fake Trace ON before
+Stop, no capture error and bounded clean release. Display drops are reported
+separately; a control-flow PASS does not assert a lossless display or native Trace
+persistence. Existing `receiveAndBackpressure` and `displaySuspendKeepsReceiver`
+evidence is reused instead of rerunning those cases. No SDK/device/Trace files are
+simulated as actual writes. The earlier CSV soak and its failure remain unchanged.
+
+Outcome: PASS, 180 seconds / 1,800,000 API and UI frames, zero display drops or
+sequence gaps, 20,000 retained frames, heartbeat peak 211 ms, Stop/release 56 ms.
+CSV stayed closed; no CSV or native TRC file was created. Qt 3 PASS (one case plus
+init/cleanup), 0 FAIL/SKIP, no ASan/UBSan diagnostics. Fake Trace was ON before
+Stop and confirmed OFF afterward. This single run does not establish the cause
+of the earlier CSV failure or long-term/native Trace stability.
+Evidence: `reports/Test_Evidence/Soak/20261110-ui-only/results.json`.
+
 ## Opt-in macOS 20-minute steady-load soak
 
 `BLUEV8_PCAN_SOAK_TESTS=ON` adds only `bluev8_p1_soak` on macOS; it is OFF by

@@ -1,5 +1,19 @@
 # BlueV8 当前状态
 
+## 关闭CSV的接收与UI定向验证完成（2026-11-10）
+
+用户明确普通CSV不属于当前使用/验收目标，并批准开始下一步。负责人Codex UNKNOWN，当前会话，L2，无子代理。
+沿用codex/d2-windows-integration-20261110与P1既有worktree，基线68a1bf5；仅增加可选Mac soak中的独立用例、
+直接README及必要结果，不改生产代码、原CSV用例/失败证据或Windows构建输入。旧CSV场景不是当前主记录验收目标。
+真实Qt6.8.3/macOS ASan+UBSan、Fake PCAN，10k帧/秒、8B、180秒，默认4000槽队列/20000显示上限：
+1,800,000帧全部按序交付UI，display drops=0、序列缺口=0，CSV始终关闭且未创建CSV文件；GUI最大心跳211ms，
+Stop/释放56ms。Qt3PASS（1功能+2生命周期）/0FAIL/0SKIP，无sanitizer诊断；进程墙钟183.154秒。
+Fake Trace在Stop前ON，Stop后confirmed_off；API read_ok/received均1,800,000、read_errors0，capture_failure=false、
+release_unknown=false，诊断正常关闭；capture_completeness仍UNKNOWN。显示缺口独立统计，不冒称Trace缺口。
+证据：当前worktree reports/Test_Evidence/Soak/20261110-ui-only/results.json；复用既有队列满/显示暂停隔离及Windows结果，
+不重复CI。3分钟及单次负载差异不能证明长期稳定或CSV是旧失败唯一原因；Fake不生成原生TRC，真实Trace文件仍未验收。
+本批验证完成，不需要生产代码修复；正常Commit/单ref Push、远程回读并释放本会话guard后停止，不进入CSV优化或架构改造。
+
 ## 20分钟固定负载试验未通过，已提前停止（2026-11-10）
 
 用户批准20分钟持续压力验证；L2，负责人Codex当前会话，无子代理。沿用集成分支与既有Mac Qt/SDK/ASan构建，

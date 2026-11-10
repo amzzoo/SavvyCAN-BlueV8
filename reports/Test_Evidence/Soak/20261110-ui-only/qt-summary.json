@@ -1,0 +1,26 @@
+{
+  "source": "qt-ui-only.xml",
+  "scope": "actual QtTest JUnit testcase records, including lifecycle/data rows",
+  "counts": {
+    "PASS": 3,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "cases": [
+    {
+      "name": "initTestCase",
+      "class": "TestP1Logging",
+      "status": "PASS"
+    },
+    {
+      "name": "sustainedPcanUiWithoutCsv",
+      "class": "TestP1Logging",
+      "status": "PASS"
+    },
+    {
+      "name": "cleanupTestCase",
+      "class": "TestP1Logging",
+      "status": "PASS"
+    }
+  ]
+}

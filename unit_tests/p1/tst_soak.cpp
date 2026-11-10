@@ -112,6 +112,82 @@ private slots:
         window->show();
     }
     void cleanupTestCase() { delete window; }
+    // Separate contract from sustainedPcanCsv: CSV is disabled; display loss is
+    // reported and accounted for, not mistaken for loss from native Trace.
+    // Fake API state proves control flow only, never actual Trace persistence.
+    void sustainedPcanUiWithoutCsv() {
+        constexpr int seconds = 180, fps = 10000;
+        constexpr quint64 goal = quint64(seconds) * fps;
+        const QString rawRoot = qEnvironmentVariable("BLUEV8_SOAK_ROOT");
+        QVERIFY(!rawRoot.isEmpty()); QVERIFY(QDir().mkpath(rawRoot));
+        QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
+        auto api = std::make_shared<PacedApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, rawRoot + "/captures", api);
+        auto *manager = CANConManager::getInstance(); manager->add(&capture);
+        quint64 received = 0, expected = 0, missing = 0;
+        bool ordered = true;
+        const auto observer = connect(manager, &CANConManager::framesReceived, window,
+            [&](CANConnection *source, const QVector<CommFrame> &frames) {
+                if (source != &capture) return;
+                for (const auto &f : frames) {
+                    if (f.frameId() != 0x321 || f.payload().size() != 8) { ordered = false; continue; }
+                    const auto n = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(f.payload().constData()));
+                    if (n < expected || n >= goal) ordered = false;
+                    else missing += n - expected;
+                    expected = n + 1; ++received;
+                }
+            });
+        QTimer heartbeat; heartbeat.setInterval(20);
+        QElapsedTimer heartbeatAge; heartbeatAge.start(); qint64 heartbeatPeak = 0;
+        const auto beat = connect(&heartbeat, &QTimer::timeout, window,
+            [&] { heartbeatPeak = qMax(heartbeatPeak, heartbeatAge.restart()); });
+        auto cleanup = qScopeGuard([&] {
+            heartbeat.stop(); disconnect(beat); disconnect(observer); manager->remove(&capture);
+            capture.stop(); capture.prepareForDestruction();
+        });
+        auto worker = [&](const std::function<void()> &f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
+        QSignalSpy errors(&capture, &CANConnection::error);
+        capture.start(); QCOMPARE(capture.getStatus(), CANCon::CONNECTED);
+        QVERIFY(worker([&] { api->begin(goal, fps); }));
+        heartbeat.start(); QElapsedTimer elapsed; elapsed.start();
+        qint64 nextSample = 60000;
+        while (elapsed.elapsed() < seconds * 1000) {
+            QTest::qWait(10);
+            QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
+            QVERIFY(!capture.hasCaptureFailure()); QVERIFY(ordered);
+            QVERIFY(window->model->getListReference()->size() <= 20000);
+            if (elapsed.elapsed() >= nextSample) {
+                qInfo() << "UI_ONLY" << elapsed.elapsed() << "ms read" << api->generated.load()
+                        << "delivered" << received << "display_drops" << capture.displayDroppedFrames();
+                nextSample += 60000;
+            }
+        }
+        QVERIFY(worker([&] { api->seal(); }));
+        QTRY_COMPARE_WITH_TIMEOUT(api->generated.load(), goal, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(received + capture.displayDroppedFrames(), goal, 5000);
+        if (expected < goal) missing += goal - expected;
+        QCOMPARE(missing, capture.displayDroppedFrames());
+        QCOMPARE(errors.count(), 0); QVERIFY(!api->wrongThread.load());
+        DWORD trace = 0; TPCANStatus traceStatus = PCAN_ERROR_UNKNOWN;
+        QVERIFY(worker([&] { traceStatus = api->get(PCAN_USBBUS1, PCAN_TRACE_STATUS, &trace, sizeof(trace)); }));
+        QCOMPARE(traceStatus, TPCANStatus(PCAN_ERROR_OK)); QCOMPARE(trace, DWORD(PCAN_PARAMETER_ON));
+        heartbeat.stop(); QElapsedTimer stopTime; stopTime.start();
+        { PhaseDeadline deadline("UI-only stop"); capture.stop(); QVERIFY(capture.prepareForDestruction()); }
+        const auto stopMs = stopTime.elapsed();
+        QVERIFY(stopMs < 5000); QVERIFY(heartbeatPeak < 2000);
+        QCOMPARE(api->uninitializes.load(), 1); QVERIFY(!capture.resourceReleaseUnknown());
+        QCOMPARE(window->continuousFrameCount, qint64(0)); QVERIFY(!FrameFileIO::continuousFile.isOpen());
+        const QJsonObject result{{"duration_seconds",seconds},{"fps",fps},{"api_frames",qint64(api->generated.load())},
+            {"ui_frames",qint64(received)},{"display_drops",qint64(capture.displayDroppedFrames())},
+            {"sequence_gaps",qint64(missing)},{"ordered",ordered},{"csv_enabled",false},
+            {"retained_frames",window->model->getListReference()->size()},{"heartbeat_peak_ms",heartbeatPeak},
+            {"stop_ms",stopMs},{"fake_trace_on_before_stop",trace == PCAN_PARAMETER_ON},
+            {"native_trace_file_verified",false}};
+        QFile output(rawRoot + "/ui-only-result.json"); QVERIFY(output.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+        const auto bytes = QJsonDocument(result).toJson(QJsonDocument::Indented);
+        QCOMPARE(output.write(bytes), qint64(bytes.size())); QVERIFY(output.flush());
+        qInfo().noquote() << "UI_ONLY_RESULT" << QJsonDocument(result).toJson(QJsonDocument::Compact);
+    }
     void sustainedPcanCsv() {
         const QString rawRoot = qEnvironmentVariable("BLUEV8_SOAK_ROOT");
         const QString metricsPath = qEnvironmentVariable("BLUEV8_SOAK_METRICS");

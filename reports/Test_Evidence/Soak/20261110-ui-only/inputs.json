@@ -1,0 +1,35 @@
+{
+  "baseline": "68a1bf56faecd61d38d8c19983e53feba885cdbf",
+  "branch": "codex/d2-windows-integration-20261110",
+  "duration_seconds": 180,
+  "fps": 10000,
+  "payload_bytes": 8,
+  "goal": 1800000,
+  "reader_queue_slots": 4000,
+  "display_limit": 20000,
+  "csv_enabled": false,
+  "platform": "macOS real Qt6.8.3 ASan+UBSan, Fake PCAN",
+  "primary_acceptance": "API receives goal; delivered plus counted display drops equals goal; ordered/bounded UI; CSV closed; Fake Trace ON until explicit Stop; clean bounded release",
+  "display_loss_policy": "Reported separately; control-flow PASS is not lossless-display or native-Trace acceptance",
+  "native_trace_file_verified": false,
+  "raw_directory": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/ui-only-20261110T110357Z",
+  "command": [
+    "/usr/bin/caffeinate",
+    "-i",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/bluev8_p1_soak",
+    "sustainedPcanUiWithoutCsv",
+    "-o",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/reports/Test_Evidence/Soak/20261110-ui-only/qt-ui-only.txt,txt",
+    "-o",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/reports/Test_Evidence/Soak/20261110-ui-only/qt-ui-only.xml,junitxml"
+  ],
+  "environment": {
+    "QT_QPA_PLATFORM": "offscreen",
+    "LC_ALL": "en_US.UTF-8",
+    "BLUEV8_SOAK_ROOT": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/ui-only-20261110T110357Z",
+    "QTEST_FUNCTION_TIMEOUT": "240000"
+  },
+  "overall_timeout_seconds": 300,
+  "source_sha256": "71625c4ffe38c582f63d2a487840b1a14d9d769c9f036935ebb511afcc761d3a",
+  "executable_sha256": "c07d015fee5b6fbfee6800931756f8f367bc1c99ac54d69833242d23aa53dc53"
+}
