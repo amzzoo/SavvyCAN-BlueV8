@@ -91,11 +91,12 @@ class TestP1Logging : public QObject
         QVERIFY(window->ui->actionSave_Continuous_Logfile->text().startsWith("Start"));
         QVERIFY(window->ui->actionSave_Continuous_Filtered_Logfile->text().startsWith("Start"));
     }
-    // A buffered QFile accepting bytes can still fail on its next flush.
+    // A buffered QFile can accept bytes before the OS rejects the flush.
+    // Keep a valid read-only descriptor: invalid CRT descriptors can fail-fast on Windows.
     bool breakBufferedFile() {
         if (!FrameFileIO::closeContinuousNative()) return false;
-        QFile backing(path());
-        if (!backing.open(QIODevice::WriteOnly)) return false;
+        QFile backing(FrameFileIO::continuousFileName());
+        if (!backing.open(QIODevice::ReadOnly)) return false;
 #ifdef Q_OS_WIN
         const int fd = _dup(backing.handle());
 #else
@@ -103,13 +104,15 @@ class TestP1Logging : public QObject
 #endif
         if (fd < 0) return false;
         FrameFileIO::continuousError.clear();
-        if (!FrameFileIO::continuousFile.open(fd, QIODevice::WriteOnly, QFileDevice::DontCloseHandle)) return false;
-        if (FrameFileIO::continuousFile.write("buffered tail") != 13) return false;
+        if (!FrameFileIO::continuousFile.open(fd, QIODevice::WriteOnly, QFileDevice::AutoCloseHandle)) {
 #ifdef Q_OS_WIN
-        return _close(fd) == 0;
+            _close(fd);
 #else
-        return ::close(fd) == 0;
+            ::close(fd);
 #endif
+            return false;
+        }
+        return FrameFileIO::continuousFile.write("buffered tail") == 13;
     }
 private slots:
     void initTestCase() {

@@ -1,0 +1,266 @@
+{
+  "source": "p1-protocol-qt.xml",
+  "scope": "actual QtTest JUnit testcase records, including lifecycle/data rows",
+  "counts": {
+    "PASS": 51,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "cases": [
+    {
+      "name": "initTestCase",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(normal-0)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(normal-1)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(normal-2)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(normal-3)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(normal-4)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(extended-5)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(extended-6)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(extended-7)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(extended-8)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(extended-9)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "shortHeaders(extended-10)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "singleFrameBounds(normal)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "singleFrameBounds(extended)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "consecutiveFrameBounds(normal-full-cf)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "consecutiveFrameBounds(normal-unpadded-final)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "consecutiveFrameBounds(extended-unpadded-final)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "flowControlBounds(normal)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "flowControlBounds(extended)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "sequenceErrors(first-zero)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "sequenceErrors(first-two)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "sequenceErrors(duplicate)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "sequenceErrors(skip)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "sequenceWrap",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "streamIdentity(bus)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "streamIdentity(standard-extended)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "streamIdentity(rx-tx)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "streamIdentity(extended-address)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "streamIdentity(can-id)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "foreignFrameDoesNotFlushStream",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(float-le)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(float-be)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(float-negative)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(float-offset-le)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(float-offset-be)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(double-le)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(double-be)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(double-offset-be)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(short-float)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(short-double-offset)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(negative-start)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "floatingPoint(overflow-start)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "dbcStringBounds(short)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "dbcStringBounds(exact)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "dbcStringBounds(offset-exact)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "dbcStringBounds(offset-short)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "dbcStringBounds(negative-start)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "dbcStringBounds(negative-size)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "dbcStringBounds(large-start)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "dbcStringBounds(large-size)",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    },
+    {
+      "name": "cleanupTestCase",
+      "class": "TestP1Protocol",
+      "status": "PASS"
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "status": "PARTIAL - Windows fixture retest pending",
+  "source_commit": "0e018177edf045e8c417db5b200d923dc275f957",
+  "mac": {
+    "ctest_targets_passed": 5,
+    "ctest_exit": 0,
+    "qt": {
+      "protocol": {
+        "PASS": 51,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "network": {
+        "PASS": 5,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "ui": {
+        "PASS": 8,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "logging": {
+        "PASS": 23,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "isolation": {
+        "PASS": 6,
+        "FAIL": 0,
+        "SKIP": 0
+      }
+    },
+    "sanitizer_diagnostics": 0,
+    "scope": "Real Qt6.8.3/ASan+UBSan; Mac test-only Reader/Diagnostics with existing scalar shim, non-native GUI core; no native Windows ABI/GUI diagnostic-heartbeat claim",
+    "fixture_fix_retest": {
+      "logging": 23,
+      "isolation": 6,
+      "FAIL": 0,
+      "SKIP": 0,
+      "sanitizer_diagnostics": 0,
+      "logs": "mac-ctest-v2.log; no production-code change; other Mac evidence reused"
+    }
+  },
+  "windows": {
+    "run": 42779450232,
+    "job": 129705679206,
+    "status": "failure",
+    "application_build": "PASS, 517 seconds",
+    "tests": "D2/D1/protocol/network/UI PASS; logging aborted in invalid-descriptor fixture; isolation not run"
+  },
+  "scope": "D2/P1 integration and four CSV-only fault isolation cases; no new event-journal feature, persistent file marker, long stress or hardware activity",
+  "limits": [
+    "Fake Trace control is not native Trace file-write evidence",
+    "CSV fault isolated from otherwise healthy PCAN events/Trace storage",
+    "No real CAN device/vehicle or power-loss result"
+  ]
+}

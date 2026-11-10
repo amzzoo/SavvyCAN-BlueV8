@@ -1,0 +1,80 @@
+********* Start testing of TestP1Logging *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows server2022
+QWARN  : TestP1Logging::initTestCase() QFontDatabase: Cannot find font directory D:/a/SavvyCAN-BlueV8/Qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QDEBUG : TestP1Logging::initTestCase() 64 bit OS detected. Requesting a large preallocation
+QDEBUG : TestP1Logging::initTestCase() Settings file:  "C:/Users/runneradmin/AppData/Local/Temp/bluev8_p1_logging-PswMOy/BlueV8-Logging-Isolated/Logging-Regression.ini"
+QDEBUG : TestP1Logging::initTestCase() Previously loaded DBC file count:  0
+QINFO  : TestP1Logging::initTestCase() "en"
+QDEBUG : TestP1Logging::initTestCase() 64 bit OS detected. Requesting a large preallocation
+QDEBUG : TestP1Logging::initTestCase() Sending mass refresh
+QDEBUG : TestP1Logging::initTestCase() updateFilterList called on MainWindow
+QDEBUG : TestP1Logging::initTestCase() updateFilterList called on MainWindow
+QDEBUG : TestP1Logging::initTestCase() Sending mass refresh
+QDEBUG : TestP1Logging::initTestCase() normal row height =  16
+QDEBUG : TestP1Logging::initTestCase() updateFilterList called on MainWindow
+PASS   : TestP1Logging::initTestCase()
+QWARN  : TestP1Logging::headerFailures(header-negative) This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::headerFailures(header-negative) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::headerFailures(header-negative) updateFilterList called on MainWindow
+PASS   : TestP1Logging::headerFailures(header-negative)
+QWARN  : TestP1Logging::headerFailures(header-short) This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::headerFailures(header-short) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::headerFailures(header-short) updateFilterList called on MainWindow
+PASS   : TestP1Logging::headerFailures(header-short)
+QWARN  : TestP1Logging::headerFailures(header-flush) This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::headerFailures(header-flush) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::headerFailures(header-flush) updateFilterList called on MainWindow
+PASS   : TestP1Logging::headerFailures(header-flush)
+QDEBUG : TestP1Logging::nthRowFailure(first-row-negative) Sending mass refresh
+QWARN  : TestP1Logging::nthRowFailure(first-row-negative) This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::nthRowFailure(first-row-negative) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::nthRowFailure(first-row-negative) updateFilterList called on MainWindow
+PASS   : TestP1Logging::nthRowFailure(first-row-negative)
+QDEBUG : TestP1Logging::nthRowFailure(third-row-negative) Sending mass refresh
+QWARN  : TestP1Logging::nthRowFailure(third-row-negative) This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::nthRowFailure(third-row-negative) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::nthRowFailure(third-row-negative) updateFilterList called on MainWindow
+PASS   : TestP1Logging::nthRowFailure(third-row-negative)
+QDEBUG : TestP1Logging::nthRowFailure(third-row-short) Sending mass refresh
+QWARN  : TestP1Logging::nthRowFailure(third-row-short) This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::nthRowFailure(third-row-short) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::nthRowFailure(third-row-short) updateFilterList called on MainWindow
+PASS   : TestP1Logging::nthRowFailure(third-row-short)
+QDEBUG : TestP1Logging::nthRowFailure(filtered-third-row-short) Sending mass refresh
+QWARN  : TestP1Logging::nthRowFailure(filtered-third-row-short) This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::nthRowFailure(filtered-third-row-short) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::nthRowFailure(filtered-third-row-short) updateFilterList called on MainWindow
+PASS   : TestP1Logging::nthRowFailure(filtered-third-row-short)
+QDEBUG : TestP1Logging::emptyAndSingleBatch() updateFilterList called on MainWindow
+PASS   : TestP1Logging::emptyAndSingleBatch()
+QDEBUG : TestP1Logging::displayCapacityBoundaries(below) updateFilterList called on MainWindow
+PASS   : TestP1Logging::displayCapacityBoundaries(below)
+QDEBUG : TestP1Logging::displayCapacityBoundaries(at) updateFilterList called on MainWindow
+PASS   : TestP1Logging::displayCapacityBoundaries(at)
+QDEBUG : TestP1Logging::displayCapacityBoundaries(above) updateFilterList called on MainWindow
+PASS   : TestP1Logging::displayCapacityBoundaries(above)
+QDEBUG : TestP1Logging::displayCapacityBoundaries(double-above) updateFilterList called on MainWindow
+PASS   : TestP1Logging::displayCapacityBoundaries(double-above)
+QDEBUG : TestP1Logging::repeatedStopIsIdempotent() updateFilterList called on MainWindow
+PASS   : TestP1Logging::repeatedStopIsIdempotent()
+QWARN  : TestP1Logging::menuStartStopAndModeSwitch() This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::menuStartStopAndModeSwitch() This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::menuStartStopAndModeSwitch() This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::menuStartStopAndModeSwitch() Sending mass refresh
+QWARN  : TestP1Logging::menuStartStopAndModeSwitch() This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::menuStartStopAndModeSwitch() This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::menuStartStopAndModeSwitch() This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::menuStartStopAndModeSwitch() updateFilterList called on MainWindow
+PASS   : TestP1Logging::menuStartStopAndModeSwitch()
+QWARN  : TestP1Logging::cancelLogCreation(idle) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::cancelLogCreation(idle) updateFilterList called on MainWindow
+PASS   : TestP1Logging::cancelLogCreation(idle)
+QWARN  : TestP1Logging::cancelLogCreation(switch-mode) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::cancelLogCreation(switch-mode) updateFilterList called on MainWindow
+PASS   : TestP1Logging::cancelLogCreation(switch-mode)
+QWARN  : TestP1Logging::cancelLogCreation(after-failure) This plugin does not support propagateSizeHints()
+QWARN  : TestP1Logging::cancelLogCreation(after-failure) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::cancelLogCreation(after-failure) updateFilterList called on MainWindow
+PASS   : TestP1Logging::cancelLogCreation(after-failure)
+QDEBUG : TestP1Logging::flushFailureStopsGui(periodic) updateFilterList called on MainWindow

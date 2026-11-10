@@ -186,3 +186,12 @@ per-target Qt txt/XML. Logging CTest selects the affected fault/state cases and
 reuses the recorded 100,000-frame result. Integrated Windows CI runs the complete
 application plus D2/D1/P1/isolation on the same source commit, preserving actual
 Qt results and the existing native DLL/event/queue required cases.
+
+Windows integration first run compiled all targets and passed D2/D1 plus P1
+protocol/network/UI, then the intentionally closed descriptor fixture caused CRT
+fail-fast (0xc0000409) in periodic flush testing. The fixture now duplicates a
+valid read-only descriptor, opens the QFile wrapper for buffered writing with
+AutoCloseHandle, and lets the OS reject the actual flush. This preserves the
+write-accepted/flush-failed contract while keeping CRT parameter validation enabled.
+Mac logging/isolation retest passed with the same assertions. The original failed
+Qt output, empty XML and CTest log are retained; Windows confirmation is pending.
