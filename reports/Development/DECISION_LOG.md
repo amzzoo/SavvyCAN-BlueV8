@@ -143,3 +143,25 @@
 - 析构契约：项目的Remove、Reset→manager.replace及窗口退出均在delete表达式开始前，调用prepareForDestruction，在worker确认释放、静止来源并迁回调用方GUI，再quit/wait/delete worker、清base线程指针。新增CANConnection protected helper仅供此最终销毁路径，其他后端和普通stop语义不变。仅在基类析构才join太晚；worker deleteLater会额外涉及基类线程自等与栈/堆所有权，不采用。PCAN析构内保留兼容兜底，不能宣称支持任意未经prepare的跨线程raw delete；所有项目实际owner必须遵守prepare-before-delete。
 - UNKNOWN重试：一次GUI动作只尝试一次SDK释放；首次正常Stop，后续UNKNOWN动作走明确的worker-thread retryResourceRelease，不靠mStarted=false后的stop空操作。未确认释放时不移出model/manager、不create替代、不delete/quit其worker。窗口退出按快照迭代，UNKNOWN留既有manager，不另造全局owner或自动重试；持续SDK失败时可能保留到进程退出，不能声称已释放。
 - 验证入口：沿用unit_tests/d2/tst_pcan.cpp，四组请求用例及Stop/Start、factory-null终态、窗口退出UNKNOWN保留；旧断言/失败原件保留，复用原Qt/SDK/增量构建。实际本机与Windows结果见本批Lifetime证据，不以Fake结果替代真实设备/SDK采集，硬件相关仍NOT RUN。
+
+
+## DEC-CSV-FAILURE-20261110 — 普通连续日志失败反馈
+
+用户批准离线降低Bug风险的首批两项：连续CSV日志错误传播、真实GUI链路持续输入验证。
+负责人Codex UNKNOWN、会话UNKNOWN；L2，基线P1分支22b2d32；主会话，无子代理。
+保持既有GUI同步写入和CSV格式，检查表头/行写入长度及flush/close，首次错误锁存，
+停止写入并显示文件可能不完整；仅新文件初始化成功后恢复记录。最终flush失败时不写结束备注，
+拒绝本次窗口关闭以保留可读提示；不自动重试磁盘、不猜文件完整性。新文件重置自身计数。
+替代方案独立Writer/队列将扩大生命周期与持久化契约，本批没有证据要求该重构，因此不采用。
+同步I/O仍可能阻塞GUI；用合成输入经过真实队列/Manager/MainWindow/model/QFile验证既有链路，
+依据真实失败再决定是否限制排空批次，不先改Manager算法。测试使用私有friend夹具与共用字节写入
+检查辅助函数，未引入可在产品中切换的全局注入后端。相关测试入口unit_tests/p1/README.md；
+本批不合D2/main、不改SDK/主动通信或实车状态。
+
+本批首轮真实Qt/ASan+UBSan的新证据：22,000帧单批突破20,000配置上限，
+持续输入后显示保留120,690帧；MainWindow初始化读取未初始化ignoreDBCColors，
+析构后自身事件过滤器读取已释放Ui结构。原件见reports/Test_Evidence/P2/20261110-logging/。
+针对性增量修复：接收批次逐帧检查配置上限并沿用5%旧帧淘汰，初始化该布尔值，
+在Ui释放前卸载自身及四个列表事件过滤器。仅限制显示历史，不修改输入批次或连续日志数据；
+不改变队列生产消费协议、Manager排空算法或新建Writer。旧文件导入/其他入口及overwrite哈希
+不据此宣称得到通用内存上限；测试只证明本批接收批次路径和所设模式。

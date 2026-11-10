@@ -1,0 +1,70 @@
+{
+  "date": "2026-11-10",
+  "owner": "Codex UNKNOWN",
+  "session": "UNKNOWN",
+  "risk": "L2",
+  "baseline": "22b2d32",
+  "branch": "codex/p1-fixes-20261109",
+  "scope": "Continuous CSV failure feedback, receive-batch display retention and directly reproduced MainWindow initialization/destruction defects; no vehicle or native device activity",
+  "validation": "real Qt 6.8.3, macOS 12.7 x86_64, existing AppleClang14 RelWithDebInfo ASan+UBSan P1 build",
+  "final": {
+    "logging": {
+      "pass": 15,
+      "fail": 0,
+      "skip": 0,
+      "source": "logging-v2.txt"
+    },
+    "existing_ui": {
+      "pass": 8,
+      "fail": 0,
+      "skip": 0,
+      "source": "ui-v1.txt"
+    },
+    "sanitizer_diagnostics": 0,
+    "counts_include_lifecycle_and_data_rows": true
+  },
+  "sustained_input": {
+    "nominal_frames_per_second": 10000,
+    "frames": 100000,
+    "received": 100000,
+    "source_queue_drops": 0,
+    "ordered": true,
+    "csv_lines_including_header": 100001,
+    "display_retained": 20000,
+    "configured_display_limit": 20000,
+    "elapsed_ms": 10016,
+    "controlled_gui_stall_ms": 120,
+    "max_heartbeat_gap_ms": 261,
+    "heartbeats": 221,
+    "stop_flush_ms": 7
+  },
+  "reproduced_before_increment": {
+    "oversized_batch": {
+      "input": 22000,
+      "display_limit": 20000,
+      "retained": 22000
+    },
+    "sustained_retained_after_prior_failed_case": 120690,
+    "uninitialized_bool": "CommFrameModel::ignoreDBCColors",
+    "heap_use_after_free": "MainWindow event filter accesses freed Ui helper during destructor child-removal notification",
+    "exit": -6,
+    "source": [
+      "logging-v1.txt",
+      "logging-v1-console.txt",
+      "logging-v1.xml"
+    ],
+    "note": "Aborted during cleanup; v1 XML is incomplete and is preserved as produced, not a complete passing Qt run."
+  },
+  "retained_build_failures": {
+    "logging-build-v1.log": "New target was requested before regenerating existing Makefiles; explicitly reconfigured same cached build directory.",
+    "logging-build-v3.log": "qMax int/unsigned mismatch corrected using qsizetype; original raw log stays in existing local runtime."
+  },
+  "limits": [
+    "Software synthetic input and offscreen GUI only; no hour-long or total RSS stability claim",
+    "No Windows, native SDK Trace/device, real disk removal, power-loss or vehicle execution",
+    "Flush is not proof of power-loss durability; normal logging remains synchronous and slow I/O may block GUI",
+    "Receive history bounds apply to tested receive-batch mode, not file imports or the separate overwrite-mode hash",
+    "No integration into D2/main; no Manager drain redesign, Writer or new dependency"
+  ],
+  "review": "Main-session diff/call-path review and git diff --check; no subagent was requested or used."
+}

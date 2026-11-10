@@ -200,6 +200,10 @@ private:
     bool useFiltered; //should sub-windows use the unfiltered or filtered frames list?
     bool inhibitSenderChanged;
 
+    friend class TestP1Logging;
+    void continuousLogFailed();
+    bool stopContinuousLog();
+    void startContinuousLog(bool filtered);
     bool continuousLogging;
     bool continuousLoggingUseFilter;
     int continuousLogFlushCounter;

@@ -1,5 +1,27 @@
 # BlueV8 当前状态
 
+## 连续日志故障反馈与GUI持续输入修复完成（2026-11-10）
+
+用户明确“开始”执行只读分析建议的前两项；负责人Codex UNKNOWN、会话UNKNOWN，L2，主会话，无子代理。
+沿用P1分支codex/p1-fixes-20261109及既有worktree，基线22b2d32。普通连续CSV检查表头/行写入、
+周期/最终flush及close错误，首次错误锁存，停止记录并显示FAILED/incomplete；失败后不自动写结束备注。
+新文件重置计数；最终flush失败保留关闭窗口的提示机会。仍为同步I/O，不新增Writer/自动重试。
+
+首轮实际复现22,000帧单批突破20,000显示上限，后继持续输入显示120,690帧，以及初始化读取未初始化
+ignoreDBCColors、MainWindow析构事件过滤器访问已释放Ui。原始Qt/ASan/UBSan失败保留，未称首轮通过。
+增量修复为接收批次逐帧按配置上限淘汰旧显示帧、初始化布尔值、Ui释放前卸载相关过滤器；原始输入批次与
+CSV日志保留全部接受帧，不改Manager排空算法/队列协议。显示上限不等于总RSS/导入或overwrite哈希上限。
+
+修正版同一既有真实Qt6.8.3/macOS x86_64/ASan+UBSan：日志目标15PASS，原UI目标8PASS，各0FAIL/0SKIP，
+无sanitizer诊断。名义10,000帧/秒的100,000帧全部按序到达、源队列丢帧0、CSV100,001行（含表头）、
+显示保留20,000；实测10,016ms，含人工120ms GUI停顿的最大心跳间隔261ms，最终flush7ms。
+仅短时offscreen合成输入；Windows、设备/原生Trace、实车、真实拔盘/断电与小时级稳定性均未执行。
+
+证据在上述P1 worktree的reports/Test_Evidence/P2/20261110-logging/results.json与原始Qt/commands。
+编译失败原件留既有本机runtime；通过日志与必要失败原件随本批提交。必要审查与定向验证已完成，
+按授权普通Commit/单ref Push并回读后释放自有共享锁；最终提交以该分支Git HEAD/本会话回执为准。
+停止在本批，不合D2/main、不扩解析模糊测试/状态组合或实车任务，D2整体仍PARTIAL。
+
 ## 两项优先P2修复完成（2026-11-09）
 
 用户批准的DBC浮点端序与ISO-TP序号/跨流重组两项已完成，沿用独立分支 `codex/p1-fixes-20261109`、worktree `reports/Development/backup-runtime/p1-fixes-20261109/worktree/`，基线 `7d04d0b`。负责人Codex UNKNOWN、会话UNKNOWN。文本/图形共用按信号端序的浮点解码和实际字节范围检查；重组按bus/原CAN ID/格式/方向/扩展地址隔离，校验递增及回绕序号，重复/跳号丢弃该流。复用现有Qt6.8.3/CMake和ASan+UBSan构建目录，协议目标51PASS/0FAIL/0SKIP（23新增+26保留功能/数据行、2生命周期行），无sanitizer诊断。证据 `reports/Test_Evidence/P2/20261109-priority/results.json`；兼容理由及运行入口见分支 `unit_tests/p1/README.md`。Windows/硬件未执行，本批主会话完成，无子代理。只普通Push本分支并回读后释放自有锁停止，不扩其他P2，不合D2/main；最终提交以分支HEAD/工具回执为准。

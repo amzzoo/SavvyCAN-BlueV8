@@ -11,7 +11,7 @@ cmake -S . -B <p1-build> -DCMAKE_PREFIX_PATH=<existing-qt> \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_LIBUSB=OFF \
   -DBLUEV8_NATIVE_PCAN=OFF -DBLUEV8_P1_TESTS=ON \
   -DBLUEV8_P1_SANITIZERS=ON
-cmake --build <p1-build> --target bluev8_p1_protocol bluev8_p1_network bluev8_p1_ui --parallel 2
+cmake --build <p1-build> --target bluev8_p1_protocol bluev8_p1_network bluev8_p1_ui bluev8_p1_logging --parallel 2
 QT_QPA_PLATFORM=offscreen ctest --test-dir <p1-build> -R '^bluev8_p1_' --output-on-failure
 ```
 
@@ -78,3 +78,49 @@ kept separately at [priority results](../../reports/Test_Evidence/P2/20261109-pr
 Later-batch validation: incremental real-Qt ASan/UBSan build passed; protocol
 target 51 PASS, 0 FAIL, 0 SKIP (23 new + 26 retained functional/data rows,
 plus 2 lifecycle rows). Windows and hardware were not exercised.
+
+## Continuous logging failure and sustained-input regressions
+
+The `bluev8_p1_logging` target uses the production MainWindow, manager, SPSC queue,
+model, CSV serializer and QFile, with isolated settings and synthetic input only.
+Run it through the existing P1 CMake/CTest entry (or `-R '^bluev8_p1_logging$'`).
+The test closes discovery sockets and never starts a hardware backend.
+
+Continuous CSV logging now checks header/row write lengths, startup/periodic/final
+flush and close errors. The first error is retained; further row writes are
+refused until a new file is opened. The GUI stops logging, resets both menu actions,
+and retains an incomplete/error label with a nonblocking warning. Failed files
+are preserved and receive no automatic finishing notes. Accepted frame counts
+are scoped to the new file; they are not a durability guarantee. Normal unfiltered
+stop still offers finishing notes; filtered logging keeps its existing behavior.
+A final flush failure rejects that window-close attempt so the warning can be read;
+the user can subsequently close. No independent writer or disk retry loop is added.
+
+Short/zero/negative writes are injected at the same private byte-write helper used
+by the header and CSV rows. Buffered flush failure uses an actual QFile with a
+revoked duplicated descriptor. These are software failure-path tests, not a
+physical disk removal or power-loss test. The sustained-input case supplies
+100,000 sequenced frames at nominal 10,000/s, includes a controlled 120 ms GUI
+stall, and checks ordering, zero source queue drops, exact output line count,
+GUI timer progress and the configured retained-frame bound. Its 15 s deadline and
+1 s heartbeat limit are regression guards, not vehicle performance specifications.
+This short offscreen run does not establish hour-long memory stability, interactive
+GUI acceptance, native SDK Trace integrity, hardware behavior or Windows results.
+
+The first run also reproduced an oversized receive batch bypassing the display
+limit, an uninitialized DBC-color flag, and a MainWindow destructor event-filter
+use-after-free. The receive-batch path now checks the configured limit per frame
+with the existing 5% eviction policy, rather than following QVector's expanded
+capacity; input batches and continuous CSV logging keep all accepted records.
+The flag is initialized, and filters are removed before the Ui helper is freed.
+This bounds retained receive-frame counts in the exercised mode, not total RSS,
+file-import memory or the separate overwrite-mode hash. Raw first-run failures
+remain alongside corrected-run results.
+
+2026-11-10 result: real Qt/ASan+UBSan logging target 15 PASS, existing UI target
+8 PASS, both 0 FAIL/0 SKIP, no sanitizer diagnostics in the corrected run.
+100,000 frames were ordered and written as 100,001 CSV lines (header included),
+source queue drops 0, retained receive frames 20,000, measured elapsed 10,016 ms,
+maximum GUI heartbeat gap 261 ms including the controlled stall, final flush 7 ms.
+These are one short software run, not hardware throughput or durability results.
+Evidence and original failures: [results.json](../../reports/Test_Evidence/P2/20261110-logging/results.json).

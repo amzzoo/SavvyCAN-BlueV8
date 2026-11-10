@@ -84,6 +84,7 @@ CommFrameModel::CommFrameModel(QObject *parent)
     filtersPersistDuringClear = false;
     useHexMode = true;
     useColorsByCanId = false;
+    ignoreDBCColors = false;
     useHexAndDecMode = false;
     timeStyle = TS_MICROS;
     timeOffset = 0;
@@ -1001,26 +1002,21 @@ void CommFrameModel::addFrame(const CommFrame& frame, bool autoRefresh = false)
 
 void CommFrameModel::addFrames(const CANConnection*, const QVector<CommFrame>& pFrames)
 {
-    if(frames.length() > frames.capacity() * 0.99)
-    {
-        mutex.lock();
-        qDebug() << "Frames count: " << frames.length() << " of " << frames.capacity() << " capacity, removing first " << (int)(frames.capacity() * 0.05) << " frames";
-        frames.remove(0, (int)(frames.capacity() * 0.05));
-        qDebug() << "Frames removed, new count: " << frames.length();
-        mutex.unlock();
-    }
-
-    if(filteredFrames.length() > filteredFrames.capacity() * 0.99)
-    {
-        mutex.lock();
-        qDebug() << "filteredFrames count: " << filteredFrames.length() << " of " << filteredFrames.capacity() << " capacity, removing first " << (int)(filteredFrames.capacity() * 0.05) << " frames";
-        filteredFrames.remove(0, (int)(filteredFrames.capacity() * 0.05));
-        qDebug() << "filteredFrames removed, new count: " << filteredFrames.length();
-        mutex.unlock();
-    }
-
+    // Check before each append: a single large batch or a GUI pause can exceed
+    // the preallocated capacity. QVector's grown capacity is not the user limit.
+    const qsizetype limit = qMax(qsizetype(1), qsizetype(preallocSize));
+    auto trim = [&](QVector<CommFrame> &list) {
+        if (list.size() >= limit)
+        {
+            mutex.lock();
+            list.remove(0, qMax(list.size() - limit + 1, qMax(qsizetype(1), limit / 20)));
+            mutex.unlock();
+        }
+    };
     foreach(const CommFrame& frame, pFrames)
     {
+        trim(frames);
+        trim(filteredFrames);
         addFrame(frame);
     }
     if (overwriteDups) //if in overwrite mode we'll update every time frames come in

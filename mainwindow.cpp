@@ -364,7 +364,15 @@ MainWindow::MainWindow(QWidget *parent) :
 
 MainWindow::~MainWindow()
 {
+    // Child removal/destruction can deliver events after the Ui helper is freed.
+    removeEventFilter(this);
+    ui->listFilters->removeEventFilter(this);
+    ui->listBusFilters->removeEventFilter(this);
+    ui->listDirFilters->removeEventFilter(this);
+    ui->listLengthFilters->removeEventFilter(this);
     updateTimer.stop();
+    if (continuousLogging && !FrameFileIO::closeContinuousNative())
+        qWarning() << "Continuous log finalization failed:" << FrameFileIO::continuousLogError();
     frameSender->finalize();
     delete frameSender;
     killEmAll(); //Ride the lightning
@@ -427,8 +435,7 @@ void MainWindow::killWindow(QDialog *win)
 
 void MainWindow::exitApp()
 {
-    this->close();
-    QApplication::quit(); //forces the whole application to terminate when the main window is closed
+    this->close(); // closeEvent finalizes logging and can reject the close on failure
 }
 
 
@@ -451,10 +458,15 @@ void MainWindow::closeEvent(QCloseEvent *event)
         }
     }
 
+    if (continuousLogging && !stopContinuousLog())
+    {
+        event->ignore(); // allow the user to see the final flush failure before exiting
+        return;
+    }
     removeEventFilter(this);
     writeSettings();
-    exitApp();
     event->accept();
+    QApplication::quit(); // accepted main-window close also terminates auxiliary windows
 }
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)
@@ -1358,7 +1370,7 @@ void MainWindow::logReceivedFrame(CANConnection* conn, QVector<CommFrame> frames
 
     if (!continuousLoggingUseFilter)
     {
-        FrameFileIO::writeContinuousNative(&frames, 0);
+        if (!FrameFileIO::writeContinuousNative(&frames, 0)) { continuousLogFailed(); return; }
         //for the continuous log's notes
         for (const CommFrame &frame : frames)
         {
@@ -1376,8 +1388,8 @@ void MainWindow::logReceivedFrame(CANConnection* conn, QVector<CommFrame> frames
             if (model->passesFrameFilters(f))
                 filtered.append(f);
         }
-        if (!filtered.isEmpty())
-            FrameFileIO::writeContinuousNative(&filtered, 0);
+        if (!filtered.isEmpty() && !FrameFileIO::writeContinuousNative(&filtered, 0))
+            continuousLogFailed();
     }
 }
 
@@ -1427,7 +1439,7 @@ void MainWindow::tickGUIUpdate()
             if (continuousLogFlushCounter > 8)
             {
                 continuousLogFlushCounter = 0;
-                FrameFileIO::flushContinuousNative();
+                if (!FrameFileIO::flushContinuousNative()) continuousLogFailed();
             }
         }
 
@@ -2104,67 +2116,78 @@ void MainWindow::editLogNotes()
     updateLogNotesPanel();
 }
 
+void MainWindow::continuousLogFailed()
+{
+    continuousLogging = false;
+    FrameFileIO::closeContinuousNative();
+    ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
+    ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));
+    ui->lblContMsg->setText(tr("LOG FAILED - incomplete"));
+    ui->lblContMsg->setToolTip(FrameFileIO::continuousLogError());
+    auto *warning = new QMessageBox(QMessageBox::Warning, tr("Continuous Logging"),
+        tr("Logging stopped. The file may be incomplete.\n%1\n%2")
+            .arg(FrameFileIO::continuousFileName(), FrameFileIO::continuousLogError()),
+        QMessageBox::Ok, this);
+    warning->setAttribute(Qt::WA_DeleteOnClose);
+    warning->setModal(false);
+    warning->show();
+}
+
+bool MainWindow::stopContinuousLog()
+{
+    continuousLogging = false;
+    ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
+    ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));
+    if (!FrameFileIO::closeContinuousNative()) { continuousLogFailed(); return false; }
+    ui->lblContMsg->clear();
+    ui->lblContMsg->setToolTip({});
+    return true;
+}
+
+void MainWindow::startContinuousLog(bool filtered)
+{
+    continuousLoggingUseFilter = filtered;
+    continuousLogging = true;
+    continuousLogFlushCounter = 0;
+    continuousFrameCount = 0;
+    continuousFirstUs = continuousLastUs = 0;
+    ui->lblContMsg->setText(tr("LOGGING"));
+    ui->lblContMsg->setToolTip({});
+    (filtered ? ui->actionSave_Continuous_Filtered_Logfile : ui->actionSave_Continuous_Logfile)
+        ->setText(filtered ? tr("Cease Continuous Logging (Filtered)") : tr("Cease Continuous Logging"));
+}
+
 void MainWindow::handleContinousLogging()
 {
-    // If already doing unfiltered logging, stop it
-    if (continuousLogging && !continuousLoggingUseFilter)
-    {
-        continuousLogging = false;
-        ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
-        ui->lblContMsg->setText("");
-        FrameFileIO::closeContinuousNative();
-        finishContinuousLogNotes();
-        return;
-    }
-
-    // If filtered logging is running, stop it before switching
     if (continuousLogging)
     {
-        FrameFileIO::closeContinuousNative();
-        finishContinuousLogNotes();
-        continuousLogging = false;
-        ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));
-        ui->lblContMsg->setText("");
+        const bool wasUnfiltered = !continuousLoggingUseFilter;
+        if (!stopContinuousLog()) return;
+        if (wasUnfiltered) { finishContinuousLogNotes(); return; }
     }
-
-    // Start unfiltered logging — open file first; if cancelled, do nothing
     if (!FrameFileIO::openContinuousNative())
+    {
+        if (!FrameFileIO::continuousLogError().isEmpty()) continuousLogFailed();
         return;
-
-    continuousLoggingUseFilter = false;
-    continuousLogging = true;
-    ui->actionSave_Continuous_Logfile->setText(tr("Cease Continuous Logging"));
+    }
+    startContinuousLog(false);
     if (LogNotesDialog::askOnCapture()) askCaptureNotes();
 }
 
 void MainWindow::handleContinousLoggingFiltered()
 {
-    // If already doing filtered logging, stop it
-    if (continuousLogging && continuousLoggingUseFilter)
-    {
-        continuousLogging = false;
-        ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));
-        ui->lblContMsg->setText("");
-        FrameFileIO::closeContinuousNative();
-        return;
-    }
-
-    // If unfiltered logging is running, stop it before switching
     if (continuousLogging)
     {
-        FrameFileIO::closeContinuousNative();
-        continuousLogging = false;
-        ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
-        ui->lblContMsg->setText("");
+        const bool wasFiltered = continuousLoggingUseFilter;
+        if (!stopContinuousLog()) return;
+        if (wasFiltered) return;
     }
-
-    // Start filtered logging — open file first; if cancelled, do nothing
     if (!FrameFileIO::openContinuousNative())
+    {
+        if (!FrameFileIO::continuousLogError().isEmpty()) continuousLogFailed();
         return;
-
-    continuousLoggingUseFilter = true;
-    continuousLogging = true;
-    ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Cease Continuous Logging (Filtered)"));
+    }
+    startContinuousLog(true);
 }
 
 //Continuous logging stopped: the notes go at the end of the log it wrote, after asking for what was seen

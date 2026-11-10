@@ -17,6 +17,7 @@
 #include "lognotes.h"
 
 QFile FrameFileIO::continuousFile;
+QString FrameFileIO::continuousError;
 
 struct TeslaAPCANRecord
 {
@@ -2464,63 +2465,78 @@ bool FrameFileIO::saveNativeCSVFile(QString filename, const QVector<CommFrame>* 
 
 bool FrameFileIO::openContinuousNative()
 {
+    continuousError.clear(); // cancellation is distinct from a failed open
     QFileDialog dialog(qApp->activeWindow());
     QSettings settings;
-
-    QStringList filters;
-    filters.append(QString(tr("GVRET Logs (*.csv *.CSV)")));
-
     dialog.setDirectory(settings.value("FileIO/LoadSaveDirectory", dialog.directory().path()).toString());
     dialog.setFileMode(QFileDialog::AnyFile);
-    dialog.setNameFilters(filters);
+    dialog.setNameFilters({tr("GVRET Logs (*.csv *.CSV)")});
     dialog.setViewMode(QFileDialog::Detail);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
+    if (dialog.exec() != QDialog::Accepted) return false;
+    if (!beginContinuousNative(dialog.selectedFiles().first())) return false;
+    settings.setValue("FileIO/LoadSaveDirectory", dialog.directory().path());
+    return true;
+}
 
-    if (dialog.exec() == QDialog::Accepted)
-    {
-        QString filename = dialog.selectedFiles()[0];
-        continuousFile.setFileName(filename);
-
-        if (!continuousFile.open(QIODevice::WriteOnly | QIODevice::Text))
-        {
-            return false;
-        }
-        continuousFile.write("Time Stamp,ID,Extended,Dir,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8");
-        continuousFile.write("\n");
-        settings.setValue("FileIO/LoadSaveDirectory", dialog.directory().path());
-        return true;
-    }
+bool FrameFileIO::failContinuousNative(const QString &error)
+{
+    // Keep the first failure even if close/flush subsequently fails as well.
+    if (continuousError.isEmpty()) continuousError = error;
     return false;
 }
 
-bool FrameFileIO::closeContinuousNative()
+bool FrameFileIO::writeContinuousBytes(QIODevice &device, const QByteArray &bytes)
 {
-    if (continuousFile.isOpen())
+    if (!continuousError.isEmpty()) return false;
+    const qint64 written = device.write(bytes);
+    if (written != bytes.size())
+        return failContinuousNative(tr("Log write failed (%1 of %2 bytes): %3")
+                                    .arg(written).arg(bytes.size()).arg(device.errorString()));
+    return true;
+}
+
+bool FrameFileIO::beginContinuousNative(const QString &filename)
+{
+    if (continuousFile.isOpen()) return failContinuousNative(tr("A log is already open."));
+    continuousError.clear();
+    continuousFile.setFileName(filename);
+    if (!continuousFile.open(QIODevice::WriteOnly | QIODevice::Text))
+        return failContinuousNative(continuousFile.errorString());
+    if (!writeContinuousBytes(continuousFile,
+            "Time Stamp,ID,Extended,Dir,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8\n")
+        || !flushContinuousNative())
     {
         continuousFile.close();
-        return true;
-    }
-    return false;
-}
-
-bool FrameFileIO::writeContinuousNative(const QVector<CommFrame>* frames, int beginningFrame)
-{
-    if (!continuousFile.isOpen()) return false;
-    qDebug() << "Bgn: " << beginningFrame << "  Count: " << frames->count();
-    for (int c = beginningFrame; c < frames->count(); c++)
-    {
-        continuousFile.write(nativeCSVRow(frames->at(c)));
+        return false;
     }
     return true;
 }
 
+bool FrameFileIO::closeContinuousNative()
+{
+    if (!continuousFile.isOpen()) return false;
+    const bool flushed = flushContinuousNative();
+    continuousFile.close();
+    if (continuousFile.error() != QFileDevice::NoError)
+        return failContinuousNative(continuousFile.errorString());
+    return flushed;
+}
+
+bool FrameFileIO::writeContinuousNative(const QVector<CommFrame>* frames, int beginningFrame)
+{
+    if (!continuousFile.isOpen()) return failContinuousNative(tr("The log file is closed."));
+    for (int c = beginningFrame; c < frames->count(); c++)
+        if (!writeContinuousBytes(continuousFile, nativeCSVRow(frames->at(c)))) return false;
+    return continuousError.isEmpty();
+}
+
 bool FrameFileIO::flushContinuousNative()
 {
-    if (continuousFile.isOpen())
-    {
-        return continuousFile.flush();
-    }
-    return false;
+    if (!continuousError.isEmpty()) return false;
+    if (!continuousFile.isOpen()) return failContinuousNative(tr("The log file is closed."));
+    if (!continuousFile.flush()) return failContinuousNative(continuousFile.errorString());
+    return true;
 }
 
 
