@@ -8,6 +8,8 @@
 
 新增Ninja计时初版只认v5，本次Runner的Ninja1.13.2输出v7，计时摘要缺失而构建/测试正常。已修正兼容，实际PowerShell函数对本次3份原始Windows日志本机解码通过；未为此重跑完整Windows CI。应用纯构建36.26秒；自动生成主命令11.84秒、链接0.96秒，CMake配置另15.13秒；并发命令累计时间不能当墙钟。必要原件/比较/真实验证见 `reports/Test_Evidence/D2/CIOptimization_20261110/qt-python-optimization/results.json`；失败/完整诊断原件本机runtime保留。后继仅计时读取修正与结果收尾[skip ci]，正常单ref Push/回读、自有锁释放后停止，不继续产品优化或D3。
 
+2026-11-10 用户改为私有后明确要求单次复测：Run42753449532 / Job129622206716 SUCCESS，源871c8d9，实际2CPU、同镜像/MSVC/编译参数，Job189秒（3分09秒），相对公开4CPU的156秒多33秒。Qt准备25→37秒，依赖安装13.51→16.18秒、缓存恢复8.94→17.14秒；缓存仍命中，未现场编译Python依赖，下载后恢复阶段约4.91→11.60秒。应用步骤51→70秒，D2 Qt128/D1 Qt11 PASS、0FAIL/0SKIP，编译缓存仍126/129命中、既有非致命写入错误1。只读一次小摘要；因用户追问Qt原因，另取对应两份Job日志分析内部时标，原件runtime保留。结果 `reports/Test_Evidence/D2/CIOptimization_20261110/private-qt-python-results.json`；仅单次环境对比，不隔离CPU/网络因果。仓库当前私有，脚本无需修改。
+
 ## D2 CI 优化验证完成（2026-11-10）
 
 本批负责人Codex UNKNOWN、会话UNKNOWN，主会话完成，无子代理。D2分支 `codex/d2-windows-validation-20261107`，基线 `2686daf32ebbeaf9cf853b3f8565efa94c295e5a`；经验证的CI配置提交 `fae9155e296c4a49a3cf7524d8aad02858c58e0b` 已普通单ref Push并回读一致。仅改workflow/CI脚本及直接相关说明、结果；未改产品源码、测试用例/阈值、SDK、main/P1引用，不扩D3。
