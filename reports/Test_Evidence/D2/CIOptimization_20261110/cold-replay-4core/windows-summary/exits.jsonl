@@ -1,0 +1,14 @@
+{"name":"source-commit","exit":0,"started_utc":"2026-11-10T13:06:38.7278016Z","seconds":0.0312061}
+{"name":"qt-version","exit":0,"started_utc":"2026-11-10T13:06:38.7662906Z","seconds":0.0125891}
+{"name":"cmake-version","exit":0,"started_utc":"2026-11-10T13:06:38.7801655Z","seconds":0.7455019}
+{"name":"ctest-version","exit":0,"started_utc":"2026-11-10T13:06:39.5278694Z","seconds":0.5820797}
+{"name":"ninja-version","exit":0,"started_utc":"2026-11-10T13:06:40.1134552Z","seconds":0.116354}
+{"name":"python-version","exit":0,"started_utc":"2026-11-10T13:06:40.2316179Z","seconds":0.0070311}
+{"name":"configure-app","exit":0,"started_utc":"2026-11-10T13:06:40.6056007Z","seconds":12.7083705}
+{"name":"build-app","exit":0,"started_utc":"2026-11-10T13:06:53.3242010Z","seconds":170.0216565}
+{"name":"configure-fake","exit":0,"started_utc":"2026-11-10T13:09:43.8054403Z","seconds":2.5362121}
+{"name":"build-fake","exit":0,"started_utc":"2026-11-10T13:09:46.3516828Z","seconds":19.3752727}
+{"name":"configure-d1","exit":0,"started_utc":"2026-11-10T13:10:05.7845961Z","seconds":1.717521}
+{"name":"build-d1","exit":0,"started_utc":"2026-11-10T13:10:07.5037634Z","seconds":5.755666}
+{"name":"configure-p1","exit":0,"started_utc":"2026-11-10T13:10:13.2649485Z","seconds":2.9322168}
+{"name":"build-p1","exit":0,"started_utc":"2026-11-10T13:10:16.1986028Z","seconds":178.640074}

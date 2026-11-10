@@ -13,7 +13,7 @@
   "compiler_cache": "Bypassed: C/CXX compiler launchers explicitly empty; no remote cache deletion",
   "qt_install_cache": false,
   "expected_runner_cpu": 4,
-  "actual_runner_cpu": "PENDING host.json",
+  "actual_runner_cpu": 4,
   "run_limit": 1,
   "functional_tests": "NOT EXECUTED: build-only benchmark; old fixture failure not rerun",
   "limitations": [

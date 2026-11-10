@@ -1,0 +1,89 @@
+{
+  "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+  "command_count": 132,
+  "command_span_seconds": 178.583,
+  "groups": [
+    {
+      "kind": "compile",
+      "commands": 118,
+      "work_seconds": 642.7910000000002,
+      "longest_command_seconds": 26.843
+    },
+    {
+      "kind": "generate-or-other",
+      "commands": 1,
+      "work_seconds": 0.363,
+      "longest_command_seconds": 0.363
+    },
+    {
+      "kind": "link",
+      "commands": 5,
+      "work_seconds": 3.2409999999999997,
+      "longest_command_seconds": 1.025
+    },
+    {
+      "kind": "qt-autogen",
+      "commands": 8,
+      "work_seconds": 14.108,
+      "longest_command_seconds": 9.345
+    }
+  ],
+  "longest_commands": [
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/qcustomplot.cpp.obj",
+      "started_ms": 102241,
+      "finished_ms": 129084,
+      "seconds": 26.843
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/bluev8_p1_core_autogen/mocs_compilation_Release.cpp.obj",
+      "started_ms": 9400,
+      "finished_ms": 30704,
+      "seconds": 21.304
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/re/frameinfowindow.cpp.obj",
+      "started_ms": 112847,
+      "finished_ms": 127971,
+      "seconds": 15.124
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/re/fuzzingwindow.cpp.obj",
+      "started_ms": 112861,
+      "finished_ms": 127736,
+      "seconds": 14.875
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/re/flowviewwindow.cpp.obj",
+      "started_ms": 109842,
+      "finished_ms": 124547,
+      "seconds": 14.705
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/mainwindow.cpp.obj",
+      "started_ms": 86708,
+      "finished_ms": 100693,
+      "seconds": 13.985
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/re/graphingwindow.cpp.obj",
+      "started_ms": 124547,
+      "finished_ms": 137581,
+      "seconds": 13.034
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/connections/connectionwindow.cpp.obj",
+      "started_ms": 38611,
+      "finished_ms": 50887,
+      "seconds": 12.276
+    }
+  ]
+}
