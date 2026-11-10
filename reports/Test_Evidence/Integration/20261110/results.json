@@ -1,6 +1,6 @@
 {
-  "status": "PARTIAL - Windows fixture retest pending",
-  "source_commit": "0e018177edf045e8c417db5b200d923dc275f957",
+  "status": "PASS within integrated software scope",
+  "source_commit": "119b9cd747cf67f05707fc60296a690838493018",
   "mac": {
     "ctest_targets_passed": 5,
     "ctest_exit": 0,
@@ -40,19 +40,77 @@
       "SKIP": 0,
       "sanitizer_diagnostics": 0,
       "logs": "mac-ctest-v2.log; no production-code change; other Mac evidence reused"
-    }
+    },
+    "first_source": "0e018177edf045e8c417db5b200d923dc275f957",
+    "evidence_note": "Initial five-target93PASS and fixture-fix logging23/isolation6PASS are distinct runs; other Mac code unchanged and reused."
   },
   "windows": {
-    "run": 42779450232,
-    "job": 129705679206,
-    "status": "failure",
-    "application_build": "PASS, 517 seconds",
-    "tests": "D2/D1/protocol/network/UI PASS; logging aborted in invalid-descriptor fixture; isolation not run"
+    "run": 42782738309,
+    "job": 129716436819,
+    "status": "success",
+    "application_build": "PASS",
+    "qt": {
+      "p1-protocol-qt-summary.json": {
+        "PASS": 51,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-ui-qt-summary.json": {
+        "PASS": 8,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-logging-qt-summary.json": {
+        "PASS": 23,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "d1-qt-summary.json": {
+        "PASS": 11,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "fake-qt-summary.json": {
+        "PASS": 128,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-network-qt-summary.json": {
+        "PASS": 5,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-isolation-qt-summary.json": {
+        "PASS": 6,
+        "FAIL": 0,
+        "SKIP": 0
+      }
+    },
+    "actual_qt_pass_rows": 232,
+    "counts_include_lifecycle_and_data_rows": true,
+    "required_DLL_event_queue_and_four_isolation_cases": "PASS, no missing/skip",
+    "summary_artifact": 13746658127,
+    "summary_zip_sha256": "72c723861f60fd153335a3873dbd249099a5aa3072f11cb746cadd7080881a5c",
+    "cache_hits": 241,
+    "cache_misses": 6,
+    "cache_errors": 0,
+    "job_seconds": 286,
+    "started_utc": "2026-11-10T08:27:10Z",
+    "completed_utc": "2026-11-10T08:31:56Z",
+    "full_originals": "GitHub artifact13746782910; not downloaded on success"
   },
   "scope": "D2/P1 integration and four CSV-only fault isolation cases; no new event-journal feature, persistent file marker, long stress or hardware activity",
   "limits": [
     "Fake Trace control is not native Trace file-write evidence",
     "CSV fault isolated from otherwise healthy PCAN events/Trace storage",
     "No real CAN device/vehicle or power-loss result"
-  ]
+  ],
+  "first_source_commit": "0e018177edf045e8c417db5b200d923dc275f957",
+  "fixture_fix": "Valid read-only descriptor causes real OS write denial on flush; original invalid-descriptor Windows fail-fast retained under windows-first/. No production behavior, assertion or timeout was relaxed.",
+  "checks": {
+    "actionlint": "PASS",
+    "PowerShell_parser": "PASS",
+    "shared_FakeApi_definition": "byte-identical to original D2 input",
+    "review": "Main-session integration diff and relevant call-path review; no subagent"
+  }
 }

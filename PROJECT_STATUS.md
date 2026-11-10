@@ -1,17 +1,31 @@
 # BlueV8 当前状态
 
-## D2/P1 集成与普通日志故障隔离进行中（2026-11-10）
+## D2/P1 集成与普通日志故障隔离完成（2026-11-10）
 
-用户明确“开始”执行独立集成+Fake PCAN隔离批次；L2，负责人Codex，当前会话，无子代理。
-集成分支codex/d2-windows-integration-20261110，复用原P1 worktree
-reports/Development/backup-runtime/p1-fixes-20261109/worktree；原P1 a7f92c0与D2 98e5a9c分支引用保留。
-由P1新建分支并merge --no-commit D2，产品代码自动合并，PROJECT_STATUS/DECISION_LOG冲突已合并保留双方记录，
-尚未提交merge。共享锁归本会话。编辑范围：集成冲突、P1/D2直接测试与CI、必要证据/状态；不合main/原P1/原D2。
-新增隔离目标复用D2既有FakeApi，注入CSV Header/行/flush故障，观察实际故障后报文、Trace控制值和释放次数；
-不增加events.txt普通日志异常记录，不定义可移植文件级不完整标记，不做长时压力或硬件操作。
-本机复用原Qt/SDK/ASan构建目录进行受影响P1/隔离验证；计划同一集成源码一次Windows应用+D2/D1/P1/隔离CI。
-完成主会话审查与必要验证、正常Commit/单ref Push、远程回读与安全释放自有锁后停止。
+用户批准独立集成与Fake PCAN隔离；L2，负责人Codex，当前会话，无子代理。集成分支
+codex/d2-windows-integration-20261110，复用原P1 worktree reports/Development/backup-runtime/p1-fixes-20261109/worktree。
+P1 a7f92c0与D2 98e5a9c以merge 0e01817汇总，产品源码自动合并，状态/决策冲突保留双方历史；原P1/D2/main引用保留。
+新增隔离目标复用原D2 FakeApi（定义字节一致），实际CSV Header/普通/过滤行/flush故障后，继续接收新帧，
+Trace控制ON、无额外Set/Uninitialize/Initialize，capture flags与events保持UNKNOWN；CSV新文件重启不重启PCAN，
+显式Stop才关闭Trace并释放一次。普通CSV故障单独注入，PCAN events/Trace存储保持健康。
 
+本机真实Qt6.8.3/macOS x86_64/ASan+UBSan五个CTest通过，Qt协议51/网络5/UI8/日志23/隔离6 PASS，均0FAIL/0SKIP。
+首轮Windows Run42779450232应用/D2/D1/协议/网络/UI通过，但periodic flush夹具的无效CRT描述符触发0xc0000409，
+日志XML空且隔离未执行，原始失败保留。改用有效只读描述符制造真实flush拒写，不关闭CRT检查、不改产品/断言/阈值。
+修正后Mac日志23/隔离6复测PASS、无sanitizer诊断；这些与首轮93行是不同运行，不合称同一轮最终93PASS。
+
+经验证源码119b9cd747cf67f05707fc60296a690838493018，Windows复测Run42782738309 / Job129716436819 SUCCESS：
+完整应用构建、D2 128/D1 11/P1协议51/网络5/UI8/日志23/隔离6 PASS，均0FAIL/0SKIP，实际合计232行含生命周期/数据行。
+原生DLL/ReceiveEvent/queueSpsc及四类隔离必需行均PASS。首轮冷缓存0/247，应用编译503.43秒、P1构建534.63秒；
+复测缓存241命中/6未命中/0错误，Job286秒。仅必要修正后复测，无冷热矩阵或压力扩批。
+
+证据在上述worktree的reports/Test_Evidence/Integration/20261110/results.json，首轮失败与Mac原件、最终Windows小摘要已保留；
+最终成功全量原件仍在GitHub Artifact13746782910，未重复下载。Mac隔离为非原生GUI核心旁的真实Reader/Diagnostics+既有标量替身，
+不冒充Windows ABI或Mac原生PCAN应用验收；Windows为原生类型+Fake API。设备/原生Trace写盘、实车、断电、长时RSS/CPU与
+可移植文件级不完整标记均未验收；不新增普通日志错误写events的产品功能。D2整体硬件边界仍PARTIAL。
+
+本批实现与受影响验证完成，后继仅结果/文档收尾[skip ci]，源码与已验证提交一致。正常单ref Push/远程回读后释放自有锁停止；
+最终交付SHA以本分支与本会话工具回执为准。规则文件未改，沿用主工作区现行规则为执行入口、规则分支为发布版本的既有约定。
 
 ## 日志故障与状态边界独立补验完成（2026-11-10）
 

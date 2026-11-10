@@ -195,3 +195,10 @@ AutoCloseHandle, and lets the OS reject the actual flush. This preserves the
 write-accepted/flush-failed contract while keeping CRT parameter validation enabled.
 Mac logging/isolation retest passed with the same assertions. The original failed
 Qt output, empty XML and CTest log are retained; Windows confirmation is pending.
+
+Windows retest on source119b9cd succeeded: complete application, D2 128/D1 11,
+P1 protocol51/network5/UI8/logging23/isolation6 Qt PASS, all 0FAIL/0SKIP;
+native DLL/event/queue and all four isolation data rows uniquely PASS. Job286s,
+cache241 hits/6 misses/0errors. Initial failed cold run and raw fixture failure
+are preserved. Native SDK capture/Trace file writes and vehicle behavior remain
+untested. Full results: reports/Test_Evidence/Integration/20261110/results.json.
