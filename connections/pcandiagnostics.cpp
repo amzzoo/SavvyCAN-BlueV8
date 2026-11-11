@@ -20,6 +20,42 @@ qint64 PcanHealth::nowMs()
 }
 void PcanHealth::guiTickCompleted() { guiCompleted.store(nowMs(), std::memory_order_relaxed); }
 
+const char* PcanHealth::operationName(Operation op)
+{
+    switch (op) {
+    case Operation::Read: return "CAN_Read";
+    case Operation::TraceCheck: return "Get Trace status";
+    case Operation::StatusCheck: return "CAN_GetStatus";
+    case Operation::TraceOff: return "Trace OFF";
+    case Operation::EventUnregister: return "Unregister ReceiveEvent";
+    case Operation::Uninitialize: return "CAN_Uninitialize";
+    case Operation::Naming: return "Trace file naming";
+    case Operation::JournalClose: return "Startup journal closing";
+    case Operation::Diagnostics: return "Diagnostics closing";
+    default: return "Idle";
+    }
+}
+namespace {
+QJsonObject runtimeEvidence(const PcanHealth::State& s)
+{
+    const auto sequence = s.operationSequence.load();
+    const auto op = s.operation.load(); const auto started = s.operationStarted.load();
+    const bool stable = !(sequence & 1) && sequence == s.operationSequence.load();
+    QJsonObject result{{"operation", stable ? PcanHealth::operationName(op) : "UNKNOWN"},
+        {"operation_started_ms", started}, {"operation_fields_stable", stable},
+        {"read_overrun_occurrences", qint64(s.overruns.load())},
+        {"read_qoverrun_occurrences", qint64(s.queueOverruns.load())},
+        {"raw_health_text_not_saved", qint64(s.rawHealthNotSaved.load())},
+        {"event_observations", qint64(s.sampledEvents.load())},
+        {"display_was_suspended", s.displayWasSuspended.load()},
+        {"last_error_hex", QString("%1").arg(s.lastError.load(),8,16,QChar('0'))},
+        {"event_preservation", "latest sampled text only; intermediate observations not saved"}};
+    QMutexLocker lock(&s.textMutex);
+    result.insert("latest_event", s.latestEvent); result.insert("last_failure", s.lastFailure);
+    return result;
+}
+}
+
 PcanDiagnostics::PcanDiagnostics(QString directory, QJsonObject metadata,
     std::shared_ptr<PcanHealth::State> state, std::function<int()> depth, int capacity, SinkFactory sink)
     : mDirectory(std::move(directory)), mMetadata(std::move(metadata)), mState(std::move(state)),
@@ -114,7 +150,7 @@ QJsonObject PcanDiagnostics::sample(qint64 now)
         {"last_error", qint64(lastError)}, {"last_error_ms", lastErrorAt}, {"error_fields_stable", errorStable},
         {"data_frames", qint64(s.dataFrames.load())}, {"status_frames", qint64(s.statusFrames.load())},
         {"error_frames", qint64(s.errorFrames.load())}, {"rtr_frames", qint64(s.rtrFrames.load())},
-        {"trace_final", finalTrace()}, {"capture_failure", s.captureFailure.load()},
+        {"runtime_evidence", runtimeEvidence(s)}, {"trace_final", finalTrace()}, {"capture_failure", s.captureFailure.load()},
         {"resource_release_unknown", s.releaseUnknown.load()},
         {"startup_timed_out", s.startupTimedOut.load()}, {"previous_write_ms", mLastWriteMs}, {"max_write_ms", mMaxWriteMs},
         {"diagnostic_incomplete", s.incomplete.load()}, {"write_errors", qint64(s.writeErrors.load())},
@@ -152,6 +188,7 @@ bool PcanDiagnostics::saveMetadata(bool finished)
       }
     }
     o.insert("trace_final", finalTrace());
+    o.insert("runtime_evidence", runtimeEvidence(*mState));
     o.insert("queue_observed_peak_approx", mQueueObservedPeak);
     o.insert("recovered_sessions", qint64(mRecovered));
     o.insert("capture_completeness", "UNKNOWN");

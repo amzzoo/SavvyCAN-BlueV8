@@ -1,0 +1,57 @@
+{
+  "recorded_at": "2026-11-11T05:48:51.548573+00:00",
+  "owner": "Codex UNKNOWN",
+  "session": "UNKNOWN",
+  "level": "L2",
+  "branch": "codex/d2-windows-integration-20261110",
+  "baseline": "f854cac28a377f2f7aacbdafea635674e839f7f3",
+  "scope": "Approved Reader P0, minimum health and asynchronous Stop only; no hardware P2",
+  "mac": {
+    "environment": "reuse Qt 6.8.3/macOS x86_64 ASan+UBSan and existing SDK header; Fake API, not native Windows ABI/device",
+    "d2_final": {
+      "pass": 34,
+      "fail": 0,
+      "skip": 1,
+      "skip_reason": "Windows ReceiveEvent ownership only"
+    },
+    "d2_ownership_progress_v2": {
+      "pass": 14,
+      "fail": 0,
+      "skip": 0
+    },
+    "p1_first": {
+      "pass": 9,
+      "fail": 4,
+      "skip": 0,
+      "reason": "Four obsolete assertions expected runtime Trace text in startup-only events.txt; actual SDK/state checks passed before failure",
+      "evidence": "p1-tests-v1.txt"
+    },
+    "p1_final": {
+      "logging": {
+        "pass": 23,
+        "fail": 0,
+        "skip": 0
+      },
+      "isolation": {
+        "pass": 13,
+        "fail": 0,
+        "skip": 0
+      },
+      "ctest_exit": 0
+    },
+    "sanitizer_diagnostics": "none observed; leak detector disabled as in existing environment",
+    "layout": "main-capture.png verified; previous sidebar clipping corrected"
+  },
+  "windows": {
+    "status": "PENDING new source validation"
+  },
+  "limitations": [
+    "No native TRC file generated or checked; completeness UNKNOWN",
+    "No hardware/vehicle/active CAN/long soak executed",
+    "SDK blocking is observed only; queued Stop waits for original SDK call",
+    "events.txt is pre-acquisition only; Diagnostics samples latest runtime event/last failure, not all intermediate events",
+    "Status/Error raw text intentionally not saved; omitted count and diagnostic incomplete flag retained",
+    "OVERRUN/QOVERRUN counters are Read return-code occurrences, not exact lost-frame counts",
+    "Legacy synchronous stopCapture remains for non-GUI compatibility; main GUI uses acceptance-only requestCaptureStop"
+  ]
+}

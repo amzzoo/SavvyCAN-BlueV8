@@ -21,7 +21,17 @@ struct TraceOperation {
     std::atomic<quint32> result{0}, value{0};
     std::atomic<qint64> startedMs{-1}, monoMs{-1};
 };
+enum class Operation { Idle, Read, TraceCheck, StatusCheck, TraceOff, EventUnregister, Uninitialize, Naming, JournalClose, Diagnostics };
+const char* operationName(Operation);
 struct State {
+    std::atomic<quint64> operationSequence{0}, traceSequence{0};
+    std::atomic<Operation> operation{Operation::Idle};
+    std::atomic<qint64> operationStarted{-1};
+    std::atomic<quint64> overruns{0}, queueOverruns{0}, rawHealthNotSaved{0}, sampledEvents{0};
+    std::atomic<bool> displayWasSuspended{false};
+    mutable QMutex textMutex;
+    QString latestEvent, lastFailure; // bounded latest observations, never a journal/queue
+
     std::atomic<quint64> readSequence{0}, readOK{0}, readEmpty{0}, readErrors{0}, received{0}, dropped{0};
     std::atomic<qint64> readStart{-1}, readComplete{-1}, maxReadMs{0}, readerProgress{-1}, traceChecked{-1};
     std::atomic<quint32> lastReadError{0}, lastError{0}, traceStatus{0};

@@ -98,6 +98,7 @@ bool CANConnection::finishWorkerForDestruction()
 
 void CANConnection::start()
 {
+    if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return;
     //qDebug() << "CANConnection::start.b()";
     //qDebug() << QThread::currentThread();
     //qDebug() << QThread::currentThreadId();
@@ -127,6 +128,7 @@ void CANConnection::start()
 
 void CANConnection::suspend(bool pSuspend)
 {
+    if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return;
     /* execute in mThread_p context */
     if( mThread_p && (mThread_p != QThread::currentThread()) ) {
         QMetaObject::invokeMethod(this, "suspend",
@@ -141,6 +143,7 @@ void CANConnection::suspend(bool pSuspend)
 
 void CANConnection::stop()
 {
+    if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return;
     /* 1) execute in mThread_p context */
     if( mThread_p && (mThread_p != QThread::currentThread()) )
     {
@@ -165,6 +168,7 @@ void CANConnection::stop()
 
 bool CANConnection::getBusSettings(int pBusIdx, CANBus& pBus)
 {
+    if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return false;
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) ) {
         bool ret;
@@ -182,6 +186,7 @@ bool CANConnection::getBusSettings(int pBusIdx, CANBus& pBus)
 
 void CANConnection::setBusSettings(int pBusIdx, CANBus pBus)
 {
+    if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return;
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) ) {
         QMetaObject::invokeMethod(this, "setBusSettings",

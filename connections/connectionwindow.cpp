@@ -318,6 +318,11 @@ void ConnectionWindow::handleRemoveConn()
 
     CANConnection* conn_p = connModel->getAtIdx(selIdx);
     if(!conn_p) return;
+    const auto pending = conn_p->captureControlState();
+    if (pending.stopInFlight) {
+        getDebugText(tr("Stop is in progress; retain this connection until the worker returns."));
+        return;
+    }
 
 #ifdef BLUEV8_NATIVE_PCAN
     if (conn_p->getType() == CANCon::PCAN_BASIC &&
@@ -354,6 +359,11 @@ void ConnectionWindow::handleResetConn()
 
     CANConnection* conn_p = connModel->getAtIdx(selIdx);
     if(!conn_p) return;
+    const auto pending = conn_p->captureControlState();
+    if (pending.stopInFlight) {
+        getDebugText(tr("Stop is in progress; retain this connection until the worker returns."));
+        return;
+    }
 
     type = conn_p->getType();
     const auto capture = conn_p->captureControlState();

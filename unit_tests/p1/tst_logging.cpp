@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <atomic>
 #include <thread>
@@ -450,6 +451,8 @@ private slots:
             QVERIFY(window->grab().save(qEnvironmentVariable("BLUEV8_CAPTURE_SCREENSHOT")));
         }
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY(!capture.captureControlState().stopInFlight);
+        QTRY_VERIFY(window->ui->cbCaptureScenario->isEnabled());
         QVERIFY(!capture.captureControlState().active); QCOMPARE(api->uninitializes.load(), 1);
         QVERIFY(window->ui->cbCaptureScenario->isEnabled());
         QVERIFY(window->model->rowCount() >= 8);
@@ -471,6 +474,7 @@ private slots:
         QVERIFY(capture.captureControlState().active); QCOMPARE(api->uninitializes.load(), 1);
         QTest::mouseClick(window->ui->btnCaptureToggle, Qt::LeftButton);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY(!capture.captureControlState().stopInFlight);
         metadata = QJsonDocument::fromJson(readFile(second + "/session.json")).object();
         QCOMPARE(metadata["capture_scenario"].toString(), custom);
         QVERIFY(metadata["trace_filename_prefix"].toString().contains(QStringLiteral("冷车_启动_自定义")));
@@ -479,6 +483,49 @@ private slots:
         QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
         QVERIFY(!api->wrongThread.load());
         window->ui->cbCaptureScenario->setCurrentIndex(0);
+    }
+    void captureAsyncStopBlockedSdk_data() {
+        QTest::addColumn<bool>("read"); QTest::newRow("Read")<<true; QTest::newRow("Uninitialize")<<false;
+    }
+    void captureAsyncStopBlockedSdk() {
+        QFETCH(bool,read); auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("async-stop"),api);
+        auto* manager=CANConManager::getInstance(); manager->add(&capture);
+        QSemaphore entered,resume;
+        auto cleanup=qScopeGuard([&] { resume.release();
+            QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,4000);
+            manager->remove(&capture); capture.prepareForDestruction(); });
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture,Qt::LeftButton); QVERIFY(capture.captureControlState().active);
+        std::atomic<bool> first{true};
+        auto block=[&] { if(first.exchange(false)) { entered.release(); resume.acquire(); } };
+        if(read) {
+            QMetaObject::invokeMethod(&capture,[&] { api->readHook=block; },Qt::BlockingQueuedConnection);
+            QVERIFY(entered.tryAcquire(1,1500));
+        } else QMetaObject::invokeMethod(&capture,[&] { api->uninitializeHook=block; },Qt::BlockingQueuedConnection);
+        QElapsedTimer latency; latency.start();
+        QTest::mouseClick(window->ui->btnTraceCapture,Qt::LeftButton); QVERIFY(latency.elapsed()<250);
+        if(!read) QVERIFY(entered.tryAcquire(1,1000));
+        const auto request=capture.captureControlState().stopRequest;
+        QVERIFY(capture.captureControlState().stopInFlight); QVERIFY(!capture.requestCaptureStop());
+        QVERIFY(!capture.startCapture("blocked")); QVERIFY(!capture.prepareForDestruction());
+        QVERIFY(!window->ui->btnTraceCapture->isEnabled());
+        QCloseEvent close; window->closeEvent(&close); QVERIFY(!close.isAccepted());
+        int heartbeat=0; QTimer timer; connect(&timer,&QTimer::timeout,this,[&] { ++heartbeat; }); timer.start(20);
+        QTRY_VERIFY_WITH_TIMEOUT(heartbeat>=5,500);
+        QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains(read ? "CAN_Read" : "CAN_Uninitialize"),1000);
+        QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("疑似超时")),3000);
+        QVERIFY(capture.captureControlState().stopInFlight); QVERIFY(!capture.captureControlState().deviceReleased);
+        QCOMPARE(capture.captureControlState().stopRequest,request);
+        resume.release(); QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,3000);
+        QCOMPARE(capture.captureControlState().stopCompleted,request);
+        QVERIFY(capture.captureControlState().deviceReleased); QVERIFY(capture.captureControlState().diagnosticsComplete);
+        QVERIFY(!capture.captureControlState().stopPending); QCOMPARE(api->uninitializes.load(),1);
+        QTRY_VERIFY(window->ui->cbCaptureScenario->isEnabled());
+        // The next session cannot inherit a stale stop completion.
+        QTest::mouseClick(window->ui->btnTraceCapture,Qt::LeftButton); QVERIFY(capture.captureControlState().active);
+        QVERIFY(!api->wrongThread.load());
+        QVERIFY(capture.requestCaptureStop()); QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,3000);
     }
     void captureControlFailures_data() {
         QTest::addColumn<QString>("fault");
@@ -515,16 +562,22 @@ private slots:
                 { QFile f(conflictingTrace); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write("existing"), qint64(8)); }
             }
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            QTRY_VERIFY(!capture.captureControlState().stopInFlight);
+            QTRY_VERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("重试")));
             if (fault == "release") QVERIFY(capture.resourceReleaseUnknown());
             else { QCOMPARE(readFile(originalTrace), QByteArray("original")); QCOMPARE(readFile(conflictingTrace), QByteArray("existing")); }
             QVERIFY(capture.captureControlState().stopPending);
             QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
             QVERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("重试")));
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            QTRY_VERIFY(!capture.captureControlState().stopInFlight);
+            QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
             QCOMPARE(api->initializes.load(), 1); // retry Stop must never start a session
             if (fault == "release") { QVERIFY(worker([&] { api->uninitResult = PCAN_ERROR_OK; })); }
             else QVERIFY(QFile::remove(conflictingTrace)); // remove only our conflicting test fixture
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            QTRY_VERIFY(!capture.captureControlState().stopInFlight);
+            QTRY_VERIFY(window->ui->cbCaptureScenario->isEnabled());
             QVERIFY(!capture.resourceReleaseUnknown()); QVERIFY(!capture.captureControlState().stopPending);
             if (fault == "filename-conflict") { QVERIFY(!QFile::exists(originalTrace)); QCOMPARE(readFile(conflictingTrace), QByteArray("original")); }
         } else {
@@ -535,6 +588,7 @@ private slots:
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QVERIFY(capture.captureControlState().active);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY(!capture.captureControlState().stopInFlight);
         QVERIFY(!capture.captureControlState().active); QVERIFY(!api->wrongThread.load());
     }
     void csvFailureKeepsPcanCapture_data() {
@@ -592,7 +646,10 @@ private slots:
         }));
         QVERIFY(traceOn); QCOMPARE(traceSetsAfter, traceSetsBefore); QCOMPARE(errors.count(), 0);
         const QByteArray events = readFile(session + "/events.txt");
-        QVERIFY(events.contains("Trace active")); QVERIFY(events.contains("completeness UNKNOWN"));
+        QVERIFY(events.contains("session begin")); QVERIFY(events.contains("completeness UNKNOWN"));
+        // Runtime Trace observation comes from state; events.txt is startup-only.
+        QVERIFY(!events.contains("Trace active"));
+        QVERIFY(capture.captureControlState().health.contains("Trace ON"));
         QVERIFY(!events.contains("FAILED")); QVERIFY(!events.contains("session stopped"));
         // Restart only the CSV file: no PCAN release/reinitialize is allowed.
         P1LoggingFaults::reset(); QVERIFY(start());
@@ -606,9 +663,13 @@ private slots:
         QCOMPARE(api->uninitializes.load(), 1);
         QVERIFY(onWorker([&] { traceOn = api->values[PCAN_TRACE_STATUS] == PCAN_PARAMETER_ON; }));
         QVERIFY(!traceOn); QVERIFY(!api->wrongThread.load());
-        const auto stopped = readFile(session + "/events.txt");
-        QVERIFY(stopped.contains("session stopped")); QVERIFY(stopped.contains("completeness=UNKNOWN"));
         QVERIFY(capture.prepareForDestruction());
+        const auto stopped = QJsonDocument::fromJson(readFile(session + "/session.json")).object();
+        QVERIFY(stopped["closed_normally"].toBool());
+        QCOMPARE(stopped["trace_final"].toObject()["state"].toString(),QString("confirmed_off"));
+        QCOMPARE(stopped["capture_completeness"].toString(),QString("UNKNOWN"));
+        QVERIFY(!stopped["final_state"].toObject()["capture_failure"].toBool());
+        QVERIFY(stopped["event_preservation"].toString().contains("latest sampled"));
     }
 #endif
     void sustainedInputThroughMainWindow() {

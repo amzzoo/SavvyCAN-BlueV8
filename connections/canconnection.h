@@ -48,13 +48,20 @@ public:
     // the backend worker. Trace file completeness is not implied by active.
     struct CaptureControlState {
         bool supported = false, active = false, failed = false;
-        bool releaseUnknown = false, stopPending = false;
+        bool releaseUnknown = false, stopPending = false, stopInFlight = false;
+        bool deviceReleased = true, diagnosticsComplete = true, namingComplete = true;
+        quint64 stopRequest = 0, stopCompleted = 0;
+        qint64 stopAgeMs = -1, operationAgeMs = -1;
+        QString operation, health;
         QString scenario, directory;
         quint64 displayDropped = 0;
     };
     virtual CaptureControlState captureControlState() const { return {}; }
     virtual bool startCapture(const QString&) { return false; }
+    // Legacy synchronous control for non-GUI callers.
     virtual bool stopCapture() { return false; }
+    // True means accepted only. Completion is reported by the snapshot IDs.
+    virtual bool requestCaptureStop() { return false; }
 
     /**
      * @brief CANConnection destructor

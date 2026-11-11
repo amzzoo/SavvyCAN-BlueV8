@@ -94,6 +94,24 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
     info.supported = true; info.active = getStatus() == CANCon::CONNECTED;
     info.failed = mFailure.load(); info.releaseUnknown = mReleaseUnknown.load();
     info.stopPending = mCaptureStopPending.load() || mTraceNamingPending.load(); info.displayDropped = mDisplayDropped.load();
+    info.stopInFlight = mStopInFlight.load();
+    info.stopRequest = mStopRequest.load(); info.stopCompleted = mStopCompleted.load();
+    info.deviceReleased = mDeviceReleased.load(); info.diagnosticsComplete = mDiagnosticsComplete.load();
+    info.namingComplete = !mTraceNamingPending.load() && !mNamingInProgress.load();
+    const auto now = PcanHealth::nowMs();
+    if (info.stopInFlight) info.stopAgeMs = qMax<qint64>(0, now - mStopRequestedAt.load());
+    const auto health = std::atomic_load(&mHealth); // lifetime survives worker session replacement
+    info.health = healthSummary(health);
+    if (health) {
+        const auto before = health->operationSequence.load();
+        const auto op = health->operation.load(); const auto started = health->operationStarted.load();
+        if (!(before & 1) && before == health->operationSequence.load()) {
+            info.operation = QString::fromLatin1(PcanHealth::operationName(op));
+            if (started >= 0 && op != PcanHealth::Operation::Idle) info.operationAgeMs = qMax<qint64>(0, now-started);
+        } else info.operation = QStringLiteral("UNKNOWN");
+    }
+    if (info.stopInFlight) info.operation.prepend(mStopWorkerRequest.load() == info.stopRequest ?
+        QStringLiteral("Stop阶段：") : QStringLiteral("Stop排队中；Worker："));
     QMutexLocker lock(&mCaptureMetadataMutex);
     info.scenario = mCaptureScenario; info.directory = mSessionDirectory;
     return info;
@@ -105,6 +123,7 @@ bool PCANBasicConnection::startCapture(const QString& input)
     if (scenario.isEmpty() || scenario.size() > 80) {
         emit error("Capture scenario must contain 1 to 80 characters"); return false;
     }
+    if (mStopInFlight || mCaptureStopPending || mTraceNamingPending) return false;
     bool started = false;
     auto action = [this, &scenario, &started] {
         if (mRetired || mInitialized || mEvents.isOpen() || mReleaseUnknown || mCaptureStopPending || mTraceNamingPending) return;
@@ -117,8 +136,35 @@ bool PCANBasicConnection::startCapture(const QString& input)
     return started;
 }
 
+bool PCANBasicConnection::requestCaptureStop()
+{
+    bool expected = false;
+    if (!mStopInFlight.compare_exchange_strong(expected, true)) return false;
+    mCaptureStopPending = true;
+    mStopRequestedAt = PcanHealth::nowMs();
+    const auto request = ++mStopRequest;
+    // Context-bound functor, no references to GUI stack data. The owner retains
+    // this connection until completion; request/completed IDs fence stale results.
+    const bool accepted = QMetaObject::invokeMethod(this, [this, request] {
+        mStopWorkerRequest = request;
+        if (mReleaseUnknown) retryResourceRelease();
+        else stop();
+        const bool released = !mReleaseUnknown.load() && !mInitialized && !mTrace;
+        if (released && mTraceNamingPending) finalizeTraceNames();
+        operation(PcanHealth::Operation::Diagnostics);
+        const bool diagnostics = finishDiagnostics(); // worker only, never a GUI join
+        operation(PcanHealth::Operation::Idle);
+        mCaptureStopPending = !(released && diagnostics && !mTraceNamingPending);
+        mStopCompleted = request;
+        mStopInFlight = false; // publish all results before accepting an explicit retry
+    }, Qt::QueuedConnection);
+    if (!accepted) { mStopInFlight = false; return false; }
+    return true;
+}
+
 bool PCANBasicConnection::stopCapture()
 {
+    if (mStopInFlight) return false;
     mCaptureStopPending = true;
     bool released = false;
     auto action = [this, &released] {
@@ -149,10 +195,10 @@ PCANBasicConnection::~PCANBasicConnection()
 
 bool PCANBasicConnection::retryResourceRelease()
 {
+    if (QThread::currentThread() != thread() && mStopInFlight) return false;
     bool released = false;
     auto retry = [this, &released] {
         if (mReleaseUnknown) {
-            if (!mEvents.isOpen()) mEvents.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
             event("explicit worker resource release retry");
             release();
         }
@@ -165,17 +211,19 @@ bool PCANBasicConnection::retryResourceRelease()
 
 bool PCANBasicConnection::finishDiagnostics()
 {
-    if (!mDiagnostics) return true;
+    if (!mDiagnostics) { mDiagnosticsComplete = true; return true; }
     mDiagnostics->requestStop();
     // Only called by the owner before destruction or before the next acquisition.
     // A blocked disk retains this connection/queue until an explicit retry succeeds.
-    if (mDiagnostics->wait(2000)) return true;
+    mDiagnosticsComplete = mDiagnostics->wait(2000);
+    if (mDiagnosticsComplete) return true;
     emit error("PCAN diagnostics still closing; object retained; retry Remove/Reset after disk recovery");
     return false;
 }
 
 bool PCANBasicConnection::prepareForDestruction()
 {
+    if (mStopInFlight) return false;
     if (mRetired) return finishDiagnostics() && finishWorkerForDestruction();
     // The owner must remain outside the worker so it can join it after handoff.
     if (QThread::currentThread() == thread()) return false;
@@ -200,9 +248,55 @@ void PCANBasicConnection::recordError(TPCANStatus code)
     mHealth->lastError = code; mHealth->lastErrorAt = PcanHealth::nowMs();
     ++mHealth->errorSequence;
 }
+void PCANBasicConnection::operation(PcanHealth::Operation op)
+{
+    if (!mHealth) return;
+    ++mHealth->operationSequence;
+    mHealth->operationStarted = PcanHealth::nowMs(); mHealth->operation = op;
+    ++mHealth->operationSequence;
+}
+
+QString PCANBasicConnection::healthSummary(const std::shared_ptr<PcanHealth::State>& state) const
+{
+    if (!state) return {};
+    const auto& h = *state; const auto now = PcanHealth::nowMs();
+    const auto seq = h.readSequence.load(); const bool busy = h.readInProgress.load();
+    const auto progress = h.readerProgress.load(); const auto complete = h.readComplete.load();
+    const auto errors = h.readErrors.load(); const auto lastRead = h.lastReadError.load();
+    const bool stable = !busy && !(seq & 1) && seq == h.readSequence.load();
+    const auto traceSeq = h.traceSequence.load();
+    const auto checked = h.traceChecked.load();
+    const auto traceStatus = h.traceStatus.load(); const auto traceActive = h.traceActive.load();
+    const bool traceStable = !(traceSeq & 1) && traceSeq == h.traceSequence.load();
+    const auto age = checked < 0 ? -1 : qMax<qint64>(0, now-checked);
+    const QString trace = !traceStable || age < 0 || age > 1500 ? QStringLiteral("UNKNOWN/过期") :
+        traceStatus != PCAN_ERROR_OK ? QStringLiteral("UNKNOWN/错误") :
+        traceActive ? QStringLiteral("ON") : QStringLiteral("OFF");
+    const auto errorSeq = h.errorSequence.load(); const auto code = h.lastError.load(); const auto at = h.lastErrorAt.load();
+    const bool errorStable = !(errorSeq & 1) && errorSeq == h.errorSequence.load();
+    QString text = QStringLiteral("接收 %1；Reader进度 %2ms前 / 完成 %3ms前%4；Trace %5 检查年龄 %6ms；Read错误 %7 (0x%8)；OVERRUN %9 / QOVERRUN %10 次；最后错误 %11；显示丢弃 %12；完整性 UNKNOWN")
+        .arg(h.received.load()).arg(progress < 0 ? -1 : qMax<qint64>(0,now-progress))
+        .arg(complete < 0 ? -1 : qMax<qint64>(0,now-complete)).arg(stable ? QString() : QStringLiteral(" [字段更新中]"))
+        .arg(trace).arg(age).arg(errors).arg(lastRead,8,16,QChar('0')).arg(h.overruns.load()).arg(h.queueOverruns.load())
+        .arg(errorStable ? QStringLiteral("0x%1 @%2ms").arg(code,8,16,QChar('0')).arg(at) : QStringLiteral("UNKNOWN/更新中"))
+        .arg(h.dropped.load());
+    if (h.readerActive && progress >= 0 && now-progress > 1500) text += QStringLiteral("；Reader疑似停滞/超时");
+    if (h.captureFailure) text += QStringLiteral("；采集异常");
+    if (h.incomplete) text += QStringLiteral("；诊断证据不完整");
+    if (h.rawHealthNotSaved) text += QStringLiteral("；Status/Error原始文本未逐条保存");
+    return text;
+}
+
 bool PCANBasicConnection::event(const QString& text, TPCANStatus code)
 {
     if (code != PCAN_ERROR_OK) recordError(code);
+    if (mRuntimeLogging) {
+        // Latest sampled observation only. No disk I/O, queued log or writer on Reader.
+        if (mHealth) { QMutexLocker lock(&mHealth->textMutex); mHealth->latestEvent = text;
+            if (code != PCAN_ERROR_OK) mHealth->lastFailure = text;
+            ++mHealth->sampledEvents; }
+        return true;
+    }
     const QByteArray line = QString("%1 mono_ms=%2 code=0x%3 %4\n")
         .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs))
         .arg(mClock.isValid() ? mClock.elapsed() : 0).arg(quint32(code),8,16,QChar('0')).arg(text).toUtf8();
@@ -225,9 +319,10 @@ void PCANBasicConnection::fail(const QString& reason, TPCANStatus code, bool sto
     recordError(code);
     if (mHealth) mHealth->captureFailure = true;
     const bool alreadyFailed = mFailure.exchange(true);
-    const bool logged = event(reason + "; capture completeness FAILED/UNKNOWN", code);
+    if (mHealth) { QMutexLocker lock(&mHealth->textMutex); mHealth->lastFailure = reason; }
+    event(reason + "; capture completeness FAILED/UNKNOWN", code);
     emit error(reason + QString(" (PCAN 0x%1); completeness FAILED/UNKNOWN").arg(quint32(code),8,16,QChar('0')));
-    if (stopCapture || !logged) release();
+    if (stopCapture) release();
     else if (!alreadyFailed) publishStatus(getStatus()); // refresh the visible integrity warning
 }
 bool PCANBasicConnection::setChecked(TPCANParameter p, DWORD value, const char* name)
@@ -244,12 +339,14 @@ bool PCANBasicConnection::setChecked(TPCANParameter p, DWORD value, const char* 
 }
 void PCANBasicConnection::piStarted()
 {
+    if (mStopInFlight || mCaptureStopPending) { emit error("PCAN Stop pending; Start refused"); return; }
     if (mTraceNamingPending) { emit error("Trace file naming is incomplete; retry Stop before starting a new session"); return; }
     if (mRetired) { emit error("PCAN connection retired for destruction; create a new connection"); return; }
     if (mInitialized || mEvents.isOpen()) return; // no duplicate start/session ownership
     if (!finishDiagnostics()) { emit error("Previous PCAN diagnostics still closing; Start deferred"); return; }
     mDiagnostics.reset();
-    mHealth = std::make_shared<PcanHealth::State>();
+    std::atomic_store(&mHealth, std::make_shared<PcanHealth::State>());
+    mRuntimeLogging = false; mDiagnosticsComplete = false;
     mCaptureStarted = false;
     ++mGeneration;
     mClock.start(); mFailure = false; mDisplayDropped = 0; mReportedDisplayDropped = 0; mLastStatus = PCAN_ERROR_OK;
@@ -268,7 +365,9 @@ void PCANBasicConnection::piStarted()
         {"trace_filename_prefix", tracePrefix(mSessionDirectory, scenario)},
         {"health_file", "health.jsonl"}, {"events_file", "events.txt"},
         {"trace", "PEAK segmented TRC 1.1; file presence/durability unverified"},
-        {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"}};
+        {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"},
+        {"event_preservation", "latest sampled text only; intermediate events not journalled; Status/Error raw text not saved"},
+        {"coverage", "initial pre-Trace interval not covered; unread tail/arrivals at stop not guaranteed; completeness=UNKNOWN"}};
     mDiagnostics = std::make_unique<PcanDiagnostics>(mSessionDirectory, metadata, mHealth,
         [this] { return getQueue().approximateDepth(); }, getQueue().capacity(), mDiagnosticSink);
     // Signal-only forwarding: error delivery never waits for the PCAN Reader event loop.
@@ -286,6 +385,7 @@ void PCANBasicConnection::piStarted()
         mFailure = true; mHealth->captureFailure = true; mDiagnostics->markEnded("startup_failure"); mDiagnostics->requestStop(); emit error("Cannot open PCAN events.txt: " + mEvents.errorString()); return;
     }
     if (!event("session begin; passive Classic CAN; Trace 1.1 100us; completeness UNKNOWN; port=" + getPort())) { release(); return; }
+    mRuntimeLogging = true; // all subsequent event() calls are memory-only, including startup/fatal release
     if (!mApi || !mApi->available()) { fail(mApi ? mApi->loadError() : "No PCAN API",PCAN_ERROR_NODRIVER); return; }
     if (getPort() != "PCAN_USBBUS1" || !baudrate(mBusData[0].mBus.getSpeed())) {
         fail("Only PCAN_USBBUS1 and supported Classic bitrates allowed",PCAN_ERROR_ILLPARAMVAL); return;
@@ -299,7 +399,7 @@ void PCANBasicConnection::piStarted()
     s = mApi->initialize(mChannel,baudrate(mBusData[0].mBus.getSpeed()));
     // CAUTION can mean initialization succeeded with an irregularity (e.g. bitrate).
     // Refuse capture, but still release that newly initialized channel.
-    if (s == PCAN_ERROR_OK || s == PCAN_ERROR_CAUTION) mInitialized = true;
+    if (s == PCAN_ERROR_OK || s == PCAN_ERROR_CAUTION) { mInitialized = true; mDeviceReleased = false; }
     if (s != PCAN_ERROR_OK) { fail("CAN_Initialize",s); return; }
     DWORD listen = 0;
     s = mApi->get(mChannel,PCAN_LISTEN_ONLY,&listen,sizeof(listen));
@@ -335,9 +435,11 @@ void PCANBasicConnection::piStarted()
     // Set the ownership flag before enabling: even a failed enable must attempt disable.
     mTrace = true;
     if (!setChecked(PCAN_TRACE_STATUS,PCAN_PARAMETER_ON,"Trace enable")) return;
+    ++mHealth->traceSequence;
     mHealth->traceActive = true;
     mHealth->traceStatus = PCAN_ERROR_OK;
     mHealth->traceChecked = PcanHealth::nowMs();
+    ++mHealth->traceSequence;
     mHealth->readerActive = true;
     if (!event("Trace active; bitrate=" + QString::number(mBusData[0].mBus.getSpeed()) +
                "; segmented=100MB; initial pre-Trace interval not covered; API times are Windows boot microseconds")) { release(); return; }
@@ -363,11 +465,8 @@ void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stam
     else ++mHealth->dataFrames;
     const bool health = msg.MSGTYPE & (PCAN_MESSAGE_ERRFRAME | PCAN_MESSAGE_STATUS);
     if (health) {
-        const QString raw = QString("health msgtype=0x%1 id=0x%2 len=%3 data8=%4 hw_millis=%5 hw_overflow=%6 hw_micros=%7 hw_us=%8")
-            .arg(msg.MSGTYPE,2,16,QChar('0')).arg(msg.ID,8,16,QChar('0')).arg(msg.LEN)
-            .arg(QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(msg.DATA),8).toHex()))
-            .arg(stamp.millis).arg(stamp.millis_overflow).arg(stamp.micros).arg(us);
-        if (!event(raw,rc)) { release(); return; }
+        ++mHealth->rawHealthNotSaved;
+        mHealth->incomplete = true; // payload remains in display queue only, not a durable journal
         if (msg.MSGTYPE & PCAN_MESSAGE_STATUS) {
             const DWORD bits = (DWORD(msg.DATA[0])<<24) | (DWORD(msg.DATA[1])<<16) | (DWORD(msg.DATA[2])<<8) | msg.DATA[3];
             if (bits) { fail("status frame bits",bits,false); }
@@ -418,15 +517,20 @@ void PCANBasicConnection::drain()
         mHealth->readerActive = true;
         mHealth->readerProgress = PcanHealth::nowMs();
         ++mHealth->readSequence; // odd while Read metrics are changing; sampler never retries
+        operation(PcanHealth::Operation::Read);
         mHealth->readStart = PcanHealth::nowMs();
         mHealth->readInProgress = true;
         const auto s = mApi->read(mChannel,&msg,&stamp); // sole CAN_Read consumer
+        operation(PcanHealth::Operation::Idle);
         const auto completed = PcanHealth::nowMs();
         mHealth->readComplete = completed;
         mHealth->maxReadMs = qMax(mHealth->maxReadMs.load(), completed - mHealth->readStart.load());
         if (s == PCAN_ERROR_OK) { ++mHealth->readOK; mHealth->lastReadOK = completed; }
         else if (s == PCAN_ERROR_QRCVEMPTY) ++mHealth->readEmpty;
-        else { ++mHealth->readErrors; mHealth->lastReadError = s; }
+        else { ++mHealth->readErrors; mHealth->lastReadError = s;
+            if (s & PCAN_ERROR_OVERRUN) ++mHealth->overruns;
+            if (s & PCAN_ERROR_QOVERRUN) ++mHealth->queueOverruns;
+        }
         mHealth->readerProgress = completed;
         mHealth->readInProgress = false;
         ++mHealth->readSequence;
@@ -457,12 +561,18 @@ void PCANBasicConnection::monitor()
 {
     if (!mInitialized || mClosing) return;
     DWORD active = 0;
+    ++mHealth->traceSequence;
+    operation(PcanHealth::Operation::TraceCheck);
     auto s = mApi->get(mChannel,PCAN_TRACE_STATUS,&active,sizeof(active));
+    operation(PcanHealth::Operation::Idle);
     mHealth->traceStatus = s;
     mHealth->traceActive = s == PCAN_ERROR_OK && active == PCAN_PARAMETER_ON;
     mHealth->traceChecked = PcanHealth::nowMs();
+    ++mHealth->traceSequence;
     if (s != PCAN_ERROR_OK || active != PCAN_PARAMETER_ON) { fail("Trace inactive/failed",s); return; }
+    operation(PcanHealth::Operation::StatusCheck);
     s = mApi->status(mChannel);
+    operation(PcanHealth::Operation::Idle);
     if (s != PCAN_ERROR_OK && s != mLastStatus) fail("CAN_GetStatus",s,false);
     mLastStatus = s;
     if ((s & PCAN_ERROR_BUSOFF) || (s & ~(busBits | lossBits))) { release(); return; }
@@ -480,6 +590,9 @@ bool PCANBasicConnection::finalizeTraceNames()
     if (!mHealth || mInitialized || mTrace || mReleaseUnknown ||
         !mHealth->traceAfterClose.completed.load() || !mHealth->traceAfterClose.valueValid.load() ||
         mHealth->traceAfterClose.value.load() != PCAN_PARAMETER_OFF) return !mTraceNamingPending.load();
+    mNamingInProgress = true;
+    operation(PcanHealth::Operation::Naming);
+    auto namingFinished = qScopeGuard([this] { operation(PcanHealth::Operation::Idle); mNamingInProgress = false; });
     const QRegularExpression original(QStringLiteral("^PCAN_USBBUS1(?:_[0-9]+)?\\.trc$"), QRegularExpression::CaseInsensitiveOption);
     const QDir dir(mSessionDirectory);
     const QString prefix = tracePrefix(mSessionDirectory, mCaptureScenario);
@@ -490,7 +603,7 @@ bool PCANBasicConnection::finalizeTraceNames()
         if (!source.rename(dir.filePath(prefix + file.fileName()))) {
             mTraceNamingPending = true; mFailure = true;
             const QString message = "Trace file naming failed; original retained: " + file.fileName() + ": " + source.errorString();
-            if (mEvents.isOpen()) event(message, PCAN_ERROR_RESOURCE);
+            event(message, PCAN_ERROR_RESOURCE);
             emit error(message);
         }
     }
@@ -503,6 +616,7 @@ void PCANBasicConnection::release(const char* reason)
     const auto endedUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     const auto endedMono = PcanHealth::nowMs();
     mClosing = true;
+    if (mHealth) { ++mHealth->traceSequence; mHealth->traceChecked = -1; }
     ++mGeneration;
     mContinuation = false;
     // A failure may run inside either source's event handler. Keep the stopped
@@ -516,18 +630,21 @@ void PCANBasicConnection::release(const char* reason)
             DWORD active = 0;
             mHealth->traceBeforeClose.startedMs = PcanHealth::nowMs();
             mHealth->traceBeforeClose.attempted = true;
+            operation(PcanHealth::Operation::TraceCheck);
             auto s = mApi->get(mChannel,PCAN_TRACE_STATUS,&active,sizeof(active));
             finishTraceObservation(mHealth->traceBeforeClose, s, active, true);
             if (s != PCAN_ERROR_OK || active != PCAN_PARAMETER_ON) { mFailure = true; event("Final Trace status unexpected",s); }
             DWORD off = PCAN_PARAMETER_OFF;
             mHealth->traceClose.startedMs = PcanHealth::nowMs();
             mHealth->traceClose.attempted = true;
+            operation(PcanHealth::Operation::TraceOff);
             s = mApi->set(mChannel,PCAN_TRACE_STATUS,&off,sizeof(off));
             finishTraceObservation(mHealth->traceClose, s, off, false);
             if (s == PCAN_ERROR_OK) {
                 active = PCAN_PARAMETER_ON;
                 mHealth->traceAfterClose.startedMs = PcanHealth::nowMs();
                 mHealth->traceAfterClose.attempted = true;
+                operation(PcanHealth::Operation::TraceCheck);
                 s = mApi->get(mChannel,PCAN_TRACE_STATUS,&active,sizeof(active));
                 finishTraceObservation(mHealth->traceAfterClose, s, active, true);
                 if (s != PCAN_ERROR_OK || active != PCAN_PARAMETER_OFF) {
@@ -539,13 +656,16 @@ void PCANBasicConnection::release(const char* reason)
 #ifdef Q_OS_WIN
         if (mReceiveEvent) {
             HANDLE none = nullptr;
+            operation(PcanHealth::Operation::EventUnregister);
             const auto s = mApi->set(mChannel,PCAN_RECEIVE_EVENT,&none,sizeof(none));
             if (s != PCAN_ERROR_OK) { mFailure = true; event("Receive event unregister failed",s); }
         }
 #endif
+        operation(PcanHealth::Operation::Uninitialize);
         const auto s = mApi->uninitialize(mChannel);
+        operation(PcanHealth::Operation::Idle);
         if (s != PCAN_ERROR_OK) { mReleaseUnknown = true; mFailure = true; event("CAN_Uninitialize failed; resource release UNKNOWN",s); emit error("PCAN uninitialize failed; resource release UNKNOWN"); }
-        else { mInitialized = false; mReleaseUnknown = false; }
+        else { mInitialized = false; mReleaseUnknown = false; mDeviceReleased = true; }
     }
 #ifdef Q_OS_WIN
     // Do not free an event still potentially owned by the driver after failed uninitialize.
@@ -556,9 +676,16 @@ void PCANBasicConnection::release(const char* reason)
     if (mEvents.isOpen()) {
         event(QString("session stopped; displayDroppedFrames=%1; completeness=%2 (no end-to-end proof); release=%3")
               .arg(mDisplayDropped.load()).arg(mFailure ? "FAILED/UNKNOWN" : "UNKNOWN").arg(mInitialized ? "UNKNOWN" : "released"));
+        operation(PcanHealth::Operation::JournalClose);
         mEvents.close();
+        operation(PcanHealth::Operation::Idle);
     }
     if (mHealth) {
+        mHealth->traceActive = false;
+        // OFF is an observation only when the actual final readback confirmed it.
+        mHealth->traceChecked = mHealth->traceAfterClose.valueValid && mHealth->traceAfterClose.value == PCAN_PARAMETER_OFF ?
+            mHealth->traceAfterClose.monoMs.load() : -1;
+        ++mHealth->traceSequence;
         mHealth->readerActive = false;
         mHealth->captureFailure = mFailure.load();
         mHealth->releaseUnknown = mReleaseUnknown.load();
@@ -583,6 +710,7 @@ void PCANBasicConnection::piSuspend(bool suspended)
 {
     // Suspension affects display only. Never flush a concurrently read SPSC queue.
     setCapSuspended(suspended);
+    if (suspended && mHealth) mHealth->displayWasSuspended = true;
     if (mInitialized && !event(suspended ? "display suspended; receive/Trace continue" : "display resumed")) release();
 }
 void PCANBasicConnection::piSetBusSettings(int index, CANBus bus)

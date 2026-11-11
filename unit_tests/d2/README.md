@@ -326,3 +326,29 @@ The custom test main dispatches only this helper mode; normal QtTest behavior an
 Windows native-DLL/ReceiveEvent cases are retained. macOS does not execute the
 Windows Junction branch. Fake tests do not validate native capture/Trace files,
 network filesystems, power-loss durability or real-vehicle behavior.
+
+
+### Reader P0 / asynchronous Stop (2026-11-11)
+
+Runtime `event()` updates a bounded latest observation in `PcanHealth::State`;
+only the pre-acquisition session line uses the Reader's `events.txt` file.
+The existing Diagnostics thread samples latest events and last failure into
+`health.jsonl` / final `session.json`. Intermediate events are not a journal.
+Status/Error raw text is not saved; `raw_health_text_not_saved` counts that
+omission and diagnostic evidence is marked incomplete. Display payloads,
+classification and capture failure remain independent of diagnostic I/O.
+Read OVERRUN/QOVERRUN counters count occurrences, not lost frames.
+
+`requestCaptureStop()` returns acceptance only. Snapshot `stopRequest`,
+`stopCompleted`, `stopInFlight`, release/diagnostic/naming flags and operation age
+report progress. The legacy synchronous `stopCapture()` is not the GUI entry.
+A blocked SDK call stays on its original Worker; no forced release/extra reader
+or API concurrency is introduced. The existing 250ms GUI timer reports timeouts
+without claiming completion. Failed cleanup permits an explicit serial retry.
+
+Focused cases: `asyncStopSlowDiagnostics`, `asyncStopBlocksOwnershipActions`,
+`fatalReleaseBeforeDiagnostics`, updated `journalWriteFailures`, and the P1
+`captureAsyncStopBlockedSdk(Read/Uninitialize)` cases. A real Qt GUI heartbeat,
+close refusal, ownership retention, duplicate/new-session rejection and ordered
+completion are tested with Fake API blocking. Native TRC files / hardware P2
+remain NOT EXECUTED and end-to-end completeness remains UNKNOWN.

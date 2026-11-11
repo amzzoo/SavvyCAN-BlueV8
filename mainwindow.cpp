@@ -66,13 +66,28 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     }
     const auto info = connection->captureControlState();
     const bool stopping = info.releaseUnknown || info.stopPending;
+    ui->btnTraceCapture->setEnabled(!info.stopInFlight);
+    ui->btnCaptureToggle->setEnabled(!info.stopInFlight);
     ui->cbCaptureScenario->setEnabled(!info.active && !stopping);
     if (info.active || stopping) ui->cbCaptureScenario->setCurrentText(info.scenario);
-    ui->btnTraceCapture->setText(stopping ? QObject::tr("重试停止") : info.active ? QObject::tr("停止采集") : QObject::tr("开始采集"));
+    ui->btnTraceCapture->setText(info.stopInFlight ? QObject::tr("停止中") : stopping ? QObject::tr("重试停止") : info.active ? QObject::tr("停止采集") : QObject::tr("开始采集"));
     QString status = stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? QObject::tr("采集异常") :
                      info.active ? QObject::tr("采集中") : QObject::tr("未采集");
-    if (!state.error.isEmpty()) status = state.error;
-    if (info.displayDropped) status += QObject::tr("；显示缺帧：%1").arg(info.displayDropped);
+    if (info.stopInFlight) {
+        status = QObject::tr("停止中 #%1 / %2ms；%3 %4ms；设备释放%5 / 诊断收尾%6 / 命名%7")
+            .arg(info.stopRequest).arg(info.stopAgeMs)
+            .arg(info.operation)
+            .arg(info.operationAgeMs).arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认"))
+            .arg(info.diagnosticsComplete ? QObject::tr("完成") : QObject::tr("未完成"))
+            .arg(info.namingComplete && info.deviceReleased ? QObject::tr("完成") : QObject::tr("未完成"));
+        if (info.stopAgeMs > 2000) status += QObject::tr("；疑似超时，停止尚未确认");
+    } else if (!state.error.isEmpty()) status = state.error;
+    if (stopping && !info.stopInFlight) status += QObject::tr("；设备释放%1 / 诊断收尾%2 / 命名%3")
+        .arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认"))
+        .arg(info.diagnosticsComplete ? QObject::tr("完成") : QObject::tr("未完成"))
+        .arg(info.namingComplete ? QObject::tr("完成") : QObject::tr("未完成"));
+    if (!info.health.isEmpty()) status += '\n' + info.health;
+
     ui->lblTraceCaptureStatus->setText(status);
     ui->lblTraceCaptureDirectory->setText(info.directory.isEmpty() ? QString() :
         QObject::tr("保存位置：<a href=\"%1\">打开采集文件夹</a>")
@@ -91,6 +106,13 @@ MainWindow::MainWindow(QWidget *parent) :
     ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
+    // Health/Stop progress must remain readable at the normal window width.
+    ui->verticalLayout->removeWidget(ui->lblTraceCaptureStatus);
+    ui->verticalLayout_2->insertWidget(0, ui->lblTraceCaptureStatus);
+    QSizePolicy captureStatusPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    captureStatusPolicy.setHeightForWidth(true);
+    ui->lblTraceCaptureStatus->setSizePolicy(captureStatusPolicy);
+    ui->lblTraceCaptureStatus->setTextFormat(Qt::PlainText);
     ui->cbCaptureScenario->lineEdit()->setMaxLength(80);
     auto captureUi = std::make_shared<CaptureUiState>();
     connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi); });
@@ -100,6 +122,7 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!connection) { refreshCaptureControls(ui, *captureUi); return; }
         if (captureUi->owner != connection) { captureUi->owner = connection; captureUi->error.clear(); }
         const auto info = connection->captureControlState();
+        if (info.stopInFlight) return;
         const bool stopping = info.active || info.releaseUnknown || info.stopPending;
         const QString scenario = ui->cbCaptureScenario->currentText().simplified();
         if (!stopping && scenario.isEmpty()) {
@@ -111,7 +134,7 @@ MainWindow::MainWindow(QWidget *parent) :
         // The GUI owns queue consumption; discard only old published display
         // records before starting a new session, never the producer's index.
         if (!stopping) connection->getQueue().discardPending();
-        const bool ok = stopping ? connection->stopCapture() : connection->startCapture(scenario);
+        const bool ok = stopping ? connection->requestCaptureStop() : connection->startCapture(scenario);
         if (!ok) captureUi->error = stopping ? tr("停止未完成，请重试停止") : tr("启动失败，请检查连接状态");
         captureUi->busy = false; refreshCaptureControls(ui, *captureUi);
     });
@@ -516,6 +539,17 @@ void MainWindow::exitApp()
 //the close event can be trapped and ignored so put unsaved warnings in here so the user can abort the program closing if they forgot to save things.
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    // Retain ownership while the existing worker finishes SDK/disk operations.
+    // A timeout never authorizes destruction or cross-thread Uninitialize.
+    bool captureClosing = false;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        const auto info = connection->captureControlState();
+        if (info.supported && (info.active || info.stopPending || info.stopInFlight || info.releaseUnknown || !info.diagnosticsComplete)) {
+            if (!info.stopInFlight) connection->requestCaptureStop();
+            captureClosing = true;
+        }
+    }
+    if (captureClosing) { event->ignore(); return; }
     QMessageBox::StandardButton confirmDialog;
 
     for (int i = 0; i < dbcHandler->getFileCount(); i++)

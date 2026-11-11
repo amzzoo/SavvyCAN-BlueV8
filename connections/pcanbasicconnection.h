@@ -45,6 +45,7 @@ public:
     CaptureControlState captureControlState() const override;
     bool startCapture(const QString& scenario) override;
     bool stopCapture() override;
+    bool requestCaptureStop() override;
     quint64 displayDroppedFrames() const { return mDisplayDropped.load(); }
     bool hasCaptureFailure() const { return mFailure.load(); }
     bool resourceReleaseUnknown() const { return mReleaseUnknown.load(); }
@@ -76,6 +77,8 @@ private:
     void publishStatus(CANCon::status);
     void release(const char* reason = "capture_failure");
     void recordError(TPCANStatus);
+    void operation(PcanHealth::Operation);
+    QString healthSummary(const std::shared_ptr<PcanHealth::State>&) const;
     void accept(const TPCANMsg&, const TPCANTimestamp&, TPCANStatus);
     bool finalizeTraceNames(); // worker only, after verified Trace close and device release
     std::shared_ptr<PCANBasicApi> mApi;
@@ -85,8 +88,12 @@ private:
     QString mCaptureRoot, mSessionDirectory;
     mutable QMutex mCaptureMetadataMutex;
     QString mCaptureScenario = QStringLiteral("巡航");
-    std::atomic<bool> mCaptureStopPending{false};
-    std::atomic<bool> mTraceNamingPending{false};
+    std::atomic<bool> mCaptureStopPending{false}, mStopInFlight{false};
+    std::atomic<bool> mDeviceReleased{true}, mDiagnosticsComplete{true};
+    std::atomic<quint64> mStopRequest{0}, mStopCompleted{0}, mStopWorkerRequest{0};
+    std::atomic<qint64> mStopRequestedAt{-1};
+    bool mRuntimeLogging = false;
+    std::atomic<bool> mTraceNamingPending{false}, mNamingInProgress{false};
     QFile mEvents;
     QElapsedTimer mClock;
     QTimer* mMonitor = nullptr;

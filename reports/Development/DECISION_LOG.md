@@ -222,3 +222,15 @@ Windows使用集成核心的原生Reader类型与Fake注入。Mac不声称验证
 本轮结果：约105秒出现994帧显示丢弃即提前停止；保留原件，不改门槛或容量重跑。
 20分钟与内存趋势未获得验收；首因是显示链路丢弃计数，具体GUI/worker/Fake节拍归因未证明。
 先冻结该失败，下一步若获授权再按此时间点定向诊断，不直接扩大到极限/更长时间。
+
+
+## DEC-D2-READER-STOP：Reader 日志解耦与停止请求（2026-11-11）
+
+用户批准范围见主工作区 PROJECT_STATUS 顶部 Reader P0/P1/异步 Stop Checkpoint，本次继续实现；L2，Codex UNKNOWN，会话 UNKNOWN，无子代理。
+
+- 运行期 event 仅保留内存中的最新事件与最后故障，现有 Diagnostics 采样/最终元数据落盘；events.txt 只保存启动前记录。Status/Error 原始文本不再逐条保存，独立累计未保存条数并标诊断证据不完整，分类、原始显示帧、错误码/时间和 captureFailure 保留。采样事件不等于完整日志。
+- 不采用仅删 flush/移到 Reader 尾部的方案：仍可能把 Stop 排在磁盘等待后；不引入新 Writer/队列/接收线程，沿用现有 Diagnostics 与 Worker。SDK 关闭顺序和最终有界排空不变，磁盘收尾位于 SDK 释放之后。
+- 新 requestCaptureStop 的 bool 仅表示请求接受；单调请求/完成代号和 stopInFlight 区分完成。原 stopCapture 保留同步兼容入口，主界面改用异步入口；在途 Start/重复 Stop/Remove/Reset/关闭被拒绝，SDK 不跨线程并发调用。
+- Worker 在 SDK/命名/诊断收尾前发布操作与开始时刻，GUI 沿用 250ms 更新计算年龄。Read/Get/Set/Uninitialize 阻塞仍须等待原调用返回；超时仅提示未确认，不终止线程/强制释放。诊断收尾失败后保留对象，下一次显式 Stop 串行重试。
+- GUI 仅从原子状态的生命周期安全快照读取，字段有效性/Trace 过期单列；Read OVERRUN/QOVERRUN 为返回码出现次数，不是丢帧量。空闲总线以 Reader 进度/完成时间判断，不使用 lastReadOK。
+- 软件/Fake 验证不生成原生 TRC；硬件 P2 未执行，Trace 文件完整性仍 UNKNOWN。验证结果入口：reports/Test_Evidence/ReaderStop/20261111/。
