@@ -223,7 +223,7 @@ bool PCANBasicConnection::finishDiagnostics()
 
 bool PCANBasicConnection::prepareForDestruction()
 {
-    if (mStopInFlight) return false;
+    if (mStopInFlight || mCaptureStopPending || mTraceNamingPending) return false;
     if (mRetired) return finishDiagnostics() && finishWorkerForDestruction();
     // The owner must remain outside the worker so it can join it after handoff.
     if (QThread::currentThread() == thread()) return false;

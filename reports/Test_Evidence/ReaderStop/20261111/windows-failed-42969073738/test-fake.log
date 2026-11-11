@@ -1,0 +1,15 @@
+Internal ctest changing into directory: D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/fake
+Test project D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/fake
+    Start 1: bluev8_d2_fake
+1/1 Test #1: bluev8_d2_fake ...................***Timeout  90.00 sec
+symbolic link created for C:\Users\runneradmin\AppData\Local\Temp\IsolatedPcanQtTest-fSmvqC\8b833c4c-11e8-42ed-ae2f-c22164004aa4 <<===>> C:\Users\runneradmin\AppData\Local\Temp\IsolatedPcanQtTest-IXwvog\8b833c4c-11e8-42ed-ae2f-c22164004aa4
+Junction created for C:\Users\runneradmin\AppData\Local\Temp\IsolatedPcanQtTest-fSmvqC\5af13ca9-4111-4371-909e-1cc3f172be4f <<===>> C:\Users\runneradmin\AppData\Local\Temp\IsolatedPcanQtTest-IXwvog\5af13ca9-4111-4371-909e-1cc3f172be4f
+
+
+0% tests passed, 1 tests failed out of 1
+
+Total Test time (real) =  90.03 sec
+
+The following tests FAILED:
+	  1 - bluev8_d2_fake (Timeout)
+Errors while running CTest

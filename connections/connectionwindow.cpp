@@ -319,8 +319,9 @@ void ConnectionWindow::handleRemoveConn()
     CANConnection* conn_p = connModel->getAtIdx(selIdx);
     if(!conn_p) return;
     const auto pending = conn_p->captureControlState();
-    if (pending.stopInFlight) {
-        getDebugText(tr("Stop is in progress; retain this connection until the worker returns."));
+    if (pending.stopInFlight || pending.stopPending) {
+        getDebugText(pending.stopInFlight ? tr("Stop is in progress; retain this connection until the worker returns.") :
+            tr("Stop is incomplete; retry Stop before Remove or Reset."));
         return;
     }
 
@@ -360,8 +361,9 @@ void ConnectionWindow::handleResetConn()
     CANConnection* conn_p = connModel->getAtIdx(selIdx);
     if(!conn_p) return;
     const auto pending = conn_p->captureControlState();
-    if (pending.stopInFlight) {
-        getDebugText(tr("Stop is in progress; retain this connection until the worker returns."));
+    if (pending.stopInFlight || pending.stopPending) {
+        getDebugText(pending.stopInFlight ? tr("Stop is in progress; retain this connection until the worker returns.") :
+            tr("Stop is incomplete; retry Stop before Remove or Reset."));
         return;
     }
 

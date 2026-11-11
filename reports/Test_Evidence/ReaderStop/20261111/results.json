@@ -66,12 +66,51 @@
         "d2-residual-green.txt",
         "p1-residual-green.txt"
       ]
-    }
+    },
+    "owner_gate_red": {
+      "pass": 2,
+      "fail": 1,
+      "skip": 0,
+      "failure": "prepareForDestruction waited 2s and retired connection while async Stop remained pending"
+    },
+    "full_d2_after_owner_and_fixture_fix": {
+      "pass": 127,
+      "fail": 0,
+      "skip": 4,
+      "seconds": 28.525,
+      "ctest_exit": 0,
+      "reason": "Windows fixture timeout and metadata-reader change affect all D2 journal readers; run existing D2 suite only, not whole project"
+    },
+    "p1_after_owner_fix": {
+      "pass": 13,
+      "fail": 0,
+      "skip": 0
+    },
+    "owner_gate_fix": "Immediately reject prepare/Remove/Reset for pending Stop or trace naming; serial Stop retry must complete before retirement"
   },
   "windows": {
-    "status": "PENDING final delta",
-    "first_run": 42968300587,
-    "first_source": "a32a11b5fce0582f8b2073f2c075255929d6fdf1"
+    "status": "FAILED; follow-up pending",
+    "runs": [
+      {
+        "id": 42968300587,
+        "job": 130350583670,
+        "source": "a32a11b",
+        "status": "failure",
+        "full_artifact_retained_remote": 13833355363
+      },
+      {
+        "id": 42969073738,
+        "job": 130353053533,
+        "source": "6d2e80a",
+        "status": "failure",
+        "failure": "D2 startup journal assertions then 90s CTest timeout; empty Qt XML; D1/P1 not executed",
+        "full_artifact": 13833151418,
+        "artifact_sha256": "6426e3b460e4d78b80e4dd840d63e7b26648399b23760450f53bb13a47c9b476"
+      }
+    ],
+    "diagnosis": "Test helper polled session.json while Diagnostics finalized. Windows read-sharing/atomic-rename interference inferred; change fixture to join stopped Diagnostics before file read without changing assertions or 90s timeout.",
+    "original_jobs_local": "../reader-stop-windows-42968300587.log; ../reader-stop-windows-42969073738.log",
+    "original_zip_local": "../reader-stop-failed-windows.zip"
   },
   "limitations": [
     "No native TRC file generated or checked; completeness UNKNOWN",

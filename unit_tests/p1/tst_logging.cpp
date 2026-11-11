@@ -567,6 +567,7 @@ private slots:
             if (fault == "release") QVERIFY(capture.resourceReleaseUnknown());
             else { QCOMPARE(readFile(originalTrace), QByteArray("original")); QCOMPARE(readFile(conflictingTrace), QByteArray("existing")); }
             QVERIFY(capture.captureControlState().stopPending);
+            QVERIFY(!capture.prepareForDestruction()); // failed cleanup cannot retire/replace the owner
             QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
             QVERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("重试")));
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);

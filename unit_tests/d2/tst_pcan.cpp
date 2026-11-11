@@ -69,17 +69,6 @@ static void worker(PCANBasicConnection& c, const std::function<void()>& f)
     if (c.thread()==QThread::currentThread()) f();
     else QMetaObject::invokeMethod(&c,f,Qt::BlockingQueuedConnection);
 }
-static QByteArray journal(PCANBasicConnection& c)
-{
-    QElapsedTimer deadline; deadline.start(); QByteArray bytes;
-    do {
-        QFile f(QDir(c.sessionDirectory()).filePath("session.json"));
-        if (f.open(QIODevice::ReadOnly)) bytes=f.readAll();
-        if (QJsonDocument::fromJson(bytes).object()["closed_normally"].toBool()) break;
-        QTest::qWait(10);
-    } while (deadline.elapsed()<2500);
-    return bytes;
-}
 static QVariantMap savedConnectionSettings()
 {
     QSettings cfg; cfg.sync(); cfg.beginGroup("connections");
@@ -122,6 +111,14 @@ class PcanTest : public QObject
 {
     Q_OBJECT
     QTemporaryDir isolatedSettings;
+    static QByteArray journal(PCANBasicConnection& c) {
+        // Do not poll session.json while QSaveFile commits: Windows sharing can
+        // deny its rename. Join the stopped test Diagnostics before opening it.
+        if (c.mDiagnostics && !c.mDiagnostics->wait(2500)) return {};
+        QFile f(QDir(c.sessionDirectory()).filePath("session.json"));
+        if (!f.open(QIODevice::ReadOnly)) return {};
+        return f.readAll();
+    }
 private slots:
     void initTestCase() {
         QVERIFY(isolatedSettings.isValid());
@@ -456,6 +453,9 @@ private slots:
         QVERIFY(!c.captureControlState().diagnosticsComplete);
         QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3500);
         QVERIFY(c.captureControlState().stopPending); QVERIFY(!c.startCapture("blocked"));
+        QElapsedTimer ownerGate; ownerGate.start();
+        QVERIFY(!c.prepareForDestruction()); QVERIFY(ownerGate.elapsed()<250);
+        QVERIFY(!c.mRetired); // incomplete Stop cannot retire the original owner
         resume.release(); QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics->isFinished(),1500);
         QVERIFY(c.requestCaptureStop()); QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,1500);
         QVERIFY(!c.captureControlState().stopPending); QVERIFY(c.captureControlState().diagnosticsComplete);
