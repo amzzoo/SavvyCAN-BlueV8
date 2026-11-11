@@ -46,6 +46,7 @@ public:
     // Optional session control. Other backends retain their existing behavior.
     // Snapshots must be safe on the GUI thread; control methods serialize with
     // the backend worker. Trace file completeness is not implied by active.
+    enum class TraceClosure { NotStarted, Active, ConfirmedOff, Unknown };
     struct CaptureControlState {
         bool supported = false, active = false, failed = false;
         bool releaseUnknown = false, stopPending = false, stopInFlight = false;
@@ -53,6 +54,9 @@ public:
         quint64 stopRequest = 0, stopCompleted = 0;
         qint64 stopAgeMs = -1, operationAgeMs = -1;
         QString operation, health;
+        TraceClosure traceClosure = TraceClosure::NotStarted;
+        bool retirementReady = false, busConfigured = false;
+        CANBus busSettings;
         QString scenario, directory;
         quint64 displayDropped = 0;
     };
@@ -62,6 +66,7 @@ public:
     virtual bool stopCapture() { return false; }
     // True means accepted only. Completion is reported by the snapshot IDs.
     virtual bool requestCaptureStop() { return false; }
+    virtual bool requestCaptureRetirement() { return false; }
 
     /**
      * @brief CANConnection destructor
@@ -120,6 +125,7 @@ public:
 
 
 signals:
+    void captureControlFinished(quint64 request);
     /*not implemented yet */
     void error(const QString &);
     void deviceInfo(int, int); //First param = driver version (or version of whatever you want), second param a status byte
@@ -302,6 +308,8 @@ protected:
     // Hand affinity back to the calling owner, then join and dispose the worker.
     // Normal stop() deliberately leaves the worker available for start().
     bool finishWorkerForDestruction();
+    // Worker-only final handoff. No GUI wait/join; finished deletes the QThread later.
+    bool handoffWorkerForDestruction(QThread* owner);
 
     /**************************************************************/
     /***********     protected interface to implement       *******/

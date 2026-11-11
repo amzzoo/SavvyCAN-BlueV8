@@ -234,3 +234,10 @@ Windows使用集成核心的原生Reader类型与Fake注入。Mac不声称验证
 - Worker 在 SDK/命名/诊断收尾前发布操作与开始时刻，GUI 沿用 250ms 更新计算年龄。Read/Get/Set/Uninitialize 阻塞仍须等待原调用返回；超时仅提示未确认，不终止线程/强制释放。诊断收尾失败后保留对象，下一次显式 Stop 串行重试。
 - GUI 仅从原子状态的生命周期安全快照读取，字段有效性/Trace 过期单列；Read OVERRUN/QOVERRUN 为返回码出现次数，不是丢帧量。空闲总线以 Reader 进度/完成时间判断，不使用 lastReadOK。
 - 软件/Fake 验证不生成原生 TRC；硬件 P2 未执行，Trace 文件完整性仍 UNKNOWN。验证结果入口：reports/Test_Evidence/ReaderStop/20261111/。
+
+
+## DEC-D2-STOP-GATES（2026-11-11）
+
+用户批准仅补 Trace OFF 确认及 GUI 生命周期漏洞，L2，Codex UNKNOWN，无子代理。设备释放和 Trace Closure 分开：只有未启用或成功 OFF 设置＋有效 OFF 回读才解除 Stop/Start/退役门，Uninitialize 成功不能代替 OFF 确认。若已释放且无法再确认，保留 UNKNOWN/ON，不重初始化或强制关闭以伪造恢复。
+
+Remove/Reset/正常退出复用原 Worker 的停止序列，收尾成功后将 QObject/诊断对象交回 GUI、退出既有 Worker；finished 后才允许删除/替换。拒绝继续在 GUI BlockingQueued/诊断 join 的方案；ConnectionWindow 直接析构先请求收尾并保留未完成对象。GUI 使用不可变总线快照，避免配置读取先于停止请求阻塞。每连接只保存一个 UI 操作意图，失败后清除意图并等显式重试，不是接收队列或新线程。独立请求代号、4096 排空和 UNKNOWN 完整性边界不变；保留同步接口给受控兼容调用/测试，普通 Stop 不退役。

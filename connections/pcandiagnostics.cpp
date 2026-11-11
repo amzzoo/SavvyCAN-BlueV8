@@ -60,7 +60,7 @@ PcanDiagnostics::PcanDiagnostics(QString directory, QJsonObject metadata,
     std::shared_ptr<PcanHealth::State> state, std::function<int()> depth, int capacity, SinkFactory sink)
     : mDirectory(std::move(directory)), mMetadata(std::move(metadata)), mState(std::move(state)),
       mDepth(std::move(depth)), mCapacity(capacity), mSinkFactory(std::move(sink)) {}
-PcanDiagnostics::~PcanDiagnostics() { requestStop(); wait(); }
+PcanDiagnostics::~PcanDiagnostics() { if (isRunning()) { requestStop(); wait(); } }
 void PcanDiagnostics::requestStop()
 {
     QMutexLocker lock(&mMutex);

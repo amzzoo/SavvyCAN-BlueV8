@@ -45,6 +45,7 @@ private slots:
     void currentTabChanged(int newIdx);
     void consoleEnableChanged(bool checked);
     void handleRemoveConn();
+    void captureControlFinished(quint64 request);
     void handleNewConn();
     void handleResetConn();
     void handleClearDebugText();
@@ -66,6 +67,9 @@ private:
     QVector<QString> remoteDeviceIPGVRET;
     QVector<QString> remoteDeviceKayak;
     bool mConnectionSaveBlocked = false;
+    struct PendingAction { quint64 request; bool reset; };
+    QHash<CANConnection*, PendingAction> mPendingCaptureActions;
+    bool prepareCaptureAction(CANConnection*, bool reset);
 
     CANConnection* create(CANCon::type pTye, QString pPortName, QString pDriver, int pSerialSpeed, int pBusSpeed, bool pCanFd, int pDataRate, bool pListenOnly = false, bool pActive = true, bool autoStart = true);
     void populateBusDetails(int offset);

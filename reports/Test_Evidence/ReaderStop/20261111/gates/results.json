@@ -1,0 +1,69 @@
+{
+  "recorded_at": "2026-11-11T08:30:09.587264+00:00",
+  "baseline": "0018289aae6ebff751492aca38b0f318f50aa70c",
+  "owner": "Codex UNKNOWN",
+  "session": "UNKNOWN",
+  "level": "L2",
+  "scope": "Approved Trace OFF/Stop/Start gate and GUI Remove/Reset/destructor/exit asynchronous retirement only",
+  "mac": {
+    "d2": {
+      "PASS": 143,
+      "FAIL": 0,
+      "SKIP": 4
+    },
+    "gui": {
+      "PASS": 14,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "logging": {
+      "PASS": 23,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "environment": "Existing real Qt6.8.3/macOS x86_64/ASan+UBSan, Fake PCAN; no native CAN hardware",
+    "sanitizer_diagnostics": "none in final runs"
+  },
+  "commands": [
+    {
+      "command": "cmake --build ../build-d2 --parallel 2",
+      "exit": 0,
+      "log": "../stop-gates-d2-build-v4.log"
+    },
+    {
+      "command": "QT_QPA_PLATFORM=offscreen LC_ALL=en_US.UTF-8 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir ../build-d2 --output-on-failure",
+      "exit": 0,
+      "log": "../stop-gates-d2-full-v2-console.txt"
+    },
+    {
+      "command": "cmake --build ../build --target bluev8_p1_isolation --parallel 2",
+      "exit": 0,
+      "log": "../stop-gates-p1-build-v2.log"
+    },
+    {
+      "command": "QT_QPA_PLATFORM=offscreen LC_ALL=en_US.UTF-8 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir ../build -R ^bluev8_p1_isolation$ --output-on-failure",
+      "exit": 0,
+      "log": "../stop-gates-p1-v2-console.txt"
+    },
+    {
+      "command": "ctest --test-dir ../build -R ^bluev8_p1_(logging|isolation)$ --output-on-failure",
+      "exit": 8,
+      "note": "Logging23 PASS; GUI old trace-enable restart expectation failed, retained before correction"
+    }
+  ],
+  "failures_retained": [
+    "fixture-failure.txt: test cleanup accessed row zero after asynchronous removal; exit134",
+    "../stop-gates-d2-full-v1.txt and .xml, ../stop-gates-d2-full-v1-console.txt: old no-snapshot assertion and old immediate-removal fixture loop, CTest90s timeout; originals local ignored runtime",
+    "gui-old-contract-failure.txt: old trace-enable failure restart expectation; now assert UNKNOWN, pending Stop and rejected Start"
+  ],
+  "windows": {
+    "status": "PENDING current source"
+  },
+  "limits": [
+    "4096 final drain unchanged; unread tail completeness UNKNOWN",
+    "No hardware or real TRC generation/verification",
+    "Trace OFF unconfirmed after successful device release retains UNKNOWN/ON, rejects restart and GUI retirement; no reinitialize or force close to manufacture confirmation",
+    "Normal Stop keeps existing worker; retirement hands object to GUI and quits existing worker, with no GUI SDK/diagnostic wait",
+    "Legacy synchronous prepare/stop kept for controlled callers/tests; production GUI does not use them for cleanup"
+  ]
+}

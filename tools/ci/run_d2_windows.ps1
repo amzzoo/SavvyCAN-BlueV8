@@ -235,7 +235,9 @@ try {
         Copy-Item $dllPath (Join-Path $fakePath 'Release/PCANBasic.dll')
     }
     $env:BLUEV8_PCAN_DLL_SMOKE = '1'
-    if ($Stage -in @('All','TestD2')) { Invoke-QtTest 'fake' $fakePath @('windowsReceiveEvent','windowsNativeDllLoader','asyncStopSlowDiagnostics','asyncStopBlocksOwnershipActions','fatalReleaseBeforeDiagnostics') }
+    if ($Stage -in @('All','TestD2')) { Invoke-QtTest 'fake' $fakePath @('windowsReceiveEvent','windowsNativeDllLoader','asyncStopSlowDiagnostics','asyncStopBlocksOwnershipActions','fatalReleaseBeforeDiagnostics','traceRetryWhileReleaseUnknown','stopTraceConfirmation(set-sync)',
+        'stopTraceConfirmation(get-queued)','stopTraceConfirmation(on-queued)','guiLifecycleBlocked(remove-read)',
+        'guiLifecycleBlocked(reset-uninit)','guiLifecycleBlocked(destructor-read)','guiLifecycleSlowDiagnostics') }
     if ($Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         foreach ($case in @('protocol','network','ui','logging','isolation')) {
@@ -244,7 +246,7 @@ try {
                 'csvFailureKeepsPcanCapture(header)','captureControlsStartStopAndScenario',
                 'captureControlFailures(initialize)','captureControlFailures(trace-enable)',
                 'captureControlFailures(release)','captureControlFailures(filename-conflict)',
-                'captureAsyncStopBlockedSdk(Read)','captureAsyncStopBlockedSdk(Uninitialize)') } else { @() }
+                'captureAsyncStopBlockedSdk(Read)','captureAsyncStopBlockedSdk(Uninitialize)','captureExitUsesAsyncRetirement') } else { @() }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
         }
     }

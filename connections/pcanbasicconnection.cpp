@@ -93,11 +93,15 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
     CaptureControlState info;
     info.supported = true; info.active = getStatus() == CANCon::CONNECTED;
     info.failed = mFailure.load(); info.releaseUnknown = mReleaseUnknown.load();
-    info.stopPending = mCaptureStopPending.load() || mTraceNamingPending.load(); info.displayDropped = mDisplayDropped.load();
+    info.stopPending = mCaptureStopPending.load() || mTraceNamingPending.load() || (!info.active && !traceClosureSafe()); info.displayDropped = mDisplayDropped.load();
     info.stopInFlight = mStopInFlight.load();
     info.stopRequest = mStopRequest.load(); info.stopCompleted = mStopCompleted.load();
     info.deviceReleased = mDeviceReleased.load(); info.diagnosticsComplete = mDiagnosticsComplete.load();
-    info.namingComplete = !mTraceNamingPending.load() && !mNamingInProgress.load();
+    info.traceClosure = mTraceClosure.load();
+    info.retirementReady = mRetirementReady.load();
+    info.busConfigured = mBusSettingsValid.load();
+    info.busSettings = mBusData[0].mBus; // immutable requested PCAN settings
+    info.namingComplete = traceClosureSafe() && !mTraceNamingPending.load() && !mNamingInProgress.load();
     const auto now = PcanHealth::nowMs();
     if (info.stopInFlight) info.stopAgeMs = qMax<qint64>(0, now - mStopRequestedAt.load());
     const auto health = std::atomic_load(&mHealth); // lifetime survives worker session replacement
@@ -123,7 +127,7 @@ bool PCANBasicConnection::startCapture(const QString& input)
     if (scenario.isEmpty() || scenario.size() > 80) {
         emit error("Capture scenario must contain 1 to 80 characters"); return false;
     }
-    if (mStopInFlight || mCaptureStopPending || mTraceNamingPending) return false;
+    if (mStopInFlight || mCaptureStopPending || mTraceNamingPending || mRetirementReady || !traceClosureSafe()) return false;
     bool started = false;
     auto action = [this, &scenario, &started] {
         if (mRetired || mInitialized || mEvents.isOpen() || mReleaseUnknown || mCaptureStopPending || mTraceNamingPending) return;
@@ -136,27 +140,50 @@ bool PCANBasicConnection::startCapture(const QString& input)
     return started;
 }
 
-bool PCANBasicConnection::requestCaptureStop()
+bool PCANBasicConnection::traceClosureSafe() const
 {
+    const auto closure = mTraceClosure.load();
+    return closure == TraceClosure::NotStarted || closure == TraceClosure::ConfirmedOff;
+}
+bool PCANBasicConnection::requestCaptureStop() { return queueStop(false); }
+bool PCANBasicConnection::requestCaptureRetirement() { return queueStop(true); }
+
+bool PCANBasicConnection::queueStop(bool retire)
+{
+    if (mRetirementReady) return false;
     bool expected = false;
     if (!mStopInFlight.compare_exchange_strong(expected, true)) return false;
     mCaptureStopPending = true;
     mStopRequestedAt = PcanHealth::nowMs();
     const auto request = ++mStopRequest;
-    // Context-bound functor, no references to GUI stack data. The owner retains
-    // this connection until completion; request/completed IDs fence stale results.
-    const bool accepted = QMetaObject::invokeMethod(this, [this, request] {
+    auto* owner = QCoreApplication::instance()->thread();
+    const bool accepted = QMetaObject::invokeMethod(this, [this, request, retire, owner] {
         mStopWorkerRequest = request;
         if (mReleaseUnknown) retryResourceRelease();
         else stop();
         const bool released = !mReleaseUnknown.load() && !mInitialized && !mTrace;
-        if (released && mTraceNamingPending) finalizeTraceNames();
+        if (released && traceClosureSafe() && mTraceNamingPending) finalizeTraceNames();
         operation(PcanHealth::Operation::Diagnostics);
-        const bool diagnostics = finishDiagnostics(); // worker only, never a GUI join
+        const bool diagnostics = finishDiagnostics();
         operation(PcanHealth::Operation::Idle);
-        mCaptureStopPending = !(released && diagnostics && !mTraceNamingPending);
+        mCaptureStopPending = !(released && traceClosureSafe() && diagnostics && !mTraceNamingPending);
+        if (released && !traceClosureSafe())
+            emit error("Device released; Trace OFF unconfirmed; session retained and new capture refused");
         mStopCompleted = request;
-        mStopInFlight = false; // publish all results before accepting an explicit retry
+        if (retire && !mCaptureStopPending) {
+            mRetired = true; ++mGeneration; mContinuation = false;
+            auto* worker = thread();
+            connect(worker, &QThread::finished, this, [this, request] {
+                mRetirementReady = true;
+                mStopInFlight = false;
+                emit captureControlFinished(request);
+            }, Qt::QueuedConnection);
+            if (mDiagnostics) mDiagnostics->moveToThread(owner);
+            if (handoffWorkerForDestruction(owner)) return;
+            mRetired = false; mCaptureStopPending = true;
+        }
+        mStopInFlight = false;
+        emit captureControlFinished(request);
     }, Qt::QueuedConnection);
     if (!accepted) { mStopInFlight = false; return false; }
     return true;
@@ -175,7 +202,8 @@ bool PCANBasicConnection::stopCapture()
     };
     if (QThread::currentThread() == thread()) action();
     else if (!QMetaObject::invokeMethod(this, action, Qt::BlockingQueuedConnection)) return false;
-    const bool finished = released && finishDiagnostics();
+    const bool diagnostics = finishDiagnostics();
+    const bool finished = released && traceClosureSafe() && diagnostics;
     mCaptureStopPending = !finished;
     return finished;
 }
@@ -224,7 +252,13 @@ bool PCANBasicConnection::finishDiagnostics()
 bool PCANBasicConnection::prepareForDestruction()
 {
     if (mStopInFlight || mCaptureStopPending || mTraceNamingPending) return false;
-    if (mRetired) return finishDiagnostics() && finishWorkerForDestruction();
+    if (!mInitialized && !traceClosureSafe()) return false;
+    if (mRetired) {
+        if (mRetirementReady) return true;
+        const bool ready = finishDiagnostics() && finishWorkerForDestruction();
+        if (ready) mRetirementReady = true;
+        return ready;
+    }
     // The owner must remain outside the worker so it can join it after handoff.
     if (QThread::currentThread() == thread()) return false;
     bool released = false;
@@ -232,13 +266,15 @@ bool PCANBasicConnection::prepareForDestruction()
             // A second GUI action is an explicit retry, not a second no-op stop().
             if (mReleaseUnknown && !retryResourceRelease()) return;
             stop();
-            if (mReleaseUnknown) return;
+            if (mReleaseUnknown || !traceClosureSafe() || mTraceNamingPending) return;
             mRetired = true;
             ++mGeneration;
             mContinuation = false;
             released = true;
         }, Qt::BlockingQueuedConnection) || !released) return false;
-    return finishDiagnostics() && finishWorkerForDestruction();
+    const bool ready = finishDiagnostics() && finishWorkerForDestruction();
+    if (ready) mRetirementReady = true;
+    return ready;
 }
 
 void PCANBasicConnection::recordError(TPCANStatus code)
@@ -339,7 +375,7 @@ bool PCANBasicConnection::setChecked(TPCANParameter p, DWORD value, const char* 
 }
 void PCANBasicConnection::piStarted()
 {
-    if (mStopInFlight || mCaptureStopPending) { emit error("PCAN Stop pending; Start refused"); return; }
+    if (mStopInFlight || mCaptureStopPending || !traceClosureSafe()) { emit error("PCAN Stop/Trace close unconfirmed; Start refused"); return; }
     if (mTraceNamingPending) { emit error("Trace file naming is incomplete; retry Stop before starting a new session"); return; }
     if (mRetired) { emit error("PCAN connection retired for destruction; create a new connection"); return; }
     if (mInitialized || mEvents.isOpen()) return; // no duplicate start/session ownership
@@ -433,8 +469,9 @@ void PCANBasicConnection::piStarted()
     }
 #endif
     // Set the ownership flag before enabling: even a failed enable must attempt disable.
-    mTrace = true;
+    mTrace = true; mTraceClosure = TraceClosure::Unknown;
     if (!setChecked(PCAN_TRACE_STATUS,PCAN_PARAMETER_ON,"Trace enable")) return;
+    mTraceClosure = TraceClosure::Active;
     ++mHealth->traceSequence;
     mHealth->traceActive = true;
     mHealth->traceStatus = PCAN_ERROR_OK;
@@ -443,7 +480,7 @@ void PCANBasicConnection::piStarted()
     mHealth->readerActive = true;
     if (!event("Trace active; bitrate=" + QString::number(mBusData[0].mBus.getSpeed()) +
                "; segmented=100MB; initial pre-Trace interval not covered; API times are Windows boot microseconds")) { release(); return; }
-    mBusData[0].mConfigured = true;
+    mBusData[0].mConfigured = true; mBusSettingsValid = true;
     if (!mMonitor) {
         mMonitor = new QTimer(this);
         connect(mMonitor,&QTimer::timeout,this,&PCANBasicConnection::monitor);
@@ -625,7 +662,12 @@ void PCANBasicConnection::release(const char* reason)
     if (mNotifier) { mNotifier->setEnabled(false); mNotifier->setHandle(nullptr); }
 #endif
     if (mInitialized) {
-        if (mTrace) {
+        if (mTrace || !traceClosureSafe()) {
+            mTraceClosure = TraceClosure::Unknown;
+            // A retry is a new observation, never reuse an earlier completed readback.
+            for (auto* op : {&mHealth->traceBeforeClose, &mHealth->traceClose, &mHealth->traceAfterClose}) {
+                op->completed = false; op->valueValid = false; op->attempted = false;
+            }
             DWORD active = 0;
             mHealth->traceBeforeClose.startedMs = PcanHealth::nowMs();
             mHealth->traceBeforeClose.attempted = true;
@@ -646,6 +688,8 @@ void PCANBasicConnection::release(const char* reason)
                 operation(PcanHealth::Operation::TraceCheck);
                 s = mApi->get(mChannel,PCAN_TRACE_STATUS,&active,sizeof(active));
                 finishTraceObservation(mHealth->traceAfterClose, s, active, true);
+                if (s == PCAN_ERROR_OK) mTraceClosure = active == PCAN_PARAMETER_OFF ?
+                    TraceClosure::ConfirmedOff : active == PCAN_PARAMETER_ON ? TraceClosure::Active : TraceClosure::Unknown;
                 if (s != PCAN_ERROR_OK || active != PCAN_PARAMETER_OFF) {
                     mFailure = true; event("Trace disable verification failed",s);
                 }

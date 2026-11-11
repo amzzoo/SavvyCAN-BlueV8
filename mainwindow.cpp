@@ -54,7 +54,6 @@ CANConnection* captureConnection(int& count)
 }
 void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
 {
-    if (state.busy) return;
     int count = 0; auto* connection = captureConnection(count);
     if (state.owner != connection) { state.owner = connection; state.error.clear(); }
     ui->btnTraceCapture->setEnabled(connection != nullptr);
@@ -66,7 +65,14 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     }
     const auto info = connection->captureControlState();
     const bool stopping = info.releaseUnknown || info.stopPending;
-    ui->btnTraceCapture->setEnabled(!info.stopInFlight);
+    QString traceClose;
+    switch (info.traceClosure) {
+    case CANConnection::TraceClosure::NotStarted: traceClose = QObject::tr("未启用"); break;
+    case CANConnection::TraceClosure::Active: traceClose = QObject::tr("仍为 ON"); break;
+    case CANConnection::TraceClosure::ConfirmedOff: traceClose = QObject::tr("OFF 已确认"); break;
+    default: traceClose = QStringLiteral("UNKNOWN"); break;
+    }
+    ui->btnTraceCapture->setEnabled(!info.stopInFlight && !state.busy && !info.retirementReady);
     ui->btnCaptureToggle->setEnabled(!info.stopInFlight);
     ui->cbCaptureScenario->setEnabled(!info.active && !stopping);
     if (info.active || stopping) ui->cbCaptureScenario->setCurrentText(info.scenario);
@@ -86,6 +92,8 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
         .arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认"))
         .arg(info.diagnosticsComplete ? QObject::tr("完成") : QObject::tr("未完成"))
         .arg(info.namingComplete ? QObject::tr("完成") : QObject::tr("未完成"));
+    status += QObject::tr("；设备释放%1；Trace关闭：%2").arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认")).arg(traceClose);
+    if (info.retirementReady) status += QObject::tr("；连接已退役");
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
     ui->lblTraceCaptureStatus->setText(status);
@@ -544,8 +552,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
     bool captureClosing = false;
     for (auto* connection : CANConManager::getInstance()->getConnections()) {
         const auto info = connection->captureControlState();
-        if (info.supported && (info.active || info.stopPending || info.stopInFlight || info.releaseUnknown || !info.diagnosticsComplete)) {
-            if (!info.stopInFlight) connection->requestCaptureStop();
+        if (info.supported && !info.retirementReady) {
+            if (!info.stopInFlight) connection->requestCaptureRetirement();
             captureClosing = true;
         }
     }

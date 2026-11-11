@@ -527,6 +527,35 @@ private slots:
         QVERIFY(!api->wrongThread.load());
         QVERIFY(capture.requestCaptureStop()); QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,3000);
     }
+    void captureExitUsesAsyncRetirement() {
+        auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("exit-retirement"),api);
+        auto* manager=CANConManager::getInstance(); manager->add(&capture);
+        QSemaphore entered,resume;
+        auto cleanup=qScopeGuard([&] {
+            resume.release();
+            QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,4000);
+            manager->remove(&capture); capture.prepareForDestruction();
+        });
+        QVERIFY(capture.startCapture("exit"));
+        std::atomic<bool> first{true};
+        QMetaObject::invokeMethod(&capture,[&] {
+            api->readHook=[&] { if(first.exchange(false)) { entered.release(); resume.acquire(); } };
+        },Qt::BlockingQueuedConnection);
+        QVERIFY(entered.tryAcquire(1,1500));
+        QCloseEvent event; QElapsedTimer latency; latency.start(); window->closeEvent(&event);
+        QVERIFY(latency.elapsed()<250); QVERIFY(!event.isAccepted());
+        QVERIFY(capture.captureControlState().stopInFlight);
+        int ticks=0; QTimer timer; connect(&timer,&QTimer::timeout,this,[&] { ++ticks; }); timer.start(20);
+        QTRY_VERIFY_WITH_TIMEOUT(ticks>=5,500);
+        QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains("CAN_Read"),1000);
+        resume.release(); QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,3000);
+        QVERIFY(!capture.captureControlState().stopInFlight);
+        QVERIFY(capture.captureControlState().deviceReleased);
+        QCOMPARE(capture.captureControlState().traceClosure,CANConnection::TraceClosure::ConfirmedOff);
+        QCOMPARE(api->uninitializes.load(),1); QVERIFY(!api->wrongThread.load());
+        QVERIFY(!capture.startCapture("retired"));
+    }
     void captureControlFailures_data() {
         QTest::addColumn<QString>("fault");
         QTest::newRow("initialize") << QString("initialize");
@@ -585,6 +614,18 @@ private slots:
             QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
             QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("失败")));
             QVERIFY(worker([&] { api->initResult = PCAN_ERROR_OK; api->failSet = -1; }));
+        }
+        if (fault=="trace-enable") {
+            QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            QTRY_VERIFY(!capture.captureControlState().stopInFlight);
+            QVERIFY(!capture.captureControlState().active);
+            QVERIFY(capture.captureControlState().deviceReleased);
+            QCOMPARE(capture.captureControlState().traceClosure,CANConnection::TraceClosure::Unknown);
+            QVERIFY(capture.captureControlState().stopPending);
+            QVERIFY(!capture.startCapture("unsafe restart"));
+            QCOMPARE(api->initializes.load(),1);
+            QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains("UNKNOWN"));
+            return;
         }
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QVERIFY(capture.captureControlState().active);

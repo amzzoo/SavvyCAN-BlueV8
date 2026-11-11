@@ -161,19 +161,23 @@ ConnectionWindow::~ConnectionWindow()
 {
     QList<CANConnection*>& conns = CANConManager::getInstance()->getConnections();
 
-    /* save configuration */
+    // Submit PCAN teardown before any settings disk access. Configuration reads
+    // below use the immutable snapshot and cannot queue behind a blocked SDK call.
+    const auto closing = conns;
+    for (auto* connection : closing) {
+        const auto capture = connection->captureControlState();
+        if (capture.supported && !capture.retirementReady && !capture.stopInFlight)
+            connection->requestCaptureRetirement();
+    }
     saveConnections();
 
-    /* delete connections */
-    const auto closing = conns;
+    /* delete only connections whose Worker has handed ownership back */
     for (CANConnection* conn_p : closing) {
-#ifdef BLUEV8_NATIVE_PCAN
-        if (conn_p->getType() == CANCon::PCAN_BASIC &&
-            !static_cast<PCANBasicConnection*>(conn_p)->prepareForDestruction()) {
-            qWarning() << "PCAN shutdown release UNKNOWN; retaining connection owner";
+        const auto capture = conn_p->captureControlState();
+        if (capture.supported && !capture.retirementReady) {
+            qWarning() << "PCAN shutdown pending/unconfirmed; retaining connection owner without GUI wait";
             continue;
         }
-#endif
         CANConManager::getInstance()->remove(conn_p);
         conn_p->stop();
         delete conn_p;
@@ -309,6 +313,39 @@ void ConnectionWindow::handleNewConn()
     delete thisDialog;
 }
 
+// Only a completed Worker handoff authorizes deletion/replacement. A failed
+// request drops the UI intent and requires a new explicit action; no SDK retry loop.
+bool ConnectionWindow::prepareCaptureAction(CANConnection* connection, bool reset)
+{
+    const auto capture = connection->captureControlState();
+    if (!capture.supported || capture.retirementReady) return true;
+    if (capture.stopInFlight || mPendingCaptureActions.contains(connection)) {
+        getDebugText(tr("Stop is in progress; retain this connection until the worker returns."));
+        return false;
+    }
+    connect(connection, &CANConnection::captureControlFinished,
+            this, &ConnectionWindow::captureControlFinished, Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
+    mPendingCaptureActions.insert(connection, {capture.stopRequest + 1, reset});
+    if (!connection->requestCaptureRetirement()) mPendingCaptureActions.remove(connection);
+    return false;
+}
+void ConnectionWindow::captureControlFinished(quint64 request)
+{
+    auto* connection = qobject_cast<CANConnection*>(sender());
+    const auto it = mPendingCaptureActions.find(connection);
+    if (it == mPendingCaptureActions.end() || it->request != request) return;
+    const bool reset = it->reset; mPendingCaptureActions.erase(it);
+    const auto capture = connection->captureControlState();
+    if (!capture.retirementReady) {
+        getDebugText(tr("Stop/Trace close remains unconfirmed; owner retained. Retry Stop, Remove or Reset explicitly."));
+        return;
+    }
+    const int row = CANConManager::getInstance()->getConnections().indexOf(connection);
+    if (row < 0) return;
+    ui->tableConnections->selectRow(row);
+    if (reset) handleResetConn(); else handleRemoveConn();
+}
+
 void ConnectionWindow::handleRemoveConn()
 {
     int selIdx = ui->tableConnections->selectionModel()->currentIndex().row();
@@ -318,22 +355,7 @@ void ConnectionWindow::handleRemoveConn()
 
     CANConnection* conn_p = connModel->getAtIdx(selIdx);
     if(!conn_p) return;
-    const auto pending = conn_p->captureControlState();
-    if (pending.stopInFlight || pending.stopPending) {
-        getDebugText(pending.stopInFlight ? tr("Stop is in progress; retain this connection until the worker returns.") :
-            tr("Stop is incomplete; retry Stop before Remove or Reset."));
-        return;
-    }
-
-#ifdef BLUEV8_NATIVE_PCAN
-    if (conn_p->getType() == CANCon::PCAN_BASIC &&
-        !static_cast<PCANBasicConnection*>(conn_p)->prepareForDestruction()) {
-        connModel->refresh(selIdx);
-        ui->tableConnections->selectRow(selIdx);
-        getDebugText(tr("Remove blocked: PCAN resource release is UNKNOWN; press Remove or Reset to retry in the worker."));
-        return;
-    }
-#endif
+    if (!prepareCaptureAction(conn_p, false)) return;
 
     /* remove connection from model & manager */
     connModel->remove(conn_p);
@@ -360,12 +382,7 @@ void ConnectionWindow::handleResetConn()
 
     CANConnection* conn_p = connModel->getAtIdx(selIdx);
     if(!conn_p) return;
-    const auto pending = conn_p->captureControlState();
-    if (pending.stopInFlight || pending.stopPending) {
-        getDebugText(pending.stopInFlight ? tr("Stop is in progress; retain this connection until the worker returns.") :
-            tr("Stop is incomplete; retry Stop before Remove or Reset."));
-        return;
-    }
+    if (!prepareCaptureAction(conn_p, true)) return;
 
     type = conn_p->getType();
     const auto capture = conn_p->captureControlState();
@@ -401,21 +418,8 @@ void ConnectionWindow::handleResetConn()
     }
 
 
-    /* stop and delete connection */
-#ifdef BLUEV8_NATIVE_PCAN
-    if (type == CANCon::PCAN_BASIC) {
-        if (!static_cast<PCANBasicConnection*>(conn_p)->prepareForDestruction()) {
-            connModel->refresh(selIdx);
-            ui->tableConnections->selectRow(selIdx);
-            getDebugText(tr("Reset blocked: PCAN resource release is UNKNOWN; press Remove or Reset to retry in the worker."));
-            return;
-        }
-    } else {
-        conn_p->stop();
-    }
-#else
+    /* PCAN is already retired; other backends retain their existing Stop. */
     conn_p->stop();
-#endif
     conn_p = nullptr;
 
     conn_p = create(type, port, driver, serSpeed, busSpeed, canFd, dataRate, listenOnly, active, !capture.supported);

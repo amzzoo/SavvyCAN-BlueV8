@@ -46,13 +46,15 @@ public:
     bool startCapture(const QString& scenario) override;
     bool stopCapture() override;
     bool requestCaptureStop() override;
+    bool requestCaptureRetirement() override;
     quint64 displayDroppedFrames() const { return mDisplayDropped.load(); }
     bool hasCaptureFailure() const { return mFailure.load(); }
     bool resourceReleaseUnknown() const { return mReleaseUnknown.load(); }
     // Explicit retry, serialized in the worker; never starts/reconnects capture.
     bool retryResourceRelease();
-    // Owning thread must call this successfully BEFORE delete/replace. UNKNOWN
-    // leaves this object and its worker intact. Success permanently retires it.
+    // Legacy synchronous preparation for controlled non-GUI callers/tests.
+    // GUI owners requestCaptureRetirement(), then require retirementReady before
+    // delete/replace; they never call this to wait on SDK/diagnostic cleanup.
     bool prepareForDestruction();
     // Immutable requested setting, available even when initialization failed.
     // This says nothing about device/Trace readiness; use getStatus() for that.
@@ -68,6 +70,8 @@ protected:
     bool piSendFrames(const QList<CommFrame>&) override { return false; }
 private:
     friend class PcanTest; // Focused journal failure injection, no public production control.
+    bool queueStop(bool retire);
+    bool traceClosureSafe() const;
     void drain();
     bool finishDiagnostics();
     void monitor();
@@ -90,6 +94,8 @@ private:
     QString mCaptureScenario = QStringLiteral("巡航");
     std::atomic<bool> mCaptureStopPending{false}, mStopInFlight{false};
     std::atomic<bool> mDeviceReleased{true}, mDiagnosticsComplete{true};
+    std::atomic<bool> mRetirementReady{false}, mBusSettingsValid{false};
+    std::atomic<TraceClosure> mTraceClosure{TraceClosure::NotStarted};
     std::atomic<quint64> mStopRequest{0}, mStopCompleted{0}, mStopWorkerRequest{0};
     std::atomic<qint64> mStopRequestedAt{-1};
     bool mRuntimeLogging = false;

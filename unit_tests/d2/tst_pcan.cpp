@@ -111,6 +111,28 @@ class PcanTest : public QObject
 {
     Q_OBJECT
     QTemporaryDir isolatedSettings;
+    static void removeConnection(ConnectionWindow& window) {
+        window.handleRemoveConn();
+        QTRY_VERIFY_WITH_TIMEOUT(window.mPendingCaptureActions.isEmpty(),4000);
+        QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    }
+    static void resetConnection(ConnectionWindow& window) {
+        window.handleResetConn();
+        QTRY_VERIFY_WITH_TIMEOUT(window.mPendingCaptureActions.isEmpty(),4000);
+        QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    }
+    static void clearConnections(ConnectionWindow& window) {
+        while (window.connModel->rowCount()) {
+            auto* c=window.connModel->getAtIdx(0);
+            window.ui->tableConnections->selectRow(0); removeConnection(window);
+            if (window.connModel->rowCount() && window.connModel->getAtIdx(0)==c) {
+                // Test-only abandonment of an already SDK-released Fake after
+                // assertions. Product UI must retain this unconfirmed session.
+                QVERIFY(c->captureControlState().deviceReleased);
+                window.connModel->remove(c); delete c;
+            }
+        }
+    }
     static QByteArray journal(PCANBasicConnection& c) {
         // Do not poll session.json while QSaveFile commits: Windows sharing can
         // deny its rename. Join the stopped test Diagnostics before opening it.
@@ -248,6 +270,124 @@ private slots:
         if(fault=="release") worker(c,[&] { api->uninitResult=PCAN_ERROR_OK; c.retryResourceRelease(); });
         QVERIFY(c.prepareForDestruction());
     }
+    void stopTraceConfirmation_data() {
+        QTest::addColumn<QString>("fault"); QTest::addColumn<bool>("queued");
+        for (const auto* fault: {"none","set","get","on"})
+            for(bool queued: {false,true})
+                QTest::newRow(qPrintable(QString(fault)+(queued?"-queued":"-sync"))) << QString(fault) << queued;
+    }
+    void stopTraceConfirmation() {
+        QFETCH(QString,fault); QFETCH(bool,queued); QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start();
+        worker(c,[&] {
+            if(fault=="set") api->failSet=PCAN_TRACE_STATUS;
+            if(fault=="get") api->failGet=PCAN_TRACE_STATUS;
+            if(fault=="on") api->traceStaysOn=true;
+        });
+        const bool good=fault=="none";
+        if(queued) {
+            QVERIFY(c.requestCaptureStop()); QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3000);
+        } else QCOMPARE(c.stopCapture(),good);
+        const auto state=c.captureControlState();
+        QVERIFY(state.deviceReleased); QVERIFY(state.diagnosticsComplete);
+        QCOMPARE(state.stopPending,!good); QCOMPARE(state.namingComplete,good);
+        QCOMPARE(state.traceClosure,good ? CANConnection::TraceClosure::ConfirmedOff :
+            fault=="on" ? CANConnection::TraceClosure::Active : CANConnection::TraceClosure::Unknown);
+        QCOMPARE(c.startCapture("next"),good); QCOMPARE(api->initializes.load(),good ? 2 : 1);
+        if(good) QVERIFY(c.stopCapture());
+        QVERIFY(!api->wrongThread.load());
+    }
+    void traceRetryWhileReleaseUnknown() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start();
+        worker(c,[&] { api->failSet=PCAN_TRACE_STATUS; api->uninitResult=PCAN_ERROR_ILLHW; });
+        QVERIFY(c.requestCaptureStop()); QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3000);
+        QVERIFY(c.captureControlState().stopPending); QVERIFY(!c.captureControlState().deviceReleased);
+        QCOMPARE(c.captureControlState().traceClosure,CANConnection::TraceClosure::Unknown);
+        worker(c,[&] { api->failSet=-1; api->uninitResult=PCAN_ERROR_OK; });
+        QVERIFY(c.requestCaptureStop()); QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3000);
+        QVERIFY(!c.captureControlState().stopPending); QVERIFY(c.captureControlState().deviceReleased);
+        QCOMPARE(c.captureControlState().traceClosure,CANConnection::TraceClosure::ConfirmedOff);
+        QVERIFY(c.startCapture("retry")); QVERIFY(c.stopCapture()); QVERIFY(!api->wrongThread.load());
+    }
+    void guiLifecycleSlowDiagnostics() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+        auto* c=new PCANBasicConnection("PCAN_USBBUS1",500000,dir.path(),api);
+        QSemaphore entered,resume;
+        c->mDiagnosticSink=[&](const QString& path)->std::unique_ptr<QIODevice> {
+            return std::make_unique<DiagnosticSink>(path,false,&entered,&resume);
+        };
+        window.connModel->add(c); window.ui->tableConnections->selectRow(0);
+        QPointer<PCANBasicConnection> old=c;
+        auto cleanup=qScopeGuard([&] {
+            resume.release();
+            if(old) QTRY_VERIFY_WITH_TIMEOUT(!old->captureControlState().stopInFlight,4000);
+            clearConnections(window);
+        });
+        c->start(); QVERIFY(entered.tryAcquire(1,1000));
+        QElapsedTimer latency; latency.start(); window.handleRemoveConn(); QVERIFY(latency.elapsed()<250);
+        QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().deviceReleased,1000);
+        QVERIFY(c->captureControlState().stopInFlight); QVERIFY(old);
+        QTRY_VERIFY_WITH_TIMEOUT(!c->captureControlState().stopInFlight,3500);
+        QTRY_VERIFY_WITH_TIMEOUT(window.mPendingCaptureActions.isEmpty(),1000);
+        QVERIFY(old); QVERIFY(c->captureControlState().stopPending); QVERIFY(!c->mRetired);
+        QCOMPARE(c->captureControlState().stopRequest,quint64(1)); // no automatic SDK retry
+        resume.release(); QTRY_VERIFY_WITH_TIMEOUT(c->mDiagnostics->isFinished(),1500);
+        window.handleRemoveConn(); QTRY_VERIFY_WITH_TIMEOUT(old.isNull(),3000);
+        QCOMPARE(api->uninitializes.load(),1); QVERIFY(!api->wrongThread.load());
+    }
+    void guiLifecycleBlocked_data() {
+        QTest::addColumn<QString>("action"); QTest::addColumn<bool>("read");
+        for(const auto* action: {"remove","reset","destructor"})
+            for(bool read: {true,false})
+                QTest::newRow(qPrintable(QString(action)+(read?"-read":"-uninit"))) << QString(action) << read;
+    }
+    void guiLifecycleBlocked() {
+        QFETCH(QString,action); QFETCH(bool,read);
+        QTemporaryDir dir; guiCaptureRoot=dir.path(); guiApis.clear();
+        guiApiFactory=[] { return std::make_shared<FakeApi>(); };
+        auto* window=new ConnectionWindow; window->rxBroadcastGVRET->close(); window->rxBroadcastKayak->close();
+        auto* c=static_cast<PCANBasicConnection*>(window->create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,500000,false,0,true,true));
+        QVERIFY(c); window->connModel->add(c); window->ui->tableConnections->selectRow(0);
+        auto api=guiApis.first(); QPointer<PCANBasicConnection> old=c;
+        QPointer<QThread> oldWorker=c->thread(); QSemaphore entered,resume;
+        std::atomic<bool> first{true};
+        auto block=[&] { if(first.exchange(false)) { entered.release(); resume.acquire(); } };
+        auto cleanup=qScopeGuard([&] {
+            resume.release();
+            if(old) QTRY_VERIFY_WITH_TIMEOUT(!old->captureControlState().stopInFlight,4000);
+            if(window) { clearConnections(*window); delete window; }
+            if(old) {
+                auto* manager=CANConManager::getInstance(); manager->remove(old); delete old.data();
+            }
+            guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear();
+        });
+        if(read) {
+            QMetaObject::invokeMethod(c,[&] { api->readHook=block; c->drain(); },Qt::QueuedConnection);
+            QVERIFY(entered.tryAcquire(1,1000));
+        } else worker(*c,[&] { api->uninitializeHook=block; });
+        QElapsedTimer latency; latency.start();
+        if(action=="remove") window->handleRemoveConn();
+        else if(action=="reset") window->handleResetConn();
+        else { delete window; window=nullptr; }
+        QVERIFY(latency.elapsed()<250); QVERIFY(old); QVERIFY(oldWorker);
+        if(!read) QVERIFY(entered.tryAcquire(1,1000));
+        QVERIFY(old->captureControlState().stopInFlight); QVERIFY(!old->captureControlState().retirementReady);
+        QVERIFY(!old->requestCaptureStop()); QVERIFY(!old->startCapture("forbidden"));
+        int ticks=0; QTimer timer; connect(&timer,&QTimer::timeout,this,[&] { ++ticks; }); timer.start(20);
+        QTRY_VERIFY_WITH_TIMEOUT(ticks>=5,500);
+        resume.release();
+        if(action=="destructor") {
+            QTRY_VERIFY_WITH_TIMEOUT(old->captureControlState().retirementReady,3000);
+            ConnectionWindow owner; owner.rxBroadcastGVRET->close(); owner.rxBroadcastKayak->close();
+            owner.ui->tableConnections->selectRow(0); removeConnection(owner);
+        } else QTRY_VERIFY_WITH_TIMEOUT(old.isNull(),3000);
+        QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        QVERIFY(old.isNull()); QVERIFY(oldWorker.isNull()); QCOMPARE(api->uninitializes.load(),1);
+        QVERIFY(!api->wrongThread.load());
+        if(action=="reset") QCOMPARE(guiApis.size(),2);
+    }
     void diagnosticsFinalTrace_data() {
         QTest::addColumn<QString>("fault"); QTest::addColumn<QString>("state");
         QTest::newRow("off")<<QString("none")<<QString("confirmed_off");
@@ -263,7 +403,8 @@ private slots:
             if(fault=="get") api->failGet=PCAN_TRACE_STATUS;
             if(fault=="set") api->failSet=PCAN_TRACE_STATUS;
         });
-        c.stop(); QVERIFY(c.prepareForDestruction());
+        c.stop(); QCOMPARE(c.prepareForDestruction(),fault=="none");
+        QVERIFY(c.mDiagnostics->wait(2000));
         const auto final=QJsonDocument::fromJson(contents(QDir(c.sessionDirectory()).filePath("session.json"))).object()["trace_final"].toObject();
         QCOMPARE(final["state"].toString(),state);
         QVERIFY(final["before_close"].toObject()["completed"].toBool());
@@ -471,17 +612,18 @@ private slots:
         const auto api=guiApis.first(); QSemaphore entered,resume;
         auto cleanup=qScopeGuard([&] { resume.release();
             QTRY_VERIFY_WITH_TIMEOUT(!c->captureControlState().stopInFlight,3000);
-            window.handleRemoveConn(); guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear(); });
+            removeConnection(window); guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear(); });
         worker(*c,[&] { api->uninitializeHook=[&] { entered.release(); resume.acquire(); }; });
         QVERIFY(c->requestCaptureStop()); QVERIFY(entered.tryAcquire(1,1000));
         QPointer<PCANBasicConnection> owner=c;
-        QElapsedTimer latency; latency.start(); window.handleRemoveConn(); window.handleResetConn();
+        QElapsedTimer latency; latency.start(); removeConnection(window); resetConnection(window);
         QVERIFY(latency.elapsed()<250); QVERIFY(!owner.isNull()); QCOMPARE(guiApis.size(),1);
         QCOMPARE(window.connModel->getAtIdx(0),static_cast<CANConnection*>(c));
         QVERIFY(c->captureControlState().operation.contains("CAN_Uninitialize"));
         QVERIFY(!c->prepareForDestruction());
         c->start(); c->stop(); // inherited entry points cannot queue blocking work either
-        CANBus ignored; QVERIFY(!c->getBusSettings(0,ignored));
+        CANBus ignored; latency.restart(); QVERIFY(c->getBusSettings(0,ignored));
+        QVERIFY(latency.elapsed()<250); QVERIFY(ignored.isListenOnly()); QCOMPARE(ignored.getSpeed(),500000);
         QCOMPARE(api->initializes.load(),1);
         resume.release(); QTRY_VERIFY_WITH_TIMEOUT(!c->captureControlState().stopInFlight,3000);
         worker(*c,[&] { api->uninitializeHook={}; });
@@ -604,9 +746,7 @@ private slots:
         // saved adapters. No native CAN call can pass the injected factory.
         window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
         auto cleanup=qScopeGuard([&] {
-            while (window.connModel->rowCount()) {
-                window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
-            }
+            clearConnections(window);
             guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear();
         });
         auto* first=window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,250000,false,0,true,true);
@@ -616,7 +756,14 @@ private slots:
         if (fault=="none") { QCOMPARE(first->getStatus(),CANCon::CONNECTED); QVERIFY(label().contains("completeness UNKNOWN")); }
         else { QCOMPARE(first->getStatus(),CANCon::NOT_CONNECTED); QVERIFY(label().startsWith("Not Connected")); QVERIFY(label().contains("FAILED/UNKNOWN")); }
         QPointer<CANConnection> old=first;
-        window.handleResetConn(); QCoreApplication::processEvents();
+        resetConnection(window); QCoreApplication::processEvents();
+        if (fault=="trace") {
+            QVERIFY(!old.isNull()); QCOMPARE(guiApis.size(),1);
+            QVERIFY(first->captureControlState().stopPending);
+            QVERIFY(first->captureControlState().deviceReleased);
+            QCOMPARE(first->captureControlState().traceClosure,CANConnection::TraceClosure::Unknown);
+            return;
+        }
         QVERIFY(old.isNull()); QCOMPARE(guiApis.size(),2); QCOMPARE(window.connModel->rowCount(),1);
         auto* reset=static_cast<PCANBasicConnection*>(window.connModel->getAtIdx(0));
         QCOMPARE(reset->requestedBitrate(),250000);
@@ -633,7 +780,7 @@ private slots:
             if (window.connModel->rowCount()) {
                 auto* current=static_cast<PCANBasicConnection*>(window.connModel->getAtIdx(0));
                 worker(*current,[&] { for (const auto& api : guiApis) api->uninitResult=PCAN_ERROR_OK; });
-                window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
+                window.ui->tableConnections->selectRow(0); removeConnection(window);
             }
             guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear();
         });
@@ -641,7 +788,7 @@ private slots:
         QVERIFY(c); window.connModel->add(c); window.ui->tableConnections->selectRow(0);
         worker(*c,[&] { guiApis[0]->uninitResult=PCAN_ERROR_ILLHW; });
         QPointer<PCANBasicConnection> old=c;
-        window.handleResetConn(); QCoreApplication::processEvents();
+        resetConnection(window); QCoreApplication::processEvents();
         QVERIFY(!old.isNull()); QCOMPARE(window.connModel->getAtIdx(0),static_cast<CANConnection*>(c));
         QCOMPARE(guiApis.size(),1); QCOMPARE(guiApis[0]->initializes.load(),1); QCOMPARE(guiApis[0]->uninitializes.load(),1);
         QVERIFY(c->resourceReleaseUnknown()); QCOMPARE(c->getStatus(),CANCon::NOT_CONNECTED);
@@ -658,9 +805,7 @@ private slots:
         auto* releaser=QThread::create([&] { removeRequested.acquire(); resumeWorker.release(); });
         auto cleanup=qScopeGuard([&] {
             removeRequested.release(); resumeWorker.release(); releaser->wait(); delete releaser;
-            while (window.connModel->rowCount()) {
-                window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
-            }
+            clearConnections(window);
             guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear();
         });
         auto* c=static_cast<PCANBasicConnection*>(window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,500000,false,0,true,true));
@@ -687,7 +832,7 @@ private slots:
         // actual final stop drain sees a pending successor, without sleeps.
         queuedAtRemove=c->mContinuation;
         releaser->start(); removeRequested.release();
-        window.handleRemoveConn(); removed=true;
+        removeConnection(window); removed=true;
         QVERIFY(queuedAtRemove); QVERIFY(removed); QVERIFY(old.isNull()); QVERIFY(oldWorker.isNull());
         QVERIFY(continuationPendingDuringStop);
         QVERIFY(childDestroyedOnOwner); QCOMPARE(window.connModel->rowCount(),0);
@@ -709,11 +854,8 @@ private slots:
         guiApiFactory=[] { return std::make_shared<FakeApi>(); };
         ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
         auto cleanup=qScopeGuard([&] {
-            while (window.connModel->rowCount()) {
-                auto* current=static_cast<PCANBasicConnection*>(window.connModel->getAtIdx(0));
-                worker(*current,[&] { for (const auto& api : guiApis) api->uninitResult=PCAN_ERROR_OK; });
-                window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
-            }
+            for (const auto& api : guiApis) api->uninitResult=PCAN_ERROR_OK;
+            clearConnections(window);
             guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear();
         });
         auto* c=static_cast<PCANBasicConnection*>(window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,250000,false,0,true,true));
@@ -723,7 +865,7 @@ private slots:
 #ifdef Q_OS_WIN
         HANDLE retained=c->mReceiveEvent;
 #endif
-        auto act=[&] { if (action=="remove") window.handleRemoveConn(); else window.handleResetConn(); };
+        auto act=[&] { if (action=="remove") removeConnection(window); else resetConnection(window); };
         for (int attempt=1; attempt<=2; ++attempt) {
             act();
             QCOMPARE(api->uninitializes.load(),attempt); QVERIFY(!old.isNull()); QVERIFY(!oldWorker.isNull());
@@ -767,6 +909,10 @@ private slots:
         auto cleanup=qScopeGuard([&] {
             if (!old.isNull()) {
                 worker(*old,[&] { api->uninitResult=PCAN_ERROR_OK; });
+                if (old->captureControlState().stopPending) {
+                    old->requestCaptureStop();
+                    QTRY_VERIFY_WITH_TIMEOUT(!old->captureControlState().stopInFlight,3000);
+                }
                 if (old->prepareForDestruction()) {
                     CANConManager::getInstance()->remove(old); delete old.data();
                 }
@@ -779,13 +925,14 @@ private slots:
         QVERIFY(c); window->connModel->add(c);
         api=guiApis.first(); old=c; oldWorker=c->thread();
         worker(*c,[&] { api->uninitResult=PCAN_ERROR_ILLHW; });
-        QTest::ignoreMessage(QtWarningMsg,"PCAN shutdown release UNKNOWN; retaining connection owner");
+        QTest::ignoreMessage(QtWarningMsg,"PCAN shutdown pending/unconfirmed; retaining connection owner without GUI wait");
         delete window; window=nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(!c->captureControlState().stopInFlight,3000);
         QVERIFY(!old.isNull()); QVERIFY(!oldWorker.isNull()); QVERIFY(c->resourceReleaseUnknown());
         QVERIFY(CANConManager::getInstance()->getConnections().contains(c));
         ConnectionWindow owner; owner.rxBroadcastGVRET->close(); owner.rxBroadcastKayak->close();
         worker(*c,[&] { api->uninitResult=PCAN_ERROR_OK; });
-        owner.ui->tableConnections->selectRow(0); owner.handleRemoveConn();
+        owner.ui->tableConnections->selectRow(0); removeConnection(owner);
         QVERIFY(old.isNull()); QVERIFY(oldWorker.isNull()); QCOMPARE(api->uninitializes.load(),2); QVERIFY(!api->wrongThread);
     }
     void stopStartWithStaleContinuation() {
@@ -890,9 +1037,7 @@ private slots:
         };
         ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
         auto cleanup=qScopeGuard([&] {
-            while (window.connModel->rowCount()) {
-                window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
-            }
+            clearConnections(window);
             guiApiFactory={}; guiSerialFactory={}; guiApis.clear(); guiCaptureRoot.clear();
             cfg.remove("connections"); cfg.remove("D2/unrelated");
         });
@@ -912,9 +1057,7 @@ private slots:
         QCOMPARE(cfg.value("connections/DataRates").toList(),QVariantList({0,4000000,0}));
         QCOMPARE(cfg.value("connections/listenOnlys").toList(),QVariantList({0,1,0}));
         QCOMPARE(cfg.value("connections/actives").toList(),QVariantList({1,0,1}));
-        while (window.connModel->rowCount()) {
-            window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
-        }
+        clearConnections(window);
         guiApiFactory=[] { return std::make_shared<FakeApi>(); };
         window.loadConnections();
         QCOMPARE(window.connModel->rowCount(),3); QCOMPARE(manager->getConnections().size(),3);
@@ -991,7 +1134,7 @@ private slots:
             notice->accept(); QCoreApplication::processEvents();
             window.show(); QVERIFY(window.ui->label_4->isVisible());
             window.close(); window.show(); QVERIFY(window.ui->label_4->isVisible());
-            window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
+            window.ui->tableConnections->selectRow(0); removeConnection(window);
             window.connModel->add(new SavedBusConnection("this-session-only","new-driver",9600,500000,false,0,false,true));
             window.saveConnections();
             QCOMPARE(savedConnectionSettings(),original);
@@ -1081,9 +1224,7 @@ private slots:
                 QCOMPARE(bus.isActive(),format=="optional-missing");
                 QVERIFY(window.connModel->getAtIdx(1)->getBusSettings(0,bus));
                 QVERIFY(!bus.isListenOnly()); QVERIFY(bus.isActive());
-                while (window.connModel->rowCount()) {
-                    window.ui->tableConnections->selectRow(0); window.handleRemoveConn();
-                }
+                clearConnections(window);
             }
             window.connModel->add(new SavedBusConnection("edited-connection","edited-driver",9600,500000,false,0,true,false));
         }
@@ -1272,7 +1413,14 @@ private slots:
 #ifdef Q_OS_WIN
         HANDLE retained=c->mReceiveEvent;
 #endif
-        c->stop(); QVERIFY(c->hasCaptureFailure()); QCOMPARE(c->getStatus(),CANCon::NOT_CONNECTED);
+        QCOMPARE(c->stopCapture(),fault!="trace_disable" && fault!="uninitialize");
+        QVERIFY(c->hasCaptureFailure()); QCOMPARE(c->getStatus(),CANCon::NOT_CONNECTED);
+        QCOMPARE(c->captureControlState().deviceReleased,fault!="uninitialize");
+        QCOMPARE(c->captureControlState().traceClosure,fault=="trace_disable" ?
+            CANConnection::TraceClosure::Unknown : CANConnection::TraceClosure::ConfirmedOff);
+        if (fault=="trace_disable") {
+            QVERIFY(!c->startCapture("unsafe")); QCOMPARE(api->initializes.load(),1);
+        }
 #ifdef Q_OS_WIN
         if (fault=="uninitialize") {
             DWORD flags=0; QVERIFY(GetHandleInformation(retained,&flags));
@@ -1284,8 +1432,8 @@ private slots:
             const auto session=c->sessionDirectory(); c->start();
             QCOMPARE(api->initializes.load(),1); QCOMPARE(c->sessionDirectory(),session);
             QVERIFY(QJsonDocument::fromJson(journal(*c)).object()["final_state"].toObject()["resource_release_unknown"].toBool());
-            worker(*c,[&] { api->uninitResult=PCAN_ERROR_OK; c->release(); });
-            QVERIFY(!c->resourceReleaseUnknown());
+            worker(*c,[&] { api->uninitResult=PCAN_ERROR_OK; });
+            QVERIFY(c->stopCapture()); QVERIFY(!c->resourceReleaseUnknown());
 #ifdef Q_OS_WIN
             QCOMPARE(c->mReceiveEvent,static_cast<void*>(nullptr));
 #endif

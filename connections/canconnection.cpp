@@ -96,8 +96,21 @@ bool CANConnection::finishWorkerForDestruction()
 }
 
 
+bool CANConnection::handoffWorkerForDestruction(QThread* owner)
+{
+    if (!mThread_p || mThread_p != QThread::currentThread() || !owner) return false;
+    auto* worker = mThread_p;
+    if (!moveToThread(owner)) return false;
+    mThread_p = nullptr;
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->quit();
+    return true;
+}
+
+
 void CANConnection::start()
 {
+    if (captureControlState().retirementReady) return;
     if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return;
     //qDebug() << "CANConnection::start.b()";
     //qDebug() << QThread::currentThread();
@@ -143,6 +156,7 @@ void CANConnection::suspend(bool pSuspend)
 
 void CANConnection::stop()
 {
+    if (captureControlState().retirementReady) return;
     if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return;
     /* 1) execute in mThread_p context */
     if( mThread_p && (mThread_p != QThread::currentThread()) )
@@ -168,7 +182,13 @@ void CANConnection::stop()
 
 bool CANConnection::getBusSettings(int pBusIdx, CANBus& pBus)
 {
-    if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return false;
+    if (QThread::currentThread() != thread()) {
+        const auto snapshot = captureControlState();
+        if (snapshot.supported) {
+            if (pBusIdx != 0 || !snapshot.busConfigured) return false;
+            pBus = snapshot.busSettings; return true;
+        }
+    }
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) ) {
         bool ret;
