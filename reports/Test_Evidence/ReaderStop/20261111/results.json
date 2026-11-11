@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-11-11T05:48:51.548573+00:00",
+  "recorded_at": "2026-11-11T06:16:55.596175+00:00",
   "owner": "Codex UNKNOWN",
   "session": "UNKNOWN",
   "level": "L2",
@@ -89,7 +89,7 @@
     "owner_gate_fix": "Immediately reject prepare/Remove/Reset for pending Stop or trace naming; serial Stop retry must complete before retirement"
   },
   "windows": {
-    "status": "FAILED; follow-up pending",
+    "status": "PASS final source",
     "runs": [
       {
         "id": 42968300587,
@@ -108,9 +108,64 @@
         "artifact_sha256": "6426e3b460e4d78b80e4dd840d63e7b26648399b23760450f53bb13a47c9b476"
       }
     ],
-    "diagnosis": "Test helper polled session.json while Diagnostics finalized. Windows read-sharing/atomic-rename interference inferred; change fixture to join stopped Diagnostics before file read without changing assertions or 90s timeout.",
+    "diagnosis": "The journal test helper polled final metadata during Diagnostics teardown. Joining stopped Diagnostics before opening the file preserved all assertions and the 90s timeout; Windows final D2 131 PASS. Windows file-sharing/atomic-commit interference was inferred, not directly instrumented.",
     "original_jobs_local": "../reader-stop-windows-42968300587.log; ../reader-stop-windows-42969073738.log",
-    "original_zip_local": "../reader-stop-failed-windows.zip"
+    "original_zip_local": "../reader-stop-failed-windows.zip",
+    "final": {
+      "run": 42970479887,
+      "job": 130357553633,
+      "source": "26ba6ac4f6f944cbee7a032b0817e1dfde225061",
+      "job_conclusion": "success",
+      "full_app_build": "PASS",
+      "qt_counts": {
+        "d1-qt-summary.json": {
+          "PASS": 11,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "fake-qt-summary.json": {
+          "PASS": 131,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "p1-isolation-qt-summary.json": {
+          "PASS": 13,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "p1-logging-qt-summary.json": {
+          "PASS": 23,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "p1-network-qt-summary.json": {
+          "PASS": 5,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "p1-protocol-qt-summary.json": {
+          "PASS": 51,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "p1-ui-qt-summary.json": {
+          "PASS": 16,
+          "FAIL": 0,
+          "SKIP": 0
+        }
+      },
+      "total": {
+        "PASS": 250,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "count_scope": "JUnit records include lifecycle/data rows",
+      "summary_artifact": 13832518897,
+      "summary_bytes": 10286,
+      "summary_sha256": "fcd1a8695980c8e94961d8f1b85be857ed50bfb137138deb210af84a76f96d33",
+      "full_success_artifact_not_downloaded": 13832748439,
+      "required_new_cases": "asyncStopSlowDiagnostics, asyncStopBlocksOwnershipActions, fatalReleaseBeforeDiagnostics, captureAsyncStopBlockedSdk(Read/Uninitialize), native DLL and ReceiveEvent all PASS"
+    }
   },
   "limitations": [
     "No native TRC file generated or checked; completeness UNKNOWN",

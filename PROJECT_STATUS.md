@@ -1,5 +1,21 @@
 # BlueV8 当前状态
 
+## Reader P0＋必要状态＋异步 Stop 完成；Mac/Windows 验证通过（2026-11-11）
+
+用户本次要求接续顶部已批准未完实现；L2，负责人 Codex UNKNOWN、会话 UNKNOWN，主会话，无子代理。沿用 codex/d2-windows-integration-20261110 和 reports/Development/backup-runtime/p1-fixes-20261109/worktree；起点 f854cac，最终源码 26ba6ac4f6f944cbee7a032b0817e1dfde225061 已普通单 ref Push 并远程回读一致。main、其他任务差异、原始失败保留。
+
+P0 已解除运行期 event 的同步磁盘写入/flush：复用现有 Diagnostics 采样最新事件/最后故障，events.txt 仅启动前记录。Status/Error 原始文本未逐条保存，未保存计数与诊断不完整明确报告；原始显示帧、分类、错误码/时间、captureFailure 和 fatal/可继续接收策略保留。显示丢弃与诊断故障不再触发停采；移除按日志是否打开提前结束非致命错误批次的残留条件。Stop/fatal 的有界排空、Trace OFF/回读、事件注销和 Uninitialize 先于磁盘收尾，无新接收线程、Writer/队列或 CSV。
+
+P1 沿用主界面 250ms 更新，显示累计接收、Reader 进度/完成年龄、Trace/过期、Read 错误、OVERRUN/QOVERRUN 出现次数、最后错误、异常/停滞和独立显示丢弃。空闲不以 lastReadOK 判停滞；GUI 仅读取生命周期安全快照，有效性/更新中状态单列。状态移至窗口上方，实际截图已核对完整显示。
+
+异步 Stop 用请求/完成代号和在途状态区分接受与完成，按值提交原 Worker。GUI 显示排队/实际操作与耗时，分别报告设备释放、诊断收尾和命名；超时不冒称完成。在途拒绝重复 Stop、Start、Remove/Reset 和关闭；收尾待重试时也禁止退役/替换原对象，显式 Stop 串行重试后才解除。原同步 stopCapture 保留非 GUI 兼容入口；不杀线程、不跨线程强制释放、不并发 PCAN API。
+
+本机真实 Qt6.8.3/macOS x86_64/ASan+UBSan、Fake API：最终完整 D2 127 PASS/0 FAIL/4 Windows 专用 SKIP，GUI 采集控制/隔离 13 PASS/0 FAIL/SKIP；受影响日志定向 23 PASS，无 sanitizer 诊断。Reader 非致命错误后的日志状态分支和未完成 Stop 的退役问题均有失败/修复证据。GUI 首轮 4 个旧日志文本断言按获批契约更新，失败原件保留。Windows 前两轮 42968300587/42969073738 因元数据读取夹具的日志断言失败并 90 秒超时；改为诊断线程结束后读取，未放宽断言或期限。Windows 文件共享与提交竞争的具体机制为推断，未直接插桩。
+
+最终 Windows Run42970479887 / Job130357553633 SUCCESS：完整应用构建通过，D2 131 / D1 11 / 协议 51 / 网络 5 / UI 16 / 日志 23 / 隔离 13 PASS，合计 250 个 Qt 行（含生命周期/数据行），0 FAIL/0 SKIP。新增阻塞/异步停止/所有权、原生 DLL/ReceiveEvent 必需行均 PASS。仅取得并校验 10,286 字节摘要，SHA256 fcd1a8695980c8e94961d8f1b85be857ed50bfb137138deb210af84a76f96d33；完整成功制品 13832748439 未下载。
+
+证据/实际命令：功能工作区 reports/Test_Evidence/ReaderStop/20261111/results.json、Qt 失败/复测原件、windows-summary/ 和截图；两轮失败的解码 Job 日志及失败 ZIP 留本机忽略 runtime，必要失败 Qt/CTest 原件已同步。**本批已批准实现与软件验证完成；无硬件 P2 未执行，未生成/核对原生 TRC，官方 Trace 写盘完整性仍 UNKNOWN。** SDK 阻塞只能观测和等待，不保证解除或持续写盘。仅正常同步本次结果/Checkpoint、远程回读和释放自有共享锁后停止，不进入下一批。SESSION_HANDOFF 无额外未记录信息，不重复补写。
+
 ## 已批准 Reader P0＋必要状态＋异步 Stop；先 Checkpoint 暂停执行（2026-11-11）
 
 用户已在审阅以下范围及补充后明确“ok 开始”，随后立即要求“等等，上下文不够了，先checkpoint”。**新批次尚未写生产代码、修改测试或启动任何构建/测试/CI；上条开始确认后没有工具调用或未完成操作。本次只保存接续信息、正常同步并安全收尾，当前不继续实现。已批准范围保留，后续用户要求接续时直接从P0开始。** 负责人Codex UNKNOWN、会话UNKNOWN，L2，主会话；没有子代理授权。
