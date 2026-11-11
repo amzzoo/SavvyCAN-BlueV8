@@ -1,5 +1,25 @@
 # BlueV8 当前状态
 
+## 已批准 Reader P0＋必要状态＋异步 Stop；先 Checkpoint 暂停执行（2026-11-11）
+
+用户已在审阅以下范围及补充后明确“ok 开始”，随后立即要求“等等，上下文不够了，先checkpoint”。**新批次尚未写生产代码、修改测试或启动任何构建/测试/CI；上条开始确认后没有工具调用或未完成操作。本次只保存接续信息、正常同步并安全收尾，当前不继续实现。已批准范围保留，后续用户要求接续时直接从P0开始。** 负责人Codex UNKNOWN、会话UNKNOWN，L2，主会话；没有子代理授权。
+
+接续基线与复用：功能分支`codex/d2-windows-integration-20261110`，工作区`reports/Development/backup-runtime/p1-fixes-20261109/worktree`；批前HEAD `4ae3b7d47e0858fe1ba43921e9c7b46ce1327e6e`，已有帧表局部源码`a5ccb3b`。前批Windows Run42880450940/Job130055003143已SUCCESS、Qt245PASS/0FAIL/SKIP，原始小摘要在该工作区`reports/Test_Evidence/Soak/20261110-ui-diagnosis/`，直接复用，不重查/重跑。Mac既有CMake/Qt6.8.3/SDK和build目录继续复用，入口见同目录commands.jsonl。主工作区main的其他未提交内容保留，不合main。
+
+已批准目标：只解决PCAN持续接收和官方Trace记录可靠性。GUI可不显示报文，只保留必要状态；不再优化帧表，不重构接收架构，不增加接收线程、定时器、队列、CSV或自定义Trace Writer，不并发调用PCAN API。
+
+- **P0先做：解除Reader对非必要同步磁盘I/O的依赖。** `connections/pcanbasicconnection.cpp`的`accept()`中Status/Error原始文本、`fail()`、首次显示丢帧、`piSuspend()`不得再同步`event()/write()/flush()`。保留原始接收、分类、接收/错误/显示丢弃计数、错误码和时间、captureFailure锁存及通知；显示队列满只计显示丢弃，不因日志失败影响Reader或停止Trace。保留既有fatal与可继续接收的错误策略，不把异常变成正常。
+- `piStop()/release()`优先完成既有最终有界排空、Trace OFF/回读、事件注销、Uninitialize及所有权判定，日志不能挡在SDK操作前。还须检查遗漏入口：Trace启用后的`event("Trace active…")`、运行时拒绝配置的日志、`retryResourceRelease()`重试前日志。仅删flush或把同步写放到Reader函数尾部都不能宣称解除Stop等待。
+- 日志与结束事实优先复用已有Diagnostics/原子状态，不新建Writer或队列；诊断写入不完整必须报告，不能默默丢掉故障事实。原始Status/Error明细与计数不是一回事，不能删文本后声称仍逐条完整保留；采样或未保存范围须明示。已有`journalWriteFailures`等旧用例包含“显示丢弃写日志失败导致停止”的旧契约，需按获批新契约做针对性更新，保留旧失败，不能放宽断言冒充通过。
+- **P1仅必要状态：** 复用`PcanHealth::State`原子指标与主界面现有250ms更新，显示累计接收、Reader进度、Trace状态及检查年龄、Read错误/OVERRUN/QOVERRUN/最后错误、采集异常/停滞/超时及独立显示丢弃。空闲总线用`readerProgress/readComplete`，不用`lastReadOK`误报停滞。GUI读取生命周期安全的快照，不调PCAN API；原子逐字段不保证跨字段一致，沿用有效性标记。现State无独立OVERRUN/QOVERRUN累计，必要时最小新增原子计数；次数不是精确丢帧数。Trace需有UNKNOWN/过期，ON不等于文件完整。
+- **异步Stop：** 请求提交后GUI立即返回并显示停止中；请求已接受与释放已完成必须分开，不能沿用旧bool成功语义。现有`stopCapture()` lambda捕获`&released`，不能原样改QueuedConnection；异步数据须按值/安全生命周期传递。请求/完成带会话或代号，避免旧结果影响新采集。SDK操作开始前发布操作名和开始时间，区分“Stop排队中、Worker仍在Read”与实际停止阶段，GUI用现有更新计算时长。
+- Stop在途禁止重复请求、Start及会破坏所有权的Remove/Reset/关闭销毁；Worker返回释放失败后才允许显式串行重试。超时只显示疑似卡点，保持停止未确认；不杀线程、不跨线程强制Uninitialize、不伪装释放。整个调用链不能又在GUI执行同步Stop/诊断wait/join；保留原Worker和SDK顺序及原对象。设备释放、诊断收尾、Trace文件命名未完成须分别表达；既有安全门未满足前不开始下一会话。
+- **P2受设备限制：** 用户明确无硬件，本次不自动执行原生试验。Reader线程里的SDK Read/Get/Set/Uninitialize若阻塞，同线程监测和排队Stop均可能无法推进；独立Diagnostics只可观测停滞，不能解除阻塞或证明文件持续写盘。未来条件齐全仅一次Windows x64原生SDK/驱动＋已知输入序列/独立被动参考的最小验证：实际TRC所有分卷解析核对数量/顺序/缺口，检查Stop、OFF、关闭和重新导入。文件大小/mtime仅预警，完整性仍UNKNOWN。
+
+最小验证入口：`unit_tests/d2/tst_pcan.cpp`、`unit_tests/p1/tst_logging.cpp`及已有Fake注入。复用`receiveAndBackpressure`、`displaySuspendKeepsReceiver`、`diagnosticsBlockedRead`等已有效证据，只补受修改影响的短时故障：日志不可写/慢时Reader仍前进；fatal/Stop的关键SDK操作不等待日志；Fake Read或Uninitialize阻塞时GUI仍响应、操作/耗时可见、拒绝重复/新会话且不报释放成功；解除模拟阻塞后按序完成，失败返回后可显式重试。按实际差异做相关增量构建与必要Windows验证，不追加UI压力矩阵或重跑已过的长时间Fake试验。
+
+当前停止点：**只完成本段Checkpoint的Commit/普通单ref Push、远程SHA回读并释放本会话guard后停止。没有新批次代码、未提交源码、后台测试或在途SDK调用需要接管。** SESSION_HANDOFF无额外未记录信息，不机械重复写入。
+
 ## 显示丢帧定位与帧表格式化修复：Mac/Windows定向验证通过（2026-11-11）
 
 用户明确接续排查、必要改码与验证；负责人Codex UNKNOWN、会话UNKNOWN，L2，主会话完成，无子代理。功能分支codex/d2-windows-integration-20261110，批前HEAD df3270f；只改帧表字节格式化、定向测试和必要证据，不改Reader/Trace/队列/负载/SDK。
