@@ -541,7 +541,6 @@ void PCANBasicConnection::drain()
             if (!(s & ~busBits) && (msg.MSGTYPE & PCAN_MESSAGE_STATUS)) accept(msg,stamp,s);
             if ((s & PCAN_ERROR_BUSOFF) || (s & ~(busBits | lossBits))) { release(); break; }
         } else accept(msg,stamp,s);
-        if (mFailure && !mEvents.isOpen()) break;
     }
     mDraining = false;
 #ifdef Q_OS_WIN

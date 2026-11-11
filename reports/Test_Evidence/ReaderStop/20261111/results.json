@@ -40,10 +40,38 @@
       "ctest_exit": 0
     },
     "sanitizer_diagnostics": "none observed; leak detector disabled as in existing environment",
-    "layout": "main-capture.png verified; previous sidebar clipping corrected"
+    "layout": "main-capture.png verified; previous sidebar clipping corrected",
+    "residual_fix": {
+      "problem": "Runtime Reader still ended a nonfatal error batch based on journal openness",
+      "red": {
+        "pass": 2,
+        "fail": 1,
+        "skip": 0,
+        "observed_read_ok": 4,
+        "expected_read_ok": 6
+      },
+      "green_d2": {
+        "pass": 17,
+        "fail": 0,
+        "skip": 1
+      },
+      "green_p1": {
+        "pass": 8,
+        "fail": 0,
+        "skip": 0
+      },
+      "change": "Remove journal-state batch break; fatal/uninitialized/Trace loop guards unchanged",
+      "evidence": [
+        "d2-residual-red.txt",
+        "d2-residual-green.txt",
+        "p1-residual-green.txt"
+      ]
+    }
   },
   "windows": {
-    "status": "PENDING new source validation"
+    "status": "PENDING final delta",
+    "first_run": 42968300587,
+    "first_source": "a32a11b5fce0582f8b2073f2c075255929d6fdf1"
   },
   "limitations": [
     "No native TRC file generated or checked; completeness UNKNOWN",

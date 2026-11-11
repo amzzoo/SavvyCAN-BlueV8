@@ -1,0 +1,15 @@
+********* Start testing of PcanTest *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+PASS   : PcanTest::initTestCase()
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  1
+FAIL!  : PcanTest::asyncStopSlowDiagnostics() Compared values are not the same
+   Actual   (c.mHealth->readOK.load()): 4
+   Expected (quint64(6))              : 6
+   Loc: [/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/unit_tests/d2/tst_pcan.cpp(447)]
+FAIL!  : PcanTest::asyncStopSlowDiagnostics() 'c.mHealth->readOK>=6' returned FALSE. ()
+   Loc: [/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/unit_tests/d2/tst_pcan.cpp(449)]
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  0
+PASS   : PcanTest::cleanupTestCase()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 22ms
+********* Finished testing of PcanTest *********

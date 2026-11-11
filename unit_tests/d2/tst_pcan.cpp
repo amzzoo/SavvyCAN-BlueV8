@@ -443,9 +443,10 @@ private slots:
             api->data(4); c.drain(); c.piSuspend(true); c.piSuspend(false);
             CANBus bus; QVERIFY(c.piGetBusSettings(0,bus)); bus.setListenOnly(false); c.piSetBusSettings(0,bus);
             FakeApi::Record loss; loss.result=PCAN_ERROR_OVERRUN|PCAN_ERROR_QOVERRUN;
-            api->records.push_back(loss); c.drain();
+            api->records.push_back(loss); api->data(2); c.drain();
+            QCOMPARE(c.mHealth->readOK.load(),quint64(6)); // no journal-state batch break after a continuable error
         });
-        QVERIFY(c.mHealth->readOK>=4); QCOMPARE(c.mHealth->overruns.load(),quint64(1));
+        QVERIFY(c.mHealth->readOK>=6); QCOMPARE(c.mHealth->overruns.load(),quint64(1));
         QCOMPARE(c.mHealth->queueOverruns.load(),quint64(1));
         QVERIFY(c.hasCaptureFailure()); QCOMPARE(c.getStatus(),CANCon::CONNECTED);
         QElapsedTimer elapsed; elapsed.start(); QVERIFY(c.requestCaptureStop()); QVERIFY(elapsed.elapsed()<250);
