@@ -1,2 +1,0 @@
-2026-11-10 12:35:13.525 bluev8_p1_logging[40594:953974] XType: com.apple.fonts is not accessible.
-2026-11-10 12:35:13.526 bluev8_p1_logging[40594:953974] XType: XTFontStaticRegistry is enabled.

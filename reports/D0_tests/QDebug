@@ -1,1 +1,0 @@
-struct DebugStub {template<class T> DebugStub& operator<<(const T&){return *this;}}; inline DebugStub qCritical(){return {};}

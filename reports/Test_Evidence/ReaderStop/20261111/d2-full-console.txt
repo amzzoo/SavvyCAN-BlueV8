@@ -1,7 +1,0 @@
-Test project /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build-d2
-    Start 1: bluev8_d2_fake
-1/1 Test #1: bluev8_d2_fake ...................   Passed   29.83 sec
-
-100% tests passed out of 1
-
-Total Test time (real) =  29.84 sec

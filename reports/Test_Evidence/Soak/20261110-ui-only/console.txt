@@ -1,2 +1,0 @@
-2026-11-10 19:05:08.953 bluev8_p1_soak[51646:1234428] XType: com.apple.fonts is not accessible.
-2026-11-10 19:05:08.954 bluev8_p1_soak[51646:1234428] XType: XTFontStaticRegistry is enabled.

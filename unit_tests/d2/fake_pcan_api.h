@@ -2,6 +2,8 @@
 #define BLUEV8_FAKE_PCAN_API_H
 // Shared existing SDK boundary fake; no native CAN calls or hardware acceptance.
 #include <QThread>
+#include <QDir>
+#include <QFile>
 #include <deque>
 #include <map>
 #include <atomic>
@@ -20,6 +22,7 @@ public:
     std::function<void()> readHook;
     std::function<void(TPCANParameter)> getHook;
     bool traceStaysOn=false;
+    bool traceOutputEnabled=true, traceFileCreated=false;
     bool continuousData=false;
     QList<TPCANParameter> sets;
     QString location;
@@ -63,7 +66,7 @@ public:
     TPCANStatus set(TPCANHandle,TPCANParameter p,void* v,DWORD n) override {
         checkThread(); sets.append(p);
         if (p==failSet) return PCAN_ERROR_ILLPARAMVAL;
-        if (p==PCAN_TRACE_LOCATION) { location=QString::fromLocal8Bit(static_cast<char*>(v)); return PCAN_ERROR_OK; }
+        if (p==PCAN_TRACE_LOCATION) { location=QString::fromLocal8Bit(static_cast<char*>(v)); traceFileCreated=false; return PCAN_ERROR_OK; }
 #ifdef Q_OS_WIN
         if (p==PCAN_RECEIVE_EVENT) { receiveEvent=*static_cast<HANDLE*>(v); return PCAN_ERROR_OK; }
 #endif
@@ -77,7 +80,16 @@ public:
         if (values[PCAN_RECEIVE_STATUS] != PCAN_PARAMETER_ON) return PCAN_ERROR_QRCVEMPTY;
         if (records.empty() && continuousData) data(1);
         if (records.empty()) return PCAN_ERROR_QRCVEMPTY;
-        auto r=records.front(); records.pop_front(); *msg=r.msg; *stamp=r.stamp; return r.result;
+        auto r=records.front(); records.pop_front(); *msg=r.msg; *stamp=r.stamp;
+        // Model the official driver's file side effect, not its TRC encoding.
+        // Trace finalization tests disable this and inject their own file faults.
+        if (r.result==PCAN_ERROR_OK && traceOutputEnabled && !traceFileCreated &&
+            values[PCAN_TRACE_STATUS]==PCAN_PARAMETER_ON && !location.isEmpty()) {
+            QFile trace(QDir(location).filePath("PCAN_USBBUS1.trc"));
+            if (trace.open(QIODevice::WriteOnly|QIODevice::Truncate))
+                traceFileCreated=trace.write("fake PCAN Trace bytes")>0 && trace.flush();
+        }
+        return r.result;
     }
     void data(int count) {
         for (int i=0;i<count;++i) {

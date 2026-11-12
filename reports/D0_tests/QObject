@@ -1,2 +1,0 @@
-#include <atomic>
-class QAtomicInt {std::atomic<int> v{0}; public: int loadAcquire() const {return v.load(std::memory_order_acquire);} void storeRelease(int x){v.store(x,std::memory_order_release);} };

@@ -1,9 +1,0 @@
-[  0%] Built target bluev8_p1_core_autogen_timestamp_deps
-[  0%] Built target bluev8_p1_core_autogen
-[ 95%] Built target bluev8_p1_core
-[ 95%] Built target bluev8_p1_soak_autogen_timestamp_deps
-[ 95%] Automatic MOC and UIC for target bluev8_p1_soak
-[ 95%] Built target bluev8_p1_soak_autogen
-[ 95%] Building CXX object CMakeFiles/bluev8_p1_soak.dir/unit_tests/p1/tst_soak.cpp.o
-[ 97%] Linking CXX executable bluev8_p1_soak
-[100%] Built target bluev8_p1_soak

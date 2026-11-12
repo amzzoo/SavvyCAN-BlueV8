@@ -1,7 +1,0 @@
-#ifndef BLUEV8_STANDALONE_DEBUG_SHIM
-#define BLUEV8_STANDALONE_DEBUG_SHIM
-struct DebugShim {
-    template<class T> DebugShim& operator<<(const T&) { return *this; }
-};
-inline DebugShim qCritical() { return {}; }
-#endif

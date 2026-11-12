@@ -512,6 +512,7 @@ private slots:
     void traceFinalization() {
         QFETCH(QString,fault);
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        api->traceOutputEnabled=false; // This test injects each Trace file condition explicitly.
         if (fault!="no-data") api->data(1);
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
         c.start();

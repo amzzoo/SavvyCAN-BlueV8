@@ -1,8 +1,0 @@
-2026-11-09T16:46:05.7246415Z '""C:\Program' is not recognized as an internal or external command,
-2026-11-09T16:46:05.7247883Z operable program or batch file.
-2026-11-09T16:46:05.9327578Z [31;1mException: [0mD:\a\_temp\5773fffa-a526-4b0b-a25b-9304e693f6ac.ps1:8[0m
-2026-11-09T16:46:05.9329095Z [31;1m[0m[36;1mLine |[0m
-2026-11-09T16:46:05.9330775Z [31;1m[0m[36;1m[36;1m   8 | [0m … ASTEXITCODE -ne 0) { [36;1mthrow 'MSVC environment initialization failed'[0m }[0m
-2026-11-09T16:46:05.9332266Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
-2026-11-09T16:46:05.9333943Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mMSVC environment initialization failed[0m
-2026-11-09T16:46:05.9825011Z ##[error]Process completed with exit code 1.

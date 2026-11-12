@@ -1,5 +1,0 @@
-2026-11-10T15:08:29.595Z mono_ms=4 code=0x00000000 session begin; passive Classic CAN; Trace 1.1 100us; completeness UNKNOWN; port=PCAN_USBBUS1
-2026-11-10T15:08:29.596Z mono_ms=5 code=0x00000000 Trace active; bitrate=500000; segmented=100MB; initial pre-Trace interval not covered; API times are Windows boot microseconds
-2026-11-10T15:08:41.130Z mono_ms=11539 code=0x00000000 displayDroppedFrames first drop; receiver/official Trace continue
-2026-11-10T15:09:29.675Z mono_ms=60082 code=0x00000000 stop requested; bounded final drain; unread tail/arrivals at stop not guaranteed
-2026-11-10T15:09:29.684Z mono_ms=60091 code=0x00000000 session stopped; displayDroppedFrames=120; completeness=UNKNOWN (no end-to-end proof); release=released

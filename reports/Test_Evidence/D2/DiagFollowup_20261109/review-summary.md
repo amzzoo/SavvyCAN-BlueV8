@@ -1,5 +1,0 @@
-# D2-DIAG-01 followup Review
-
-基线e1f9f563，2026-11-09，唯一只读Reviewer审查本批差异和直接链路。确定生产P2：drain内fatal release可在ScopeGuard发布maxDrainMs之前通知诊断结束，最终metadata遗漏最后批次耗时；主管以pending-stop延后至guard发布之后，慢50ms fatal断言覆盖。测试P2：Junction basename不匹配Session身份会掩盖目录保护；改为同身份有效目标。另修混类型auto编译问题和helper缺失原字段；重复恢复使用新的未停止inspector。Reviewer一次针对性Delta核对确认两项P2已解决，无新增发现；未发现确定的活动Session误恢复、提前释放或非原子metadata更新缺陷。
-
-Reviewer未构建/测试/写文件。主管动态测试及原始失败见results.json、commands.jsonl、Qt日志。首轮metadata反馈断言没有等待异步信号，改为QTRY等待实际到达，定向复测；源码未改变。Windows/真实SDK/设备结论以实际结果为准。

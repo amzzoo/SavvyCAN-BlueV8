@@ -1,9 +1,0 @@
-/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/unit_tests/d2/tst_pcan.cpp:230:15: error: 'auto' deduced as 'QString' in declaration of 'file' and deduced as 'QByteArray' in declaration of 'before'
-        const auto file=QDir(held).filePath("session.json"), before=contents(file);
-              ^         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~         ~~~~~~~~~~~~~~
-1 error generated.
-make[3]: *** [CMakeFiles/bluev8_d2_fake.dir/tst_pcan.cpp.o] Error 1
-make[3]: *** Waiting for unfinished jobs....
-make[2]: *** [CMakeFiles/bluev8_d2_fake.dir/all] Error 2
-make[1]: *** [CMakeFiles/bluev8_d2_fake.dir/rule] Error 2
-make: *** [bluev8_d2_fake] Error 2

@@ -1,9 +1,0 @@
-[  0%] Built target bluev8_p1_core_autogen_timestamp_deps
-[  0%] Built target bluev8_p1_core_autogen
-[ 95%] Built target bluev8_p1_core
-[ 95%] Built target bluev8_p1_ui_autogen_timestamp_deps
-[ 97%] Automatic MOC and UIC for target bluev8_p1_ui
-[ 97%] Built target bluev8_p1_ui_autogen
-[100%] Building CXX object CMakeFiles/bluev8_p1_ui.dir/unit_tests/p1/tst_ui.cpp.o
-[100%] Linking CXX executable bluev8_p1_ui
-[100%] Built target bluev8_p1_ui
