@@ -670,8 +670,8 @@ bool PCANBasicConnection::finalizeTraceNames()
         event(message, PCAN_ERROR_RESOURCE); emit error(message); return false;
     }
     const auto allVolumes = volumes + alreadyNamed;
-    const bool anyNonEmpty = std::any_of(allVolumes.cbegin(), allVolumes.cend(),
-        [](const QFileInfo& file) { return file.size() > 0; });
+    bool anyNonEmpty = false;
+    for (const auto& file : allVolumes) if (file.size() > 0) { anyNonEmpty = true; break; }
     if (mHealth->received.load() == 0 && !anyNonEmpty) {
         mTraceNamingPending = false;
         if (mRuntimeLogging) event("Trace file check: no received frames and no non-empty .trc; state=no_data_not_saved; completeness UNKNOWN");
