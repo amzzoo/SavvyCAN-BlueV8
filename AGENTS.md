@@ -17,7 +17,14 @@
 - 额外工作须说明：当前尚未解决的问题或新证据、能改变哪项决定或降低哪项具体风险，以及预期收益是否足以覆盖时间、Token、环境和协作成本。不能说明直接收益，或已有结果足够支撑交付时，停止追加工作；必要安全检查仍按既有要求执行。
 
 ## 协作与Git保护
-- 写文件、测试或Git写入前，检查分支、工作区/暂存差异与协作范围，登记本批任务/负责人/会话/编辑范围（不明为UNKNOWN）；不得未经协调重叠写入。只读不加锁。
+- 本机共享文件系统上的文件写入、测试和本地Git操作，检查分支/工作区差异、登记任务负责人和范围，并取得主工作区共享锁；只读不加锁。
+### GitHub API 远程修改（统一规则）
+- 通用规则唯一维护位置：`codex/bluev8-dev-lite-20261107` 的 `AGENTS.md`；其他分支只同步本摘要，不独立修改通用规则。
+- 纯 GitHub API 远程写入不使用本机共享锁；同一目标分支实行单写入者登记，其他会话只读等待。登记仅是协作约定，不是 GitHub 强制锁。
+- 多文件修改必须采用 Blob → Tree → Commit → Update Ref：一个 Tree、一个 Commit、一次分支引用更新；Commit parent 必须是读取到的最新 HEAD，Update Ref 使用 `expected_sha` 校验且 `force=false`；禁止逐文件 Contents API 发布。
+- HEAD/expected_sha 冲突、409/non-fast-forward 或回读不一致时立即停止，重新读取最新 HEAD 和文件内容，重新构建 Tree/Commit；禁止覆盖、Force Push 或盲目重试。
+- 提交后回读分支 HEAD、Commit parent、目标文件内容和 SHA；确认成功后释放远程操作权。
+- 不使用 GitHub Branch Protection 的 Lock branch 作为协作锁；当前连接没有仓库 Administration 写权限，无法自动加锁/解锁。
 - 各worktree共用主工作区 `~/SavvyCAN-BlueV8/` 的锁与唯一Checkpoint。在主工作区执行 `python3 tools/bluev8_backup.py guard-acquire --owner 'Codex UNKNOWN'`，保存token；安全交接后执行 `python3 tools/bluev8_backup.py guard-release --token <本会话token>`。已有锁停止写入，不抢占或按时间/PID删除，异常归属由用户核实。
 - 保护用户改动、main、其他worktree和原备份。用现有commit/目标差异作恢复基线，必要时仅备份受影响未提交内容，不重复整库备份/全量哈希。无Git用已有清单，不init、不称Git clean。
 
