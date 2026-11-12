@@ -515,6 +515,7 @@ private slots:
         if (fault!="no-data") api->data(1);
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
         c.start();
+        if (fault!="no-data") QTRY_VERIFY_WITH_TIMEOUT(c.mHealth->received.load()>=1,1000);
         const QString session=c.sessionDirectory();
         const QString original=QDir(session).filePath("PCAN_USBBUS1.trc");
         const QString prefix=QFileInfo(session).fileName().section('-',0,0)+"_巡航_";
@@ -534,12 +535,13 @@ private slots:
         } else {
             QVERIFY(!first); QVERIFY(c.captureControlState().stopPending);
             QVERIFY(c.hasCaptureFailure());
-            const auto state=static_cast<PcanHealth::TraceFileState>(c.mHealth->traceFileState.load());
-            const auto expected=fault=="missing" ? PcanHealth::TraceFileState::Missing :
-                fault=="empty" ? PcanHealth::TraceFileState::Empty :
-                fault=="mismatch" ? PcanHealth::TraceFileState::NameMismatch :
-                PcanHealth::TraceFileState::NameCollision;
-            QCOMPARE(int(state),int(expected));
+            QVERIFY(c.mTraceNamingPending.load());
+            QString failure;
+            { QMutexLocker lock(&c.mHealth->textMutex); failure=c.mHealth->lastFailure; }
+            const QString expectedFailure=fault=="missing" ? "Trace file missing after" :
+                fault=="empty" ? "Empty Trace volume after" :
+                fault=="mismatch" ? "Trace filename mismatch" : "Trace file naming failed";
+            QVERIFY2(failure.contains(expectedFailure),qPrintable(failure));
             if (fault=="missing") QVERIFY(write(original,"fake trace bytes"));
             if (fault=="empty") QVERIFY(write(original,"fake trace bytes"));
             if (fault=="mismatch") { QVERIFY(QFile::remove(QDir(session).filePath("unexpected.trc"))); QVERIFY(write(original,"fake trace bytes")); }
