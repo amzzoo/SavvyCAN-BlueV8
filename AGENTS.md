@@ -25,7 +25,7 @@
 - HEAD变化、409/non-fast-forward、保护规则拒绝或回读不一致时立即停止；重新读取最新HEAD、Tree、目标文件及期间Commit差异，审查并协调冲突后，基于新基线重新构建Blob/Tree/Commit；不得只替换旧Commit的parent后复用旧Tree，不得盲目重试、覆盖或Force Push。
 - 提交后回读目标分支HEAD、提交SHA/parent/tree、目标文件内容和Blob SHA，并检查Commit实际差异仅包含本次授权修改。若分支已被后续Commit推进，确认本次Commit仍在当前HEAD历史中且修改未被覆盖；发现异常先停止核查，不覆盖后续提交。确认成功后释放远程操作权。
 - 外部工具调用采用小批次执行；读、写、提交、验证分阶段进行，不将大量依赖操作堆入单次执行。不得假定工具调用上限或编排执行失败会回滚此前已成功的外部操作。
-- 工具执行中断、达到调用上限或返回异常后，先核对外部实际状态（远程HEAD、Commit、Tree及文件差异），确认已完成和未完成的操作，再决定是否继续；禁止盲目重试。
+- 本批存在远程写入，或写入结果是否成功/完成无法确定时，如工具执行中断、达到调用上限或返回异常，先核对远程HEAD、Commit、Tree及文件差异，确认已完成和未完成的操作，再决定是否继续；禁止盲目重试。仅有只读操作时，不要求执行上述远程写入核查。
 - 各worktree共用主工作区 `~/SavvyCAN-BlueV8/` 的锁与唯一Checkpoint。在主工作区执行 `python3 tools/bluev8_backup.py guard-acquire --owner 'Codex UNKNOWN'`，保存token；安全交接后执行 `python3 tools/bluev8_backup.py guard-release --token <本会话token>`。已有锁停止写入，不抢占或按时间/PID删除，异常归属由用户核实。
 - 保护用户改动、main、其他worktree和原备份。用现有commit/目标差异作恢复基线，必要时仅备份受影响未提交内容，不重复整库备份/全量哈希。无Git用已有清单，不init、不称Git clean。
 
