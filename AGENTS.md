@@ -6,6 +6,14 @@
 - 当前授权与停止点以 PROJECT_STATUS.md 和用户最新明确指令为准；没有明确授权不得进入下一批或下一阶段。阶段状态不长期硬编码到本文件。
 - 多会话先在状态文件登记任务、负责人/会话标识和编辑范围；同一工作区禁止未经协调的重叠写入。标识不明填 UNKNOWN，不抢占或清除其他会话工作。
 
+## GitHub API 远程修改（统一规则）
+- 通用规则唯一维护位置：`codex/bluev8-dev-lite-20261107` 的 `AGENTS.md`；其他分支只同步本摘要，不独立修改通用规则。
+- 纯 GitHub API 远程写入不使用本机共享锁；同一目标分支实行单写入者登记，其他会话只读等待。登记仅是协作约定，不是 GitHub 强制锁。
+- 多文件修改必须采用 Blob → Tree → Commit → Update Ref：一个 Tree、一个 Commit、一次分支引用更新；Commit parent 必须是读取到的最新 HEAD，Update Ref 使用 `expected_sha` 校验且 `force=false`；禁止逐文件 Contents API 发布。
+- HEAD/expected_sha 冲突、409/non-fast-forward 或回读不一致时立即停止，重新读取最新 HEAD 和文件内容，重新构建 Tree/Commit；禁止覆盖、Force Push 或盲目重试。
+- 提交后回读分支 HEAD、Commit parent、目标文件内容和 SHA；确认成功后释放远程操作权。
+- 不使用 GitHub Branch Protection 的 Lock branch 作为协作锁；当前连接没有仓库 Administration 写权限，无法自动加锁/解锁。
+
 ## 合法合规原则
 - 所有研究、开发、测试、采购、合作及商业化活动遵守中国、美国及其他适用法律法规；尊重专利、商业秘密，并执行下文既有版权、开源协议、第三方 SDK 许可和软件分发限制。详细要求见 PROJECT_REQUIREMENTS.md 的 R-LEGAL。
 - 涉及 CAN/OBD 主动通信、发动机控制、排放影响或实车安全的活动，实际执行前先完成适用的法律与技术风险评估，记录范围、证据、风险、措施和必要批准。
