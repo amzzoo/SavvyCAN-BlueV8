@@ -1,5 +1,13 @@
 # BlueV8 当前状态
 
+## GUI主线程阻塞期间 PCAN Reader 推进验证（2026-11-12）
+
+基于 304481d2cb5391a76c2641577a923c10adef1424，仅新增测试与 CI 必需用例：`unit_tests/d2/tst_pcan.cpp`、`tools/ci/run_d2_windows.ps1`；无生产代码改动。Commit `304481d2cb5391a76c2641577a923c10adef1424` 已 Push，远程回读一致。
+
+Windows Actions [Run 43200030889](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43200030889) / Job 131120726916 SUCCESS。Windows Server 2022 x64、Qt 6.8.3、MSVC 14.44.35207、Release、2 vCPU；完整应用构建通过。实际 Qt JUnit：D2 149 PASS/0 FAIL/0 SKIP，其中新增 `guiBlockedReaderBackpressure(1s)`（1.024s）和 `(5s)`（5.028s）均 PASS；D1 11 PASS；P1 protocol 51、network 5、UI 16、logging 23、isolation 14，合计 269 PASS/0 FAIL/0 SKIP。详细原始产物：Artifact 13935332001，75,695 bytes，SHA-256 `72bffcbcc87cad5fe726faa4d00e88b6ed106c4d013624cd0a6f207d6571186e`。
+
+新增用例在 GUI 主线程阻塞 1s/5s 时检查 Fake `CAN_Read` 继续推进、显示队列填满及丢弃计数、GUI 恢复后队列排空、接收/丢弃/交付计数守恒、交付序号连续及 SDK 调用线程归属。**这是 Windows/Qt/Fake PCAN 软件证据，不是硬件验收**：未连接 PCAN 设备，Fake 不生成真实 `.trc`；官方 Trace 持续写盘、分卷及文件耐久性仍 UNKNOWN。Mac ASan/UBSan 本轮未执行（当前会话无 macOS 执行主机）；Windows 原生目标 CI 已通过，不为补充平台重复扩建 CI。D2 真实设备与 Trace 写盘验收仍是独立缺口。
+
 ## Trace OFF 确认与 GUI 生命周期漏洞修复完成（2026-11-11）
 
 用户同意只补前次审查的第2/3项真实漏洞；L2，Codex UNKNOWN、会话 UNKNOWN，无子代理。沿用功能分支 codex/d2-windows-integration-20261110 / P1 既有工作区，起点0018289，源码 e0069cf66566f67bc3b1560b46afaa10af45fee5 已普通单 ref Push 并远程回读一致。设备释放与 Trace OFF 确认分开：OFF 设置/回读失败或仍 ON 时不报 Stop 完成、不允许新 Start/退役；已释放但无法再确认时保留 UNKNOWN，不重初始化或强制释放来伪造恢复。
