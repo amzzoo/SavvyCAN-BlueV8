@@ -71,9 +71,15 @@ monotonic elapsed time, numeric API status, and raw health-frame fields/timestam
 Integrity failures remain latched for the session. The UI and stop event always
 say completeness UNKNOWN, or FAILED/UNKNOWN after a detected capture fault.
 The pre-Trace initialization interval and arrivals/unread tail at stop are not
-certified. Trace health is polled every 250 ms and checked on stop. A failed journal
-write stops capture; its error signal is the fallback because a broken journal
-cannot reliably record its own failure. Failed Uninitialize is reported UNKNOWN;
+certified. Trace health is polled every 250 ms and checked on stop. Runtime
+diagnostic write failure marks evidence incomplete and reports through the error
+signal; it does not stop the Reader or official Trace. After confirmed Trace OFF
+and device release, finalization checks expected volume names, non-empty files,
+unexpected .trc files and each rename result. Missing/empty files after received
+API frames, name mismatch, collision or rename failure keep Stop/Start gated for
+an explicit retry. No received frames and no non-empty file is recorded as
+no_data_not_saved, not a storage PASS. Non-empty files are not content-validated;
+capture completeness remains UNKNOWN. Failed Uninitialize is reported UNKNOWN;
 the destructor attempts final cleanup without resetting/restarting the bus.
 GUI Reset preserves the requested bitrate after failed startup. If release is
 UNKNOWN, Reset keeps the old owner and does not create a new capture that its
