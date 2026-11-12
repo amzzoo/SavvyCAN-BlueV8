@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "repository": "amzzoo/SavvyCAN-BlueV8",
+  "status": "ACTIVE",
+  "lock_id": "bluev8-d2-core-20261112",
+  "owner": "ChatGPT GPT-6",
+  "target_branch": "codex/d2-windows-integration-20261110",
+  "target_head_at_acquisition": "8c6161a1e83f71f4dc0f24d2fa4c03425dcb8403",
+  "scope": [
+    "P1: prevent idle PCAN Reset from starting capture",
+    "P1: define safe handling/retry/explicit exit for released-device Trace UNKNOWN",
+    "P1: verify official PCAN Trace persistence and observable error evidence; do not claim unverified hardware behavior",
+    "P2: make Start interaction asynchronous and prevent duplicate-click state inversion"
+  ],
+  "acquired_at_utc": "2026-11-12T15:05:44Z",
+  "lease_expires_at_utc": "2026-11-13T03:05:44Z",
+  "release": "Only the owner releases after final remote read-back; renew the lease before expiry if work remains."
+}
