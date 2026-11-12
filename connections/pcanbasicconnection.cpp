@@ -633,20 +633,23 @@ bool PCANBasicConnection::finalizeTraceNames()
                                       QRegularExpression::CaseInsensitiveOption);
     const QDir dir(mSessionDirectory);
     const QString prefix = tracePrefix(mSessionDirectory, mCaptureScenario);
+    const QRegularExpression named(QStringLiteral("^%1PCAN_USBBUS1(?:_[0-9]+)?\\.trc$")
+        .arg(QRegularExpression::escape(prefix)), QRegularExpression::CaseInsensitiveOption);
     if (!dir.exists() || !dir.isReadable()) {
         mTraceNamingPending = true; mFailure = true; mHealth->captureFailure = true;
         const QString message = "Trace directory unavailable for final verification: " + mSessionDirectory;
         event(message, PCAN_ERROR_RESOURCE); emit error(message); return false;
     }
 
-    QFileInfoList volumes;
+    QFileInfoList volumes, alreadyNamed;
     QStringList unexpected;
     for (const auto& file : dir.entryInfoList(QDir::Files | QDir::NoSymLinks, QDir::Name)) {
         if (file.suffix().compare("trc", Qt::CaseInsensitive) != 0) continue;
         if (original.match(file.fileName()).hasMatch()) volumes.append(file);
+        else if (named.match(file.fileName()).hasMatch()) alreadyNamed.append(file);
         else unexpected.append(file.absoluteFilePath());
     }
-    if (volumes.isEmpty()) {
+    if (volumes.isEmpty() && alreadyNamed.isEmpty()) {
         if (mHealth->received.load() == 0 && unexpected.isEmpty()) {
             mTraceNamingPending = false;
             if (mRuntimeLogging) event("Trace file check: no received frames and no .trc file; state=no_data_not_saved; completeness UNKNOWN");
@@ -659,7 +662,7 @@ bool PCANBasicConnection::finalizeTraceNames()
         event(message, PCAN_ERROR_RESOURCE); emit error(message); return false;
     }
 
-    for (const auto& file : volumes) {
+    for (const auto& file : volumes + alreadyNamed) {
         if (file.size() <= 0 && mHealth->received.load() > 0) {
             mTraceNamingPending = true; mFailure = true; mHealth->captureFailure = true;
             const QString message = "Empty Trace volume after received API frames: " + file.absoluteFilePath();
