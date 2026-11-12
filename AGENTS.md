@@ -20,9 +20,10 @@
 - 本机共享文件系统上的文件写入、测试和本地Git操作，检查分支/工作区差异、登记任务负责人和范围，并取得主工作区共享锁；只读不加锁。纯远程GitHub API写入不使用本机共享锁，遵守下述远程规则。
 - GitHub远程写入实行单写入者：登记目标分支、负责人/会话、编辑范围和基线HEAD；其他会话只读等待。
 - 不使用GitHub Branch Protection的Lock branch作为协作锁：它会阻止所有人写入，且当前GitHub API连接没有仓库Administration写权限，无法自动加锁/解锁。远程互斥采用单写入者登记；该登记是协作约定，不是GitHub强制访问控制。并发安全由expected_sha/HEAD校验、force=false和冲突后停止重读保障。
-- 多文件远程修改必须采用Blob→Tree→Commit→Update Ref：一个Tree、一个Commit、一次分支引用更新；Commit parent必须是读取到的最新HEAD，Update Ref必须force=false；工具支持非强制expected_sha/lease时同时校验该HEAD。禁止逐文件Contents API发布。
-- HEAD变化、409/non-fast-forward、保护规则拒绝或回读不一致时立即停止；重新读取最新HEAD和文件内容，重建Tree/Commit，不覆盖、不Force Push。
-- 提交后回读分支HEAD、Commit parent、目标文件内容和SHA；确认成功后释放远程操作权。
+- 写入前读取目标分支最新HEAD、该Commit对应的Tree SHA，以及所有目标文件的当前内容和Blob SHA；新Tree必须以该原始Tree为base_tree，保留未修改路径。
+- 多文件远程修改必须采用Blob→Tree（基于原始base_tree）→Commit→Update Ref：一个Tree、一个Commit、一次分支引用更新；Commit parent必须是读取到的HEAD，Update Ref必须force=false。仅当工具明确支持与force=false兼容的expected_sha时才同时校验HEAD；不得为使用lease而启用force=true。禁止逐文件Contents API发布。
+- HEAD变化、409/non-fast-forward、保护规则拒绝或回读不一致时立即停止；重新读取最新HEAD、Tree、目标文件及期间Commit差异，审查并协调冲突后，基于新基线重新构建Blob/Tree/Commit；不得只替换旧Commit的parent后复用旧Tree，不得盲目重试、覆盖或Force Push。
+- 提交后回读目标分支HEAD、提交SHA/parent/tree、目标文件内容和Blob SHA，并检查Commit实际差异仅包含本次授权修改。若分支已被后续Commit推进，确认本次Commit仍在当前HEAD历史中且修改未被覆盖；发现异常先停止核查，不覆盖后续提交。确认成功后释放远程操作权。
 - 各worktree共用主工作区 `~/SavvyCAN-BlueV8/` 的锁与唯一Checkpoint。在主工作区执行 `python3 tools/bluev8_backup.py guard-acquire --owner 'Codex UNKNOWN'`，保存token；安全交接后执行 `python3 tools/bluev8_backup.py guard-release --token <本会话token>`。已有锁停止写入，不抢占或按时间/PID删除，异常归属由用户核实。
 - 保护用户改动、main、其他worktree和原备份。用现有commit/目标差异作恢复基线，必要时仅备份受影响未提交内容，不重复整库备份/全量哈希。无Git用已有清单，不init、不称Git clean。
 
