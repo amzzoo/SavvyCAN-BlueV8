@@ -163,8 +163,9 @@ bool PCANBasicConnection::queueStop(bool retire)
         else stop();
         const bool released = !mReleaseUnknown.load() && !mInitialized && !mTrace;
         if (released && traceClosureSafe() && mTraceNamingPending) finalizeTraceNames();
+        const bool namingPending = released && traceClosureSafe() && mTraceNamingPending;
         operation(PcanHealth::Operation::Diagnostics);
-        const bool diagnostics = finishDiagnostics();
+        const bool diagnostics = namingPending ? false : finishDiagnostics();
         operation(PcanHealth::Operation::Idle);
         mCaptureStopPending = !(released && traceClosureSafe() && diagnostics && !mTraceNamingPending);
         if (released && !traceClosureSafe())
@@ -202,8 +203,9 @@ bool PCANBasicConnection::stopCapture()
     };
     if (QThread::currentThread() == thread()) action();
     else if (!QMetaObject::invokeMethod(this, action, Qt::BlockingQueuedConnection)) return false;
-    const bool diagnostics = finishDiagnostics();
-    const bool finished = released && traceClosureSafe() && diagnostics;
+    const bool namingPending = mTraceNamingPending.load();
+    const bool diagnostics = namingPending ? false : finishDiagnostics();
+    const bool finished = released && traceClosureSafe() && diagnostics && !namingPending;
     mCaptureStopPending = !finished;
     return finished;
 }
