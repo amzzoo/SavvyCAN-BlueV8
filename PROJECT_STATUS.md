@@ -1,5 +1,15 @@
 # BlueV8 当前状态
 
+## Trace OFF 确认与 GUI 生命周期漏洞修复完成（2026-11-11）
+
+用户同意只补前次审查的第2/3项真实漏洞；L2，Codex UNKNOWN、会话 UNKNOWN，无子代理。沿用功能分支 codex/d2-windows-integration-20261110 / P1 既有工作区，起点0018289，源码 e0069cf66566f67bc3b1560b46afaa10af45fee5 已普通单 ref Push 并远程回读一致。设备释放与 Trace OFF 确认分开：OFF 设置/回读失败或仍 ON 时不报 Stop 完成、不允许新 Start/退役；已释放但无法再确认时保留 UNKNOWN，不重初始化或强制释放来伪造恢复。
+
+Remove/Reset/正常退出改走原 Worker 的异步收尾和退役交接，finished 后才删除/替换；ConnectionWindow 直接析构保留未完成对象，GUI 配置读取使用不可变快照，不调用同步 prepare/SDK/诊断等待。失败仅允许显式串行重试。独立请求代号、250ms 状态刷新、最终4096条排空与尾部完整性 UNKNOWN 边界保持。
+
+Mac 真实 Qt6.8.3/ASan+UBSan/Fake：D2 143 PASS/0 FAIL/4 Windows 专用 SKIP，GUI14、日志23 PASS，最终无 sanitizer 诊断。旧配置读取/重启/立即移除断言及清理夹具已按新契约适配，首轮断言、SIGABRT与90秒超时原件保留。Windows Run42987559870 / Job130412280358 SUCCESS：完整应用及D2 147/D1 11/协议51/网络5/UI16/日志23/隔离14，共267 Qt行 PASS、0 FAIL/SKIP。
+
+本轮2核Job15分06秒；缓存135命中/112未命中，54.66%，读写错误0。纯应用编译335.63秒、P1编译355.70秒。已校验10,440字节小摘要，完整成功制品未下载。证据与实际命令见功能工作区 reports/Test_Evidence/ReaderStop/20261111/gates/results.json。无硬件/原生TRC写盘验收，完整性仍UNKNOWN。本批实现与验证完成，仅同步本次结果、远程回读和释放自有guard后停止，不扩功能/研究/压力测试；SESSION_HANDOFF无额外接续信息。
+
 ## Reader P0＋必要状态＋异步 Stop 完成；Mac/Windows 验证通过（2026-11-11）
 
 用户本次要求接续顶部已批准未完实现；L2，负责人 Codex UNKNOWN、会话 UNKNOWN，主会话，无子代理。沿用 codex/d2-windows-integration-20261110 和 reports/Development/backup-runtime/p1-fixes-20261109/worktree；起点 f854cac，最终源码 26ba6ac4f6f944cbee7a032b0817e1dfde225061 已普通单 ref Push 并远程回读一致。main、其他任务差异、原始失败保留。
