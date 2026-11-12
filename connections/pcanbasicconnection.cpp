@@ -540,7 +540,7 @@ void PCANBasicConnection::drain()
         // diagnostic worker can commit final metadata.
         if (mDiagnosticStopPending && mDiagnostics) {
             mDiagnosticStopPending = false;
-            mDiagnostics->requestStop();
+            if (!mTraceNamingPending) mDiagnostics->requestStop();
         }
     });
     mDraining = true;
@@ -775,7 +775,7 @@ void PCANBasicConnection::release(const char* reason)
             !mCaptureStarted ? "startup_failure" : QString::fromLatin1(reason);
         mDiagnostics->markEnded(endReason, endedUtc, endedMono);
         if (mDraining) mDiagnosticStopPending = true;
-        else mDiagnostics->requestStop();
+        else if (!mTraceNamingPending) mDiagnostics->requestStop();
     }
     mClosing = false;
 }
