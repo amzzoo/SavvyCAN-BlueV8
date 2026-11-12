@@ -237,7 +237,8 @@ try {
     $env:BLUEV8_PCAN_DLL_SMOKE = '1'
     if ($Stage -in @('All','TestD2')) { Invoke-QtTest 'fake' $fakePath @('windowsReceiveEvent','windowsNativeDllLoader','asyncStopSlowDiagnostics','asyncStopBlocksOwnershipActions','fatalReleaseBeforeDiagnostics','traceRetryWhileReleaseUnknown','stopTraceConfirmation(set-sync)',
         'stopTraceConfirmation(get-queued)','stopTraceConfirmation(on-queued)','guiLifecycleBlocked(remove-read)',
-        'guiLifecycleBlocked(reset-uninit)','guiLifecycleBlocked(destructor-read)','guiLifecycleSlowDiagnostics') }
+        'guiLifecycleBlocked(reset-uninit)','guiLifecycleBlocked(destructor-read)','guiLifecycleSlowDiagnostics',
+        'guiBlockedReaderBackpressure(1s)','guiBlockedReaderBackpressure(5s)') }
     if ($Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         foreach ($case in @('protocol','network','ui','logging','isolation')) {

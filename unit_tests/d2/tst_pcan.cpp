@@ -1479,6 +1479,118 @@ private slots:
         QCOMPARE(QJsonDocument::fromJson(journal(c)).object()["final_state"].toObject()["display_dropped"].toInteger(),qint64(9997));
         QVERIFY(journal(c).contains("completeness=UNKNOWN"));
     }
+    void guiBlockedReaderBackpressure_data() {
+        QTest::addColumn<int>("blockMs");
+        QTest::addColumn<quint64>("minimumReadDelta");
+        QTest::newRow("1s") << 1000 << quint64(150);
+        QTest::newRow("5s") << 5000 << quint64(750);
+    }
+    void guiBlockedReaderBackpressure() {
+        QFETCH(int,blockMs); QFETCH(quint64,minimumReadDelta);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        auto api=std::make_shared<FakeApi>();
+        quint64 nextSequence=0;
+        auto appendFrames=[&](int count) {
+            for(int i=0;i<count;++i) {
+                FakeApi::Record record;
+                record.msg.ID=0x321; record.msg.LEN=8;
+                const quint64 sequence=nextSequence++;
+                for(int byte=0;byte<8;++byte)
+                    record.msg.DATA[byte]=BYTE((sequence>>(byte*8))&0xff);
+                record.stamp={1234,1,567};
+                api->records.push_back(record);
+            }
+        };
+        appendFrames(100);
+        std::atomic<bool> producing{true};
+        std::atomic<qint64> nextBurstAt{PcanHealth::nowMs()+60000};
+        api->readHook=[&] {
+            if(!producing.load(std::memory_order_relaxed) || !api->records.empty()) return;
+            const auto now=PcanHealth::nowMs();
+            if(now>=nextBurstAt.load(std::memory_order_relaxed)) {
+                nextBurstAt.store(now+200,std::memory_order_relaxed);
+                appendFrames(100);
+            }
+        };
+
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,128);
+        auto* manager=CANConManager::getInstance();
+        manager->add(&c);
+        quint64 delivered=0, invalidPayloads=0;
+        QVector<quint64> deliveredSequences;
+        const auto framesConnection=QObject::connect(manager,&CANConManager::framesReceived,this,
+            [&](CANConnection* source,QVector<CommFrame>& frames) {
+                if(source!=&c) return;
+                delivered+=quint64(frames.size());
+                for(const auto& frame:frames) {
+                    const auto payload=frame.payload();
+                    if(payload.size()!=8) { ++invalidPayloads; continue; }
+                    quint64 sequence=0;
+                    for(int byte=0;byte<8;++byte)
+                        sequence|=quint64(static_cast<quint8>(payload.at(byte)))<<(byte*8);
+                    deliveredSequences.append(sequence);
+                }
+            },Qt::DirectConnection);
+        auto cleanup=qScopeGuard([&] {
+            producing.store(false,std::memory_order_relaxed);
+            QObject::disconnect(framesConnection);
+            manager->remove(&c);
+            c.stop();
+            c.prepareForDestruction();
+        });
+
+        c.start();
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED);
+        QCOMPARE(c.captureControlState().traceClosure,CANConnection::TraceClosure::Active);
+        QTRY_VERIFY_WITH_TIMEOUT(delivered>=100,1500);
+        QTRY_COMPARE_WITH_TIMEOUT(c.getQueue().approximateDepth(),0,1000);
+        QCOMPARE(delivered,quint64(100));
+        QCOMPARE(c.displayDroppedFrames(),quint64(0));
+
+        // Keep the normal GUI consumer ahead of the producer; only the deliberate
+        // main-thread stall should fill this small display queue.
+        nextBurstAt.store(PcanHealth::nowMs()+200,std::memory_order_relaxed);
+        const auto readBefore=c.mHealth->readOK.load();
+        const auto receivedBefore=c.mHealth->received.load();
+        const auto droppedBefore=c.displayDroppedFrames();
+        const auto deliveredBefore=delivered;
+        QCOMPARE(c.getQueue().approximateDepth(),0);
+
+        QThread::msleep(static_cast<unsigned long>(blockMs));
+        const auto readDuringBlock=c.mHealth->readOK.load();
+        producing.store(false,std::memory_order_relaxed);
+        // Settle any in-flight Fake burst while the GUI thread remains blocked.
+        worker(c,[&] { c.drain(); });
+        const auto depthDuringBlock=c.getQueue().approximateDepth();
+        const auto droppedDuringBlock=c.displayDroppedFrames();
+        QCOMPARE(delivered,deliveredBefore);
+        QVERIFY(readDuringBlock-readBefore>=minimumReadDelta);
+        QVERIFY(droppedDuringBlock>droppedBefore);
+        QCOMPARE(depthDuringBlock,c.getQueue().capacity());
+
+        QTRY_COMPARE_WITH_TIMEOUT(c.getQueue().approximateDepth(),0,1500);
+        const auto readAfter=c.mHealth->readOK.load();
+        const auto receivedAfter=c.mHealth->received.load();
+        const auto droppedAfter=c.displayDroppedFrames();
+        const auto deliveredAfter=delivered;
+        QCOMPARE(readAfter-readBefore,receivedAfter-receivedBefore);
+        QCOMPARE(receivedAfter-receivedBefore,
+                 (droppedAfter-droppedBefore)+(deliveredAfter-deliveredBefore));
+        QCOMPARE(invalidPayloads,quint64(0));
+        QCOMPARE(quint64(deliveredSequences.size()),delivered);
+        QVERIFY(deliveredSequences.size()>=100);
+        QCOMPARE(deliveredSequences.first(),quint64(0));
+        for(qsizetype i=1;i<deliveredSequences.size();++i)
+            QCOMPARE(deliveredSequences.at(i),deliveredSequences.at(i-1)+1);
+
+        c.stop();
+        QVERIFY(c.prepareForDestruction());
+        QCOMPARE(api->uninitializes.load(),1);
+        QVERIFY(!api->wrongThread.load());
+        manager->remove(&c);
+        QObject::disconnect(framesConnection);
+        cleanup.dismiss();
+    }
     void receiveAcrossSecondBoundary() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
         for (const auto us : {999999LL,1000000LL,1000001LL}) {
