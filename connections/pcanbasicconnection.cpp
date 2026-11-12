@@ -664,8 +664,21 @@ bool PCANBasicConnection::finalizeTraceNames()
         event(message, PCAN_ERROR_RESOURCE); emit error(message); return false;
     }
 
-    for (const auto& file : volumes + alreadyNamed) {
-        if (file.size() <= 0 && mHealth->received.load() > 0) {
+    if (!unexpected.isEmpty()) {
+        mTraceNamingPending = true; mFailure = true; mHealth->captureFailure = true;
+        const QString message = "Unrecognized Trace filename(s) in " + mSessionDirectory + ": " + unexpected.join(", ");
+        event(message, PCAN_ERROR_RESOURCE); emit error(message); return false;
+    }
+    const auto allVolumes = volumes + alreadyNamed;
+    const bool anyNonEmpty = std::any_of(allVolumes.cbegin(), allVolumes.cend(),
+        [](const QFileInfo& file) { return file.size() > 0; });
+    if (mHealth->received.load() == 0 && !anyNonEmpty) {
+        mTraceNamingPending = false;
+        if (mRuntimeLogging) event("Trace file check: no received frames and no non-empty .trc; state=no_data_not_saved; completeness UNKNOWN");
+        return true;
+    }
+    for (const auto& file : allVolumes) {
+        if (file.size() <= 0) {
             mTraceNamingPending = true; mFailure = true; mHealth->captureFailure = true;
             const QString message = "Empty Trace volume after received API frames: " + file.absoluteFilePath();
             event(message, PCAN_ERROR_RESOURCE); emit error(message); return false;
