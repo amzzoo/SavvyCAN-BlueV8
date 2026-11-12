@@ -504,6 +504,52 @@ private slots:
         QCOMPARE(queue.approximateDepth(),3); QCOMPARE(*queue.peek(),1);
         queue.discardPending(); QCOMPARE(queue.approximateDepth(),0);
     }
+    void traceFinalization_data() {
+        QTest::addColumn<QString>("fault");
+        for (const auto* name : {"no-data","normal","missing","empty","mismatch","collision"})
+            QTest::newRow(name) << QString(name);
+    }
+    void traceFinalization() {
+        QFETCH(QString,fault);
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        if (fault!="no-data") api->data(1);
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        c.start();
+        const QString session=c.sessionDirectory();
+        const QString original=QDir(session).filePath("PCAN_USBBUS1.trc");
+        const QString prefix=QFileInfo(session).fileName().section('-',0,0)+"_巡航_";
+        const QString target=QDir(session).filePath(prefix+"PCAN_USBBUS1.trc");
+        auto write=[&](const QString& path,const QByteArray& data) {
+            QFile f(path); return f.open(QIODevice::WriteOnly|QIODevice::Truncate) && f.write(data)==data.size();
+        };
+        if (fault=="normal") QVERIFY(write(original,"fake trace bytes"));
+        if (fault=="empty") QVERIFY(write(original,{}));
+        if (fault=="mismatch") QVERIFY(write(QDir(session).filePath("unexpected.trc"),"fake trace bytes"));
+        if (fault=="collision") { QVERIFY(write(original,"fake trace bytes")); QVERIFY(write(target,"existing target")); }
+        const bool first=c.stopCapture();
+        if (fault=="no-data") {
+            QVERIFY(first); QVERIFY(!c.hasCaptureFailure());
+        } else if (fault=="normal") {
+            QVERIFY(first); QVERIFY(QFileInfo::exists(target));
+        } else {
+            QVERIFY(!first); QVERIFY(c.captureControlState().stopPending);
+            QVERIFY(c.hasCaptureFailure());
+            const auto state=static_cast<PcanHealth::TraceFileState>(c.mHealth->traceFileState.load());
+            const auto expected=fault=="missing" ? PcanHealth::TraceFileState::Missing :
+                fault=="empty" ? PcanHealth::TraceFileState::Empty :
+                fault=="mismatch" ? PcanHealth::TraceFileState::NameMismatch :
+                PcanHealth::TraceFileState::NameCollision;
+            QCOMPARE(int(state),int(expected));
+            if (fault=="missing") QVERIFY(write(original,"fake trace bytes"));
+            if (fault=="empty") QVERIFY(write(original,"fake trace bytes"));
+            if (fault=="mismatch") { QVERIFY(QFile::remove(QDir(session).filePath("unexpected.trc"))); QVERIFY(write(original,"fake trace bytes")); }
+            if (fault=="collision") QVERIFY(QFile::remove(target));
+            QVERIFY(c.stopCapture()); // explicit retry after correcting the file condition
+            QVERIFY(!c.captureControlState().stopPending);
+        }
+        QVERIFY(c.prepareForDestruction());
+        QVERIFY(!api->wrongThread.load());
+    }
     void diagnosticsDiskFailure_data() {
         QTest::addColumn<bool>("shortWrite");
         QTest::newRow("open-failure")<<false;
