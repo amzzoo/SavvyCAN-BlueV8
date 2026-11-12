@@ -621,29 +621,63 @@ void PCANBasicConnection::monitor()
 }
 bool PCANBasicConnection::finalizeTraceNames()
 {
-    // The SDK fixes the basename. Never rename an active, unverified or
-    // driver-owned file. No files in a Fake run is not proof of native tracing.
+    // Only inspect/rename after confirmed Trace OFF and successful device release.
     if (!mHealth || mInitialized || mTrace || mReleaseUnknown ||
         !mHealth->traceAfterClose.completed.load() || !mHealth->traceAfterClose.valueValid.load() ||
         mHealth->traceAfterClose.value.load() != PCAN_PARAMETER_OFF) return !mTraceNamingPending.load();
+
     mNamingInProgress = true;
     operation(PcanHealth::Operation::Naming);
     auto namingFinished = qScopeGuard([this] { operation(PcanHealth::Operation::Idle); mNamingInProgress = false; });
-    const QRegularExpression original(QStringLiteral("^PCAN_USBBUS1(?:_[0-9]+)?\\.trc$"), QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpression original(QStringLiteral("^PCAN_USBBUS1(?:_[0-9]+)?\\.trc$"),
+                                      QRegularExpression::CaseInsensitiveOption);
     const QDir dir(mSessionDirectory);
     const QString prefix = tracePrefix(mSessionDirectory, mCaptureScenario);
-    mTraceNamingPending = false;
-    for (const auto& file : dir.entryInfoList(QDir::Files | QDir::NoSymLinks)) {
-        if (!original.match(file.fileName()).hasMatch()) continue;
-        QFile source(file.absoluteFilePath());
-        if (!source.rename(dir.filePath(prefix + file.fileName()))) {
-            mTraceNamingPending = true; mFailure = true;
-            const QString message = "Trace file naming failed; original retained: " + file.fileName() + ": " + source.errorString();
-            event(message, PCAN_ERROR_RESOURCE);
-            emit error(message);
+    if (!dir.exists() || !dir.isReadable()) {
+        mTraceNamingPending = true; mFailure = true; mHealth->captureFailure = true;
+        const QString message = "Trace directory unavailable for final verification: " + mSessionDirectory;
+        event(message, PCAN_ERROR_RESOURCE); emit error(message); return false;
+    }
+
+    QFileInfoList volumes;
+    QStringList unexpected;
+    for (const auto& file : dir.entryInfoList(QDir::Files | QDir::NoSymLinks, QDir::Name)) {
+        if (file.suffix().compare("trc", Qt::CaseInsensitive) != 0) continue;
+        if (original.match(file.fileName()).hasMatch()) volumes.append(file);
+        else unexpected.append(file.absoluteFilePath());
+    }
+    if (volumes.isEmpty()) {
+        if (mHealth->received.load() == 0 && unexpected.isEmpty()) {
+            mTraceNamingPending = false;
+            if (mRuntimeLogging) event("Trace file check: no received frames and no .trc file; state=no_data_not_saved; completeness UNKNOWN");
+            return true;
+        }
+        mTraceNamingPending = true; mFailure = true; mHealth->captureFailure = true;
+        const QString message = unexpected.isEmpty()
+            ? QString("Trace file missing after %1 received API frames: %2").arg(mHealth->received.load()).arg(mSessionDirectory)
+            : "Trace filename mismatch in " + mSessionDirectory + "; found: " + unexpected.join(", ");
+        event(message, PCAN_ERROR_RESOURCE); emit error(message); return false;
+    }
+
+    for (const auto& file : volumes) {
+        if (file.size() <= 0 && mHealth->received.load() > 0) {
+            mTraceNamingPending = true; mFailure = true; mHealth->captureFailure = true;
+            const QString message = "Empty Trace volume after received API frames: " + file.absoluteFilePath();
+            event(message, PCAN_ERROR_RESOURCE); emit error(message); return false;
         }
     }
-    return !mTraceNamingPending.load();
+    for (const auto& file : volumes) {
+        const QString target = dir.filePath(prefix + file.fileName());
+        QFile source(file.absoluteFilePath());
+        if (!source.rename(target)) {
+            mTraceNamingPending = true; mFailure = true; mHealth->captureFailure = true;
+            const QString message = "Trace file naming failed; source retained: " + file.absoluteFilePath() +
+                "; target=" + target + "; reason=" + source.errorString();
+            event(message, PCAN_ERROR_RESOURCE); emit error(message); return false;
+        }
+    }
+    mTraceNamingPending = false;
+    return true;
 }
 
 void PCANBasicConnection::release(const char* reason)
