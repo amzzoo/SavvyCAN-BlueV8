@@ -19,7 +19,7 @@
 ## 协作与Git保护
 - 本机共享文件系统上的文件写入、测试和本地Git操作，检查分支/工作区差异、登记任务负责人和范围，并取得主工作区共享锁；只读不加锁。纯远程GitHub API写入不使用本机共享锁，遵守下述远程规则。
 - GitHub远程写入实行单写入者：登记目标分支、负责人/会话、编辑范围和基线HEAD；其他会话只读等待。
-- 目标分支配置了GitHub Branch Protection的Lock branch时，准备期间保持锁定；发布由负责人短暂解锁、完成一次Ref更新后立即重新锁定。Lock branch使分支对所有人只读，不赋予锁定者写权限；解锁窗口仍须遵守单写入者规则。
+- 不使用GitHub Branch Protection的Lock branch作为协作锁：它会阻止所有人写入，且当前GitHub API连接没有仓库Administration写权限，无法自动加锁/解锁。远程互斥采用单写入者登记；该登记是协作约定，不是GitHub强制访问控制。并发安全由expected_sha/HEAD校验、force=false和冲突后停止重读保障。
 - 多文件远程修改必须采用Blob→Tree→Commit→Update Ref：一个Tree、一个Commit、一次分支引用更新；Commit parent必须是读取到的最新HEAD，Update Ref必须force=false；工具支持非强制expected_sha/lease时同时校验该HEAD。禁止逐文件Contents API发布。
 - HEAD变化、409/non-fast-forward、保护规则拒绝或回读不一致时立即停止；重新读取最新HEAD和文件内容，重建Tree/Commit，不覆盖、不Force Push。
 - 提交后回读分支HEAD、Commit parent、目标文件内容和SHA；确认成功后释放远程操作权。
