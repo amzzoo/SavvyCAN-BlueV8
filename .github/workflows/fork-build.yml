@@ -1,0 +1,238 @@
+# Fork-only workflow: builds the Linux x64 AppImage and the Windows x64 package for this fork's branches.
+# Both jobs are copied from upstream's build.yml (as of QT6WIP 3288f1f), plus libusb-1.0 for the pico-flexray
+# connection (flexray-pico): apt on Linux, vcpkg on Windows, with libusb-1.0.dll in the Windows package.
+# Upstream's build.yml only runs on QT6WIP and also publishes a release and notifies Discord.
+name: Fork Build (Linux + Windows)
+
+on:
+  push:
+    branches:
+      - "fork-ci"
+      - "codex/d2-windows-validation-20261107"
+      - "codex/d2-windows-integration-20261110"
+  workflow_dispatch:
+
+jobs:
+  buildlinux:
+    if: ${{ !startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
+    name: Linux x64
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Prepare Environment
+        run: |
+            sudo apt-get install libxcb-icccm4 libxcb-image0 libxcb-cursor0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-randr0 libxkbcommon-x11-0 libfuse2 libusb-1.0-0-dev pkg-config
+
+      - name: Prepare Qt Libraries
+        uses: jurplel/install-qt-action@v4
+        with:
+           version: '6.10'
+           modules: 'qtserialbus qtserialport'
+
+      - name: Clone
+        uses: actions/checkout@v4
+
+      - name: Compile
+        run: |
+          cmake -B ${{github.workspace}}/build -S ${{github.workspace}} -DCMAKE_BUILD_TYPE=Release
+          cmake --build ${{github.workspace}}/build --config Release -j`grep -c ^processor /proc/cpuinfo`
+          mv ${{github.workspace}}/build/SavvyCAN ${{github.workspace}}
+
+      - name: Package
+        run: |
+          wget -c -nv "https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage"
+          chmod a+x linuxdeployqt-continuous-x86_64.AppImage
+          ./linuxdeployqt-continuous-x86_64.AppImage ./SavvyCAN.desktop -appimage -extra-plugins=iconengines,platformthemes/libqgtk3.so,canbus,tls
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SavvyCAN-Linux_x64.AppImage
+          path: SavvyCAN-*x86_64.AppImage
+
+  buildwindows:
+    if: ${{ !startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
+    name: Windows x64
+    runs-on: windows-2022
+
+    steps:
+      - name: Prepare Qt Libraries
+        uses: jurplel/install-qt-action@v4
+        with:
+           version: '6.10'
+           modules: 'qtserialbus qtserialport'
+
+      - name: Clone
+        uses: actions/checkout@v4
+
+      - name: Prepare libusb
+        shell: cmd
+        run: '"%VCPKG_INSTALLATION_ROOT%\vcpkg" install libusb:x64-windows'
+
+      - name: Compile
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmake -B ${{github.workspace}}/build -S ${{github.workspace}} -DCMAKE_BUILD_TYPE=Release -DLIBUSB_INCLUDE_DIR="%VCPKG_INSTALLATION_ROOT%/installed/x64-windows/include/libusb-1.0" -DLIBUSB_LIBRARY="%VCPKG_INSTALLATION_ROOT%/installed/x64-windows/lib/libusb-1.0.lib"
+          cmake --build ${{github.workspace}}/build --config Release -j 2
+
+      - name: Package
+        run: |
+          mkdir package
+          copy "build/release/SavvyCAN.exe" package/
+          mkdir package/help
+          copy  translations/*.qm package/translations/
+          copy  help/*.md package/help/
+          mkdir package/help/images
+          copy help/images/*.* package/help/images/
+          mkdir package/examples
+          copy examples/*.* package/examples/
+          copy "${Env:QT_ROOT_DIR}/bin/Qt6Core.dll" package/
+          copy "${Env:QT_ROOT_DIR}/bin/Qt6Gui.dll" package/
+          copy "${Env:QT_ROOT_DIR}/bin/Qt6Network.dll" package/
+          copy "${Env:QT_ROOT_DIR}/bin/Qt6PrintSupport.dll" package/
+          copy "${Env:QT_ROOT_DIR}/bin/Qt6Qml.dll" package/
+          copy "${Env:QT_ROOT_DIR}/bin/Qt6SerialBus.dll" package/
+          copy "${Env:QT_ROOT_DIR}/bin/Qt6SerialPort.dll" package/
+          copy "${Env:QT_ROOT_DIR}/bin/Qt6Widgets.dll" package/
+          copy "${Env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/libusb-1.0.dll" package/
+          copy "${Env:QT_ROOT_DIR}/bin/Qt6OpenGL.dll" package/
+          mkdir package/imageformats
+          copy "${Env:QT_ROOT_DIR}/plugins/imageformats/*.*" package/imageformats/
+          mkdir package/platforms
+          copy "${Env:QT_ROOT_DIR}/plugins/platforms/*.*" package/platforms/
+          mkdir package/styles
+          copy "${Env:QT_ROOT_DIR}/plugins/styles/*.*" package/styles/
+          mkdir package/canbus
+          copy "${Env:QT_ROOT_DIR}/plugins/canbus/*.*" package/canbus/
+          mkdir package/tls
+          copy "${Env:QT_ROOT_DIR}/plugins/tls/*.*" package/tls/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SavvyCAN-Windows_x64
+          path: package
+
+  # Reuse the existing default-branch workflow_dispatch entry point. This job is
+  # selected for explicit dispatch or code pushes to the authorized D2 branch.
+  # Documentation/evidence closeout commits use [skip ci] after source validation.
+  d2windows:
+    name: D2 Windows x64 compile and Fake API
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      SCCACHE_GHA_ENABLED: 'true'
+      SCCACHE_GHA_VERSION: 'bluev8-d2-msvc-release-v1'
+      SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
+    steps:
+      - name: Clone
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Keep Qt's Python dependencies on a version with prebuilt Windows wheels.
+      - name: Prepare Python for Qt tools
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14'
+
+      - name: Prepare Qt Libraries
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
+        with:
+          version: '6.8.3'
+          host: 'windows'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtserialbus qtserialport'
+          cache: true
+          cache-key-prefix: 'bluev8-d2-qt-v2'
+          setup-python: false
+
+      - name: Initialize MSVC x64
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC x64 tools not found' }
+          $vcvars = Join-Path $vs 'VC/Auxiliary/Build/vcvars64.bat'
+          $batch = Join-Path $env:RUNNER_TEMP 'bluev8-msvc-env.cmd'
+          @('@echo off',"call `"$vcvars`" >nul",'if errorlevel 1 exit /b 1','set') | Set-Content -Encoding ascii $batch
+          $lines = & $env:ComSpec /d /c $batch
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC environment initialization failed' }
+          $export = @('PATH','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VCToolsVersion','VCToolsInstallDir','VCINSTALLDIR','WindowsSdkDir','WindowsSDKVersion','UniversalCRTSdkDir','UCRTVersion')
+          foreach ($line in $lines) {
+            $pair = $line -split '=',2
+            if ($pair.Count -eq 2 -and $pair[0] -in $export) { $line | Add-Content -Encoding utf8 $env:GITHUB_ENV }
+          }
+
+      - name: Set up pinned sccache
+        continue-on-error: true # Cache availability cannot prevent a normal build.
+        uses: Mozilla-Actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: 'v0.16.0'
+          disable_annotations: true
+
+      - name: Prepare pinned official PCAN SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force build/d2-windows/logs | Out-Null
+          python tools/ci/prepare_pcan_sdk.py --output build/pcan-sdk 2>&1 | Tee-Object build/d2-windows/logs/prepare-sdk.log
+          if ($LASTEXITCODE -ne 0) { throw 'PCAN SDK preparation failed; do not use a different SDK automatically' }
+
+      - name: Prepare Windows validation and compiler cache
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Prepare
+
+      - name: Build complete application
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildApp
+
+      - name: Build D2, D1 and integrated P1 test programs
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildTests
+
+      - name: Run D2 Qt Fake and native DLL smoke tests
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestD2
+
+      - name: Run D1 Qt tests
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestD1
+
+      - name: Run integrated P1 and CSV-PCAN isolation tests
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestP1
+
+      - name: Record binary hashes
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Finalize
+
+      - name: Report compiler cache statistics
+        if: always() && env.QT_ROOT_DIR != ''
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage CacheStats
+
+      - name: Preserve Windows validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlueV8-D2-Windows-x64-validation-${{ github.sha }}-${{ github.run_attempt }}
+          path: build/d2-windows/logs/
+          if-no-files-found: warn
+
+      - name: Preserve compact validation summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlueV8-D2-summary-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            build/d2-windows/logs/*-qt-summary.json
+            build/d2-windows/logs/exits.jsonl
+            build/d2-windows/logs/host.json
+            build/d2-windows/logs/compiler-settings.json
+            build/d2-windows/logs/*-ninja-timing.json
+            build/d2-windows/logs/sccache-stats-json.log
+          if-no-files-found: warn

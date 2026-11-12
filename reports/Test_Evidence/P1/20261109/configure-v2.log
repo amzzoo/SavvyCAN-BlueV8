@@ -1,0 +1,7 @@
+Detected locale "C" with character encoding "US-ASCII", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+-- Configuring done (2.4s)
+-- Generating done (1.0s)
+-- Build files have been written to: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build

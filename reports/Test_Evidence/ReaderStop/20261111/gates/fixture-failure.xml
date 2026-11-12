@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="PcanTest" timestamp="2026&#x002D;11&#x002D;11T16:17:24" hostname="yudeMacBook&#x002D;Air.local" tests="13" failures="0" errors="1" skipped="0" time="2.219">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang&#x002D;1500.3.9.4))"/>
+  </properties>
+  <testcase name="initTestCase" classname="PcanTest" time="0.017"/>
+  <testcase name="stopTraceConfirmation(none&#x002D;sync)" classname="PcanTest" time="0.093">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="stopTraceConfirmation(none&#x002D;queued)" classname="PcanTest" time="0.090">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="stopTraceConfirmation(set&#x002D;sync)" classname="PcanTest" time="0.017">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(set&#x002D;queued)" classname="PcanTest" time="0.063">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(get&#x002D;sync)" classname="PcanTest" time="0.015">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(get&#x002D;queued)" classname="PcanTest" time="0.070">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(on&#x002D;sync)" classname="PcanTest" time="0.026">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(on&#x002D;queued)" classname="PcanTest" time="0.062">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="traceRetryWhileReleaseUnknown" classname="PcanTest" time="0.129">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiLifecycleBlocked(remove&#x002D;read)" classname="PcanTest" time="1.109">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[qt.qpa.fonts: Populating font family aliases took 217 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. ]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiLifecycleBlocked(remove&#x002D;uninit)" classname="PcanTest" time="0.233">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiLifecycleBlocked(reset&#x002D;read)" classname="PcanTest" time="0.276">
+    <error type="qfatal" message="ASSERT failure in QList::at: &quot;index out of range&quot;, file /Users/yuzhang/SavvyCAN&#x002D;BlueV8/reports/Development/backup&#x002D;runtime/d2&#x002D;omissions&#x002D;20261108T143459+0800/tester/qt/6.8.3/macos/lib/QtCore.framework/Headers/qlist.h, line 453"/>
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+</testsuite>

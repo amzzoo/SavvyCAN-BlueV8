@@ -1,0 +1,71 @@
+{
+  "source_header": "/Users/yuzhang/SavvyCAN-BlueV8/utils/lfqueue.h",
+  "source_header_sha256": "d9d6c817d0ca407d54d2226cc2172986e3c47121abd4f518c68c4436a315a8c4",
+  "historical_test_unchanged": true,
+  "tests": [
+    {
+      "name": "capacity_and_FIFO",
+      "expected": "4000 array slots hold 3999 records"
+    },
+    {
+      "name": "illegal_commit_after_full",
+      "expected": "reproduce apparent-empty corruption"
+    },
+    {
+      "name": "flush_between_get_and_commit",
+      "expected": "reproduce stale slot 17 instead of 99"
+    },
+    {
+      "name": "SPSC_one_million",
+      "expected": "ordered 1,000,000 integer exchange under atomic shim"
+    }
+  ],
+  "runs": [
+    {
+      "variant": "asan_ubsan",
+      "compile_command": [
+        "/usr/bin/clang++",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-pthread",
+        "-fsanitize=address,undefined",
+        "-I/Users/yuzhang/SavvyCAN-BlueV8/reports/D0_tests",
+        "/Users/yuzhang/SavvyCAN-BlueV8/reports/D0_tests/test.cpp",
+        "-o",
+        "/var/folders/q8/wrllp5js0ql_n_wk2tgw4bqr0000gn/T/BlueV8_D0_queue_asan_ubsan"
+      ],
+      "compile_exit": 0,
+      "compile_stdout": "",
+      "compile_stderr": "",
+      "scope": "actual C++ LFQueue header with std::atomic QAtomicInt shim; NOT Qt runtime/concurrency validation, NOT PCAN API/hardware validation",
+      "run_exit": 0,
+      "run_stdout": "capacity_4000=3999 FIFO=PASS\nfull_queue_unconditional_commit=REPRODUCED apparent_empty\nflush_between_get_and_queue=REPRODUCED stale_17_instead_of_99\nspsc_one_million=PASS (atomic stubs, not Qt runtime)\n",
+      "run_stderr": "",
+      "wall_seconds": 4.839
+    },
+    {
+      "variant": "tsan",
+      "compile_command": [
+        "/usr/bin/clang++",
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-pthread",
+        "-fsanitize=thread",
+        "-I/Users/yuzhang/SavvyCAN-BlueV8/reports/D0_tests",
+        "/Users/yuzhang/SavvyCAN-BlueV8/reports/D0_tests/test.cpp",
+        "-o",
+        "/var/folders/q8/wrllp5js0ql_n_wk2tgw4bqr0000gn/T/BlueV8_D0_queue_tsan"
+      ],
+      "compile_exit": 0,
+      "compile_stdout": "",
+      "compile_stderr": "",
+      "scope": "actual C++ LFQueue header with std::atomic QAtomicInt shim; NOT Qt runtime/concurrency validation, NOT PCAN API/hardware validation",
+      "run_exit": 0,
+      "run_stdout": "capacity_4000=3999 FIFO=PASS\nfull_queue_unconditional_commit=REPRODUCED apparent_empty\nflush_between_get_and_queue=REPRODUCED stale_17_instead_of_99\nspsc_one_million=PASS (atomic stubs, not Qt runtime)\n",
+      "run_stderr": "",
+      "wall_seconds": 3.706
+    }
+  ]
+}

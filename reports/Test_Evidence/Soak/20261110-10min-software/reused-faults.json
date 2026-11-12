@@ -1,0 +1,78 @@
+{
+  "status": "REUSED; not rerun",
+  "baseline": "d2555341f8ba440cb67d64b5bf221e643814aecb",
+  "reason": "No production/Fake fault-path changes; tests are already valid on current software baseline",
+  "cases": [
+    {
+      "name": "sessionDirectoryFailure",
+      "class": "PcanTest",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/windows-summary/fake-qt-summary.json"
+    },
+    {
+      "name": "startFailures(trace_location)",
+      "class": "PcanTest",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/windows-summary/fake-qt-summary.json"
+    },
+    {
+      "name": "startFailures(trace_enable)",
+      "class": "PcanTest",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/windows-summary/fake-qt-summary.json"
+    },
+    {
+      "name": "startFailures(trace_verify)",
+      "class": "PcanTest",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/windows-summary/fake-qt-summary.json"
+    },
+    {
+      "name": "watchdogTraceFailure",
+      "class": "PcanTest",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/windows-summary/fake-qt-summary.json"
+    },
+    {
+      "name": "releaseFaults(trace_disable)",
+      "class": "PcanTest",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/windows-summary/fake-qt-summary.json"
+    },
+    {
+      "name": "releaseFaults(trace_readback)",
+      "class": "PcanTest",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/windows-summary/fake-qt-summary.json"
+    },
+    {
+      "name": "journalWriteFailures(startup)",
+      "class": "PcanTest",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/windows-summary/fake-qt-summary.json"
+    },
+    {
+      "name": "journalWriteFailures(display_drop)",
+      "class": "PcanTest",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/windows-summary/fake-qt-summary.json"
+    },
+    {
+      "name": "journalWriteFailures(stop)",
+      "class": "PcanTest",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/windows-summary/fake-qt-summary.json"
+    },
+    {
+      "name": "captureControlFailures(filename-conflict)",
+      "class": "TestP1Logging",
+      "status": "PASS",
+      "evidence": "../../CaptureControl/20261110/mac-qt.xml"
+    }
+  ],
+  "limits": [
+    "Directory denial precedes SDK initialization; injected API failures do not test native SDK file creation/writes",
+    "Filename-conflict uses explicit filesystem fixtures; native partial-Trace preservation remains unverified",
+    "No disk-fill or crash-limit test was performed"
+  ]
+}

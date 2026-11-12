@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="PcanTest" timestamp="2026&#x002D;11&#x002D;11T13:54:36" hostname="yudeMacBook&#x002D;Air.local" tests="3" failures="1" errors="0" skipped="0" time="0.022">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang&#x002D;1500.3.9.4))"/>
+  </properties>
+  <testcase name="initTestCase" classname="PcanTest" time="0.002"/>
+  <testcase name="asyncStopSlowDiagnostics" classname="PcanTest" time="0.013">
+    <failure type="fail" message="Compared values are not the same">
+      <![CDATA[   Actual   (c.mHealth->readOK.load()): 4
+   Expected (quint64(6))              : 6]]>
+    </failure>
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="cleanupTestCase" classname="PcanTest" time="0.000"/>
+</testsuite>

@@ -1,0 +1,457 @@
+********* Start testing of PcanTest *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows server2022
+PASS   : PcanTest::initTestCase()
+PASS   : PcanTest::diagnosticsProcessLockAndRecovery()
+PASS   : PcanTest::diagnosticsRecoveryCompatibility()
+QWARN  : PcanTest::diagnosticsRecoverySkipsLinks() QTemporaryDir: Unable to remove "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\IsolatedPcanQtTest-fSmvqC" most likely due to the presence of read-only files.
+PASS   : PcanTest::diagnosticsRecoverySkipsLinks()
+QDEBUG : PcanTest::diagnosticsEndReason(normal) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsEndReason(normal) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsEndReason(normal)
+QDEBUG : PcanTest::diagnosticsEndReason(startup) CANConnection::setStatus =  0
+QDEBUG : PcanTest::diagnosticsEndReason(startup) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsEndReason(startup)
+QDEBUG : PcanTest::diagnosticsEndReason(capture) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsEndReason(capture) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsEndReason(capture) CANConnection::setStatus =  0
+QDEBUG : PcanTest::diagnosticsEndReason(capture) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsEndReason(capture)
+QDEBUG : PcanTest::diagnosticsEndReason(release) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsEndReason(release) CANConnection::setStatus =  0
+QDEBUG : PcanTest::diagnosticsEndReason(release) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsEndReason(release)
+QDEBUG : PcanTest::diagnosticsEndReason(diagnostic-unavailable) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsEndReason(diagnostic-unavailable) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsEndReason(diagnostic-unavailable)
+QDEBUG : PcanTest::diagnosticsFinalTrace(off) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsFinalTrace(off) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsFinalTrace(off)
+QDEBUG : PcanTest::diagnosticsFinalTrace(still-on) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsFinalTrace(still-on) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsFinalTrace(still-on)
+QDEBUG : PcanTest::diagnosticsFinalTrace(get-failure) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsFinalTrace(get-failure) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsFinalTrace(get-failure)
+QDEBUG : PcanTest::diagnosticsFinalTrace(close-failure) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsFinalTrace(close-failure) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsFinalTrace(close-failure)
+QDEBUG : PcanTest::diagnosticsAdditionalMetrics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsAdditionalMetrics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsAdditionalMetrics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsAdditionalMetrics() CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsAdditionalMetrics()
+QDEBUG : PcanTest::diagnosticsBlockedRead() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsBlockedRead() CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsBlockedRead()
+QDEBUG : PcanTest::diagnosticsPressureErrorsAndHeartbeat() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsPressureErrorsAndHeartbeat() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsPressureErrorsAndHeartbeat() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsPressureErrorsAndHeartbeat() CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsPressureErrorsAndHeartbeat()
+PASS   : PcanTest::diagnosticsRingAndSamplingGap()
+QDEBUG : PcanTest::diagnosticsDiskFailure(open-failure) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsDiskFailure(open-failure) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsDiskFailure(open-failure) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsDiskFailure(open-failure)
+QDEBUG : PcanTest::diagnosticsDiskFailure(short-write) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsDiskFailure(short-write) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsDiskFailure(short-write) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsDiskFailure(short-write)
+QDEBUG : PcanTest::diagnosticsSlowDiskAndSafeExit() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsSlowDiskAndSafeExit() CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsSlowDiskAndSafeExit()
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  0
+PASS   : PcanTest::asyncStopSlowDiagnostics()
+QWARN  : PcanTest::asyncStopBlocksOwnershipActions() QFontDatabase: Cannot find font directory D:/a/SavvyCAN-BlueV8/Qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() CANConnection::setStatus =  1
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() remove connection at index:  0
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() remove connection at index:  0
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() Could not retrieve bus settings!
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() Could not retrieve bus settings!
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() Could not retrieve bus settings!
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() CANConnection::setStatus =  0
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() Could not retrieve bus settings!
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() Could not retrieve bus settings!
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() Could not retrieve bus settings!
+QDEBUG : PcanTest::asyncStopBlocksOwnershipActions() remove connection at index:  0
+PASS   : PcanTest::asyncStopBlocksOwnershipActions()
+QDEBUG : PcanTest::fatalReleaseBeforeDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::fatalReleaseBeforeDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::fatalReleaseBeforeDiagnostics() CANConnection::setStatus =  0
+QDEBUG : PcanTest::fatalReleaseBeforeDiagnostics() CANConnection::setStatus =  0
+PASS   : PcanTest::fatalReleaseBeforeDiagnostics()
+QDEBUG : PcanTest::diagnosticsStartupTimeoutAndStartGate() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsStartupTimeoutAndStartGate() CANConnection::setStatus =  0
+QDEBUG : PcanTest::diagnosticsStartupTimeoutAndStartGate() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsStartupTimeoutAndStartGate() CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsStartupTimeoutAndStartGate()
+PASS   : PcanTest::diagnosticsMetadataFailure()
+PASS   : PcanTest::diagnosticsSlowWriteGap()
+QDEBUG : PcanTest::diagnosticsSessionIsolation() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsSessionIsolation() CANConnection::setStatus =  0
+QDEBUG : PcanTest::diagnosticsSessionIsolation() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsSessionIsolation() CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsSessionIsolation()
+QDEBUG : PcanTest::guiCreationAndReset(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(dll) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(dll) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(dll) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(dll) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(dll) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(dll) CANConnection::setStatus =  0
+PASS   : PcanTest::guiCreationAndReset(dll)
+QDEBUG : PcanTest::guiCreationAndReset(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(initialize) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(initialize) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(initialize) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(initialize) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(initialize) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(initialize) CANConnection::setStatus =  0
+PASS   : PcanTest::guiCreationAndReset(initialize)
+QDEBUG : PcanTest::guiCreationAndReset(trace) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(trace) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(trace) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(trace) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(trace) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(trace) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(trace) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(trace) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(trace) CANConnection::setStatus =  0
+PASS   : PcanTest::guiCreationAndReset(trace)
+QDEBUG : PcanTest::guiCreationAndReset(none) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiCreationAndReset(none) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(none) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(none) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiCreationAndReset(none) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(none) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(none) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(none) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(none) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(none) CANConnection::setStatus =  0
+PASS   : PcanTest::guiCreationAndReset(none)
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() remove connection at index:  0
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() Could not retrieve bus settings!
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() Could not retrieve bus settings!
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() Could not retrieve bus settings!
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() remove connection at index:  0
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() CANConnection::setStatus =  0
+PASS   : PcanTest::guiResetBlockedOnUncertainRelease()
+QDEBUG : PcanTest::guiRemoveQueuedContinuation() CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiRemoveQueuedContinuation() remove connection at index:  0
+QDEBUG : PcanTest::guiRemoveQueuedContinuation() CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiRemoveQueuedContinuation() ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiRemoveQueuedContinuation() ConnectionWindow::connectionStatus(CANConStatus pStatus)
+PASS   : PcanTest::guiRemoveQueuedContinuation()
+QDEBUG : PcanTest::guiReleaseRetry(remove) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiReleaseRetry(remove) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(remove) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiReleaseRetry(remove) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiReleaseRetry(remove) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(remove) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiReleaseRetry(remove) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiReleaseRetry(remove) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(remove) CANConnection::setStatus =  0
+PASS   : PcanTest::guiReleaseRetry(remove)
+QDEBUG : PcanTest::guiReleaseRetry(reset) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiReleaseRetry(reset) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(reset) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiReleaseRetry(reset) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiReleaseRetry(reset) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(reset) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiReleaseRetry(reset) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiReleaseRetry(reset) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(reset) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiReleaseRetry(reset) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiReleaseRetry(reset) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiReleaseRetry(reset) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(reset) CANConnection::setStatus =  0
+PASS   : PcanTest::guiReleaseRetry(reset)
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) remove connection at index:  0
+QDEBUG : PcanTest::guiReleaseRetry(reset-factory-unavailable) CANConnection::setStatus =  0
+PASS   : PcanTest::guiReleaseRetry(reset-factory-unavailable)
+QDEBUG : PcanTest::windowShutdownRetainsUnknownOwner() CANConnection::setStatus =  1
+QDEBUG : PcanTest::windowShutdownRetainsUnknownOwner() CANConnection::setStatus =  0
+QDEBUG : PcanTest::windowShutdownRetainsUnknownOwner() remove connection at index:  0
+QDEBUG : PcanTest::windowShutdownRetainsUnknownOwner() CANConnection::setStatus =  0
+PASS   : PcanTest::windowShutdownRetainsUnknownOwner()
+QDEBUG : PcanTest::stopStartWithStaleContinuation() CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopStartWithStaleContinuation() CANConnection::setStatus =  0
+QDEBUG : PcanTest::stopStartWithStaleContinuation() CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopStartWithStaleContinuation() CANConnection::setStatus =  0
+PASS   : PcanTest::stopStartWithStaleContinuation()
+QDEBUG : PcanTest::monitorCallbackRelease(device-status) CANConnection::setStatus =  1
+QDEBUG : PcanTest::monitorCallbackRelease(device-status) CANConnection::setStatus =  1
+QDEBUG : PcanTest::monitorCallbackRelease(device-status) CANConnection::setStatus =  0
+QDEBUG : PcanTest::monitorCallbackRelease(device-status) CANConnection::setStatus =  0
+PASS   : PcanTest::monitorCallbackRelease(device-status)
+QDEBUG : PcanTest::monitorCallbackRelease(trace-inactive) CANConnection::setStatus =  1
+QDEBUG : PcanTest::monitorCallbackRelease(trace-inactive) CANConnection::setStatus =  0
+QDEBUG : PcanTest::monitorCallbackRelease(trace-inactive) CANConnection::setStatus =  0
+PASS   : PcanTest::monitorCallbackRelease(trace-inactive)
+QDEBUG : PcanTest::receiveEventFatalRead() CANConnection::setStatus =  1
+QDEBUG : PcanTest::receiveEventFatalRead() CANConnection::setStatus =  1
+QDEBUG : PcanTest::receiveEventFatalRead() CANConnection::setStatus =  0
+QDEBUG : PcanTest::receiveEventFatalRead() CANConnection::setStatus =  0
+PASS   : PcanTest::receiveEventFatalRead()
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll) remove connection at index:  0
+PASS   : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll)
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize) remove connection at index:  0
+PASS   : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize)
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) remove connection at index:  0
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace) remove connection at index:  0
+PASS   : PcanTest::guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace)
+QWARN  : PcanTest::guiLoadSkipsUnavailableBackend(backend-unavailable) This plugin does not support propagateSizeHints()
+QWARN  : PcanTest::guiLoadSkipsUnavailableBackend(backend-unavailable) This plugin does not support propagateSizeHints()
+QDEBUG : PcanTest::guiLoadSkipsUnavailableBackend(backend-unavailable) Show connectionwindow
+QWARN  : PcanTest::guiLoadSkipsUnavailableBackend(backend-unavailable) This plugin does not support propagateSizeHints()
+QDEBUG : PcanTest::guiLoadSkipsUnavailableBackend(backend-unavailable) Show connectionwindow
+QDEBUG : PcanTest::guiLoadSkipsUnavailableBackend(backend-unavailable) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiLoadSkipsUnavailableBackend(backend-unavailable) remove connection at index:  0
+PASS   : PcanTest::guiLoadSkipsUnavailableBackend(backend-unavailable)
+QWARN  : PcanTest::guiLoadSkipsUnavailableBackend(unsupported-pcan-fd) This plugin does not support propagateSizeHints()
+QWARN  : PcanTest::guiLoadSkipsUnavailableBackend(unsupported-pcan-fd) This plugin does not support propagateSizeHints()
+QDEBUG : PcanTest::guiLoadSkipsUnavailableBackend(unsupported-pcan-fd) Show connectionwindow
+QWARN  : PcanTest::guiLoadSkipsUnavailableBackend(unsupported-pcan-fd) This plugin does not support propagateSizeHints()
+QDEBUG : PcanTest::guiLoadSkipsUnavailableBackend(unsupported-pcan-fd) Show connectionwindow
+QDEBUG : PcanTest::guiLoadSkipsUnavailableBackend(unsupported-pcan-fd) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiLoadSkipsUnavailableBackend(unsupported-pcan-fd) remove connection at index:  0
+PASS   : PcanTest::guiLoadSkipsUnavailableBackend(unsupported-pcan-fd)
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(portNames) portNames.count() 1
+QWARN  : PcanTest::guiMalformedSavedArraysPreserved(portNames) This plugin does not support propagateSizeHints()
+PASS   : PcanTest::guiMalformedSavedArraysPreserved(portNames)
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(driverNames) portNames.count() 2
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(driverNames) devTypes.count() 2
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(driverNames) devTypes.count() 2
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(driverNames) isCanFds.count() 2
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(driverNames) DataRates.count() 2
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(driverNames) serialSpeeds.count() 2
+QWARN  : PcanTest::guiMalformedSavedArraysPreserved(driverNames) This plugin does not support propagateSizeHints()
+PASS   : PcanTest::guiMalformedSavedArraysPreserved(driverNames)
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(devTypes) devTypes.count() 1
+QWARN  : PcanTest::guiMalformedSavedArraysPreserved(devTypes) This plugin does not support propagateSizeHints()
+PASS   : PcanTest::guiMalformedSavedArraysPreserved(devTypes)
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(serialSpeeds) serialSpeeds.count() 1
+QWARN  : PcanTest::guiMalformedSavedArraysPreserved(serialSpeeds) This plugin does not support propagateSizeHints()
+PASS   : PcanTest::guiMalformedSavedArraysPreserved(serialSpeeds)
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(busSpeeds) devTypes.count() 1
+QWARN  : PcanTest::guiMalformedSavedArraysPreserved(busSpeeds) This plugin does not support propagateSizeHints()
+PASS   : PcanTest::guiMalformedSavedArraysPreserved(busSpeeds)
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(CanFds) isCanFds.count() 1
+QWARN  : PcanTest::guiMalformedSavedArraysPreserved(CanFds) This plugin does not support propagateSizeHints()
+PASS   : PcanTest::guiMalformedSavedArraysPreserved(CanFds)
+QDEBUG : PcanTest::guiMalformedSavedArraysPreserved(DataRates) DataRates.count() 1
+QWARN  : PcanTest::guiMalformedSavedArraysPreserved(DataRates) This plugin does not support propagateSizeHints()
+PASS   : PcanTest::guiMalformedSavedArraysPreserved(DataRates)
+QDEBUG : PcanTest::guiNormalRestoreStillSaves(complete) remove connection at index:  0
+QDEBUG : PcanTest::guiNormalRestoreStillSaves(complete) remove connection at index:  0
+PASS   : PcanTest::guiNormalRestoreStillSaves(complete)
+QDEBUG : PcanTest::guiNormalRestoreStillSaves(optional-missing) remove connection at index:  0
+QDEBUG : PcanTest::guiNormalRestoreStillSaves(optional-missing) remove connection at index:  0
+PASS   : PcanTest::guiNormalRestoreStillSaves(optional-missing)
+QDEBUG : PcanTest::guiNormalRestoreStillSaves(optional-short) remove connection at index:  0
+QDEBUG : PcanTest::guiNormalRestoreStillSaves(optional-short) remove connection at index:  0
+PASS   : PcanTest::guiNormalRestoreStillSaves(optional-short)
+PASS   : PcanTest::guiNormalRestoreStillSaves(empty)
+QDEBUG : PcanTest::startFailures(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(dll) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(dll) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(occupied) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(occupied) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(occupied) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(listen_set) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(listen_set) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(listen_set) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(listen_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(listen_get) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(listen_get) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(listen_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(listen_mismatch) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(listen_mismatch) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(post_listen) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(post_listen) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(post_listen) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(initialize) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(initialize) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(initialize_caution) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(initialize_caution) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(initialize_caution) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(receive_set) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(receive_set) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(receive_set) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(receive_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(receive_get) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(receive_get) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(receive_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(receive_mismatch) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(receive_mismatch) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(rtr_set) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(rtr_set) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(rtr_set) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(rtr_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(rtr_get) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(rtr_get) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(rtr_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(rtr_mismatch) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(rtr_mismatch) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(error_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(error_get) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(error_get) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(error_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(error_mismatch) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(error_mismatch) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(status_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(status_get) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(status_get) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(status_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(status_mismatch) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(status_mismatch) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(error_frames) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(error_frames) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(error_frames) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(status_frames) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(status_frames) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(status_frames) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(trace_location) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_location) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(trace_location) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(trace_size) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_size) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(trace_size) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(trace_configure) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_configure) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(trace_configure) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(trace_enable) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_enable) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(trace_enable) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QDEBUG : PcanTest::startFailures(trace_verify) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_verify) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(trace_verify) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\d2\tst_pcan.cpp(1143) : failure location
+QINFO  : PcanTest::unsafeFlushReservationCounterexample() COUNTEREXAMPLE old flush publishes the wrong slot while producer holds a reservation
+PASS   : PcanTest::unsafeFlushReservationCounterexample()
+QDEBUG : PcanTest::resetTimeBasisDuringPcanReservation() CANConnection::setStatus =  1
+QDEBUG : PcanTest::resetTimeBasisDuringPcanReservation() CANConnection::setStatus =  0

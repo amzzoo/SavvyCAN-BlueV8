@@ -1,0 +1,26 @@
+{
+  "source": "qt-soak.xml",
+  "scope": "actual QtTest JUnit testcase records, including lifecycle/data rows",
+  "counts": {
+    "PASS": 2,
+    "FAIL": 1,
+    "SKIP": 0
+  },
+  "cases": [
+    {
+      "name": "initTestCase",
+      "class": "TestP1Logging",
+      "status": "PASS"
+    },
+    {
+      "name": "sustainedPcanCsv",
+      "class": "TestP1Logging",
+      "status": "FAIL"
+    },
+    {
+      "name": "cleanupTestCase",
+      "class": "TestP1Logging",
+      "status": "PASS"
+    }
+  ]
+}

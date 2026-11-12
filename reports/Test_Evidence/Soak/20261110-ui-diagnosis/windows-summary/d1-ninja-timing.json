@@ -1,0 +1,83 @@
+{
+  "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+  "command_count": 8,
+  "command_span_seconds": 3.027,
+  "groups": [
+    {
+      "kind": "compile",
+      "commands": 6,
+      "work_seconds": 3.538,
+      "longest_command_seconds": 0.758
+    },
+    {
+      "kind": "link",
+      "commands": 1,
+      "work_seconds": 0.111,
+      "longest_command_seconds": 0.111
+    },
+    {
+      "kind": "qt-autogen",
+      "commands": 1,
+      "work_seconds": 1.045,
+      "longest_command_seconds": 1.045
+    }
+  ],
+  "longest_commands": [
+    {
+      "kind": "qt-autogen",
+      "output": "bluev8_d1_qt_autogen/timestamp_Release",
+      "started_ms": 4,
+      "finished_ms": 1049,
+      "seconds": 1.045
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/tst_d1_qt.cpp.obj",
+      "started_ms": 1053,
+      "finished_ms": 1811,
+      "seconds": 0.758
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canbus.cpp.obj",
+      "started_ms": 2338,
+      "finished_ms": 2920,
+      "seconds": 0.582
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/bluev8_d1_qt_autogen/mocs_compilation_Release.cpp.obj",
+      "started_ms": 1052,
+      "finished_ms": 1613,
+      "seconds": 0.561
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnection.cpp.obj",
+      "started_ms": 1614,
+      "finished_ms": 2174,
+      "seconds": 0.56
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnectionmodel.cpp.obj",
+      "started_ms": 2175,
+      "finished_ms": 2726,
+      "seconds": 0.551
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconmanager.cpp.obj",
+      "started_ms": 1812,
+      "finished_ms": 2338,
+      "seconds": 0.526
+    },
+    {
+      "kind": "link",
+      "output": "Release/bluev8_d1_qt.exe",
+      "started_ms": 2920,
+      "finished_ms": 3031,
+      "seconds": 0.111
+    }
+  ]
+}

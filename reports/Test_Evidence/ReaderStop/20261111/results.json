@@ -1,0 +1,179 @@
+{
+  "recorded_at": "2026-11-11T06:16:55.596175+00:00",
+  "owner": "Codex UNKNOWN",
+  "session": "UNKNOWN",
+  "level": "L2",
+  "branch": "codex/d2-windows-integration-20261110",
+  "baseline": "f854cac28a377f2f7aacbdafea635674e839f7f3",
+  "scope": "Approved Reader P0, minimum health and asynchronous Stop only; no hardware P2",
+  "mac": {
+    "environment": "reuse Qt 6.8.3/macOS x86_64 ASan+UBSan and existing SDK header; Fake API, not native Windows ABI/device",
+    "d2_final": {
+      "pass": 34,
+      "fail": 0,
+      "skip": 1,
+      "skip_reason": "Windows ReceiveEvent ownership only"
+    },
+    "d2_ownership_progress_v2": {
+      "pass": 14,
+      "fail": 0,
+      "skip": 0
+    },
+    "p1_first": {
+      "pass": 9,
+      "fail": 4,
+      "skip": 0,
+      "reason": "Four obsolete assertions expected runtime Trace text in startup-only events.txt; actual SDK/state checks passed before failure",
+      "evidence": "p1-tests-v1.txt"
+    },
+    "p1_final": {
+      "logging": {
+        "pass": 23,
+        "fail": 0,
+        "skip": 0
+      },
+      "isolation": {
+        "pass": 13,
+        "fail": 0,
+        "skip": 0
+      },
+      "ctest_exit": 0
+    },
+    "sanitizer_diagnostics": "none observed; leak detector disabled as in existing environment",
+    "layout": "main-capture.png verified; previous sidebar clipping corrected",
+    "residual_fix": {
+      "problem": "Runtime Reader still ended a nonfatal error batch based on journal openness",
+      "red": {
+        "pass": 2,
+        "fail": 1,
+        "skip": 0,
+        "observed_read_ok": 4,
+        "expected_read_ok": 6
+      },
+      "green_d2": {
+        "pass": 17,
+        "fail": 0,
+        "skip": 1
+      },
+      "green_p1": {
+        "pass": 8,
+        "fail": 0,
+        "skip": 0
+      },
+      "change": "Remove journal-state batch break; fatal/uninitialized/Trace loop guards unchanged",
+      "evidence": [
+        "d2-residual-red.txt",
+        "d2-residual-green.txt",
+        "p1-residual-green.txt"
+      ]
+    },
+    "owner_gate_red": {
+      "pass": 2,
+      "fail": 1,
+      "skip": 0,
+      "failure": "prepareForDestruction waited 2s and retired connection while async Stop remained pending"
+    },
+    "full_d2_after_owner_and_fixture_fix": {
+      "pass": 127,
+      "fail": 0,
+      "skip": 4,
+      "seconds": 28.525,
+      "ctest_exit": 0,
+      "reason": "Windows fixture timeout and metadata-reader change affect all D2 journal readers; run existing D2 suite only, not whole project"
+    },
+    "p1_after_owner_fix": {
+      "pass": 13,
+      "fail": 0,
+      "skip": 0
+    },
+    "owner_gate_fix": "Immediately reject prepare/Remove/Reset for pending Stop or trace naming; serial Stop retry must complete before retirement"
+  },
+  "windows": {
+    "status": "PASS final source",
+    "runs": [
+      {
+        "id": 42968300587,
+        "job": 130350583670,
+        "source": "a32a11b",
+        "status": "failure",
+        "full_artifact_retained_remote": 13833355363
+      },
+      {
+        "id": 42969073738,
+        "job": 130353053533,
+        "source": "6d2e80a",
+        "status": "failure",
+        "failure": "D2 startup journal assertions then 90s CTest timeout; empty Qt XML; D1/P1 not executed",
+        "full_artifact": 13833151418,
+        "artifact_sha256": "6426e3b460e4d78b80e4dd840d63e7b26648399b23760450f53bb13a47c9b476"
+      }
+    ],
+    "diagnosis": "The journal test helper polled final metadata during Diagnostics teardown. Joining stopped Diagnostics before opening the file preserved all assertions and the 90s timeout; Windows final D2 131 PASS. Windows file-sharing/atomic-commit interference was inferred, not directly instrumented.",
+    "original_jobs_local": "../reader-stop-windows-42968300587.log; ../reader-stop-windows-42969073738.log",
+    "original_zip_local": "../reader-stop-failed-windows.zip",
+    "final": {
+      "run": 42970479887,
+      "job": 130357553633,
+      "source": "26ba6ac4f6f944cbee7a032b0817e1dfde225061",
+      "job_conclusion": "success",
+      "full_app_build": "PASS",
+      "qt_counts": {
+        "d1-qt-summary.json": {
+          "PASS": 11,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "fake-qt-summary.json": {
+          "PASS": 131,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "p1-isolation-qt-summary.json": {
+          "PASS": 13,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "p1-logging-qt-summary.json": {
+          "PASS": 23,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "p1-network-qt-summary.json": {
+          "PASS": 5,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "p1-protocol-qt-summary.json": {
+          "PASS": 51,
+          "FAIL": 0,
+          "SKIP": 0
+        },
+        "p1-ui-qt-summary.json": {
+          "PASS": 16,
+          "FAIL": 0,
+          "SKIP": 0
+        }
+      },
+      "total": {
+        "PASS": 250,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "count_scope": "JUnit records include lifecycle/data rows",
+      "summary_artifact": 13832518897,
+      "summary_bytes": 10286,
+      "summary_sha256": "fcd1a8695980c8e94961d8f1b85be857ed50bfb137138deb210af84a76f96d33",
+      "full_success_artifact_not_downloaded": 13832748439,
+      "required_new_cases": "asyncStopSlowDiagnostics, asyncStopBlocksOwnershipActions, fatalReleaseBeforeDiagnostics, captureAsyncStopBlockedSdk(Read/Uninitialize), native DLL and ReceiveEvent all PASS"
+    }
+  },
+  "limitations": [
+    "No native TRC file generated or checked; completeness UNKNOWN",
+    "No hardware/vehicle/active CAN/long soak executed",
+    "SDK blocking is observed only; queued Stop waits for original SDK call",
+    "events.txt is pre-acquisition only; Diagnostics samples latest runtime event/last failure, not all intermediate events",
+    "Status/Error raw text intentionally not saved; omitted count and diagnostic incomplete flag retained",
+    "OVERRUN/QOVERRUN counters are Read return-code occurrences, not exact lost-frame counts",
+    "Legacy synchronous stopCapture remains for non-GUI compatibility; main GUI uses acceptance-only requestCaptureStop"
+  ]
+}

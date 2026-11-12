@@ -1,0 +1,83 @@
+{
+  "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+  "command_count": 16,
+  "command_span_seconds": 9.04,
+  "groups": [
+    {
+      "kind": "compile",
+      "commands": 14,
+      "work_seconds": 11.782,
+      "longest_command_seconds": 1.644
+    },
+    {
+      "kind": "link",
+      "commands": 1,
+      "work_seconds": 0.195,
+      "longest_command_seconds": 0.195
+    },
+    {
+      "kind": "qt-autogen",
+      "commands": 1,
+      "work_seconds": 2.672,
+      "longest_command_seconds": 2.672
+    }
+  ],
+  "longest_commands": [
+    {
+      "kind": "qt-autogen",
+      "output": "bluev8_d2_fake_autogen/timestamp_Release",
+      "started_ms": 8,
+      "finished_ms": 2680,
+      "seconds": 2.672
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d2_fake.dir/Release/tst_pcan.cpp.obj",
+      "started_ms": 2686,
+      "finished_ms": 4330,
+      "seconds": 1.644
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/connectionwindow.cpp.obj",
+      "started_ms": 6259,
+      "finished_ms": 7672,
+      "seconds": 1.413
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d2_fake.dir/Release/bluev8_d2_fake_autogen/mocs_compilation_Release.cpp.obj",
+      "started_ms": 2685,
+      "finished_ms": 3761,
+      "seconds": 1.076
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnectionmodel.cpp.obj",
+      "started_ms": 5292,
+      "finished_ms": 6259,
+      "seconds": 0.967
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/pcanbasicconnection.cpp.obj",
+      "started_ms": 4332,
+      "finished_ms": 5292,
+      "seconds": 0.96
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnection.cpp.obj",
+      "started_ms": 4424,
+      "finished_ms": 5156,
+      "seconds": 0.732
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/pcandiagnostics.cpp.obj",
+      "started_ms": 3762,
+      "finished_ms": 4424,
+      "seconds": 0.662
+    }
+  ]
+}

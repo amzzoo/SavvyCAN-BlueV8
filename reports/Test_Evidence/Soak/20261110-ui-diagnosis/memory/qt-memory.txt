@@ -1,0 +1,316 @@
+********* Start testing of TestP1Logging *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+QWARN  : TestP1Logging::initTestCase() qt.qpa.fonts: Populating font family aliases took 124 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. 
+QDEBUG : TestP1Logging::initTestCase() 64 bit OS detected. Requesting a large preallocation
+QDEBUG : TestP1Logging::initTestCase() Settings file:  "/private/var/folders/q8/wrllp5js0ql_n_wk2tgw4bqr0000gn/T/bluev8_p1_soak-uKetdX/BlueV8-Soak-Isolated/Soak-20min.ini"
+QDEBUG : TestP1Logging::initTestCase() Previously loaded DBC file count:  0
+QINFO  : TestP1Logging::initTestCase() "en"
+QDEBUG : TestP1Logging::initTestCase() 64 bit OS detected. Requesting a large preallocation
+QDEBUG : TestP1Logging::initTestCase() Sending mass refresh
+QDEBUG : TestP1Logging::initTestCase() updateFilterList called on MainWindow
+QDEBUG : TestP1Logging::initTestCase() updateFilterList called on MainWindow
+QDEBUG : TestP1Logging::initTestCase() Sending mass refresh
+QDEBUG : TestP1Logging::initTestCase() normal row height =  19
+QDEBUG : TestP1Logging::initTestCase() updateFilterList called on MainWindow
+PASS   : TestP1Logging::initTestCase()
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() CANConnection::setStatus =  1
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":0,"cpu_percent_one_core":80.88529411764706,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":102,"final":false,"heartbeat_peak_ms":0,"retained_frames":0,"rss_bytes":143110144,"sampled_queue_depth":0,"sampled_queue_peak":0,"simulated_sdk_backlog_peak":0,"ui_frames":0}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() updateFilterList called on MainWindow
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() Sending mass refresh
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":10279,"cpu_percent_one_core":34.95,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":1080,"final":false,"heartbeat_peak_ms":112,"retained_frames":10279,"rss_bytes":177729536,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2627,"ui_frames":10279}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":17735,"cpu_percent_one_core":36.740215053763436,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":2010,"final":false,"heartbeat_peak_ms":112,"retained_frames":17735,"rss_bytes":209784832,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2627,"ui_frames":17735}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":27768,"cpu_percent_one_core":40.46201005025126,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":3005,"final":false,"heartbeat_peak_ms":112,"retained_frames":19768,"rss_bytes":256589824,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2627,"ui_frames":27768}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":37757,"cpu_percent_one_core":41.35506519558676,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":4002,"final":false,"heartbeat_peak_ms":112,"retained_frames":19757,"rss_bytes":297758720,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2627,"ui_frames":37757}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":47785,"cpu_percent_one_core":38.20440881763527,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":5000,"final":false,"heartbeat_peak_ms":112,"retained_frames":19785,"rss_bytes":337510400,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2627,"ui_frames":47785}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":57723,"cpu_percent_one_core":35.02865671641791,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":6005,"final":false,"heartbeat_peak_ms":126,"retained_frames":19723,"rss_bytes":353370112,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2627,"ui_frames":57723}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":67731,"cpu_percent_one_core":37.940575396825395,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":7013,"final":false,"heartbeat_peak_ms":126,"retained_frames":19731,"rss_bytes":291594240,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2627,"ui_frames":67731}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":77752,"cpu_percent_one_core":38.43326653306613,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":8011,"final":false,"heartbeat_peak_ms":126,"retained_frames":19752,"rss_bytes":286167040,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2627,"ui_frames":77752}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":87752,"cpu_percent_one_core":45.23006012024048,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":9009,"final":false,"heartbeat_peak_ms":171,"retained_frames":19752,"rss_bytes":264777728,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2640,"ui_frames":87752}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":97760,"cpu_percent_one_core":49.77235528942116,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":10011,"final":false,"heartbeat_peak_ms":171,"retained_frames":19760,"rss_bytes":265482240,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2797,"ui_frames":97760}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":107739,"cpu_percent_one_core":32.956425702811245,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":11007,"final":false,"heartbeat_peak_ms":171,"retained_frames":19739,"rss_bytes":247169024,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":2797,"ui_frames":107739}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":117779,"cpu_percent_one_core":38.51958250497018,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":12013,"final":false,"heartbeat_peak_ms":171,"retained_frames":19779,"rss_bytes":247062528,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":117779}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":127754,"cpu_percent_one_core":39.88358509566969,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":13006,"final":false,"heartbeat_peak_ms":171,"retained_frames":19754,"rss_bytes":259780608,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":127754}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":137728,"cpu_percent_one_core":42.87005988023952,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":14008,"final":false,"heartbeat_peak_ms":171,"retained_frames":19728,"rss_bytes":287604736,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":137728}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":147764,"cpu_percent_one_core":35.426826826826826,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":15007,"final":false,"heartbeat_peak_ms":171,"retained_frames":19764,"rss_bytes":320708608,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":147764}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":157846,"cpu_percent_one_core":34.13206793206793,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":16008,"final":false,"heartbeat_peak_ms":171,"retained_frames":19846,"rss_bytes":353853440,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":157846}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":167952,"cpu_percent_one_core":34.657711442786066,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":17013,"final":false,"heartbeat_peak_ms":171,"retained_frames":19952,"rss_bytes":386600960,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":167952}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":177786,"cpu_percent_one_core":36.80962888665998,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":18010,"final":false,"heartbeat_peak_ms":171,"retained_frames":19786,"rss_bytes":421085184,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":177786}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":187755,"cpu_percent_one_core":35.55815815815816,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":19009,"final":false,"heartbeat_peak_ms":171,"retained_frames":19755,"rss_bytes":449167360,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":187755}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":197757,"cpu_percent_one_core":32.3468594217348,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":20012,"final":false,"heartbeat_peak_ms":171,"retained_frames":19757,"rss_bytes":451620864,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":197757}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":207767,"cpu_percent_one_core":29.75170340681363,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":21010,"final":false,"heartbeat_peak_ms":171,"retained_frames":19767,"rss_bytes":452468736,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":207767}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":217743,"cpu_percent_one_core":29.77111553784861,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":22014,"final":false,"heartbeat_peak_ms":171,"retained_frames":19743,"rss_bytes":453320704,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":217743}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":227761,"cpu_percent_one_core":29.175404858299594,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":23002,"final":false,"heartbeat_peak_ms":171,"retained_frames":19761,"rss_bytes":454348800,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":227761}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":237745,"cpu_percent_one_core":31.227527527527524,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":24001,"final":false,"heartbeat_peak_ms":171,"retained_frames":19745,"rss_bytes":454373376,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":237745}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":247754,"cpu_percent_one_core":32.277435387673954,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":25007,"final":false,"heartbeat_peak_ms":171,"retained_frames":19754,"rss_bytes":454766592,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":247754}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":257756,"cpu_percent_one_core":26.026,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":26007,"final":false,"heartbeat_peak_ms":171,"retained_frames":19756,"rss_bytes":457068544,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":257756}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":267747,"cpu_percent_one_core":32.80430861723447,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":27005,"final":false,"heartbeat_peak_ms":171,"retained_frames":19747,"rss_bytes":457342976,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":267747}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":277743,"cpu_percent_one_core":31.29093625498008,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":28009,"final":false,"heartbeat_peak_ms":171,"retained_frames":19743,"rss_bytes":458072064,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":277743}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":287770,"cpu_percent_one_core":33.59929364278507,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":29000,"final":false,"heartbeat_peak_ms":171,"retained_frames":19770,"rss_bytes":458395648,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":287770}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":297764,"cpu_percent_one_core":31.45510406342914,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":30009,"final":false,"heartbeat_peak_ms":171,"retained_frames":19764,"rss_bytes":459812864,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":297764}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":307742,"cpu_percent_one_core":32.528571428571425,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":31010,"final":false,"heartbeat_peak_ms":171,"retained_frames":19742,"rss_bytes":460283904,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":307742}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":317759,"cpu_percent_one_core":32.04543630892678,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":32007,"final":false,"heartbeat_peak_ms":171,"retained_frames":19759,"rss_bytes":461045760,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":317759}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":327746,"cpu_percent_one_core":31.732534930139717,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":33009,"final":false,"heartbeat_peak_ms":171,"retained_frames":19746,"rss_bytes":461520896,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":327746}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":337760,"cpu_percent_one_core":31.48521126760563,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":34003,"final":false,"heartbeat_peak_ms":171,"retained_frames":19760,"rss_bytes":461783040,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":337760}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":347777,"cpu_percent_one_core":32.958109452736316,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":35008,"final":false,"heartbeat_peak_ms":171,"retained_frames":19777,"rss_bytes":462778368,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":347777}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":357760,"cpu_percent_one_core":31.928672032193155,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":36002,"final":false,"heartbeat_peak_ms":171,"retained_frames":19760,"rss_bytes":462811136,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":357760}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":367756,"cpu_percent_one_core":32.537673956262424,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":37008,"final":false,"heartbeat_peak_ms":171,"retained_frames":19756,"rss_bytes":463609856,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":367756}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":377767,"cpu_percent_one_core":32.23182275931521,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":38001,"final":false,"heartbeat_peak_ms":171,"retained_frames":19767,"rss_bytes":464175104,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":377767}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":387767,"cpu_percent_one_core":33.090918163672654,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":39003,"final":false,"heartbeat_peak_ms":171,"retained_frames":19767,"rss_bytes":464523264,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":387767}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":397754,"cpu_percent_one_core":28.305588822355286,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":40005,"final":false,"heartbeat_peak_ms":171,"retained_frames":19754,"rss_bytes":464908288,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":397754}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":407766,"cpu_percent_one_core":32.399195979899496,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":41000,"final":false,"heartbeat_peak_ms":171,"retained_frames":19766,"rss_bytes":465883136,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":407766}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":417755,"cpu_percent_one_core":31.64505928853755,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":42012,"final":false,"heartbeat_peak_ms":171,"retained_frames":19755,"rss_bytes":465895424,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":417755}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":427762,"cpu_percent_one_core":34.10533199195171,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":43006,"final":false,"heartbeat_peak_ms":171,"retained_frames":19762,"rss_bytes":466145280,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":427762}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":437759,"cpu_percent_one_core":32.43953953953954,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":44005,"final":false,"heartbeat_peak_ms":171,"retained_frames":19759,"rss_bytes":466407424,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":437759}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":447752,"cpu_percent_one_core":31.024375624375626,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":45006,"final":false,"heartbeat_peak_ms":171,"retained_frames":19752,"rss_bytes":466485248,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":447752}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":457750,"cpu_percent_one_core":31.54358208955224,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":46011,"final":false,"heartbeat_peak_ms":171,"retained_frames":19750,"rss_bytes":466690048,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":457750}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":467760,"cpu_percent_one_core":30.886781029263368,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":47002,"final":false,"heartbeat_peak_ms":171,"retained_frames":19760,"rss_bytes":466857984,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":467760}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":477764,"cpu_percent_one_core":31.361138861138862,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":48003,"final":false,"heartbeat_peak_ms":171,"retained_frames":19764,"rss_bytes":466931712,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":477764}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":487752,"cpu_percent_one_core":32.37197197197197,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":49002,"final":false,"heartbeat_peak_ms":171,"retained_frames":19752,"rss_bytes":467005440,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":487752}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":497752,"cpu_percent_one_core":31.002882703777335,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":50008,"final":false,"heartbeat_peak_ms":171,"retained_frames":19752,"rss_bytes":466804736,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":497752}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":507762,"cpu_percent_one_core":31.6284,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":51008,"final":false,"heartbeat_peak_ms":171,"retained_frames":19762,"rss_bytes":467103744,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":507762}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":517759,"cpu_percent_one_core":26.975775775775777,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":52007,"final":false,"heartbeat_peak_ms":171,"retained_frames":19759,"rss_bytes":467054592,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":517759}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":527754,"cpu_percent_one_core":32.52813121272366,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":53013,"final":false,"heartbeat_peak_ms":171,"retained_frames":19754,"rss_bytes":467124224,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":527754}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":537768,"cpu_percent_one_core":33.27547931382442,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":54004,"final":false,"heartbeat_peak_ms":171,"retained_frames":19768,"rss_bytes":467181568,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":537768}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":547777,"cpu_percent_one_core":31.5748496993988,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":55002,"final":false,"heartbeat_peak_ms":171,"retained_frames":19777,"rss_bytes":467243008,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":547777}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":557758,"cpu_percent_one_core":31.460615079365077,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":56010,"final":false,"heartbeat_peak_ms":171,"retained_frames":19758,"rss_bytes":467451904,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":557758}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":567761,"cpu_percent_one_core":27.134545454545457,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":57000,"final":false,"heartbeat_peak_ms":171,"retained_frames":19761,"rss_bytes":469200896,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":567761}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":577761,"cpu_percent_one_core":27.072255489021956,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":58002,"final":false,"heartbeat_peak_ms":171,"retained_frames":19761,"rss_bytes":469217280,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":577761}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":587758,"cpu_percent_one_core":32.96739562624255,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":59008,"final":false,"heartbeat_peak_ms":171,"retained_frames":19758,"rss_bytes":469344256,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":587758}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":597797,"cpu_percent_one_core":37.41909547738693,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":60003,"final":false,"heartbeat_peak_ms":171,"retained_frames":19797,"rss_bytes":469114880,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":597797}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() New frames in sender window
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY {"api_frames":600000,"cpu_percent_one_core":62.17325581395348,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":60089,"final":true,"heartbeat_peak_ms":171,"retained_frames":20000,"rss_bytes":470077440,"sampled_queue_depth":0,"sampled_queue_peak":2692,"simulated_sdk_backlog_peak":3171,"ui_frames":600000}
+QDEBUG : TestP1Logging::sustainedPcanUiWithoutCsv() CANConnection::setStatus =  0
+QINFO  : TestP1Logging::sustainedPcanUiWithoutCsv() UI_ONLY_RESULT {"api_frames":600000,"api_frames_during_pause":0,"capture_completeness":"UNKNOWN","csv_enabled":false,"display_drops":0,"drain_ms":84,"duration_seconds":60,"fake_trace_on_before_stop":true,"fake_trace_on_checks":2,"fps":10000,"heartbeat_peak_ms":171,"load_duration_ms":60003,"native_trace_file_verified":false,"ordered":true,"pause_ms":-1,"resume_ms":-1,"retained_frames":20000,"rss_slope_mib_per_minute":0,"sampled_queue_peak":2692,"sequence_gaps":0,"simulated_sdk_backlog_peak":3171,"stop_ms":56,"ui_frames":600000}
+PASS   : TestP1Logging::sustainedPcanUiWithoutCsv()
+PASS   : TestP1Logging::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 61131ms
+********* Finished testing of TestP1Logging *********

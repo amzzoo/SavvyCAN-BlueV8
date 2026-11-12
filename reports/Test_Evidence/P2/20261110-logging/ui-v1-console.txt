@@ -1,0 +1,2 @@
+2026-11-10 12:35:27.158 bluev8_p1_ui[40598:954096] XType: com.apple.fonts is not accessible.
+2026-11-10 12:35:27.159 bluev8_p1_ui[40598:954096] XType: XTFontStaticRegistry is enabled.

@@ -1,0 +1,1093 @@
+{
+  "reviewed_at": "2026-11-06T09:07:30+08:00",
+  "matrix_cases": 48,
+  "matrix_by_section": {
+    "A": 9,
+    "B": 11,
+    "C": 6,
+    "D": 10,
+    "E": 6,
+    "F": 5,
+    "G": 1
+  },
+  "matrix_all_in_section_11": true,
+  "fmea_risks": 23,
+  "fmea_explicit_trigger_consequence_measures": true,
+  "historical_python_semantic_model_count": 9,
+  "ownership_model_count": 1,
+  "python_tests_rerun_in_closeout": false,
+  "actual_qt_concurrency_or_pcan_hardware_tests_executed": false,
+  "api_and_hardware_unknown_rows": 18,
+  "explicit_source_line_refs_checked": 72,
+  "source_line_ranges_checked": 78,
+  "unresolved_source_refs": [],
+  "reference_details": [
+    {
+      "report_line": 19,
+      "path": "connections/connectionwindow.cpp",
+      "line_spec": "825",
+      "ranges": [
+        {
+          "start": 825,
+          "end": 825,
+          "first_line": "void ConnectionWindow::moveConnUp()",
+          "last_line": "void ConnectionWindow::moveConnUp()"
+        }
+      ],
+      "file_sha256": "fcd2b6fdcc370fadc3f80c55f663b89ae9c1c6f84b0b0b5d0454f32f40026665"
+    },
+    {
+      "report_line": 19,
+      "path": "connections/canconmanager.cpp",
+      "line_spec": "87",
+      "ranges": [
+        {
+          "start": 87,
+          "end": 87,
+          "first_line": "void CANConManager::replace(int idx, CANConnection* pConn_p)",
+          "last_line": "void CANConManager::replace(int idx, CANConnection* pConn_p)"
+        }
+      ],
+      "file_sha256": "4c5ce1e8b0b8d3bb4f2f97ecf1e3f08f57dcfcd36b89325369b44ccb2e516f28"
+    },
+    {
+      "report_line": 20,
+      "path": "connections/canconnection.cpp",
+      "line_spec": "193",
+      "ranges": [
+        {
+          "start": 193,
+          "end": 193,
+          "first_line": "CommFrame *txFrame;",
+          "last_line": "CommFrame *txFrame;"
+        }
+      ],
+      "file_sha256": "f9a2f642d04eb08c9239016d83fd5b905d468097a8d249769b369ce29e138bf9"
+    },
+    {
+      "report_line": 20,
+      "path": "utils/lfqueue.h",
+      "line_spec": "53",
+      "ranges": [
+        {
+          "start": 53,
+          "end": 53,
+          "first_line": "void queue() {",
+          "last_line": "void queue() {"
+        }
+      ],
+      "file_sha256": "d9d6c817d0ca407d54d2226cc2172986e3c47121abd4f518c68c4436a315a8c4"
+    },
+    {
+      "report_line": 21,
+      "path": "mainwindow.cpp",
+      "line_spec": "1349",
+      "ranges": [
+        {
+          "start": 1349,
+          "end": 1349,
+          "first_line": "void MainWindow::logReceivedFrame(CANConnection* conn, QVector<CommFrame> frames)",
+          "last_line": "void MainWindow::logReceivedFrame(CANConnection* conn, QVector<CommFrame> frames)"
+        }
+      ],
+      "file_sha256": "90fa684ae154b4ce50e9d62b1735e74708095d83c9597fca626f218e865fab0a"
+    },
+    {
+      "report_line": 21,
+      "path": "framefileio.cpp",
+      "line_spec": "2498",
+      "ranges": [
+        {
+          "start": 2498,
+          "end": 2498,
+          "first_line": "bool FrameFileIO::writeContinuousNative(const QVector<CommFrame>* frames, int beginningFrame)",
+          "last_line": "bool FrameFileIO::writeContinuousNative(const QVector<CommFrame>* frames, int beginningFrame)"
+        }
+      ],
+      "file_sha256": "8e9908d70ffb100fb0b3af124dda448abb546a6cbb0bd72a07cd0eb79dc05629"
+    },
+    {
+      "report_line": 22,
+      "path": "canframemodel.cpp",
+      "line_spec": "861",
+      "ranges": [
+        {
+          "start": 861,
+          "end": 861,
+          "first_line": "tempFrame.setTimeStamp(CommFrame::TimeStamp(0, tempFrame.timeStamp().microSeconds() - timeOffset));",
+          "last_line": "tempFrame.setTimeStamp(CommFrame::TimeStamp(0, tempFrame.timeStamp().microSeconds() - timeOffset));"
+        }
+      ],
+      "file_sha256": "9e63e2323672a51d047a29f8781f073e762b952ead8c32a39a27ea0089d4cd6f"
+    },
+    {
+      "report_line": 22,
+      "path": "framefileio.cpp",
+      "line_spec": "2279",
+      "ranges": [
+        {
+          "start": 2279,
+          "end": 2279,
+          "first_line": "row.append(QString::number(frame.timeStamp().microSeconds()).toUtf8());",
+          "last_line": "row.append(QString::number(frame.timeStamp().microSeconds()).toUtf8());"
+        }
+      ],
+      "file_sha256": "8e9908d70ffb100fb0b3af124dda448abb546a6cbb0bd72a07cd0eb79dc05629"
+    },
+    {
+      "report_line": 23,
+      "path": "connections/serialbusconnection.cpp",
+      "line_spec": "352",
+      "ranges": [
+        {
+          "start": 352,
+          "end": 352,
+          "first_line": "} else if (mHadFrameSinceConnect && ++mNoFrameSeconds >= 5) {",
+          "last_line": "} else if (mHadFrameSinceConnect && ++mNoFrameSeconds >= 5) {"
+        }
+      ],
+      "file_sha256": "3da654ce7e2bd26a4071387ba1775f8e87912ac1452480a6cfa4b89a26eee0a7"
+    },
+    {
+      "report_line": 23,
+      "path": "mainwindow.cpp",
+      "line_spec": "3064",
+      "ranges": [
+        {
+          "start": 3064,
+          "end": 3064,
+          "first_line": "QMetaObject::invokeMethod(conn, \"probeConnectionState\", Qt::QueuedConnection);",
+          "last_line": "QMetaObject::invokeMethod(conn, \"probeConnectionState\", Qt::QueuedConnection);"
+        }
+      ],
+      "file_sha256": "90fa684ae154b4ce50e9d62b1735e74708095d83c9597fca626f218e865fab0a"
+    },
+    {
+      "report_line": 24,
+      "path": "mainwindow.cpp",
+      "line_spec": "1921",
+      "ranges": [
+        {
+          "start": 1921,
+          "end": 1921,
+          "first_line": "if (logNotesFile.isEmpty() || !QFile::exists(logNotesFile)) return;",
+          "last_line": "if (logNotesFile.isEmpty() || !QFile::exists(logNotesFile)) return;"
+        }
+      ],
+      "file_sha256": "90fa684ae154b4ce50e9d62b1735e74708095d83c9597fca626f218e865fab0a"
+    },
+    {
+      "report_line": 24,
+      "path": "framefileio.cpp",
+      "line_spec": "2274",
+      "ranges": [
+        {
+          "start": 2274,
+          "end": 2274,
+          "first_line": "static QByteArray nativeCSVRow(const CommFrame &frame)",
+          "last_line": "static QByteArray nativeCSVRow(const CommFrame &frame)"
+        }
+      ],
+      "file_sha256": "8e9908d70ffb100fb0b3af124dda448abb546a6cbb0bd72a07cd0eb79dc05629"
+    },
+    {
+      "report_line": 34,
+      "path": "config.h",
+      "line_spec": "4",
+      "ranges": [
+        {
+          "start": 4,
+          "end": 4,
+          "first_line": "#define VERSION             242",
+          "last_line": "#define VERSION             242"
+        }
+      ],
+      "file_sha256": "e9f4597089d1b51a867260a79ff42ebd12544911afd7d22ee0997f56e460cc0d"
+    },
+    {
+      "report_line": 34,
+      "path": "config.h",
+      "line_spec": "9",
+      "ranges": [
+        {
+          "start": 9,
+          "end": 9,
+          "first_line": "#define CURRENT_GVRET_VER   343",
+          "last_line": "#define CURRENT_GVRET_VER   343"
+        }
+      ],
+      "file_sha256": "e9f4597089d1b51a867260a79ff42ebd12544911afd7d22ee0997f56e460cc0d"
+    },
+    {
+      "report_line": 34,
+      "path": "CMakeLists.txt",
+      "line_spec": "2",
+      "ranges": [
+        {
+          "start": 2,
+          "end": 2,
+          "first_line": "project(SavvyCAN VERSION 1.0 LANGUAGES C CXX)",
+          "last_line": "project(SavvyCAN VERSION 1.0 LANGUAGES C CXX)"
+        }
+      ],
+      "file_sha256": "0ac4d4c11e1663650d44ac8d55cb330e5e6f504bdd0703c513e84404412d6293"
+    },
+    {
+      "report_line": 62,
+      "path": "connections/canconfactory.cpp",
+      "line_spec": "30-58",
+      "ranges": [
+        {
+          "start": 30,
+          "end": 58,
+          "first_line": "CANConnection* CanConFactory::create(type pType, QString pPortName, QString pDriverName, int pSerialSpeed, int pBusSpeed, bool pCanFd, int pDataRate, bool pListenOnly, bool pActive)",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "0fa7b9e28835b9811f4db38a0c13a3a4ae0799fda2a8323542dc288aa507f529"
+    },
+    {
+      "report_line": 62,
+      "path": "connections/canconconst.h",
+      "line_spec": "16-29",
+      "ranges": [
+        {
+          "start": 16,
+          "end": 29,
+          "first_line": "enum type",
+          "last_line": "};"
+        }
+      ],
+      "file_sha256": "8795390030985f5e81e419386789a743b23b57cb4928cf13bdd29fcd80e9f67d"
+    },
+    {
+      "report_line": 82,
+      "path": "connections/canconnection.cpp",
+      "line_spec": "56-65",
+      "ranges": [
+        {
+          "start": 56,
+          "end": 65,
+          "first_line": "/* if needed, create a thread and move ourself into it */",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "f9a2f642d04eb08c9239016d83fd5b905d468097a8d249769b369ce29e138bf9"
+    },
+    {
+      "report_line": 87,
+      "path": "utils/lfqueue.h",
+      "line_spec": "9-10,13-89",
+      "ranges": [
+        {
+          "start": 9,
+          "end": 10,
+          "first_line": "#define IS_EMPTY()  (  mWIdx.loadAcquire()             == mRIdx.loadAcquire() )",
+          "last_line": "#define IS_FULL()   ( (mWIdx.loadAcquire()+1)%mSize    == mRIdx.loadAcquire() )"
+        },
+        {
+          "start": 13,
+          "end": 89,
+          "first_line": "template<class T>",
+          "last_line": "};"
+        }
+      ],
+      "file_sha256": "d9d6c817d0ca407d54d2226cc2172986e3c47121abd4f518c68c4436a315a8c4"
+    },
+    {
+      "report_line": 90,
+      "path": "connections/canconmanager.cpp",
+      "line_spec": "194-224",
+      "ranges": [
+        {
+          "start": 194,
+          "end": 224,
+          "first_line": "if (pConn_p->getQueue().peek() == nullptr) return;",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "4c5ce1e8b0b8d3bb4f2f97ecf1e3f08f57dcfcd36b89325369b44ccb2e516f28"
+    },
+    {
+      "report_line": 93,
+      "path": "main.cpp",
+      "line_spec": "89",
+      "ranges": [
+        {
+          "start": 89,
+          "end": 89,
+          "first_line": "a.mainWindow = new MainWindow();",
+          "last_line": "a.mainWindow = new MainWindow();"
+        }
+      ],
+      "file_sha256": "de7e5b65be1b9ae091c4532b0953604de12b4851e635256671be7469c8057593"
+    },
+    {
+      "report_line": 95,
+      "path": "connections/canconmanager.h",
+      "line_spec": "69",
+      "ranges": [
+        {
+          "start": 69,
+          "end": 69,
+          "first_line": "void framesReceived(CANConnection* pConn_p, QVector<CommFrame>& pFrames);",
+          "last_line": "void framesReceived(CANConnection* pConn_p, QVector<CommFrame>& pFrames);"
+        }
+      ],
+      "file_sha256": "b09a83d342533acca31704dde484d5ac74f4a055addeee3e690675329abb37b6"
+    },
+    {
+      "report_line": 96,
+      "path": "can_structs.h",
+      "line_spec": "285-289",
+      "ranges": [
+        {
+          "start": 285,
+          "end": 289,
+          "first_line": "constexpr quint8 getBus() const noexcept {return bus;}",
+          "last_line": "bus = busNum;"
+        }
+      ],
+      "file_sha256": "53b830e60be1602ee5f8f263e8c90f263eea3e6b25d832d15cb5aae691381227"
+    },
+    {
+      "report_line": 103,
+      "path": "connections/serialbusconnection.cpp",
+      "line_spec": "352-355",
+      "ranges": [
+        {
+          "start": 352,
+          "end": 355,
+          "first_line": "} else if (mHadFrameSinceConnect && ++mNoFrameSeconds >= 5) {",
+          "last_line": "mDev_p->disconnectDevice();"
+        }
+      ],
+      "file_sha256": "3da654ce7e2bd26a4071387ba1775f8e87912ac1452480a6cfa4b89a26eee0a7"
+    },
+    {
+      "report_line": 118,
+      "path": "can_structs.h",
+      "line_spec": "22-38",
+      "ranges": [
+        {
+          "start": 22,
+          "end": 38,
+          "first_line": "struct CommFrame",
+          "last_line": "};"
+        }
+      ],
+      "file_sha256": "53b830e60be1602ee5f8f263e8c90f263eea3e6b25d832d15cb5aae691381227"
+    },
+    {
+      "report_line": 120,
+      "path": "can_structs.h",
+      "line_spec": "40-48",
+      "ranges": [
+        {
+          "start": 40,
+          "end": 48,
+          "first_line": "enum FrameType {",
+          "last_line": "};"
+        }
+      ],
+      "file_sha256": "53b830e60be1602ee5f8f263e8c90f263eea3e6b25d832d15cb5aae691381227"
+    },
+    {
+      "report_line": 134,
+      "path": "mainwindow.cpp",
+      "line_spec": "1349",
+      "ranges": [
+        {
+          "start": 1349,
+          "end": 1349,
+          "first_line": "void MainWindow::logReceivedFrame(CANConnection* conn, QVector<CommFrame> frames)",
+          "last_line": "void MainWindow::logReceivedFrame(CANConnection* conn, QVector<CommFrame> frames)"
+        }
+      ],
+      "file_sha256": "90fa684ae154b4ce50e9d62b1735e74708095d83c9597fca626f218e865fab0a"
+    },
+    {
+      "report_line": 134,
+      "path": "framefileio.cpp",
+      "line_spec": "2498",
+      "ranges": [
+        {
+          "start": 2498,
+          "end": 2498,
+          "first_line": "bool FrameFileIO::writeContinuousNative(const QVector<CommFrame>* frames, int beginningFrame)",
+          "last_line": "bool FrameFileIO::writeContinuousNative(const QVector<CommFrame>* frames, int beginningFrame)"
+        }
+      ],
+      "file_sha256": "8e9908d70ffb100fb0b3af124dda448abb546a6cbb0bd72a07cd0eb79dc05629"
+    },
+    {
+      "report_line": 134,
+      "path": "framefileio.cpp",
+      "line_spec": "17",
+      "ranges": [
+        {
+          "start": 17,
+          "end": 17,
+          "first_line": "QFile FrameFileIO::continuousFile;",
+          "last_line": "QFile FrameFileIO::continuousFile;"
+        }
+      ],
+      "file_sha256": "8e9908d70ffb100fb0b3af124dda448abb546a6cbb0bd72a07cd0eb79dc05629"
+    },
+    {
+      "report_line": 151,
+      "path": "canframemodel.cpp",
+      "line_spec": "861",
+      "ranges": [
+        {
+          "start": 861,
+          "end": 861,
+          "first_line": "tempFrame.setTimeStamp(CommFrame::TimeStamp(0, tempFrame.timeStamp().microSeconds() - timeOffset));",
+          "last_line": "tempFrame.setTimeStamp(CommFrame::TimeStamp(0, tempFrame.timeStamp().microSeconds() - timeOffset));"
+        }
+      ],
+      "file_sha256": "9e63e2323672a51d047a29f8781f073e762b952ead8c32a39a27ea0089d4cd6f"
+    },
+    {
+      "report_line": 170,
+      "path": "lognotes.h",
+      "line_spec": "17-23",
+      "ranges": [
+        {
+          "start": 17,
+          "end": 23,
+          "first_line": "struct LogMarker",
+          "last_line": "};"
+        }
+      ],
+      "file_sha256": "0d79be0c89504df86af888c8ed33495fdd5702e2f406bef9e6d4b51e5f6d3718"
+    },
+    {
+      "report_line": 170,
+      "path": "lognotes.cpp",
+      "line_spec": "80-85",
+      "ranges": [
+        {
+          "start": 80,
+          "end": 85,
+          "first_line": "void LogNotes::addMarker(const LogMarker &marker)",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "4955ed2a16cccbbbabcec29f36331db1d2f73e3b082200d808e68b39e04840bf"
+    },
+    {
+      "report_line": 177,
+      "path": "lognotes.cpp",
+      "line_spec": "301-306",
+      "ranges": [
+        {
+          "start": 301,
+          "end": 306,
+          "first_line": "bool LogNotes::writeSidecar(const QString &logPath) const",
+          "last_line": "return file.write(data) == data.size();"
+        }
+      ],
+      "file_sha256": "4955ed2a16cccbbbabcec29f36331db1d2f73e3b082200d808e68b39e04840bf"
+    },
+    {
+      "report_line": 178,
+      "path": "lognotes.h",
+      "line_spec": "72",
+      "ranges": [
+        {
+          "start": 72,
+          "end": 72,
+          "first_line": "static QString sidecarSuffix() { return QStringLiteral(\".notes.md\"); }",
+          "last_line": "static QString sidecarSuffix() { return QStringLiteral(\".notes.md\"); }"
+        }
+      ],
+      "file_sha256": "0d79be0c89504df86af888c8ed33495fdd5702e2f406bef9e6d4b51e5f6d3718"
+    },
+    {
+      "report_line": 181,
+      "path": "mainwindow.cpp",
+      "line_spec": "273",
+      "ranges": [
+        {
+          "start": 273,
+          "end": 273,
+          "first_line": "connect(logNotesPanel, &LogNotesPanel::markerActivated, this, &MainWindow::goToLogTime);",
+          "last_line": "connect(logNotesPanel, &LogNotesPanel::markerActivated, this, &MainWindow::goToLogTime);"
+        }
+      ],
+      "file_sha256": "90fa684ae154b4ce50e9d62b1735e74708095d83c9597fca626f218e865fab0a"
+    },
+    {
+      "report_line": 347,
+      "path": ".github/workflows/build.yml",
+      "line_spec": "114-133",
+      "ranges": [
+        {
+          "start": 114,
+          "end": 133,
+          "first_line": "buildwindows:",
+          "last_line": "cmake --build ${{github.workspace}}/build --config Release -j 2"
+        }
+      ],
+      "file_sha256": "893e7d3de6b2cc18be0af0eb85301789dbe9e91c9fc19d26458613bc3161ca04"
+    },
+    {
+      "report_line": 347,
+      "path": ".github/workflows/fork-build.yml",
+      "line_spec": "49-72",
+      "ranges": [
+        {
+          "start": 49,
+          "end": 72,
+          "first_line": "buildwindows:",
+          "last_line": "cmake --build ${{github.workspace}}/build --config Release -j 2"
+        }
+      ],
+      "file_sha256": "4f1c1daa11293102c2230b74ba8f81355864e364bb68cd1ca61cc84b4f0fb6a7"
+    },
+    {
+      "report_line": 348,
+      "path": "CMakeLists.txt",
+      "line_spec": "1-19",
+      "ranges": [
+        {
+          "start": 1,
+          "end": 19,
+          "first_line": "cmake_minimum_required(VERSION 3.21)",
+          "last_line": "find_package(Qt6 ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS Core Gui PrintSupport SerialBus SerialPort Widgets Help Network OpenGL Qml)"
+        }
+      ],
+      "file_sha256": "0ac4d4c11e1663650d44ac8d55cb330e5e6f504bdd0703c513e84404412d6293"
+    },
+    {
+      "report_line": 348,
+      "path": "SavvyCAN.pro",
+      "line_spec": "7-15",
+      "ranges": [
+        {
+          "start": 7,
+          "end": 15,
+          "first_line": "!versionAtLeast(QT_VERSION, 6.5.0) {",
+          "last_line": "CONFIG += c++17"
+        }
+      ],
+      "file_sha256": "c1fe0682240731bd0fda925b36bf7273224bb9202089ac3834e95bebdb8dddf6"
+    },
+    {
+      "report_line": 348,
+      "path": "README.md",
+      "line_spec": "48-50",
+      "ranges": [
+        {
+          "start": 48,
+          "end": 50,
+          "first_line": "This project requires 5.14.0 or higher because of a dependency on QtSerialBus and other new additions to Qt.",
+          "last_line": "NOTE: There is a work-in-progress branch QT6WIP that can compile with QT6 (Tested with Qt 6.9 on 2026-03-11). Support for QT6 is approximately \"beta\" quality. Most all functions should work, please send issues if found."
+        }
+      ],
+      "file_sha256": "fa5a5e962860361c79aec62244cdda6f086bb46320e28fc299267cf47130d5fb"
+    },
+    {
+      "report_line": 349,
+      "path": "connections/canconnection.cpp",
+      "line_spec": "60",
+      "ranges": [
+        {
+          "start": 60,
+          "end": 60,
+          "first_line": "if (!moveToThread(mThread_p)) {",
+          "last_line": "if (!moveToThread(mThread_p)) {"
+        }
+      ],
+      "file_sha256": "f9a2f642d04eb08c9239016d83fd5b905d468097a8d249769b369ce29e138bf9"
+    },
+    {
+      "report_line": 353,
+      "path": ".github/workflows/build.yml",
+      "line_spec": "135-162",
+      "ranges": [
+        {
+          "start": 135,
+          "end": 162,
+          "first_line": "- name: Package",
+          "last_line": "copy \"${Env:QT_ROOT_DIR}/plugins/canbus/*.*\" package/canbus/"
+        }
+      ],
+      "file_sha256": "893e7d3de6b2cc18be0af0eb85301789dbe9e91c9fc19d26458613bc3161ca04"
+    },
+    {
+      "report_line": 358,
+      "path": ".github/workflows/fork-build.yml",
+      "line_spec": "2",
+      "ranges": [
+        {
+          "start": 2,
+          "end": 2,
+          "first_line": "# Both jobs are copied from upstream's build.yml (as of QT6WIP 3288f1f), plus libusb-1.0 for the pico-flexray",
+          "last_line": "# Both jobs are copied from upstream's build.yml (as of QT6WIP 3288f1f), plus libusb-1.0 for the pico-flexray"
+        }
+      ],
+      "file_sha256": "4f1c1daa11293102c2230b74ba8f81355864e364bb68cd1ca61cc84b4f0fb6a7"
+    },
+    {
+      "report_line": 358,
+      "path": "docs/log-notes-roadmap.md",
+      "line_spec": "15",
+      "ranges": [
+        {
+          "start": 15,
+          "end": 15,
+          "first_line": "| 2: notes dialog on save, Log Notes panel | Done, merged into `fork-ci` (`bb54d73`); tried by the user on Windows (open a log, edit its notes, save, reopen) |",
+          "last_line": "| 2: notes dialog on save, Log Notes panel | Done, merged into `fork-ci` (`bb54d73`); tried by the user on Windows (open a log, edit its notes, save, reopen) |"
+        }
+      ],
+      "file_sha256": "679c6605e76827d06c7d377f11b786fd5499ecd421a2fcfc371b38b7c2a3c50e"
+    },
+    {
+      "report_line": 473,
+      "path": "test/tst_lfqueue.cpp",
+      "line_spec": "10-85",
+      "ranges": [
+        {
+          "start": 10,
+          "end": 85,
+          "first_line": "void TestLFQueue::setSize_data()",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "ac70993df359114b1b8d400a9893b5932766e9b1c324b221ed724977e6cb5e07"
+    },
+    {
+      "report_line": 475,
+      "path": "test/main.cpp",
+      "line_spec": "20",
+      "ranges": [
+        {
+          "start": 20,
+          "end": 20,
+          "first_line": "ASSERT_TEST(new TestCanCon(CANCon::SOCKETCAN, \"vcan0\", 1));",
+          "last_line": "ASSERT_TEST(new TestCanCon(CANCon::SOCKETCAN, \"vcan0\", 1));"
+        }
+      ],
+      "file_sha256": "6dedba3ba3ce2ef75dd65775e36e00e476cd76ae38efd654fcedc51d9a53fbb7"
+    },
+    {
+      "report_line": 475,
+      "path": "test/tst_cancon.cpp",
+      "line_spec": "21,77",
+      "ranges": [
+        {
+          "start": 21,
+          "end": 21,
+          "first_line": "Q_DECLARE_METATYPE(QVector<CANFlt>);",
+          "last_line": "Q_DECLARE_METATYPE(QVector<CANFlt>);"
+        },
+        {
+          "start": 77,
+          "end": 77,
+          "first_line": "LFQueue<CANFrame>& queue = conn_p->getQueue();",
+          "last_line": "LFQueue<CANFrame>& queue = conn_p->getQueue();"
+        }
+      ],
+      "file_sha256": "c697edb62afe64f4e2c52e627bf74a193a21faeb1ff300c3fa3f9826e4a5df8f"
+    },
+    {
+      "report_line": 475,
+      "path": "CMakeLists.txt",
+      "line_spec": "258-289",
+      "ranges": [
+        {
+          "start": 258,
+          "end": 289,
+          "first_line": "if(BUILD_TESTS)",
+          "last_line": "endif()"
+        }
+      ],
+      "file_sha256": "0ac4d4c11e1663650d44ac8d55cb330e5e6f504bdd0703c513e84404412d6293"
+    },
+    {
+      "report_line": 477,
+      "path": "unit_tests/CMakeLists.txt",
+      "line_spec": "228-239",
+      "ranges": [
+        {
+          "start": 228,
+          "end": 239,
+          "first_line": "# Enable ctest integration",
+          "last_line": "add_test(NAME TestLogNotesUi COMMAND TestLogNotesUi)"
+        }
+      ],
+      "file_sha256": "bf38f68169cb3e51cf75481cd1b9a36a6bd427c2f41c87346df898691d8dacf8"
+    },
+    {
+      "report_line": 477,
+      "path": "unit_tests/test_log_notes.cpp",
+      "line_spec": "104-112",
+      "ranges": [
+        {
+          "start": 104,
+          "end": 112,
+          "first_line": "static void compareFrames(const QVector<CommFrame> &loaded, const QVector<CommFrame> &saved)",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "affe4026b5b8222c2725b5497f2b6b198f83316965ace79a65a666f3151b9e09"
+    },
+    {
+      "report_line": 503,
+      "path": "mainwindow.cpp",
+      "line_spec": "3054-3067",
+      "ranges": [
+        {
+          "start": 3054,
+          "end": 3067,
+          "first_line": "void MainWindow::showConnectionSettingsWindow()",
+          "last_line": "connectionWindow->show();"
+        }
+      ],
+      "file_sha256": "90fa684ae154b4ce50e9d62b1735e74708095d83c9597fca626f218e865fab0a"
+    },
+    {
+      "report_line": 504,
+      "path": "connections/serialbusconnection.cpp",
+      "line_spec": "265",
+      "ranges": [
+        {
+          "start": 265,
+          "end": 265,
+          "first_line": "frame_p->setFrameId(recFrame.frameId() + 0x20000000ull);",
+          "last_line": "frame_p->setFrameId(recFrame.frameId() + 0x20000000ull);"
+        }
+      ],
+      "file_sha256": "3da654ce7e2bd26a4071387ba1775f8e87912ac1452480a6cfa4b89a26eee0a7"
+    },
+    {
+      "report_line": 504,
+      "path": "can_structs.h",
+      "line_spec": "273-282",
+      "ranges": [
+        {
+          "start": 273,
+          "end": 282,
+          "first_line": "constexpr void setFrameId(quint32 newFrameId)",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "53b830e60be1602ee5f8f263e8c90f263eea3e6b25d832d15cb5aae691381227"
+    },
+    {
+      "report_line": 505,
+      "path": "connections/serialbusconnection.cpp",
+      "line_spec": "288-290",
+      "ranges": [
+        {
+          "start": 288,
+          "end": 290,
+          "first_line": "CommFrame::FrameErrors errs;",
+          "last_line": "frame_p->setError(errs);"
+        }
+      ],
+      "file_sha256": "3da654ce7e2bd26a4071387ba1775f8e87912ac1452480a6cfa4b89a26eee0a7"
+    },
+    {
+      "report_line": 506,
+      "path": "connections/canconnection.h",
+      "line_spec": "183",
+      "ranges": [
+        {
+          "start": 183,
+          "end": 183,
+          "first_line": "bool sendFrame(const CommFrame& pFrame);",
+          "last_line": "bool sendFrame(const CommFrame& pFrame);"
+        }
+      ],
+      "file_sha256": "e3490c5f9f3b6397f2923a3cf90aa223844aff7bef936f82209cfb2a3a4cc011"
+    },
+    {
+      "report_line": 508,
+      "path": "bus_protocols/handler_factory.cpp",
+      "line_spec": "12-18",
+      "ranges": [
+        {
+          "start": 12,
+          "end": 18,
+          "first_line": "return QObject::connect(",
+          "last_line": "});"
+        }
+      ],
+      "file_sha256": "4a59dbac7f5d67de36a4872ef01dc5a559c2cafdce1df1ec28531ce321f0f3c9"
+    },
+    {
+      "report_line": 508,
+      "path": "scriptingwindow.cpp",
+      "line_spec": "60,80-93",
+      "ranges": [
+        {
+          "start": 60,
+          "end": 60,
+          "first_line": "connect(CANConManager::getInstance(), &CANConManager::framesReceived, this, &ScriptingWindow::newFrames);",
+          "last_line": "connect(CANConManager::getInstance(), &CANConManager::framesReceived, this, &ScriptingWindow::newFrames);"
+        },
+        {
+          "start": 80,
+          "end": 93,
+          "first_line": "void ScriptingWindow::newFrames(const CANConnection* pConn, const QVector<CommFrame>& pFrames)",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "7649eed7b3cbb7a3de5302e667e662059e31e0e7814271735620d677c69e7faf"
+    },
+    {
+      "report_line": 508,
+      "path": "re/sniffer/snifferwindow.cpp",
+      "line_spec": "135",
+      "ranges": [
+        {
+          "start": 135,
+          "end": 135,
+          "first_line": "connect(CANConManager::getInstance(), &CANConManager::framesReceived, &mModel, &SnifferModel::update);",
+          "last_line": "connect(CANConManager::getInstance(), &CANConManager::framesReceived, &mModel, &SnifferModel::update);"
+        }
+      ],
+      "file_sha256": "088f712b003e6ae02bb2db746e96496c80beaa9bac4e19831047e0df6e6a6cd7"
+    },
+    {
+      "report_line": 510,
+      "path": "scriptcontainer.cpp",
+      "line_spec": "23-51",
+      "ranges": [
+        {
+          "start": 23,
+          "end": 51,
+          "first_line": "ScriptContainer::~ScriptContainer()",
+          "last_line": "udsHelper = nullptr;"
+        }
+      ],
+      "file_sha256": "4b33ca036421a890608c1665fa389211a2dcdfa1939d196be8775936c184e82b"
+    },
+    {
+      "report_line": 510,
+      "path": "connections/canconnection.cpp",
+      "line_spec": "316,337,350,372",
+      "ranges": [
+        {
+          "start": 316,
+          "end": 316,
+          "first_line": "QMutexLocker locker(&mTargettedMutex);",
+          "last_line": "QMutexLocker locker(&mTargettedMutex);"
+        },
+        {
+          "start": 337,
+          "end": 337,
+          "first_line": "QMutexLocker locker(&mTargettedMutex);",
+          "last_line": "QMutexLocker locker(&mTargettedMutex);"
+        },
+        {
+          "start": 350,
+          "end": 350,
+          "first_line": "QMutexLocker locker(&mTargettedMutex);",
+          "last_line": "QMutexLocker locker(&mTargettedMutex);"
+        },
+        {
+          "start": 372,
+          "end": 372,
+          "first_line": "QMutexLocker locker(&mTargettedMutex);",
+          "last_line": "QMutexLocker locker(&mTargettedMutex);"
+        }
+      ],
+      "file_sha256": "f9a2f642d04eb08c9239016d83fd5b905d468097a8d249769b369ce29e138bf9"
+    },
+    {
+      "report_line": 514,
+      "path": "connections/gvretserial.cpp",
+      "line_spec": "1193-1207",
+      "ranges": [
+        {
+          "start": 1193,
+          "end": 1207,
+          "first_line": "void GVRetSerial::rebuildLocalTimeBasis()",
+          "last_line": "timeBasis = -localDelta;"
+        }
+      ],
+      "file_sha256": "3b06f1369201079dc8b7d4b28cfc835e49354946dd6afb657f4614455f262096"
+    },
+    {
+      "report_line": 551,
+      "path": "connections/connectionwindow.cpp",
+      "line_spec": "825-835",
+      "ranges": [
+        {
+          "start": 825,
+          "end": 835,
+          "first_line": "void ConnectionWindow::moveConnUp()",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "fcd2b6fdcc370fadc3f80c55f663b89ae9c1c6f84b0b0b5d0454f32f40026665"
+    },
+    {
+      "report_line": 552,
+      "path": "connections/connectionwindow.cpp",
+      "line_spec": "838-849",
+      "ranges": [
+        {
+          "start": 838,
+          "end": 849,
+          "first_line": "void ConnectionWindow::moveConnDown()",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "fcd2b6fdcc370fadc3f80c55f663b89ae9c1c6f84b0b0b5d0454f32f40026665"
+    },
+    {
+      "report_line": 553,
+      "path": "connections/canconnectionmodel.cpp",
+      "line_spec": "146-152",
+      "ranges": [
+        {
+          "start": 146,
+          "end": 152,
+          "first_line": "void CANConnectionModel::replace(int idx , CANConnection* pConn_p)",
+          "last_line": "endResetModel();"
+        }
+      ],
+      "file_sha256": "b17515119a09f10315a5ceaa64040f86bc02b7ae26289ec8e0c5a7bfbef35f6f"
+    },
+    {
+      "report_line": 554,
+      "path": "connections/canconmanager.cpp",
+      "line_spec": "87-95",
+      "ranges": [
+        {
+          "start": 87,
+          "end": 95,
+          "first_line": "void CANConManager::replace(int idx, CANConnection* pConn_p)",
+          "last_line": "delete original; original = NULL;"
+        }
+      ],
+      "file_sha256": "4c5ce1e8b0b8d3bb4f2f97ecf1e3f08f57dcfcd36b89325369b44ccb2e516f28"
+    },
+    {
+      "report_line": 555,
+      "path": "connections/canconmanager.h",
+      "line_spec": "81",
+      "ranges": [
+        {
+          "start": 81,
+          "end": 81,
+          "first_line": "QList<CANConnection*>  mConns;",
+          "last_line": "QList<CANConnection*>  mConns;"
+        }
+      ],
+      "file_sha256": "b09a83d342533acca31704dde484d5ac74f4a055addeee3e690675329abb37b6"
+    },
+    {
+      "report_line": 556,
+      "path": "connections/canconnection.h",
+      "line_spec": "14-50",
+      "ranges": [
+        {
+          "start": 14,
+          "end": 50,
+          "first_line": "class CANConnection : public QObject",
+          "last_line": "virtual ~CANConnection();"
+        }
+      ],
+      "file_sha256": "e3490c5f9f3b6397f2923a3cf90aa223844aff7bef936f82209cfb2a3a4cc011"
+    },
+    {
+      "report_line": 557,
+      "path": "connections/canconnection.cpp",
+      "line_spec": "69-77",
+      "ranges": [
+        {
+          "start": 69,
+          "end": 77,
+          "first_line": "CANConnection::~CANConnection()",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "f9a2f642d04eb08c9239016d83fd5b905d468097a8d249769b369ce29e138bf9"
+    },
+    {
+      "report_line": 558,
+      "path": "connections/serialbusconnection.cpp",
+      "line_spec": "22-25",
+      "ranges": [
+        {
+          "start": 22,
+          "end": 25,
+          "first_line": "SerialBusConnection::~SerialBusConnection()",
+          "last_line": "}"
+        }
+      ],
+      "file_sha256": "3da654ce7e2bd26a4071387ba1775f8e87912ac1452480a6cfa4b89a26eee0a7"
+    },
+    {
+      "report_line": 612,
+      "path": "framefileio.cpp",
+      "line_spec": "2095-2180",
+      "ranges": [
+        {
+          "start": 2095,
+          "end": 2180,
+          "first_line": "bool FrameFileIO::savePCANFile(QString filename, const QVector<CommFrame>* frames)",
+          "last_line": "return true;"
+        }
+      ],
+      "file_sha256": "8e9908d70ffb100fb0b3af124dda448abb546a6cbb0bd72a07cd0eb79dc05629"
+    },
+    {
+      "report_line": 755,
+      "path": ".github/workflows/fork-build.yml",
+      "line_spec": "49-72",
+      "ranges": [
+        {
+          "start": 49,
+          "end": 72,
+          "first_line": "buildwindows:",
+          "last_line": "cmake --build ${{github.workspace}}/build --config Release -j 2"
+        }
+      ],
+      "file_sha256": "4f1c1daa11293102c2230b74ba8f81355864e364bb68cd1ca61cc84b4f0fb6a7"
+    },
+    {
+      "report_line": 756,
+      "path": ".github/workflows/fork-build.yml",
+      "line_spec": "2-3",
+      "ranges": [
+        {
+          "start": 2,
+          "end": 3,
+          "first_line": "# Both jobs are copied from upstream's build.yml (as of QT6WIP 3288f1f), plus libusb-1.0 for the pico-flexray",
+          "last_line": "# connection (flexray-pico): apt on Linux, vcpkg on Windows, with libusb-1.0.dll in the Windows package."
+        }
+      ],
+      "file_sha256": "4f1c1daa11293102c2230b74ba8f81355864e364bb68cd1ca61cc84b4f0fb6a7"
+    }
+  ],
+  "markdown_code_fences_balanced": true,
+  "markdown_table_widths_valid": true,
+  "report_lines": 791,
+  "report_bytes": 107010,
+  "report_sha256": "a09b06e946e81bc3d83d989b530b769378ca70c2b2ead0df4287b0d9e365f526",
+  "documents_backup_status": "blocked_by_filesystem_permission",
+  "staging_directory": "/tmp/BlueV8_Audit_2026-11-05",
+  "staging_archive": "/tmp/BlueV8_Audit_2026-11-05.zip",
+  "phase2_started": false,
+  "original_baseline_files": 416,
+  "current_project_files": 419,
+  "current_added_files": [
+    "reports/BlueV8_Audit_Final_Integrity_2026-11-05.json",
+    "reports/BlueV8_Audit_Progress.md",
+    "reports/BlueV8_SavvyCAN_Local_Audit_2026-11-05.md"
+  ],
+  "current_removed_files": [],
+  "current_changed_files": [
+    ".DS_Store"
+  ],
+  "unchanged_original_baseline_files": 415,
+  "all_project_contents_unchanged": false,
+  "project_source_files_modified_by_this_review": false
+}

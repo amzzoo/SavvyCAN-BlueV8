@@ -1,0 +1,28 @@
+{
+  "recorded_at": "2026-11-08T14:50:31.767089+08:00",
+  "status": "PASS",
+  "scope": "Only four affected normal-restore rows after exact fixture corrections",
+  "rebuild_exit": 0,
+  "test_exit": 0,
+  "qt_records_including_lifecycle": {
+    "PASS": 6,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "functional_rows": {
+    "PASS": 4,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "previous_failures": [
+    "first-results.json",
+    "rerun-results.json"
+  ],
+  "source_inputs": "inputs-v3.json",
+  "raw": [
+    "rerun-v3-qt.txt",
+    "rerun-v3-qt.xml",
+    "targeted-d2-v3.stderr.log"
+  ],
+  "changes": "Nine new single-element QVariantList constructors explicitly contain QVariant values; DataRates expectation corrected to unchanged CANBus default2000000 for zero request; four production files and direct dependencies unchanged."
+}

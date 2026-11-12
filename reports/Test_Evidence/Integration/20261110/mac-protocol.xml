@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="TestP1Protocol" timestamp="2026&#x002D;11&#x002D;10T16:10:15" hostname="yudeMacBook&#x002D;Air.local" tests="51" failures="0" errors="0" skipped="0" time="0.033">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang&#x002D;1500.3.9.4))"/>
+  </properties>
+  <testcase name="initTestCase" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="shortHeaders(normal&#x002D;0)" classname="TestP1Protocol" time="0.002">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="shortHeaders(normal&#x002D;1)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="shortHeaders(normal&#x002D;2)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="shortHeaders(normal&#x002D;3)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="shortHeaders(normal&#x002D;4)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="shortHeaders(extended&#x002D;5)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="shortHeaders(extended&#x002D;6)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="shortHeaders(extended&#x002D;7)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="shortHeaders(extended&#x002D;8)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="shortHeaders(extended&#x002D;9)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="shortHeaders(extended&#x002D;10)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="singleFrameBounds(normal)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[the framelen  2  the payloadlen  3]]>
+      <![CDATA[Emitting single frame ISOTP message]]>
+    </system-out>
+  </testcase>
+  <testcase name="singleFrameBounds(extended)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[the framelen  2  the payloadlen  4]]>
+      <![CDATA[Emitting single frame ISOTP message]]>
+    </system-out>
+  </testcase>
+  <testcase name="consecutiveFrameBounds(normal&#x002D;full&#x002D;cf)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    13    13]]>
+    </system-out>
+  </testcase>
+  <testcase name="consecutiveFrameBounds(normal&#x002D;unpadded&#x002D;final)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    8    8]]>
+    </system-out>
+  </testcase>
+  <testcase name="consecutiveFrameBounds(extended&#x002D;unpadded&#x002D;final)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123aa"    8    8]]>
+    </system-out>
+  </testcase>
+  <testcase name="flowControlBounds(normal)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="flowControlBounds(extended)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="sequenceErrors(first&#x002D;zero)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "3"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    20    20]]>
+    </system-out>
+  </testcase>
+  <testcase name="sequenceErrors(first&#x002D;two)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "3"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    20    20]]>
+    </system-out>
+  </testcase>
+  <testcase name="sequenceErrors(duplicate)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "3"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    20    20]]>
+    </system-out>
+  </testcase>
+  <testcase name="sequenceErrors(skip)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "3"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    20    20]]>
+    </system-out>
+  </testcase>
+  <testcase name="sequenceWrap" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    125    125]]>
+    </system-out>
+  </testcase>
+  <testcase name="streamIdentity(bus)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "2"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    12    12]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    12    12]]>
+    </system-out>
+  </testcase>
+  <testcase name="streamIdentity(standard&#x002D;extended)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "2"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    12    12]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    12    12]]>
+    </system-out>
+  </testcase>
+  <testcase name="streamIdentity(rx&#x002D;tx)" classname="TestP1Protocol" time="0.000">
+    <system-out>
+      <![CDATA[received  "2"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    12    12]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    12    12]]>
+    </system-out>
+  </testcase>
+  <testcase name="streamIdentity(extended&#x002D;address)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "2"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123bb"    12    12]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123aa"    12    12]]>
+    </system-out>
+  </testcase>
+  <testcase name="streamIdentity(can&#x002D;id)" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "2"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "124"    12    12]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    12    12]]>
+    </system-out>
+  </testcase>
+  <testcase name="foreignFrameDoesNotFlushStream" classname="TestP1Protocol" time="0.001">
+    <system-out>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[the framelen  1  the payloadlen  2]]>
+      <![CDATA[Emitting single frame ISOTP message]]>
+      <![CDATA[received  "1"  messages in ISOTP handler]]>
+      <![CDATA[Emitting multiframe ISOTP message]]>
+      <![CDATA[Flushing full frame "123"    8    8]]>
+      <![CDATA[received  "2"  messages in ISOTP handler]]>
+    </system-out>
+  </testcase>
+  <testcase name="floatingPoint(float&#x002D;le)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(float&#x002D;be)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(float&#x002D;negative)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(float&#x002D;offset&#x002D;le)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(float&#x002D;offset&#x002D;be)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(double&#x002D;le)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(double&#x002D;be)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(double&#x002D;offset&#x002D;be)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(short&#x002D;float)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(short&#x002D;double&#x002D;offset)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(negative&#x002D;start)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="floatingPoint(overflow&#x002D;start)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="dbcStringBounds(short)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="dbcStringBounds(exact)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="dbcStringBounds(offset&#x002D;exact)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="dbcStringBounds(offset&#x002D;short)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="dbcStringBounds(negative&#x002D;start)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="dbcStringBounds(negative&#x002D;size)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="dbcStringBounds(large&#x002D;start)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="dbcStringBounds(large&#x002D;size)" classname="TestP1Protocol" time="0.000"/>
+  <testcase name="cleanupTestCase" classname="TestP1Protocol" time="0.000"/>
+</testsuite>

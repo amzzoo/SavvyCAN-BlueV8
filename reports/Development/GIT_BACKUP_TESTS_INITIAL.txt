@@ -1,0 +1,21 @@
+test_approved_file_that_grows_too_large_stops (tools.test_bluev8_backup.GitSnapshots) ... ok
+test_auth_failure_stops_without_new_commit (tools.test_bluev8_backup.GitSnapshots) ... ok
+test_changed_source_backs_up_without_touching_head_or_real_index (tools.test_bluev8_backup.GitSnapshots) ... ok
+test_new_sensitive_candidate_stops (tools.test_bluev8_backup.GitSnapshots) ... ok
+test_no_changes_creates_no_commit_or_remote_backup_ref (tools.test_bluev8_backup.GitSnapshots) ... ok
+test_remote_backup_branch_changed_stops (tools.test_bluev8_backup.GitSnapshots) ... ok
+test_staged_user_work_is_preserved (tools.test_bluev8_backup.GitSnapshots) ... ok
+test_unreviewed_file_stops (tools.test_bluev8_backup.GitSnapshots) ... ok
+test_detects_active_git_process (tools.test_bluev8_backup.Rules) ... ok
+test_excludes_credentials_sdk_backups_and_runtime (tools.test_bluev8_backup.Rules) ... ok
+test_existing_developer_lock_is_never_removed (tools.test_bluev8_backup.Rules) ... ok
+test_missing_activation_stops_before_git (tools.test_bluev8_backup.Rules) ... ok
+test_process_inspection_failure_stops (tools.test_bluev8_backup.Rules) ... ok
+test_records_each_missed_slot_without_inventing_cause (tools.test_bluev8_backup.Rules) ... ok
+test_secret_match_never_exposes_bytes (tools.test_bluev8_backup.Rules) ... ok
+test_symlink_and_oversize_are_not_read_as_candidates (tools.test_bluev8_backup.Rules) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 5.676s
+
+OK

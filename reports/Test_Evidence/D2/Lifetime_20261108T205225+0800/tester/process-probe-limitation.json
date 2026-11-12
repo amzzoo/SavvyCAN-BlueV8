@@ -1,0 +1,12 @@
+{
+  "recorded_at": "2026-11-08T21:10:04.902299+08:00",
+  "status": "NOT RUN",
+  "command": [
+    "ps",
+    "-axo",
+    "pid,comm"
+  ],
+  "reason": "subprocess creation denied by filesystem sandbox: PermissionError [Errno 1] Operation not permitted: ps; no process exit code exists",
+  "concurrency_coordination": "Parent explicitly assigned exclusive reuse of build-d2, with source frozen and no concurrent build by other agents",
+  "source": "Actual tool output preceding build-d2-v1"
+}

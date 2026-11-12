@@ -1,0 +1,39 @@
+[  0%] Built target bluev8_p1_core_autogen_timestamp_deps
+[  0%] Automatic MOC and UIC for target bluev8_p1_core
+[  0%] Built target bluev8_p1_core_autogen
+[  2%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bluev8_p1_core_autogen/mocs_compilation.cpp.o
+[  2%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bisectwindow.cpp.o
+[  2%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bus_protocols/isotp_handler.cpp.o
+[  4%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bus_protocols/handler_factory.cpp.o
+[  4%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bus_protocols/obd2_poller.cpp.o
+[  6%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bus_protocols/uds_handler.cpp.o
+[  8%] Building CXX object CMakeFiles/bluev8_p1_core.dir/canbridgewindow.cpp.o
+[  8%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/connectionwindow.cpp.o
+[  8%] Building CXX object CMakeFiles/bluev8_p1_core.dir/dbc/dbc_classes.cpp.o
+[ 10%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/udsfirmwareuploaderwindow.cpp.o
+[ 10%] Building CXX object CMakeFiles/bluev8_p1_core.dir/frameplaybackwindow.cpp.o
+[ 12%] Building CXX object CMakeFiles/bluev8_p1_core.dir/framesenderobject.cpp.o
+[ 12%] Building CXX object CMakeFiles/bluev8_p1_core.dir/framesenderwindow.cpp.o
+[ 14%] Building CXX object CMakeFiles/bluev8_p1_core.dir/mainwindow.cpp.o
+[ 14%] Building CXX object CMakeFiles/bluev8_p1_core.dir/motorcontrollerconfigwindow.cpp.o
+[ 14%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/discretestatewindow.cpp.o
+[ 14%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/flowviewwindow.cpp.o
+[ 16%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/frameinfowindow.cpp.o
+[ 16%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/fuzzingwindow.cpp.o
+[ 16%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/graphingwindow.cpp.o
+[ 18%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/isotp_interpreterwindow.cpp.o
+[ 20%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/rangestatewindow.cpp.o
+[ 20%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/temporalgraphwindow.cpp.o
+[ 22%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/udsscanwindow.cpp.o
+[ 22%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/obd2window.cpp.o
+[ 24%] Building CXX object CMakeFiles/bluev8_p1_core.dir/scriptcontainer.cpp.o
+[ 24%] Building CXX object CMakeFiles/bluev8_p1_core.dir/scriptingwindow.cpp.o
+[ 24%] Building CXX object CMakeFiles/bluev8_p1_core.dir/signalviewerwindow.cpp.o
+[ 24%] Linking CXX static library libbluev8_p1_core.a
+[ 95%] Built target bluev8_p1_core
+[ 95%] Built target bluev8_p1_protocol_autogen_timestamp_deps
+[ 97%] Automatic MOC and UIC for target bluev8_p1_protocol
+[ 97%] Built target bluev8_p1_protocol_autogen
+[ 97%] Building CXX object CMakeFiles/bluev8_p1_protocol.dir/unit_tests/p1/tst_protocol.cpp.o
+[ 97%] Linking CXX executable bluev8_p1_protocol
+[100%] Built target bluev8_p1_protocol

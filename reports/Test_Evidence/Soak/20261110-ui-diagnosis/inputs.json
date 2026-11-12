@@ -1,0 +1,38 @@
+{
+  "baseline": "df3270fc5e2f0bdd1d3caf29ba478edf6a69d056",
+  "production_commit": "d2555341f8ba440cb67d64b5bf221e643814aecb",
+  "duration_seconds": 60,
+  "fps": 10000,
+  "goal": 600000,
+  "payload_bytes": 8,
+  "queue_slots": 4000,
+  "ui_limit": 20000,
+  "csv_enabled": false,
+  "display_pause": false,
+  "command": [
+    "/usr/bin/caffeinate",
+    "-i",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/bluev8_p1_soak",
+    "sustainedPcanUiWithoutCsv",
+    "-o",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/reports/Test_Evidence/Soak/20261110-ui-diagnosis/qt-diagnosis.txt,txt",
+    "-o",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/reports/Test_Evidence/Soak/20261110-ui-diagnosis/qt-diagnosis.xml,junitxml"
+  ],
+  "environment": {
+    "QT_QPA_PLATFORM": "offscreen",
+    "LC_ALL": "en_US.UTF-8",
+    "BLUEV8_SOAK_ROOT": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/ui-diagnosis-20261110",
+    "BLUEV8_SOAK_SECONDS": "60",
+    "BLUEV8_SOAK_DIAGNOSE": "1",
+    "QTEST_FUNCTION_TIMEOUT": "120000"
+  },
+  "purpose": "Diagnostic; measure UI callback/Qt event wall vs thread CPU time and read-burst gaps; not native Trace acceptance",
+  "source_sha256": "bc6a3dd871a313dac03d33abb9c8b19cb1c64b7c6678f69d7938ee09ed2e45c2",
+  "executable_sha256": "33e20c556b918db20eb50c6908b2bdabf8e6a3de7afb7c3da800a35a1f37b7c9",
+  "raw_directory": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/ui-diagnosis-20261110",
+  "limits": [
+    "Opt-in diagnostic instrumentation can affect scheduling; no native Windows receive event or Trace writer",
+    "UI probe buffers <=4096 events >=1ms; reader batch records <=1024 gaps >=50ms; finite samples cannot reconstruct an earlier run"
+  ]
+}

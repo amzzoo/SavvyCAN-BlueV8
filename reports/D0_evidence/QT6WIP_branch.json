@@ -1,0 +1,104 @@
+{
+  "name": "QT6WIP",
+  "commit": {
+    "sha": "b085b6f6379f69052a66c6e2d2db6f6cd46af249",
+    "node_id": "C_kwDOAhF_CtoAKGIwODViNmY2Mzc5ZjY5MDUyYTY2YzZlMmQyZGI2ZjZjZDQ2YWYyNDk",
+    "commit": {
+      "author": {
+        "name": "Collin Kidder",
+        "email": "collink@kkmfg.com",
+        "date": "2026-11-04T00:54:48Z"
+      },
+      "committer": {
+        "name": "GitHub",
+        "email": "noreply@github.com",
+        "date": "2026-11-04T00:54:48Z"
+      },
+      "message": "Merge pull request #1173 from doitauto/fix-macos-serial-port-dot\n\nGVRET: open macOS serial ports instead of treating them as TCP addresses",
+      "tree": {
+        "sha": "0dbf466f2a11e1c701da683a9fbf13aaa78e641d",
+        "url": "https://api.github.com/repos/collin80/SavvyCAN/git/trees/0dbf466f2a11e1c701da683a9fbf13aaa78e641d"
+      },
+      "url": "https://api.github.com/repos/collin80/SavvyCAN/git/commits/b085b6f6379f69052a66c6e2d2db6f6cd46af249",
+      "comment_count": 0,
+      "verification": {
+        "verified": true,
+        "reason": "valid",
+        "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJq6oJYCRC1aQ7uu5UhlAAAkTAQAEEKotXA+hirAP0uUq8C2FxZ\nsEwFYIWZ225+yELgNWwGbCSyiZz+6BRwUcFiO09L96tZiEaKmvBGNtDRCPH2D17J\nVsK5I3V+8DFyBDOivbHmQe4GqHwqsYNVw+1ptEInl5MZLuLfR4CKtP/9ORekUDvi\nVGZHSCRimxh7WNOSFoxoHdv8b1jN7107uUa26o9KAD+oWq14iD/SmHis2GzDIqM6\nVa4CN00YRTYNeUwlpM0S8cyGpJtYSp33XtGVjHGCJof00kPTO7BxMBq3InJdYtAz\ngJW2wL345MVlraaHb+ZyyTAlaI99VeceaHwOdDtWhvXAFNgb5UUfAlNjvTAKE/UI\nIPYusXDuCX0PgzjGzd+HBalAi7GShkFeOsOcbCQZrrBPIbh2TUFxFgJOxY3cTJOM\n97O7tc4cm/xXoBob2yaAGHkodxyip0MOX9c3w/F0Wk/X1FoaVq6FUtKwVQBV/a2L\n0Omq/cr7P8F+260U7ErmQHxi2omD5CBv3TeqJXtzAqkSwdUkwr1f8Isw8FHgmsqT\naNagFzh7Qagi1t3emt/yvEEwHohlVV2dOx8I2wlZW3uHSKV2KJBiqlvOlWQ/7ib9\n31pTZdQl2sfSVTDkqf1yxMcb2AWhDBBx+JwXR3T5K4k68JSp5W6UMkXVlR8jN/Jg\nEAkJZGqADuc5bRVfbn4C\n=/FBy\n-----END PGP SIGNATURE-----\n",
+        "payload": "tree 0dbf466f2a11e1c701da683a9fbf13aaa78e641d\nparent e56f5a3133b3910a58a5efb21270d185f33446e2\nparent 6620eccd18341e298fa44f739676884b98d621c3\nauthor Collin Kidder <collink@kkmfg.com> 1793753688 -0500\ncommitter GitHub <noreply@github.com> 1793753688 -0500\n\nMerge pull request #1173 from doitauto/fix-macos-serial-port-dot\n\nGVRET: open macOS serial ports instead of treating them as TCP addresses",
+        "verified_at": "2026-11-04T00:54:49Z"
+      }
+    },
+    "url": "https://api.github.com/repos/collin80/SavvyCAN/commits/b085b6f6379f69052a66c6e2d2db6f6cd46af249",
+    "html_url": "https://github.com/collin80/SavvyCAN/commit/b085b6f6379f69052a66c6e2d2db6f6cd46af249",
+    "comments_url": "https://api.github.com/repos/collin80/SavvyCAN/commits/b085b6f6379f69052a66c6e2d2db6f6cd46af249/comments",
+    "author": {
+      "login": "collin80",
+      "id": 2145125,
+      "node_id": "MDQ6VXNlcjIxNDUxMjU=",
+      "avatar_url": "https://avatars.githubusercontent.com/u/2145125?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/collin80",
+      "html_url": "https://github.com/collin80",
+      "followers_url": "https://api.github.com/users/collin80/followers",
+      "following_url": "https://api.github.com/users/collin80/following{/other_user}",
+      "gists_url": "https://api.github.com/users/collin80/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/collin80/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/collin80/subscriptions",
+      "organizations_url": "https://api.github.com/users/collin80/orgs",
+      "repos_url": "https://api.github.com/users/collin80/repos",
+      "events_url": "https://api.github.com/users/collin80/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/collin80/received_events",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "committer": {
+      "login": "web-flow",
+      "id": 19864447,
+      "node_id": "MDQ6VXNlcjE5ODY0NDQ3",
+      "avatar_url": "https://avatars.githubusercontent.com/u/19864447?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/web-flow",
+      "html_url": "https://github.com/web-flow",
+      "followers_url": "https://api.github.com/users/web-flow/followers",
+      "following_url": "https://api.github.com/users/web-flow/following{/other_user}",
+      "gists_url": "https://api.github.com/users/web-flow/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/web-flow/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/web-flow/subscriptions",
+      "organizations_url": "https://api.github.com/users/web-flow/orgs",
+      "repos_url": "https://api.github.com/users/web-flow/repos",
+      "events_url": "https://api.github.com/users/web-flow/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/web-flow/received_events",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "parents": [
+      {
+        "sha": "e56f5a3133b3910a58a5efb21270d185f33446e2",
+        "url": "https://api.github.com/repos/collin80/SavvyCAN/commits/e56f5a3133b3910a58a5efb21270d185f33446e2",
+        "html_url": "https://github.com/collin80/SavvyCAN/commit/e56f5a3133b3910a58a5efb21270d185f33446e2"
+      },
+      {
+        "sha": "6620eccd18341e298fa44f739676884b98d621c3",
+        "url": "https://api.github.com/repos/collin80/SavvyCAN/commits/6620eccd18341e298fa44f739676884b98d621c3",
+        "html_url": "https://github.com/collin80/SavvyCAN/commit/6620eccd18341e298fa44f739676884b98d621c3"
+      }
+    ]
+  },
+  "_links": {
+    "self": "https://api.github.com/repos/collin80/SavvyCAN/branches/QT6WIP",
+    "html": "https://github.com/collin80/SavvyCAN/tree/QT6WIP"
+  },
+  "protected": false,
+  "protection": {
+    "enabled": false,
+    "required_status_checks": {
+      "enforcement_level": "off",
+      "contexts": [],
+      "checks": []
+    }
+  },
+  "protection_url": "https://api.github.com/repos/collin80/SavvyCAN/branches/QT6WIP/protection"
+}

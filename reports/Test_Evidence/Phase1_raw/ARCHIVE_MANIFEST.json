@@ -1,0 +1,96 @@
+{
+  "archived_at": "2026-11-06T11:54:56+08:00",
+  "meaning": "Historical evidence copied/reused byte-for-byte; no tests rerun; Python models are not Qt/PCAN validation; archival time is not execution time",
+  "files": [
+    {
+      "original_path": "/tmp/BlueV8_Semantic_Tests.py",
+      "archived_path": "reports/Test_Evidence/Phase1_raw/BlueV8_Semantic_Tests.py",
+      "sha256": "4ae9573f225ff98617d0e4ab207313c4d05ba0a7948562a25d9f9d189d333f63",
+      "status": "ARCHIVED_WITHOUT_RERUN",
+      "retrieved_at": "2026-11-06T11:54:56+08:00",
+      "original_creation_time": "UNKNOWN; filesystem metadata is not trusted evidence",
+      "bytes": 4383
+    },
+    {
+      "original_path": "/tmp/BlueV8_Semantic_Test_Results.json",
+      "archived_path": "reports/Test_Evidence/Phase1_raw/BlueV8_Semantic_Test_Results.json",
+      "sha256": "9699883e7cf52bd7078b52c074167d715500a9f9a0932fd84954d1b274469577",
+      "status": "ARCHIVED_WITHOUT_RERUN",
+      "retrieved_at": "2026-11-06T11:54:56+08:00",
+      "original_creation_time": "UNKNOWN; filesystem metadata is not trusted evidence",
+      "bytes": 2265
+    },
+    {
+      "original_path": "/tmp/BlueV8_Reorder_Ownership_Model.json",
+      "archived_path": "reports/Test_Evidence/Phase1_raw/BlueV8_Reorder_Ownership_Model.json",
+      "sha256": "769cef15bd454c1c25806b50df7369ae7047e9f1496f3da1d7d29e5d647ba77e",
+      "status": "ARCHIVED_WITHOUT_RERUN",
+      "retrieved_at": "2026-11-06T11:54:56+08:00",
+      "original_creation_time": "UNKNOWN; filesystem metadata is not trusted evidence",
+      "bytes": 412
+    },
+    {
+      "original_path": "/tmp/BlueV8_Queue_Test_Result.txt",
+      "archived_path": "reports/Test_Evidence/Phase1_raw/BlueV8_Queue_Test_Result.txt",
+      "sha256": "f702a3713c6a348ad78d23470844fe4653d89857046eefab77ac65289a30a46f",
+      "status": "ARCHIVED_WITHOUT_RERUN",
+      "retrieved_at": "2026-11-06T11:54:56+08:00",
+      "original_creation_time": "UNKNOWN; filesystem metadata is not trusted evidence",
+      "bytes": 210
+    },
+    {
+      "original_path": "/tmp/BlueV8_Queue_Test_Directory.txt",
+      "archived_path": "reports/Test_Evidence/Phase1_raw/BlueV8_Queue_Test_Directory.txt",
+      "sha256": "563593ef466b8ddbc4a948aa4cf2d18f3eb4f00fdd3ab3c191079807d6a0161f",
+      "status": "ARCHIVED_WITHOUT_RERUN",
+      "retrieved_at": "2026-11-06T11:54:56+08:00",
+      "original_creation_time": "UNKNOWN; filesystem metadata is not trusted evidence",
+      "bytes": 29
+    },
+    {
+      "original_path": "/tmp/BlueV8_Audit_Baseline_2026-11-05.json",
+      "archived_path": "reports/Test_Evidence/Phase1_raw/BlueV8_Audit_Baseline_2026-11-05.json",
+      "sha256": "332c775754ac2e12e843b08859ec59a9329d3065dd37bb5ef227de180a40921d",
+      "status": "ARCHIVED_WITHOUT_RERUN",
+      "retrieved_at": "2026-11-06T11:54:56+08:00",
+      "original_creation_time": "UNKNOWN; filesystem metadata is not trusted evidence",
+      "bytes": 40145
+    },
+    {
+      "original_path": "/tmp/BlueV8_Report_Validation_2026-11-05.json",
+      "archived_path": "reports/Test_Evidence/Phase1_raw/BlueV8_Report_Validation_2026-11-05.json",
+      "sha256": "6ae9725ce4bc23d670bb67af93d5eca9f4dd76c1249a023d26399f5f58e080de",
+      "status": "ARCHIVED_WITHOUT_RERUN",
+      "retrieved_at": "2026-11-06T11:54:56+08:00",
+      "original_creation_time": "UNKNOWN; filesystem metadata is not trusted evidence",
+      "bytes": 34476
+    },
+    {
+      "original_path": "/tmp/BlueV8_LFQueue_zg838yte/test.cpp",
+      "archived_path": "reports/D0_tests/test.cpp",
+      "sha256": "58f772beb175d071033264833756332b296dc2db806c7b1446f88e6a871dde8c",
+      "status": "REUSED_IDENTICAL_PROJECT_FILE",
+      "retrieved_at": "2026-11-06T11:54:56+08:00",
+      "original_creation_time": "UNKNOWN; filesystem metadata is not trusted evidence",
+      "bytes": 1243
+    },
+    {
+      "original_path": "/tmp/BlueV8_LFQueue_zg838yte/QObject",
+      "archived_path": "reports/D0_tests/QObject",
+      "sha256": "2aa86ac0171cf0f590151b08716964dfc7121add45a35f48f26e6a3fd2c0c69c",
+      "status": "REUSED_IDENTICAL_PROJECT_FILE",
+      "retrieved_at": "2026-11-06T11:54:56+08:00",
+      "original_creation_time": "UNKNOWN; filesystem metadata is not trusted evidence",
+      "bytes": 202
+    },
+    {
+      "original_path": "/tmp/BlueV8_LFQueue_zg838yte/QDebug",
+      "archived_path": "reports/D0_tests/QDebug",
+      "sha256": "fbeb2455b2dd3a9c597055e802df79a72c50f38b0a794641c78c9bc2aa81a2e0",
+      "status": "REUSED_IDENTICAL_PROJECT_FILE",
+      "retrieved_at": "2026-11-06T11:54:56+08:00",
+      "original_creation_time": "UNKNOWN; filesystem metadata is not trusted evidence",
+      "bytes": 126
+    }
+  ]
+}

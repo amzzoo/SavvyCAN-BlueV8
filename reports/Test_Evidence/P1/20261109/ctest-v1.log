@@ -1,0 +1,189 @@
+UpdateCTestConfiguration  from :/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/DartConfiguration.tcl
+Test project /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+    Start 1: bluev8_p1_protocol
+
+1: Test command: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/bluev8_p1_protocol
+1: Working Directory: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build
+1: Environment variables: 
+1:  QT_QPA_PLATFORM=offscreen
+1: Test timeout computed to be: 60
+1: ********* Start testing of TestP1Protocol *********
+1: Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+1: PASS   : TestP1Protocol::initTestCase()
+1: QDEBUG : TestP1Protocol::shortHeaders(normal-0) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(normal-0)
+1: QDEBUG : TestP1Protocol::shortHeaders(normal-1) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(normal-1)
+1: QDEBUG : TestP1Protocol::shortHeaders(normal-2) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(normal-2)
+1: QDEBUG : TestP1Protocol::shortHeaders(normal-3) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(normal-3)
+1: QDEBUG : TestP1Protocol::shortHeaders(normal-4) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(normal-4)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-5) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-5)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-6) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-6)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-7) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-7)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-8) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-8)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-9) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-9)
+1: QDEBUG : TestP1Protocol::shortHeaders(extended-10) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::shortHeaders(extended-10)
+1: QDEBUG : TestP1Protocol::singleFrameBounds(normal) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::singleFrameBounds(normal) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::singleFrameBounds(normal) the framelen  2  the payloadlen  3
+1: QDEBUG : TestP1Protocol::singleFrameBounds(normal) Emitting single frame ISOTP message
+1: PASS   : TestP1Protocol::singleFrameBounds(normal)
+1: QDEBUG : TestP1Protocol::singleFrameBounds(extended) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::singleFrameBounds(extended) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::singleFrameBounds(extended) the framelen  2  the payloadlen  4
+1: QDEBUG : TestP1Protocol::singleFrameBounds(extended) Emitting single frame ISOTP message
+1: PASS   : TestP1Protocol::singleFrameBounds(extended)
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-full-cf) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-full-cf) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-full-cf) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-full-cf) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-full-cf) Flushing full frame "123"    13    13
+1: PASS   : TestP1Protocol::consecutiveFrameBounds(normal-full-cf)
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final) Flushing full frame "123"    8    8
+1: PASS   : TestP1Protocol::consecutiveFrameBounds(normal-unpadded-final)
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final) Emitting multiframe ISOTP message
+1: QDEBUG : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final) Flushing full frame "123aa"    8    8
+1: PASS   : TestP1Protocol::consecutiveFrameBounds(extended-unpadded-final)
+1: QDEBUG : TestP1Protocol::flowControlBounds(normal) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::flowControlBounds(normal) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::flowControlBounds(normal)
+1: QDEBUG : TestP1Protocol::flowControlBounds(extended) received  "1"  messages in ISOTP handler
+1: QDEBUG : TestP1Protocol::flowControlBounds(extended) received  "1"  messages in ISOTP handler
+1: PASS   : TestP1Protocol::flowControlBounds(extended)
+1: PASS   : TestP1Protocol::dbcStringBounds(short)
+1: PASS   : TestP1Protocol::dbcStringBounds(exact)
+1: PASS   : TestP1Protocol::dbcStringBounds(offset-exact)
+1: PASS   : TestP1Protocol::dbcStringBounds(offset-short)
+1: PASS   : TestP1Protocol::dbcStringBounds(negative-start)
+1: PASS   : TestP1Protocol::dbcStringBounds(negative-size)
+1: PASS   : TestP1Protocol::dbcStringBounds(large-start)
+1: PASS   : TestP1Protocol::dbcStringBounds(large-size)
+1: PASS   : TestP1Protocol::cleanupTestCase()
+1: Totals: 28 passed, 0 failed, 0 skipped, 0 blacklisted, 11ms
+1: ********* Finished testing of TestP1Protocol *********
+1/3 Test #1: bluev8_p1_protocol ...............   Passed    2.57 sec
+test 2
+    Start 2: bluev8_p1_network
+
+2: Test command: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/bluev8_p1_network
+2: Working Directory: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build
+2: Environment variables: 
+2:  QT_QPA_PLATFORM=offscreen
+2: Test timeout computed to be: 60
+2: ********* Start testing of P1Network *********
+2: Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+2: PASS   : P1Network::initTestCase()
+2: QWARN  : P1Network::udpBatch() QObject: Cannot create children for a parent that is in a different thread.
+2: (Parent is CANserver(0x7ff7b082f740), parent's thread is QThread(0x602000002fb0), current thread is QThread(0x602000000fb0)
+2: QWARN  : P1Network::udpBatch() QObject: Cannot create children for a parent that is in a different thread.
+2: (Parent is CANserver(0x7ff7b082f740), parent's thread is QThread(0x602000002fb0), current thread is QThread(0x602000000fb0)
+2: QDEBUG : P1Network::udpBatch() CANserver:  Constructing new Connection...
+2: QDEBUG : P1Network::udpBatch() CANserver:  Deconstructing Connection...
+2: PASS   : P1Network::udpBatch()
+2: QWARN  : P1Network::mqttShortMessages() QObject: Cannot create children for a parent that is in a different thread.
+2: (Parent is MQTT_BUS(0x7ff7b082f640), parent's thread is QThread(0x6020000031f0), current thread is QThread(0x602000000fb0)
+2: QDEBUG : P1Network::mqttShortMessages() "MQTT_BUS()"
+2: QDEBUG : P1Network::mqttShortMessages() "~MQTT_BUS"
+2: PASS   : P1Network::mqttShortMessages()
+2: QWARN  : P1Network::mqttValidBoundaries() QObject: Cannot create children for a parent that is in a different thread.
+2: (Parent is MQTT_BUS(0x7ff7b082f620), parent's thread is QThread(0x602000003210), current thread is QThread(0x602000000fb0)
+2: QDEBUG : P1Network::mqttValidBoundaries() "MQTT_BUS()"
+2: QDEBUG : P1Network::mqttValidBoundaries() "~MQTT_BUS"
+2: PASS   : P1Network::mqttValidBoundaries()
+2: PASS   : P1Network::cleanupTestCase()
+2: Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted, 33ms
+2: ********* Finished testing of P1Network *********
+2/3 Test #2: bluev8_p1_network ................   Passed    0.41 sec
+test 3
+    Start 3: bluev8_p1_ui
+
+3: Test command: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/bluev8_p1_ui
+3: Working Directory: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build
+3: Environment variables: 
+3:  QT_QPA_PLATFORM=offscreen
+3: Test timeout computed to be: 60
+3: ********* Start testing of TestP1UI *********
+3: Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+3: PASS   : TestP1UI::initTestCase()
+3: QDEBUG : TestP1UI::senderSnapshotIsolation() Settings file:  "/private/var/folders/q8/wrllp5js0ql_n_wk2tgw4bqr0000gn/T/bluev8_p1_ui-DWiiOH/BlueV8-P1-Isolated/UI-Regression.ini"
+3: QDEBUG : TestP1UI::senderSnapshotIsolation() Previously loaded DBC file count:  0
+3: PASS   : TestP1UI::senderSnapshotIsolation()
+3: PASS   : TestP1UI::senderEditsRunBetweenTimerCallbacks()
+3: PASS   : TestP1UI::senderShutdownJoinsWorker()
+3: QDEBUG : TestP1UI::playbackRetainsSequenceAcrossListGrowthAndRemoval() hit end of current sequence
+3: PASS   : TestP1UI::playbackRetainsSequenceAcrossListGrowthAndRemoval()
+3: QWARN  : TestP1UI::playbackWindowAppendSelectRemoveAndDestroy() qt.qpa.fonts: Populating font family aliases took 1479 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. 
+3: QDEBUG : TestP1UI::playbackWindowAppendSelectRemoveAndDestroy() 0 *** 1
+3: PASS   : TestP1UI::playbackWindowAppendSelectRemoveAndDestroy()
+3: QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() 0 *** 1
+3: QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() hit end of current sequence
+3: QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() hit end of current sequence
+3: QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() hit end of current sequence
+3: QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() hit end of current sequence
+3: QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() hit end of current sequence
+3: FAIL!  : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() 'observed' returned FALSE. ()
+3:    Loc: [/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/unit_tests/p1/tst_ui.cpp(170)]
+3: PASS   : TestP1UI::cleanupTestCase()
+3: Totals: 7 passed, 1 failed, 0 skipped, 0 blacklisted, 17816ms
+3: ********* Finished testing of TestP1UI *********
+3/3 Test #3: bluev8_p1_ui .....................***Failed   18.22 sec
+********* Start testing of TestP1UI *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+PASS   : TestP1UI::initTestCase()
+QDEBUG : TestP1UI::senderSnapshotIsolation() Settings file:  "/private/var/folders/q8/wrllp5js0ql_n_wk2tgw4bqr0000gn/T/bluev8_p1_ui-DWiiOH/BlueV8-P1-Isolated/UI-Regression.ini"
+QDEBUG : TestP1UI::senderSnapshotIsolation() Previously loaded DBC file count:  0
+PASS   : TestP1UI::senderSnapshotIsolation()
+PASS   : TestP1UI::senderEditsRunBetweenTimerCallbacks()
+PASS   : TestP1UI::senderShutdownJoinsWorker()
+QDEBUG : TestP1UI::playbackRetainsSequenceAcrossListGrowthAndRemoval() hit end of current sequence
+PASS   : TestP1UI::playbackRetainsSequenceAcrossListGrowthAndRemoval()
+QWARN  : TestP1UI::playbackWindowAppendSelectRemoveAndDestroy() qt.qpa.fonts: Populating font family aliases took 1479 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. 
+QDEBUG : TestP1UI::playbackWindowAppendSelectRemoveAndDestroy() 0 *** 1
+PASS   : TestP1UI::playbackWindowAppendSelectRemoveAndDestroy()
+QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() 0 *** 1
+QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() hit end of current sequence
+QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() hit end of current sequence
+QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() hit end of current sequence
+QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() hit end of current sequence
+QDEBUG : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() hit end of current sequence
+FAIL!  : TestP1UI::playbackWindowEditsAndDestructionWhileTimerActive() 'observed' returned FALSE. ()
+   Loc: [/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/unit_tests/p1/tst_ui.cpp(170)]
+PASS   : TestP1UI::cleanupTestCase()
+Totals: 7 passed, 1 failed, 0 skipped, 0 blacklisted, 17816ms
+********* Finished testing of TestP1UI *********
+
+
+The following tests passed:
+	bluev8_p1_protocol
+	bluev8_p1_network
+
+67% tests passed, 1 tests failed out of 3
+
+Total Test time (real) =  21.23 sec
+
+The following tests FAILED:
+	  3 - bluev8_p1_ui (Failed)
+Errors while running CTest

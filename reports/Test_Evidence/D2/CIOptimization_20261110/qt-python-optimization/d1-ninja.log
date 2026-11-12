@@ -1,0 +1,12 @@
+# ninja log v7
+4	593	8159855590864624	bluev8_d1_qt_autogen/timestamp_Release	a127b4b6a7d0690e
+4	593	8159855590864624	bluev8_d1_qt_autogen/mocs_compilation_Release.cpp	a127b4b6a7d0690e
+4	593	8159855590864624	D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/d1/bluev8_d1_qt_autogen/timestamp_Release	a127b4b6a7d0690e
+4	593	8159855590864624	D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/d1/bluev8_d1_qt_autogen/mocs_compilation_Release.cpp	a127b4b6a7d0690e
+596	1171	8159855591333456	CMakeFiles/bluev8_d1_qt.dir/Release/bluev8_d1_qt_autogen/mocs_compilation_Release.cpp.obj	c143b55f8912c9c1
+598	1181	8159855591333456	CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnection.cpp.obj	61ba4bdc20c5b3df
+600	1273	8159855591333456	CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconmanager.cpp.obj	8159d5268e10420d
+597	1383	8159855591333456	CMakeFiles/bluev8_d1_qt.dir/Release/tst_d1_qt.cpp.obj	ffa68ded69776a34
+1172	1671	8159855597119379	CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnectionmodel.cpp.obj	3f9ac60373f7045a
+1182	1688	8159855597275625	CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canbus.cpp.obj	b5903c081fd26f32
+1688	1799	8159855602280035	Release/bluev8_d1_qt.exe	96913877b49b5253

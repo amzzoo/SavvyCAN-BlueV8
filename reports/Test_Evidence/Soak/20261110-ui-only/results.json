@@ -1,0 +1,53 @@
+{
+  "status": "PASS within macOS/Fake control-flow and UI scope",
+  "baseline": "68a1bf56faecd61d38d8c19983e53feba885cdbf",
+  "observed": {
+    "api_frames": 1800000,
+    "csv_enabled": false,
+    "display_drops": 0,
+    "duration_seconds": 180,
+    "fake_trace_on_before_stop": true,
+    "fps": 10000,
+    "heartbeat_peak_ms": 211,
+    "native_trace_file_verified": false,
+    "ordered": true,
+    "retained_frames": 20000,
+    "sequence_gaps": 0,
+    "stop_ms": 56,
+    "ui_frames": 1800000
+  },
+  "qt": {
+    "PASS": 3,
+    "FAIL": 0,
+    "SKIP": 0,
+    "lifecycle_rows": 2,
+    "functional_cases": 1
+  },
+  "sanitizer_diagnostics": 0,
+  "fake_final": {
+    "received": 1800000,
+    "read_ok": 1800000,
+    "read_errors": 0,
+    "capture_failure": false,
+    "resource_release_unknown": false,
+    "trace_state": "confirmed_off",
+    "diagnostics_closed_normally": true,
+    "capture_completeness": "UNKNOWN"
+  },
+  "no_csv_or_native_trace_files_created": true,
+  "unchanged": "Production code, original CSV soak, failure evidence, queue size/rate, Windows build inputs",
+  "reused_evidence": [
+    "../20261110-20min/results.json",
+    "../../Integration/20261110/results.json"
+  ],
+  "reused_cases": [
+    "receiveAndBackpressure",
+    "displaySuspendKeepsReceiver"
+  ],
+  "limitations": [
+    "3 minutes only; no long-term stability or crash-limit claim",
+    "Fake PCAN does not perform native SDK Trace writes; Windows/device/Trace files unverified",
+    "Single different-load run cannot prove CSV caused the earlier failure"
+  ],
+  "raw_directory": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/ui-only-20261110T110357Z"
+}

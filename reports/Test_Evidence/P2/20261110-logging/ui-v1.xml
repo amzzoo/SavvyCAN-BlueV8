@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="TestP1UI" timestamp="2026&#x002D;11&#x002D;10T12:35:27" hostname="yudeMacBook&#x002D;Air.local" tests="8" failures="0" errors="0" skipped="0" time="0.743">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang&#x002D;1500.3.9.4))"/>
+  </properties>
+  <testcase name="initTestCase" classname="TestP1UI" time="0.000"/>
+  <testcase name="senderSnapshotIsolation" classname="TestP1UI" time="0.001">
+    <system-out>
+      <![CDATA[Settings file:  "/private/var/folders/q8/wrllp5js0ql_n_wk2tgw4bqr0000gn/T/bluev8_p1_ui-oxmNAF/BlueV8-P1-Isolated/UI-Regression.ini"]]>
+      <![CDATA[Previously loaded DBC file count:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="senderEditsRunBetweenTimerCallbacks" classname="TestP1UI" time="0.061"/>
+  <testcase name="senderShutdownJoinsWorker" classname="TestP1UI" time="0.000"/>
+  <testcase name="playbackRetainsSequenceAcrossListGrowthAndRemoval" classname="TestP1UI" time="0.001">
+    <system-out>
+      <![CDATA[hit end of current sequence]]>
+    </system-out>
+  </testcase>
+  <testcase name="playbackWindowAppendSelectRemoveAndDestroy" classname="TestP1UI" time="0.527">
+    <system-out>
+      <![CDATA[0 *** 1]]>
+    </system-out>
+    <system-err>
+      <![CDATA[qt.qpa.fonts: Populating font family aliases took 167 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. ]]>
+    </system-err>
+  </testcase>
+  <testcase name="playbackWindowEditsAndDestructionWhileTimerActive" classname="TestP1UI" time="0.147">
+    <system-out>
+      <![CDATA[0 *** 1]]>
+      <![CDATA[1 *** 1]]>
+    </system-out>
+  </testcase>
+  <testcase name="cleanupTestCase" classname="TestP1UI" time="0.000"/>
+</testsuite>

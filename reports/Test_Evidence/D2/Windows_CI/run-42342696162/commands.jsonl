@@ -1,0 +1,12 @@
+{"program":"git","args":["rev-parse","HEAD"]}
+{"program":"D:\\a\\SavvyCAN-BlueV8\\Qt\\6.8.3\\msvc2022_64\\bin\\qmake.exe","args":["-query","QT_VERSION"]}
+{"program":"cmake","args":["--version"]}
+{"program":"ctest","args":["--version"]}
+{"program":"cmake","args":["-S",".","-B","D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\app","-G","Visual Studio 17 2022","-A","x64","-DCMAKE_PREFIX_PATH=D:\\a\\SavvyCAN-BlueV8\\Qt\\6.8.3\\msvc2022_64","-DBLUEV8_NATIVE_PCAN=ON","-DPCAN_BASIC_INCLUDE_DIR=D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\pcan-sdk\\Include","-DUSE_LIBUSB=OFF"]}
+{"program":"cmake","args":["--build","D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\app","--config","Release","--parallel","2"]}
+{"program":"cmake","args":["-S","unit_tests/d2","-B","D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\fake","-G","Visual Studio 17 2022","-A","x64","-DCMAKE_PREFIX_PATH=D:\\a\\SavvyCAN-BlueV8\\Qt\\6.8.3\\msvc2022_64","-DPCAN_BASIC_INCLUDE_DIR=D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\pcan-sdk\\Include"]}
+{"program":"cmake","args":["--build","D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\fake","--config","Release","--parallel","2"]}
+{"program":"cmake","args":["-S","unit_tests/d1","-B","D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\d1","-G","Visual Studio 17 2022","-A","x64","-DCMAKE_PREFIX_PATH=D:\\a\\SavvyCAN-BlueV8\\Qt\\6.8.3\\msvc2022_64"]}
+{"program":"cmake","args":["--build","D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\d1","--config","Release","--parallel","2"]}
+{"program":"ctest","args":["--test-dir","D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\fake","-C","Release","--output-on-failure","-V","--output-junit","D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\logs\\fake-junit.xml"]}
+{"program":"ctest","args":["--test-dir","D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\d1","-C","Release","--output-on-failure","-V","--output-junit","D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\logs\\d1-junit.xml"]}
