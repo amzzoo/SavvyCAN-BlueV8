@@ -319,13 +319,18 @@ bool ConnectionWindow::prepareCaptureAction(CANConnection* connection, bool rese
 {
     const auto capture = connection->captureControlState();
     if (!capture.supported || capture.retirementReady) return true;
+    if (capture.startInFlight) {
+        getDebugText(tr("Start is in progress; retain this connection and retry Remove/Reset after Start completes."));
+        return false;
+    }
     if (capture.stopInFlight || mPendingCaptureActions.contains(connection)) {
         getDebugText(tr("Stop is in progress; retain this connection until the worker returns."));
         return false;
     }
+    const auto saved = mPendingResetStates.value(connection, ResetState{capture.active, capture.scenario});
     connect(connection, &CANConnection::captureControlFinished,
             this, &ConnectionWindow::captureControlFinished, Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
-    mPendingCaptureActions.insert(connection, {capture.stopRequest + 1, reset});
+    mPendingCaptureActions.insert(connection, {capture.stopRequest + 1, reset, saved.wasActive, saved.scenario});
     if (!connection->requestCaptureRetirement()) mPendingCaptureActions.remove(connection);
     return false;
 }
@@ -334,7 +339,9 @@ void ConnectionWindow::captureControlFinished(quint64 request)
     auto* connection = qobject_cast<CANConnection*>(sender());
     const auto it = mPendingCaptureActions.find(connection);
     if (it == mPendingCaptureActions.end() || it->request != request) return;
-    const bool reset = it->reset; mPendingCaptureActions.erase(it);
+    const auto action = it.value(); mPendingCaptureActions.erase(it);
+    if (action.reset && !mPendingResetStates.contains(connection))
+        mPendingResetStates.insert(connection, {action.wasActive, action.scenario});
     const auto capture = connection->captureControlState();
     if (!capture.retirementReady) {
         getDebugText(tr("Stop/Trace close remains unconfirmed; owner retained. Retry Stop, Remove or Reset explicitly."));
@@ -343,7 +350,10 @@ void ConnectionWindow::captureControlFinished(quint64 request)
     const int row = CANConManager::getInstance()->getConnections().indexOf(connection);
     if (row < 0) return;
     ui->tableConnections->selectRow(row);
-    if (reset) handleResetConn(); else handleRemoveConn();
+    if (action.reset) {
+        const auto saved = mPendingResetStates.take(connection);
+        resetConnection(connection, saved.wasActive, saved.scenario);
+    } else handleRemoveConn();
 }
 
 void ConnectionWindow::handleRemoveConn()
@@ -355,6 +365,7 @@ void ConnectionWindow::handleRemoveConn()
 
     CANConnection* conn_p = connModel->getAtIdx(selIdx);
     if(!conn_p) return;
+    mPendingResetStates.remove(conn_p);
     if (!prepareCaptureAction(conn_p, false)) return;
 
     /* remove connection from model & manager */
@@ -370,42 +381,43 @@ void ConnectionWindow::handleRemoveConn()
 
 void ConnectionWindow::handleResetConn()
 {
-    QString port, driver;
-    CANCon::type type;
-    int serSpeed, busSpeed, dataRate;
-    bool canFd;
+    const int selIdx = ui->tableConnections->selectionModel()->currentIndex().row();
+    if (selIdx < 0) return;
+    auto* connection = connModel->getAtIdx(selIdx);
+    if (!connection) return;
+    const auto capture = connection->captureControlState();
+    if (capture.startInFlight) {
+        getDebugText(tr("Start is in progress; retry Reset after Start completes."));
+        return;
+    }
+    if (!mPendingResetStates.contains(connection))
+        mPendingResetStates.insert(connection, {capture.active, capture.scenario});
+    if (!prepareCaptureAction(connection, true)) return;
+    const auto saved = mPendingResetStates.take(connection);
+    resetConnection(connection, saved.wasActive, saved.scenario);
+}
 
-    int selIdx = ui->tableConnections->selectionModel()->currentIndex().row();
-    if (selIdx <0) return;
+void ConnectionWindow::resetConnection(CANConnection* conn_p, bool restoreCapture, const QString& scenario)
+{
+    if (!conn_p) return;
+    const int selIdx = CANConManager::getInstance()->getConnections().indexOf(conn_p);
+    if (selIdx < 0) return;
 
-    qDebug() << "remove connection at index: " << selIdx;
-
-    CANConnection* conn_p = connModel->getAtIdx(selIdx);
-    if(!conn_p) return;
-    if (!prepareCaptureAction(conn_p, true)) return;
-
-    type = conn_p->getType();
     const auto capture = conn_p->captureControlState();
-    port = conn_p->getPort();
-    driver = conn_p->getDriver();
-    serSpeed = conn_p->getSerialSpeed();
-    // For multi-bus devices this grabs bus 0; better than zeroing it out.
-    bool listenOnly = false;
-    bool active = true;
+    const auto type = conn_p->getType();
+    const QString port = conn_p->getPort();
+    const QString driver = conn_p->getDriver();
+    const int serSpeed = conn_p->getSerialSpeed();
+    int busSpeed = 0, dataRate = 0;
+    bool canFd = false, listenOnly = false, active = true;
     CANBus bus;
-    if (conn_p->getBusSettings(0, bus))
-    {
+    if (conn_p->getBusSettings(0, bus)) {
         busSpeed = bus.getSpeed();
         canFd = bus.isCanFD();
         dataRate = bus.getDataRate();
         listenOnly = bus.isListenOnly();
         active = bus.isActive();
-    }
-    else
-    {
-        busSpeed = 0;
-        dataRate = 0;
-        canFd = false;
+    } else {
 #ifdef BLUEV8_NATIVE_PCAN
         // A failed initialization has no configured bus. Preserve the PCAN
         // request for Reset, without treating object creation as readiness.
@@ -417,17 +429,14 @@ void ConnectionWindow::handleResetConn()
 #endif
     }
 
-
-    /* PCAN is already retired; other backends retain their existing Stop. */
     conn_p->stop();
     conn_p = nullptr;
-
-    conn_p = create(type, port, driver, serSpeed, busSpeed, canFd, dataRate, listenOnly, active, !capture.supported);
-    if (conn_p) {
-        // Reset remains an explicit restart; retain the selected session label.
-        if (capture.supported) conn_p->startCapture(capture.scenario);
-        connModel->replace(selIdx, conn_p);
-    }
+    auto* replacement = create(type, port, driver, serSpeed, busSpeed, canFd, dataRate,
+                               listenOnly, active, !capture.supported);
+    if (!replacement) return;
+    connModel->replace(selIdx, replacement);
+    if (capture.supported && restoreCapture && !replacement->startCapture(scenario))
+        getDebugText(tr("Reset completed but the previous PCAN capture could not be queued; connection remains idle."));
 }
 
 /* status */

@@ -95,7 +95,10 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
     info.failed = mFailure.load(); info.releaseUnknown = mReleaseUnknown.load();
     info.stopPending = mCaptureStopPending.load() || mTraceNamingPending.load() || (!info.active && !traceClosureSafe()); info.displayDropped = mDisplayDropped.load();
     info.stopInFlight = mStopInFlight.load();
+    info.startInFlight = mStartInFlight.load(); info.startSucceeded = mStartSucceeded.load();
+    info.retirementInFlight = mRetirementInFlight.load();
     info.stopRequest = mStopRequest.load(); info.stopCompleted = mStopCompleted.load();
+    info.startRequest = mStartRequest.load(); info.startCompleted = mStartCompleted.load();
     info.deviceReleased = mDeviceReleased.load(); info.diagnosticsComplete = mDiagnosticsComplete.load();
     info.traceClosure = mTraceClosure.load();
     info.retirementReady = mRetirementReady.load();
@@ -104,6 +107,7 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
     info.namingComplete = traceClosureSafe() && !mTraceNamingPending.load() && !mNamingInProgress.load();
     const auto now = PcanHealth::nowMs();
     if (info.stopInFlight) info.stopAgeMs = qMax<qint64>(0, now - mStopRequestedAt.load());
+    if (info.startInFlight) info.startAgeMs = qMax<qint64>(0, now - mStartRequestedAt.load());
     const auto health = std::atomic_load(&mHealth); // lifetime survives worker session replacement
     info.health = healthSummary(health);
     if (health) {
@@ -127,17 +131,50 @@ bool PCANBasicConnection::startCapture(const QString& input)
     if (scenario.isEmpty() || scenario.size() > 80) {
         emit error("Capture scenario must contain 1 to 80 characters"); return false;
     }
-    if (mStopInFlight || mCaptureStopPending || mTraceNamingPending || mRetirementReady || !traceClosureSafe()) return false;
-    bool started = false;
-    auto action = [this, &scenario, &started] {
-        if (mRetired || mInitialized || mEvents.isOpen() || mReleaseUnknown || mCaptureStopPending || mTraceNamingPending) return;
-        { QMutexLocker lock(&mCaptureMetadataMutex); mCaptureScenario = scenario; }
-        start();
-        started = getStatus() == CANCon::CONNECTED && !mFailure.load();
-    };
-    if (QThread::currentThread() == thread()) action();
-    else if (!QMetaObject::invokeMethod(this, action, Qt::BlockingQueuedConnection)) return false;
-    return started;
+
+    quint64 request = 0;
+    {
+        QMutexLocker control(&mControlMutex);
+        if (mStartInFlight || mStopInFlight || mCaptureStopPending || mTraceNamingPending ||
+            mRetirementReady || mReleaseUnknown || !traceClosureSafe() || getStatus() == CANCon::CONNECTED)
+            return false;
+        mStartInFlight = true;
+        mStartSucceeded = false;
+        mStartRequestedAt = PcanHealth::nowMs();
+        request = ++mStartRequest;
+        QMutexLocker metadata(&mCaptureMetadataMutex);
+        mCaptureScenario = scenario;
+    }
+
+    const bool accepted = QMetaObject::invokeMethod(this, [this, request] {
+        if (mStartRequest.load() == request && !mRetired && !mStopInFlight &&
+            !mCaptureStopPending && !mReleaseUnknown && traceClosureSafe()) {
+            start(); // runs on the existing Worker; SDK initialization never blocks the GUI
+        } else {
+            emit error("PCAN Start request canceled by lifecycle state; no new session was started");
+        }
+        const bool started = mCaptureStarted && getStatus() == CANCon::CONNECTED && !mFailure.load();
+        {
+            QMutexLocker control(&mControlMutex);
+            mStartSucceeded = started;
+            mStartCompleted = request;
+            mStartRequestedAt = -1;
+            mStartInFlight = false;
+        }
+        if (!started) emit error("PCAN Start did not reach active state; inspect session/health diagnostics before retry");
+        emit captureStartFinished(request);
+    }, Qt::QueuedConnection);
+
+    if (!accepted) {
+        {
+            QMutexLocker control(&mControlMutex);
+            mStartInFlight = false;
+            mStartRequestedAt = -1;
+        }
+        emit error("Unable to queue PCAN Start request; no SDK call was made");
+        return false;
+    }
+    return true; // accepted; captureStartFinished reports the actual outcome
 }
 
 bool PCANBasicConnection::traceClosureSafe() const
@@ -147,35 +184,51 @@ bool PCANBasicConnection::traceClosureSafe() const
 }
 bool PCANBasicConnection::requestCaptureStop() { return queueStop(false); }
 bool PCANBasicConnection::requestCaptureRetirement() { return queueStop(true); }
+bool PCANBasicConnection::requestCaptureShutdown() { return queueStop(true, true); }
 
-bool PCANBasicConnection::queueStop(bool retire)
+bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutdown)
 {
-    if (mRetirementReady) return false;
-    bool expected = false;
-    if (!mStopInFlight.compare_exchange_strong(expected, true)) return false;
-    mCaptureStopPending = true;
-    mStopRequestedAt = PcanHealth::nowMs();
-    const auto request = ++mStopRequest;
+    bool previousPending = false;
+    bool rejectDispatch = false;
+    quint64 request = 0;
+    {
+        QMutexLocker control(&mControlMutex);
+        if (mRetirementReady || mStartInFlight || mStopInFlight) return false;
+        mStopInFlight = true;
+        previousPending = mCaptureStopPending.exchange(true);
+        mStopRequestedAt = PcanHealth::nowMs();
+        request = ++mStopRequest;
+        mRetirementInFlight = retire;
+#ifdef BLUEV8_PCAN_FAKE
+        rejectDispatch = mRejectNextStopDispatchForTest.exchange(false);
+#endif
+    }
+
     auto* owner = QCoreApplication::instance()->thread();
-    const bool accepted = QMetaObject::invokeMethod(this, [this, request, retire, owner] {
+    const bool accepted = !rejectDispatch && QMetaObject::invokeMethod(this, [this, request, retire, allowUnconfirmedTraceShutdown, owner] {
         mStopWorkerRequest = request;
         if (mReleaseUnknown) retryResourceRelease();
         else stop();
-        const bool released = !mReleaseUnknown.load() && !mInitialized && !mTrace;
+        const bool released = !mReleaseUnknown.load() && !mInitialized && !mTrace && mDeviceReleased.load();
         if (released && traceClosureSafe() && mTraceNamingPending) finalizeTraceNames();
         const bool namingPending = released && traceClosureSafe() && mTraceNamingPending;
         operation(PcanHealth::Operation::Diagnostics);
         const bool diagnostics = namingPending ? false : finishDiagnostics();
         operation(PcanHealth::Operation::Idle);
-        mCaptureStopPending = !(released && traceClosureSafe() && diagnostics && !mTraceNamingPending);
-        if (released && !traceClosureSafe())
-            emit error("Device released; Trace OFF unconfirmed; session retained and new capture refused");
+        const bool traceSafe = traceClosureSafe();
+        const bool captureStopped = released && traceSafe && diagnostics && !mTraceNamingPending;
+        const bool retirementSafe = released && diagnostics && !mTraceNamingPending &&
+            (traceSafe || allowUnconfirmedTraceShutdown);
+        mCaptureStopPending = !captureStopped;
+        if (released && !traceSafe)
+            emit error("Device released; Trace OFF remains unconfirmed; UNKNOWN evidence retained; new capture refused");
         mStopCompleted = request;
-        if (retire && !mCaptureStopPending) {
+        if (retire && retirementSafe) {
             mRetired = true; ++mGeneration; mContinuation = false;
             auto* worker = thread();
             connect(worker, &QThread::finished, this, [this, request] {
                 mRetirementReady = true;
+                mRetirementInFlight = false;
                 mStopInFlight = false;
                 emit captureControlFinished(request);
             }, Qt::QueuedConnection);
@@ -183,10 +236,24 @@ bool PCANBasicConnection::queueStop(bool retire)
             if (handoffWorkerForDestruction(owner)) return;
             mRetired = false; mCaptureStopPending = true;
         }
-        mStopInFlight = false;
+        {
+            QMutexLocker control(&mControlMutex);
+            mRetirementInFlight = false;
+            mStopInFlight = false;
+        }
         emit captureControlFinished(request);
     }, Qt::QueuedConnection);
-    if (!accepted) { mStopInFlight = false; return false; }
+    if (!accepted) {
+        {
+            QMutexLocker control(&mControlMutex);
+            mStopInFlight = false;
+            mRetirementInFlight = false;
+            mCaptureStopPending = previousPending;
+            mStopRequestedAt = -1;
+        }
+        emit error("Unable to queue PCAN Stop/retirement request; prior state restored; retry explicitly");
+        return false;
+    }
     return true;
 }
 

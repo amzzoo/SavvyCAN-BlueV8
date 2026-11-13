@@ -50,9 +50,10 @@ public:
     struct CaptureControlState {
         bool supported = false, active = false, failed = false;
         bool releaseUnknown = false, stopPending = false, stopInFlight = false;
+        bool startInFlight = false, startSucceeded = false, retirementInFlight = false;
         bool deviceReleased = true, diagnosticsComplete = true, namingComplete = true;
-        quint64 stopRequest = 0, stopCompleted = 0;
-        qint64 stopAgeMs = -1, operationAgeMs = -1;
+        quint64 stopRequest = 0, stopCompleted = 0, startRequest = 0, startCompleted = 0;
+        qint64 stopAgeMs = -1, startAgeMs = -1, operationAgeMs = -1;
         QString operation, health;
         TraceClosure traceClosure = TraceClosure::NotStarted;
         bool retirementReady = false, busConfigured = false;
@@ -67,6 +68,9 @@ public:
     // True means accepted only. Completion is reported by the snapshot IDs.
     virtual bool requestCaptureStop() { return false; }
     virtual bool requestCaptureRetirement() { return false; }
+    // Shutdown may retire a released device while preserving an unconfirmed Trace state.
+    // This never claims Trace OFF and never authorizes another capture session.
+    virtual bool requestCaptureShutdown() { return requestCaptureRetirement(); }
 
     /**
      * @brief CANConnection destructor
@@ -125,6 +129,7 @@ public:
 
 
 signals:
+    void captureStartFinished(quint64 request);
     void captureControlFinished(quint64 request);
     /*not implemented yet */
     void error(const QString &);

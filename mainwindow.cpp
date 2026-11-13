@@ -64,6 +64,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
         ui->lblTraceCaptureDirectory->clear(); return;
     }
     const auto info = connection->captureControlState();
+    const bool starting = info.startInFlight;
     const bool stopping = info.releaseUnknown || info.stopPending;
     QString traceClose;
     switch (info.traceClosure) {
@@ -72,13 +73,19 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     case CANConnection::TraceClosure::ConfirmedOff: traceClose = QObject::tr("OFF 已确认"); break;
     default: traceClose = QStringLiteral("UNKNOWN"); break;
     }
-    ui->btnTraceCapture->setEnabled(!info.stopInFlight && !state.busy && !info.retirementReady);
-    ui->btnCaptureToggle->setEnabled(!info.stopInFlight);
-    ui->cbCaptureScenario->setEnabled(!info.active && !stopping);
-    if (info.active || stopping) ui->cbCaptureScenario->setCurrentText(info.scenario);
-    ui->btnTraceCapture->setText(info.stopInFlight ? QObject::tr("停止中") : stopping ? QObject::tr("重试停止") : info.active ? QObject::tr("停止采集") : QObject::tr("开始采集"));
-    QString status = stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? QObject::tr("采集异常") :
+    ui->btnTraceCapture->setEnabled(!info.stopInFlight && !starting && !state.busy && !info.retirementReady);
+    ui->btnCaptureToggle->setEnabled(!info.stopInFlight && !starting);
+    ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting);
+    if (info.active || stopping || starting) ui->cbCaptureScenario->setCurrentText(info.scenario);
+    ui->btnTraceCapture->setText(starting ? QObject::tr("启动中") :
+        info.stopInFlight ? QObject::tr("停止中") : stopping ? QObject::tr("重试停止") :
+        info.active ? QObject::tr("停止采集") : QObject::tr("开始采集"));
+    QString status = starting ? QObject::tr("启动中") :
+                     stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? QObject::tr("采集异常") :
+                     (info.startCompleted && !info.startSucceeded) ? QObject::tr("启动失败，可检查诊断记录后重试") :
                      info.active ? QObject::tr("采集中") : QObject::tr("未采集");
+    if (starting) status = QObject::tr("启动中 #%1 / %2ms；%3 %4ms")
+        .arg(info.startRequest).arg(info.startAgeMs).arg(info.operation).arg(info.operationAgeMs);
     if (info.stopInFlight) {
         status = QObject::tr("停止中 #%1 / %2ms；%3 %4ms；设备释放%5 / 诊断收尾%6 / 命名%7")
             .arg(info.stopRequest).arg(info.stopAgeMs)
@@ -130,7 +137,7 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!connection) { refreshCaptureControls(ui, *captureUi); return; }
         if (captureUi->owner != connection) { captureUi->owner = connection; captureUi->error.clear(); }
         const auto info = connection->captureControlState();
-        if (info.stopInFlight) return;
+        if (info.stopInFlight || info.startInFlight) return;
         const bool stopping = info.active || info.releaseUnknown || info.stopPending;
         const QString scenario = ui->cbCaptureScenario->currentText().simplified();
         if (!stopping && scenario.isEmpty()) {
@@ -402,6 +409,7 @@ MainWindow::MainWindow(QWidget *parent) :
     updateLogNotesPanel();
 
     connect(&updateTimer, &QTimer::timeout, this, &MainWindow::tickGUIUpdate);
+    connect(&updateTimer, &QTimer::timeout, this, &MainWindow::checkPendingCaptureClose);
     updateTimer.setInterval(250);
     updateTimer.start();
 
@@ -545,19 +553,80 @@ void MainWindow::exitApp()
 
 
 //the close event can be trapped and ignored so put unsaved warnings in here so the user can abort the program closing if they forgot to save things.
+void MainWindow::checkPendingCaptureClose()
+{
+    if (!mClosePending) return;
+    bool waiting = false, failed = false;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        const auto info = connection->captureControlState();
+        if (!info.supported || info.retirementReady) continue;
+        if (info.startInFlight) {
+            connect(connection, &CANConnection::captureStartFinished,
+                    this, &MainWindow::checkPendingCaptureClose, Qt::UniqueConnection);
+            waiting = true;
+            continue;
+        }
+        if (info.stopInFlight) {
+            if (info.retirementInFlight && !mCloseRetirementRequests.contains(connection)) {
+                mCloseRetirementRequests.append(connection);
+                connect(connection, &QObject::destroyed, this, [this, connection] {
+                    mCloseRetirementRequests.removeAll(connection);
+                });
+            }
+            connect(connection, &CANConnection::captureControlFinished,
+                    this, &MainWindow::checkPendingCaptureClose, Qt::UniqueConnection);
+            waiting = true;
+            continue;
+        }
+        if (mCloseRetirementRequests.contains(connection)) {
+            failed = true;
+            continue;
+        }
+        connect(connection, &CANConnection::captureControlFinished,
+                this, &MainWindow::checkPendingCaptureClose, Qt::UniqueConnection);
+        if (connection->requestCaptureShutdown()) {
+            mCloseRetirementRequests.append(connection);
+            connect(connection, &QObject::destroyed, this, [this, connection] {
+                mCloseRetirementRequests.removeAll(connection);
+            });
+            waiting = true;
+        } else {
+            const auto after = connection->captureControlState();
+            if (after.retirementReady) continue;
+            if (after.startInFlight || after.stopInFlight) waiting = true;
+            else failed = true;
+        }
+    }
+    if (waiting) return;
+    if (failed) {
+        mClosePending = false;
+        mCloseRetirementRequests.clear();
+        QMessageBox::warning(this, tr("PCAN shutdown incomplete"),
+            tr("PCAN device release or diagnostic cleanup is not confirmed. The connection owner is retained; the application has not been forced to exit. Resolve the reported error and close again."));
+        return;
+    }
+    mClosePending = false;
+    mCloseRetirementRequests.clear();
+    QTimer::singleShot(0, this, [this] { close(); });
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     // Retain ownership while the existing worker finishes SDK/disk operations.
-    // A timeout never authorizes destruction or cross-thread Uninitialize.
+    // A released device may retire with Trace UNKNOWN; this does not claim OFF.
     bool captureClosing = false;
     for (auto* connection : CANConManager::getInstance()->getConnections()) {
         const auto info = connection->captureControlState();
-        if (info.supported && !info.retirementReady) {
-            if (!info.stopInFlight) connection->requestCaptureRetirement();
-            captureClosing = true;
-        }
+        if (info.supported && !info.retirementReady) { captureClosing = true; break; }
     }
-    if (captureClosing) { event->ignore(); return; }
+    if (captureClosing) {
+        mClosePending = true;
+        event->ignore();
+        checkPendingCaptureClose();
+        return;
+    }
+    mClosePending = false;
+    mCloseRetirementRequests.clear();
     QMessageBox::StandardButton confirmDialog;
 
     for (int i = 0; i < dbcHandler->getFileCount(); i++)

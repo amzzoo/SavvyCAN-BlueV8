@@ -47,6 +47,7 @@ public:
     bool stopCapture() override;
     bool requestCaptureStop() override;
     bool requestCaptureRetirement() override;
+    bool requestCaptureShutdown() override;
     quint64 displayDroppedFrames() const { return mDisplayDropped.load(); }
     bool hasCaptureFailure() const { return mFailure.load(); }
     bool resourceReleaseUnknown() const { return mReleaseUnknown.load(); }
@@ -70,7 +71,7 @@ protected:
     bool piSendFrames(const QList<CommFrame>&) override { return false; }
 private:
     friend class PcanTest; // Focused journal failure injection, no public production control.
-    bool queueStop(bool retire);
+    bool queueStop(bool retire, bool allowUnconfirmedTraceShutdown = false);
     bool traceClosureSafe() const;
     void drain();
     bool finishDiagnostics();
@@ -91,8 +92,12 @@ private:
     PcanDiagnostics::SinkFactory mDiagnosticSink; // test friend injects I/O faults
     QString mCaptureRoot, mSessionDirectory;
     mutable QMutex mCaptureMetadataMutex;
+    QMutex mControlMutex; // serialize Start/Stop acceptance without holding it during SDK work
     QString mCaptureScenario = QStringLiteral("巡航");
     std::atomic<bool> mCaptureStopPending{false}, mStopInFlight{false};
+    std::atomic<bool> mStartInFlight{false}, mStartSucceeded{false}, mRetirementInFlight{false};
+    std::atomic<quint64> mStartRequest{0}, mStartCompleted{0};
+    std::atomic<qint64> mStartRequestedAt{-1};
     std::atomic<bool> mDeviceReleased{true}, mDiagnosticsComplete{true};
     std::atomic<bool> mRetirementReady{false}, mBusSettingsValid{false};
     std::atomic<TraceClosure> mTraceClosure{TraceClosure::NotStarted};
@@ -115,6 +120,9 @@ private:
     std::atomic<quint64> mDisplayDropped{0};
     std::atomic<bool> mFailure{false};
     std::atomic<bool> mReleaseUnknown{false};
+#ifdef BLUEV8_PCAN_FAKE
+    std::atomic<bool> mRejectNextStopDispatchForTest{false};
+#endif
 #ifdef Q_OS_WIN
     void* mReceiveEvent = nullptr;
     QWinEventNotifier* mNotifier = nullptr;

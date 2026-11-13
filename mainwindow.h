@@ -144,6 +144,7 @@ private slots:
     void logReceivedFrame(CANConnection*, QVector<CommFrame>);
     void tickGUIUpdate();
     void toggleCapture();
+    void checkPendingCaptureClose();
     void normalizeTiming();
     void handleCropLog();
     void updateFilterList();
@@ -176,6 +177,7 @@ signals:
     void sendCenterTimeID(uint32_t ID, double timestamp);
 
 private:
+    friend class PcanTest;
     Ui::MainWindow *ui;
     QAction *copyAct;
     static MainWindow *selfRef;
@@ -270,6 +272,8 @@ private:
     bool isConnected;
     QPoint contextMenuPosition;
     bool rowExpansionActive = false;
+    bool mClosePending = false;
+    QList<CANConnection*> mCloseRetirementRequests;
 
     //private methods
     QString getSignalNameFromPosition(QPoint pos);
