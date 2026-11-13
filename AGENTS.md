@@ -1,7 +1,7 @@
 # BlueV8 开发规则
 
 通用规则源：`codex/bluev8-dev-lite-20261107/AGENTS.md`
-已同步源 Blob SHA：`ddedafa0a3f0605c929c4058de11a10b510be128`
+已同步源 Blob SHA：`52fca45e45e356693633f9d72d15469eede77944`
 
 ## 边界与分级
 - 用户最新明确指令与主工作区PROJECT_STATUS决定当前范围/停止点，长期PROJECT_REQUIREMENTS不能扩展已批准MVP；不自动进入下一批。阶段状态只放Checkpoint。
@@ -31,6 +31,7 @@
 - 遗留 `ACTIVE`、租约过期、执行中断或 Owner 不明均不得自动抢占或释放；先只读核实原任务及远程实际状态，无法确认即停止交用户决定。用户明确批准人工恢复后，仍须基于锁分支最新 HEAD 原子更新并回读；租约到期仅提示核查，不授予锁所有权。
 - 写入前读取目标分支最新HEAD、该Commit对应的Tree SHA，以及所有目标文件的当前内容和Blob SHA；新Tree必须以该原始Tree为base_tree，保留未修改路径。
 - 多文件远程修改必须采用Blob→Tree（基于原始base_tree）→Commit→Update Ref：一个Tree、一个Commit、一次分支引用更新；Commit parent必须是读取到的HEAD，Update Ref必须force=false。仅当工具明确支持与force=false兼容的expected_sha时才同时校验HEAD；不得为使用lease而启用force=true。禁止逐文件Contents API发布。
+- 候选 Commit 创建后、Update Ref 前，必须完整核对其相对父提交的文件树变更路径及增删改类型，确认全部变更均属本批授权且符合预期；存在非预期变更、核对结果截断或无法确认完整性时禁止 Update Ref。不得将 GitHub Compare API 的受限或截断结果当作完整差异。
 - HEAD变化、409/non-fast-forward、保护规则拒绝或回读不一致时立即停止；重新读取最新HEAD、Tree、目标文件及期间Commit差异，审查并协调冲突后，基于新基线重新构建Blob/Tree/Commit；不得只替换旧Commit的parent后复用旧Tree，不得盲目重试、覆盖或Force Push。
 - 提交后回读目标分支HEAD、提交SHA/parent/tree、目标文件内容和Blob SHA，并检查Commit实际差异仅包含本次授权修改。若分支已被后续Commit推进，确认本次Commit仍在当前HEAD历史中且修改未被覆盖；发现异常先停止核查，不覆盖后续提交。确认成功后释放远程操作权。
 - 外部工具调用采用小批次执行；读、写、提交、验证分阶段进行，不将大量依赖操作堆入单次执行。不得假定工具调用上限或编排执行失败会回滚此前已成功的外部操作。
