@@ -3,7 +3,7 @@
 ## 边界与分级
 - 用户最新明确指令与主工作区PROJECT_STATUS决定当前范围/停止点，长期PROJECT_REQUIREMENTS不能扩展已批准MVP；不自动进入下一批。阶段状态只放Checkpoint。
 - 接续读本文件、唯一Checkpoint和SESSION_HANDOFF最新段，其余按任务定位；冲突先报告，保护较新结果。按风险分级并说明编辑范围，不按行数；升级检查不扩大功能授权。
-- 本机通用流程规则以主工作区执行版本为准；GitHub远程操作通用规则唯一维护源为 `codex/bluev8-dev-lite-20261107` 的 `AGENTS.md`。其他分支只保留同步摘要，不独立改写。执行远程写入前，先读目标分支 `AGENTS.md`：包含本规则摘要时直接遵守；摘要缺失、不完整或有冲突时，读取规则源最新版本并按其执行。通用远程规则以规则源为准，分支更严格的专有规则仍须遵守；无法确认规则或目标分支时只读停止。规则变更只同步至已协调的仍在使用分支，不自动改写其他分支。
+- 本机通用流程规则以主工作区执行版本为准；GitHub远程操作适用的通用项目规则唯一维护源为 `codex/bluev8-dev-lite-20261107` 的 `AGENTS.md`。其他仍在使用的开发分支完整同步通用条款并保留有效的分支专有规则，不独立改写通用规则。规则变更只同步到已协调且仍在使用的分支，不自动改写其他分支。
 
 | 级别 | 范围 | 执行深度 |
 |---|---|---|
@@ -19,6 +19,8 @@
 ## 协作与Git保护
 - 本机共享文件系统上的文件写入、测试和本地Git操作，检查分支/工作区差异、登记任务负责人和范围，并取得主工作区共享锁；只读不加锁。纯远程GitHub API写入不使用本机共享锁，遵守下述远程规则。
 - GitHub远程写入实行单写入者：登记目标分支、负责人/会话、编辑范围和基线HEAD；其他会话只读等待。
+- GitHub远程规则版本使用规则源 `AGENTS.md` 的原生Git Blob SHA；规则源自身不记录自己的SHA，其他在用开发分支的 `AGENTS.md` 记录规则源路径和最后实际同步完成的源Blob SHA。
+- 每次准备对非规则源开发分支执行GitHub远程写入前，读取规则源当前Blob SHA并与目标记录值比较：一致正常继续；不一致、缺失或无法确认时暂停普通开发写入，仅允许经协调的规则同步。须完整核对和同步适用通用条款、保留目标分支专有规则，确认实际内容正确后才更新记录SHA；不得只改SHA冒充同步。同步期间规则源变化则重新核对，规则源自身更新按原有HEAD/Tree保护执行。
 - 不使用GitHub Branch Protection的Lock branch作为协作锁：它会阻止所有人写入，且当前GitHub API连接没有仓库Administration写权限，无法自动加锁/解锁。远程互斥采用单写入者登记；该登记是协作约定，不是GitHub强制访问控制。并发安全由expected_sha/HEAD校验、force=false和冲突后停止重读保障。
 - 写入前读取目标分支最新HEAD、该Commit对应的Tree SHA，以及所有目标文件的当前内容和Blob SHA；新Tree必须以该原始Tree为base_tree，保留未修改路径。
 - 多文件远程修改必须采用Blob→Tree（基于原始base_tree）→Commit→Update Ref：一个Tree、一个Commit、一次分支引用更新；Commit parent必须是读取到的HEAD，Update Ref必须force=false。仅当工具明确支持与force=false兼容的expected_sha时才同时校验HEAD；不得为使用lease而启用force=true。禁止逐文件Contents API发布。
