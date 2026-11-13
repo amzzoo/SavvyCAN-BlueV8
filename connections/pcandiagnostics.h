@@ -31,6 +31,11 @@ struct State {
     std::atomic<bool> displayWasSuspended{false};
     mutable QMutex textMutex;
     QString latestEvent, lastFailure; // bounded latest observations, never a journal/queue
+    // Independent filesystem observations. Advisory only; never a Trace integrity verdict.
+    std::atomic<int> storageSpaceState{0}, storageFileState{0}; // 0 unknown, 1 ok/observed, 2 low/suspect, 3 query failed
+    std::atomic<qint64> storageChecked{-1}, storageBytesAvailable{-1}, traceBytes{-1}, traceLastGrowth{-1};
+    std::atomic<quint64> traceVolumes{0};
+    QString storageLastAlert; // guarded by textMutex; retained if health.jsonl becomes unwritable
 
     std::atomic<quint64> readSequence{0}, readOK{0}, readEmpty{0}, readErrors{0}, received{0}, dropped{0};
     std::atomic<qint64> readStart{-1}, readComplete{-1}, maxReadMs{0}, readerProgress{-1}, traceChecked{-1};
@@ -66,6 +71,7 @@ protected:
 private:
     friend class PcanTest;
     QJsonObject sample(qint64 now);
+    void monitorStorage(qint64 now); // same diagnostics thread; no Reader or GUI filesystem I/O
     void retain(const QJsonObject& snapshot);
     void writeFailure(const QString& reason);
     bool saveMetadata(bool finished);
@@ -92,5 +98,8 @@ private:
     quint64 mSequence = 0, mMissed = 0;
     qint64 mLastSample = -1, mLastWriteMs = 0, mMaxWriteMs = 0;
     QString mLastWriteError;
+    qint64 mLastStorageRun = -1, mPreviousTraceBytes = -1;
+    quint64 mPreviousReceived = 0;
+    int mNoGrowthCycles = 0, mPreviousSpaceState = 0, mPreviousFileState = 0;
 };
 #endif

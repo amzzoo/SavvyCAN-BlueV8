@@ -321,6 +321,20 @@ QString PCANBasicConnection::healthSummary(const std::shared_ptr<PcanHealth::Sta
     if (h.readerActive && progress >= 0 && now-progress > 1500) text += QStringLiteral("；Reader疑似停滞/超时");
     if (h.captureFailure) text += QStringLiteral("；采集异常");
     if (h.incomplete) text += QStringLiteral("；诊断证据不完整");
+    const int disk = h.storageSpaceState.load(), files = h.storageFileState.load();
+    const qint64 checkedStorage = h.storageChecked.load();
+    if (checkedStorage >= 0) {
+        text += QStringLiteral("；存盘预警(仅观测) 磁盘%1 / TRC%2；可用%3MiB；分卷%4 / %5字节；观察年龄%6ms")
+            .arg(disk == 2 ? QStringLiteral("空间不足") : disk == 3 ? QStringLiteral("查询失败") :
+                 disk == 1 ? QStringLiteral("正常") : QStringLiteral("UNKNOWN"))
+            .arg(files == 2 ? QStringLiteral("SUSPECT") : files == 3 ? QStringLiteral("查询失败") :
+                 files == 1 ? QStringLiteral("未见异常") : QStringLiteral("UNKNOWN"))
+            .arg(h.storageBytesAvailable.load() < 0 ? -1 : h.storageBytesAvailable.load() / (1024 * 1024))
+            .arg(h.traceVolumes.load()).arg(h.traceBytes.load())
+            .arg(qMax<qint64>(0, now - checkedStorage));
+    }
+    { QMutexLocker lock(&h.textMutex);
+      if (!h.storageLastAlert.isEmpty()) text += QStringLiteral("；最近存盘告警：") + h.storageLastAlert; }
     if (h.rawHealthNotSaved) text += QStringLiteral("；Status/Error原始文本未逐条保存");
     return text;
 }

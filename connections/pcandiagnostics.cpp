@@ -7,8 +7,11 @@
 #include <QJsonDocument>
 #include <QMutexLocker>
 #include <QSaveFile>
+#include <QStorageInfo>
+#include <QRegularExpression>
 #include <QUuid>
 #include <chrono>
+#include <limits>
 
 namespace {
 std::atomic<qint64> guiCompleted{-1};
@@ -52,6 +55,7 @@ QJsonObject runtimeEvidence(const PcanHealth::State& s)
         {"event_preservation", "latest sampled text only; intermediate observations not saved"}};
     QMutexLocker lock(&s.textMutex);
     result.insert("latest_event", s.latestEvent); result.insert("last_failure", s.lastFailure);
+    result.insert("storage_last_alert", s.storageLastAlert);
     return result;
 }
 }
@@ -154,8 +158,93 @@ QJsonObject PcanDiagnostics::sample(qint64 now)
         {"resource_release_unknown", s.releaseUnknown.load()},
         {"startup_timed_out", s.startupTimedOut.load()}, {"previous_write_ms", mLastWriteMs}, {"max_write_ms", mMaxWriteMs},
         {"diagnostic_incomplete", s.incomplete.load()}, {"write_errors", qint64(s.writeErrors.load())},
-        {"last_write_error", mLastWriteError}};
+        {"last_write_error", mLastWriteError},
+        {"storage_checked_ms", s.storageChecked.load()},
+        {"storage_space_state", s.storageSpaceState.load()},
+        {"storage_bytes_available", s.storageBytesAvailable.load()},
+        {"trace_file_state", s.storageFileState.load()},
+        {"trace_volume_count", qint64(s.traceVolumes.load())},
+        {"trace_total_bytes", s.traceBytes.load()},
+        {"trace_last_growth_ms", s.traceLastGrowth.load()}};
     return o;
+}
+void PcanDiagnostics::monitorStorage(qint64 now)
+{
+    // No locks around filesystem operations. Skip missed cycles, never catch up.
+    if (stopped()) return;
+    mLastStorageRun = now;
+    auto& state = *mState;
+    int space = 3; // explicit query failure, not low disk
+    qint64 available = -1;
+    const QStorageInfo volume(mDirectory);
+    if (volume.isValid() && volume.isReady()) {
+        available = volume.bytesAvailable();
+        if (available >= 0) space = available < qint64(256) * 1024 * 1024 ? 2 : 1;
+    }
+    state.storageBytesAvailable = available;
+    state.storageSpaceState = space;
+
+    // This session's own raw and renamed PCAN TRC segments only.
+    int files = 3; // query failed
+    qint64 total = -1;
+    quint64 count = 0;
+    const QFileInfo directory(mDirectory);
+    if (!stopped() && directory.isDir() && directory.isReadable() &&
+        !directory.isSymLink() && !directory.isJunction()) {
+        const QDir dir(mDirectory);
+        const QString prefix = mMetadata.value("trace_filename_prefix").toString();
+        const QRegularExpression expected(QStringLiteral("^(?:PCAN_USBBUS1|%1PCAN_USBBUS1)(?:_[0-9]+)?\\.trc$")
+            .arg(QRegularExpression::escape(prefix)), QRegularExpression::CaseInsensitiveOption);
+        total = 0;
+        for (const auto& entry : dir.entryInfoList(QDir::Files | QDir::NoSymLinks, QDir::Name)) {
+            if (!expected.match(entry.fileName()).hasMatch()) continue;
+            if (entry.size() < 0 || total > std::numeric_limits<qint64>::max() - entry.size()) {
+                files = 3; total = -1; break;
+            }
+            total += entry.size();
+            ++count;
+        }
+        if (total >= 0) {
+            const quint64 received = state.received.load();
+            if (mPreviousTraceBytes >= 0 && total > mPreviousTraceBytes) {
+                state.traceLastGrowth = PcanHealth::nowMs(); // observed growth, not file mtime
+                mNoGrowthCycles = 0;
+            } else if (mPreviousTraceBytes >= 0 && received > mPreviousReceived &&
+                       total == mPreviousTraceBytes) {
+                ++mNoGrowthCycles;
+            } else {
+                mNoGrowthCycles = 0;
+            }
+            files = mNoGrowthCycles >= 3 ? 2 : 1;
+            mPreviousTraceBytes = total;
+            mPreviousReceived = received;
+        }
+    }
+    if (files == 3) { // A failed query is NOT a zero-growth observation.
+        mNoGrowthCycles = 0; mPreviousTraceBytes = -1;
+    }
+    state.traceVolumes = count;
+    state.traceBytes = total;
+    state.storageFileState = files;
+    state.storageChecked = PcanHealth::nowMs();
+
+    // Sticky, bounded last warning survives diagnostic sink failure.
+    QString warning;
+    if (space == 2) warning = QStringLiteral("Trace disk space low (<256 MiB)");
+    else if (space == 3) warning = QStringLiteral("Trace disk space query failed");
+    if (files == 3) warning += (warning.isEmpty() ? QString() : QStringLiteral("; ")) +
+        QStringLiteral("Trace volume query failed");
+    else if (files == 2) warning += (warning.isEmpty() ? QString() : QStringLiteral("; ")) +
+        QStringLiteral("Trace files SUSPECT: received frames increasing without observed growth");
+    if (!warning.isEmpty()) {
+        QMutexLocker lock(&state.textMutex);
+        state.storageLastAlert = warning;
+    }
+    // Status remains readable via atomics even when health.jsonl is not writable.
+    if ((space != mPreviousSpaceState || files != mPreviousFileState) && !warning.isEmpty())
+        emit diagnosticError("PCAN Trace storage advisory (completeness UNKNOWN): " + warning);
+    mPreviousSpaceState = space;
+    mPreviousFileState = files;
 }
 void PcanDiagnostics::writeFailure(const QString& reason)
 {
@@ -236,6 +325,8 @@ void PcanDiagnostics::run()
         { QMutexLocker lock(&mMutex); if (mStop) break; }
         auto snapshot = sample(PcanHealth::nowMs());
         retain(snapshot); // Memory evidence remains available even while the disk stalls.
+        if (!stopped() && (mLastStorageRun < 0 || PcanHealth::nowMs() - mLastStorageRun >= 10000))
+            monitorStorage(PcanHealth::nowMs());
         if (writable) {
             const auto writeStarted = PcanHealth::nowMs();
             const auto data = QJsonDocument(snapshot).toJson(QJsonDocument::Compact) + '\n';

@@ -414,6 +414,56 @@ private slots:
         else { QVERIFY(after["completed"].toBool()); QVERIFY(after["mono_ms"].toInteger()>=0); }
         if(fault=="get") { QVERIFY(!after["readback_valid"].toBool()); QVERIFY(after["readback"].isNull()); }
     }
+    void traceStorageMonitorObservations() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        auto state = std::make_shared<PcanHealth::State>();
+        PcanDiagnostics diagnostics(root.path(),
+            QJsonObject{{"session_id", "storage-fake"}, {"trace_filename_prefix", "scenario_"}},
+            state, [] { return 0; }, 8);
+        const qint64 start = PcanHealth::nowMs();
+        diagnostics.monitorStorage(start);
+        QCOMPARE(state->storageFileState.load(), 1); // empty and idle is not SUSPECT
+        QCOMPARE(state->traceVolumes.load(), quint64(0));
+        QCOMPARE(state->traceBytes.load(), qint64(0));
+        for (int cycle = 1; cycle <= 3; ++cycle) {
+            state->received = quint64(cycle * 100);
+            diagnostics.monitorStorage(start + cycle * 10000);
+            QCOMPARE(state->storageFileState.load(), cycle == 3 ? 2 : 1);
+        }
+        QCOMPARE(state->traceLastGrowth.load(), qint64(-1));
+        QCOMPARE(state->captureFailure.load(), false);
+        QVERIFY(state->storageLastAlert.contains("SUSPECT"));
+        QFile first(QDir(root.path()).filePath("PCAN_USBBUS1.trc"));
+        QVERIFY(first.open(QIODevice::WriteOnly)); QCOMPARE(first.write("abc", 3), qint64(3)); first.close();
+        diagnostics.monitorStorage(start + 40000);
+        QCOMPARE(state->storageFileState.load(), 1);
+        QCOMPARE(state->traceVolumes.load(), quint64(1));
+        QCOMPARE(state->traceBytes.load(), qint64(3));
+        QVERIFY(state->traceLastGrowth.load() >= 0);
+        QFile second(QDir(root.path()).filePath("scenario_PCAN_USBBUS1_1.trc"));
+        QVERIFY(second.open(QIODevice::WriteOnly)); QCOMPARE(second.write("defg", 4), qint64(4)); second.close();
+        diagnostics.monitorStorage(start + 50000);
+        QCOMPARE(state->traceVolumes.load(), quint64(2));
+        QCOMPARE(state->traceBytes.load(), qint64(7));
+        QCOMPARE(state->storageFileState.load(), 1);
+        state->received = 400; diagnostics.monitorStorage(start + 60000);
+        state->received = 400; diagnostics.monitorStorage(start + 70000);
+        QCOMPARE(state->storageFileState.load(), 1); // idle traffic breaks consecutive growth criterion
+        QVERIFY(QDir(root.path()).removeRecursively());
+        diagnostics.monitorStorage(start + 80000);
+        QCOMPARE(state->storageFileState.load(), 3); // query failure, not no growth
+        QCOMPARE(state->traceBytes.load(), qint64(-1));
+        QVERIFY(state->storageLastAlert.contains("query failed"));
+        auto snapshot = diagnostics.sample(start + 80000);
+        QCOMPARE(snapshot.value("trace_file_state").toInt(), 3);
+        QVERIFY(snapshot.value("runtime_evidence").toObject().value("storage_last_alert")
+            .toString().contains("query failed"));
+        diagnostics.writeFailure("simulated health.jsonl write failure");
+        QVERIFY(state->incomplete.load());
+        QCOMPARE(state->writeErrors.load(), quint64(1));
+        QVERIFY(state->storageLastAlert.contains("query failed")); // survives journal failure
+        QCOMPARE(state->captureFailure.load(), false);
+    }
     void diagnosticsAdditionalMetrics() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>(); api->data(2);
         for(const auto type : {PCAN_MESSAGE_STATUS,PCAN_MESSAGE_ERRFRAME,PCAN_MESSAGE_RTR}) {

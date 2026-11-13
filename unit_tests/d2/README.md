@@ -65,8 +65,9 @@ Display drops are counted and shown in the existing connection status column.
 Each capture has a unique directory under Qt AppLocalDataLocation/captures (or the
 explicit constructor root in tests), an events.txt, and official segmented Trace
 files, 100 MB/segment. Classic Initialize selects official TRC 1.1, 100 us file time
-resolution. This is not the hardware timestamp accuracy. Events retain UTC,
-monotonic elapsed time, numeric API status, and raw health-frame fields/timestamps.
+resolution. This is not the hardware timestamp accuracy. Runtime Status/Error
+raw text is not persistently journalled: Diagnostics samples only latest events,
+last failure, counters and timestamps; `raw_health_text_not_saved` records omissions.
 
 Integrity failures remain latched for the session. The UI and stop event always
 say completeness UNKNOWN, or FAILED/UNKNOWN after a detected capture fault.
