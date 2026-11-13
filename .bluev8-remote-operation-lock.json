@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "bluev8-p1-prepublish-20261113-095043z",
   "owner": "ChatGPT GPT-6 (current browser session)",
   "target_branch": "codex/bluev8-dev-lite-20261107",
@@ -12,11 +12,18 @@
   ],
   "acquired_at_utc": "2026-11-13T09:50:43Z",
   "lease_expires_at_utc": "2026-11-13T21:50:43Z",
-  "release": "Only this lock holder may release after target-branch readback; expiry is not auto-release.",
+  "release": "Holder released after all scoped branch and file readbacks.",
   "owner_session_id": "UNKNOWN",
   "target_branches": [
     "codex/bluev8-dev-lite-20261107",
     "codex/d2-windows-integration-20261110"
   ],
-  "previous_lock_id": "bluev8-rules-20261113-092112z"
+  "previous_lock_id": "bluev8-rules-20261113-092112z",
+  "released_at_utc": "2026-11-13T10:02:16.261Z",
+  "release_verification": {
+    "canonical_head": "b66f823c594c9e52a057053eac5f605b7143a62d",
+    "canonical_blob": "52fca45e45e356693633f9d72d15469eede77944",
+    "d2_head": "bd895fd5c121d1322f2a28d73869a2a6da74cf38",
+    "d2_blob": "4f1abd2eb3285f43d6bb3c31ebdad6cf3201e9ac"
+  }
 }
