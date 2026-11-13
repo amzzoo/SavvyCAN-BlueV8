@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "bluev8-d2-trace-monitor-20261113-1102z",
   "owner": "ChatGPT GPT-6 (current conversation)",
   "owner_session_id": "UNKNOWN",
@@ -10,12 +10,14 @@
     "codex/d2-windows-integration-20261110"
   ],
   "target_head_at_acquisition": "bd895fd5c121d1322f2a28d73869a2a6da74cf38",
+  "target_head_at_release": "d371f41f4dbf1ae3f03f30d20debfe8fe578786e",
   "scope": [
     "D2 Trace low frequency storage monitoring and focused tests",
-    "Correct unit_tests/d2/README.md persistence claim"
+    "Correct unit_tests/d2/README.md persistence claim",
+    "Record verified implementation and CI result in PROJECT_STATUS.md"
   ],
   "acquired_at_utc": "2026-11-13T11:02:21Z",
-  "lease_expires_at_utc": "2026-11-14T00:00:00Z",
-  "release": "Holder only after verified readback; expiry not permission",
+  "released_at_utc": "2026-11-13T13:11:09.968Z",
+  "release_reason": "Target branch commit, status update, CI run and artifact evidence read back and verified; no pending writes or tests.",
   "previous_lock_id": "bluev8-p1-prepublish-20261113-095043z"
 }
