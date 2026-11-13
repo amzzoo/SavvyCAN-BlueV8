@@ -1,5 +1,17 @@
 # BlueV8 当前状态
 
+## Trace 低频存储监控与 Windows CI 完成（2026-11-13）
+
+D2 分支 `codex/d2-windows-integration-20261110` 新增低频、只读存储观测：诊断线程约每 10 秒检查目标卷可用空间及本会话 PCAN TRC 分卷数量/累计字节；接收持续增长而文件连续 3 个有效周期无增长时标记 `SUSPECT`；查询失败单独标记，不伪装为零增长。仅在 Trace 已确认启用后启动观测；不增加线程、不在 Reader/GUI 执行文件系统 I/O、不将预警作为停止采集条件。最近告警保留在内存健康状态，诊断日志写入失败时仍可读取。
+
+代码 Commit：`d13e2721e86d135ef48c943dbef85d3d47d05a20`；最小修正 Commit：`cb9a48d9863651dbed4e53d4c024c33e62716a71`（只将存储监控启动门控为 Trace active）。README 同步说明 Status/Error 原始文本不是逐条持久化日志。
+
+Windows Actions [Run 43419448727（Attempt 2）](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43419448727) SUCCESS。Windows Server 2022 x64、Qt 6.8.3、MSVC 14.44.35207、Release；完整应用、D2/D1/P1 测试程序构建成功。Qt JUnit：D2 156、D1 11、P1 Protocol 51、Network 5、UI 16、Logging 23、PCAN Isolation 14，合计 **276 PASS / 0 FAIL / 0 SKIP**。新增 `traceStorageMonitorObservations`、既有 `startFailures(trace_verify)`、`guiLifecycleBlocked(destructor-uninit)` 均 PASS；`windowsNativeDllLoader` 必需用例 PASS。首轮曾出现一次 GUI 生命周期 250ms 阈值失败；未放宽阈值或改该用例，同一提交重跑后通过。
+
+PCAN Basic SDK 5.1.0.1194：x64 DLL PE machine 与签名检查通过；构建产物哈希及原始 Qt/JUnit、编译和缓存摘要保存在 Actions artifacts（validation Artifact 14033607456，summary Artifact 14034560578）。
+
+**边界：**本轮仍是 Windows/Qt/Fake PCAN 软件证据。DLL 检查/加载不等于真实 PCAN 设备验证；Fake 创建的测试文件不等于官方驱动生成的真实 `.trc`。真实设备连续写盘、分卷、耐久性与完整性仍 UNKNOWN，需独立硬件验收，不据本轮宣称存盘可靠性已获证明。
+
 ## GUI主线程阻塞期间 PCAN Reader 推进验证（2026-11-12）
 
 基于 304481d2cb5391a76c2641577a923c10adef1424，仅新增测试与 CI 必需用例：`unit_tests/d2/tst_pcan.cpp`、`tools/ci/run_d2_windows.ps1`；无生产代码改动。Commit `304481d2cb5391a76c2641577a923c10adef1424` 已 Push，远程回读一致。
