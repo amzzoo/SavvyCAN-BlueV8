@@ -325,7 +325,8 @@ void PcanDiagnostics::run()
         { QMutexLocker lock(&mMutex); if (mStop) break; }
         auto snapshot = sample(PcanHealth::nowMs());
         retain(snapshot); // Memory evidence remains available even while the disk stalls.
-        if (!stopped() && (mLastStorageRun < 0 || PcanHealth::nowMs() - mLastStorageRun >= 10000))
+        if (!stopped() && mState->traceActive.load() &&
+            (mLastStorageRun < 0 || PcanHealth::nowMs() - mLastStorageRun >= 10000))
             monitorStorage(PcanHealth::nowMs());
         if (writable) {
             const auto writeStarted = PcanHealth::nowMs();
