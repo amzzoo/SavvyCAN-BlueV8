@@ -1,29 +1,21 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "bluev8-p1-prepublish-20261113-095043z",
-  "owner": "ChatGPT GPT-6 (current browser session)",
-  "target_branch": "codex/bluev8-dev-lite-20261107",
-  "target_head_at_acquisition": "3cd097e9d92a12c7947f027f14ef1c5920ce225c",
-  "scope": [
-    "P1: single prepublish candidate commit full tree-difference rule in AGENTS.md",
-    "Sync current canonical AGENTS into active D2; leave old branches untouched"
-  ],
-  "acquired_at_utc": "2026-11-13T09:50:43Z",
-  "lease_expires_at_utc": "2026-11-13T21:50:43Z",
-  "release": "Holder released after all scoped branch and file readbacks.",
+  "status": "ACTIVE",
+  "lock_id": "bluev8-d2-trace-monitor-20261113-1102z",
+  "owner": "ChatGPT GPT-6 (current conversation)",
   "owner_session_id": "UNKNOWN",
+  "target_branch": "codex/d2-windows-integration-20261110",
   "target_branches": [
-    "codex/bluev8-dev-lite-20261107",
     "codex/d2-windows-integration-20261110"
   ],
-  "previous_lock_id": "bluev8-rules-20261113-092112z",
-  "released_at_utc": "2026-11-13T10:02:16.261Z",
-  "release_verification": {
-    "canonical_head": "b66f823c594c9e52a057053eac5f605b7143a62d",
-    "canonical_blob": "52fca45e45e356693633f9d72d15469eede77944",
-    "d2_head": "bd895fd5c121d1322f2a28d73869a2a6da74cf38",
-    "d2_blob": "4f1abd2eb3285f43d6bb3c31ebdad6cf3201e9ac"
-  }
+  "target_head_at_acquisition": "bd895fd5c121d1322f2a28d73869a2a6da74cf38",
+  "scope": [
+    "D2 Trace low frequency storage monitoring and focused tests",
+    "Correct unit_tests/d2/README.md persistence claim"
+  ],
+  "acquired_at_utc": "2026-11-13T11:02:21Z",
+  "lease_expires_at_utc": "2026-11-14T00:00:00Z",
+  "release": "Holder only after verified readback; expiry not permission",
+  "previous_lock_id": "bluev8-p1-prepublish-20261113-095043z"
 }
