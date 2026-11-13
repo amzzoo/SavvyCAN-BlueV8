@@ -1,23 +1,23 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "bluev8-d2-trace-monitor-20261113-1102z",
+  "status": "ACTIVE",
+  "lock_id": "bluev8-d2-capture-lifecycle-20261113-0524z",
   "owner": "ChatGPT GPT-6 (current conversation)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "codex/d2-windows-integration-20261110",
   "target_branches": [
     "codex/d2-windows-integration-20261110"
   ],
-  "target_head_at_acquisition": "bd895fd5c121d1322f2a28d73869a2a6da74cf38",
-  "target_head_at_release": "d371f41f4dbf1ae3f03f30d20debfe8fe578786e",
+  "target_head_at_acquisition": "d371f41f4dbf1ae3f03f30d20debfe8fe578786e",
   "scope": [
-    "D2 Trace low frequency storage monitoring and focused tests",
-    "Correct unit_tests/d2/README.md persistence claim",
-    "Record verified implementation and CI result in PROJECT_STATUS.md"
+    "Fix PCAN Trace UNKNOWN safe shutdown without claiming Trace OFF or reinitializing",
+    "Make PCAN Start asynchronous and serialize Start/Stop/Reset/Remove/close",
+    "Preserve pre-retirement active/scenario state across Reset",
+    "Restore Stop state and report errors if queued invocation is rejected",
+    "Resume pending MainWindow close after successful asynchronous retirement; retain on failure",
+    "Add only directly related D2 lifecycle regression tests"
   ],
-  "acquired_at_utc": "2026-11-13T11:02:21Z",
-  "released_at_utc": "2026-11-13T13:11:09.968Z",
-  "release_reason": "Target branch commit, status update, CI run and artifact evidence read back and verified; no pending writes or tests.",
-  "previous_lock_id": "bluev8-p1-prepublish-20261113-095043z"
+  "acquired_at_utc": "2026-11-13T05:24:54Z",
+  "previous_lock_id": "bluev8-d2-trace-monitor-20261113-1102z"
 }
