@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <QBuffer>
 #include <QCloseEvent>
+#include <QEventLoop>
 #include <QLabel>
 #include <QMessageBox>
 #include <QJsonDocument>
@@ -528,12 +529,16 @@ private slots:
         QVERIFY(capture.requestCaptureStop()); QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,3000);
     }
     void captureExitUsesAsyncRetirement() {
+        static QEventLoopLocker keepQtTestAlive;
+        Q_UNUSED(keepQtTestAlive);
+        window->show();
         auto api=std::make_shared<FakeApi>();
         PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("exit-retirement"),api);
         auto* manager=CANConManager::getInstance(); manager->add(&capture);
         QSemaphore entered,resume;
         auto cleanup=qScopeGuard([&] {
             resume.release();
+            QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
             QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,4000);
             manager->remove(&capture); capture.prepareForDestruction();
         });
@@ -555,6 +560,52 @@ private slots:
         QCOMPARE(capture.captureControlState().traceClosure,CANConnection::TraceClosure::ConfirmedOff);
         QCOMPARE(api->uninitializes.load(),1); QVERIFY(!api->wrongThread.load());
         QVERIFY(!capture.startCapture("retired"));
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(),1000);
+        window->show();
+        QCoreApplication::processEvents();
+    }
+    void captureExitFailureRetainsOwner() {
+        static QEventLoopLocker keepQtTestAlive;
+        Q_UNUSED(keepQtTestAlive);
+        window->show();
+        auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("exit-failure"),api);
+        auto* manager=CANConManager::getInstance(); manager->add(&capture);
+        auto cleanup=qScopeGuard([&] {
+            if (capture.captureControlState().startInFlight)
+                QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+            if (capture.captureControlState().stopInFlight)
+                QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,4000);
+            if (!capture.captureControlState().retirementReady) {
+                QMetaObject::invokeMethod(&capture,[&] { api->uninitResult=PCAN_ERROR_OK; },Qt::BlockingQueuedConnection);
+                QVERIFY(capture.requestCaptureShutdown());
+                QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,4000);
+            }
+            manager->remove(&capture); capture.prepareForDestruction();
+        });
+        QVERIFY(capture.startCapture("exit-failure"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,3000);
+        QVERIFY(capture.captureControlState().active);
+        QMetaObject::invokeMethod(&capture,[&] { api->uninitResult=PCAN_ERROR_ILLHW; },Qt::BlockingQueuedConnection);
+        bool warningSeen=false;
+        QTimer dismiss;
+        connect(&dismiss,&QTimer::timeout,this,[&] {
+            if (auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                warningSeen=true; box->accept();
+            }
+        });
+        dismiss.start(10);
+        QCloseEvent event; window->closeEvent(&event);
+        QVERIFY(!event.isAccepted());
+        QTRY_VERIFY_WITH_TIMEOUT(warningSeen,4000);
+        dismiss.stop();
+        QVERIFY(capture.resourceReleaseUnknown());
+        QVERIFY(!capture.captureControlState().retirementReady);
+        QVERIFY(manager->getConnections().contains(&capture));
+        QMetaObject::invokeMethod(&capture,[&] { api->uninitResult=PCAN_ERROR_OK; },Qt::BlockingQueuedConnection);
+        QVERIFY(capture.requestCaptureShutdown());
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,4000);
+        QVERIFY(window->isVisible());
     }
     void captureControlFailures_data() {
         QTest::addColumn<QString>("fault");

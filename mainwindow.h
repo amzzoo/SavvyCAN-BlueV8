@@ -177,7 +177,6 @@ signals:
     void sendCenterTimeID(uint32_t ID, double timestamp);
 
 private:
-    friend class PcanTest;
     Ui::MainWindow *ui;
     QAction *copyAct;
     static MainWindow *selfRef;

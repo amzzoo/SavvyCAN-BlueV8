@@ -369,7 +369,7 @@ if(BLUEV8_P1_TESTS)
             target_sources(bluev8_p1_isolation PRIVATE connections/pcanbasicconnection.cpp connections/pcandiagnostics.cpp)
             target_compile_definitions(bluev8_p1_isolation PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_FAKE)
         endif()
-        add_test(NAME bluev8_p1_isolation COMMAND bluev8_p1_isolation captureControlsStartStopAndScenario captureControlFailures captureAsyncStopBlockedSdk captureExitUsesAsyncRetirement csvFailureKeepsPcanCapture
+        add_test(NAME bluev8_p1_isolation COMMAND bluev8_p1_isolation captureControlsStartStopAndScenario captureControlFailures captureAsyncStopBlockedSdk captureExitUsesAsyncRetirement captureExitFailureRetainsOwner csvFailureKeepsPcanCapture
             -o "isolation-qt.txt,txt" -o "isolation-qt.xml,junitxml")
         set_tests_properties(bluev8_p1_isolation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     endif()

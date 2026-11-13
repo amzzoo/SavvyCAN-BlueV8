@@ -20,7 +20,6 @@
 #include <QRegularExpression>
 #include <QMessageBox>
 #include "connections/connectionwindow.h"
-#include "mainwindow.h"
 #include "connections/canconfactory.h"
 #include "ui_connectionwindow.h"
 
@@ -1068,48 +1067,6 @@ private slots:
         const int reads=api->reads.load();
         QCoreApplication::processEvents(); QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
         QCOMPARE(api->reads.load(),reads); QCOMPARE(api->uninitializes.load(),1); QVERIFY(!api->wrongThread);
-    }
-    void mainWindowCloseResumesAfterRetirement() {
-        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
-        auto* manager=CANConManager::getInstance(); QVERIFY(manager->getConnections().isEmpty());
-        auto* connection=new PCANBasicConnection("PCAN_USBBUS1",500000,dir.path(),api,4);
-        connection->start(); manager->add(connection);
-        QPointer<PCANBasicConnection> owner=connection;
-        {
-            MainWindow window;
-            QVERIFY(!window.close());
-            QVERIFY(window.mClosePending);
-            QTRY_VERIFY_WITH_TIMEOUT(connection->captureControlState().retirementReady,4000);
-            QTRY_VERIFY_WITH_TIMEOUT(!window.mClosePending,1000);
-            QVERIFY(connection->captureControlState().retirementReady);
-        }
-        QVERIFY(owner.isNull());
-        QVERIFY(manager->getConnections().isEmpty());
-    }
-    void mainWindowCloseFailureRetainsOwner() {
-        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
-        auto* manager=CANConManager::getInstance(); QVERIFY(manager->getConnections().isEmpty());
-        auto* connection=new PCANBasicConnection("PCAN_USBBUS1",500000,dir.path(),api,4);
-        connection->start();
-        worker(*connection,[&] { api->uninitResult=PCAN_ERROR_ILLHW; });
-        manager->add(connection);
-        QPointer<PCANBasicConnection> owner=connection;
-        {
-            MainWindow window;
-            QTimer dismiss; connect(&dismiss,&QTimer::timeout,this,[] {
-                if (auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
-            }); dismiss.start(10);
-            QVERIFY(!window.close());
-            QTRY_VERIFY_WITH_TIMEOUT(!window.mClosePending,4000);
-            dismiss.stop();
-            QVERIFY(owner); QVERIFY(!connection->captureControlState().retirementReady);
-            QVERIFY(connection->resourceReleaseUnknown());
-            worker(*connection,[&] { api->uninitResult=PCAN_ERROR_OK; });
-            QVERIFY(connection->requestCaptureShutdown());
-            QTRY_VERIFY_WITH_TIMEOUT(connection->captureControlState().retirementReady,4000);
-        }
-        QVERIFY(owner.isNull());
-        QVERIFY(manager->getConnections().isEmpty());
     }
     void guiReleaseRetry_data() {
         QTest::addColumn<QString>("action");
