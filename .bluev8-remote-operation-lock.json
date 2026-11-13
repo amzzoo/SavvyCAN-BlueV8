@@ -1,31 +1,22 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "bluev8-rules-20261113-092112z",
+  "status": "ACTIVE",
+  "lock_id": "bluev8-p1-prepublish-20261113-095043z",
   "owner": "ChatGPT GPT-6 (current browser session)",
   "target_branch": "codex/bluev8-dev-lite-20261107",
-  "target_head_at_acquisition": "b51d5349652352a3bc0ced7b91bdd760a6b22a06",
+  "target_head_at_acquisition": "3cd097e9d92a12c7947f027f14ef1c5920ce225c",
   "scope": [
-    "E1/B1/B2/B3 minimal rules changes",
-    "Synchronize the active D2 branch; no production or CI changes"
+    "P1: single prepublish candidate commit full tree-difference rule in AGENTS.md",
+    "Sync current canonical AGENTS into active D2; leave old branches untouched"
   ],
-  "acquired_at_utc": "2026-11-13T09:21:12Z",
-  "lease_expires_at_utc": "2026-11-13T21:21:12Z",
-  "release": "Released by lock_id holder after successful branch/file readback.",
+  "acquired_at_utc": "2026-11-13T09:50:43Z",
+  "lease_expires_at_utc": "2026-11-13T21:50:43Z",
+  "release": "Only this lock holder may release after target-branch readback; expiry is not auto-release.",
   "owner_session_id": "UNKNOWN",
   "target_branches": [
     "codex/bluev8-dev-lite-20261107",
     "codex/d2-windows-integration-20261110"
   ],
-  "previous_lock_id": "bluev8-d2-core-20261112",
-  "recovery_authorization": "User confirmed old ChatGPT session stopped and authorized this session to take over at 2026-11-13T09:21:12Z",
-  "released_at_utc": "2026-11-13T09:30:58.309Z",
-  "release_verification": {
-    "canonical_branch": "codex/bluev8-dev-lite-20261107",
-    "canonical_head": "3cd097e9d92a12c7947f027f14ef1c5920ce225c",
-    "canonical_rules_blob": "ddedafa0a3f0605c929c4058de11a10b510be128",
-    "synced_branch": "codex/d2-windows-integration-20261110",
-    "synced_head": "2f5bcf555e735e12e3c7709764691661bec94f8c"
-  }
+  "previous_lock_id": "bluev8-rules-20261113-092112z"
 }
