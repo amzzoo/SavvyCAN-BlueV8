@@ -199,7 +199,7 @@ bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutd
         mStopRequestedAt = PcanHealth::nowMs();
         request = ++mStopRequest;
         mRetirementInFlight = retire;
-#ifdef BLUEV8_PCAN_FAKE
+#ifdef BLUEV8_NATIVE_PCAN
         rejectDispatch = mRejectNextStopDispatchForTest.exchange(false);
 #endif
     }

@@ -120,7 +120,7 @@ private:
     std::atomic<quint64> mDisplayDropped{0};
     std::atomic<bool> mFailure{false};
     std::atomic<bool> mReleaseUnknown{false};
-#ifdef BLUEV8_PCAN_FAKE
+#ifdef BLUEV8_NATIVE_PCAN
     std::atomic<bool> mRejectNextStopDispatchForTest{false};
 #endif
 #ifdef Q_OS_WIN
