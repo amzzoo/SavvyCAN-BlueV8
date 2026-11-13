@@ -1083,8 +1083,8 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!window.mClosePending,1000);
             QVERIFY(connection->captureControlState().retirementReady);
         }
-        manager->remove(connection); delete connection;
         QVERIFY(owner.isNull());
+        QVERIFY(manager->getConnections().isEmpty());
     }
     void mainWindowCloseFailureRetainsOwner() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
@@ -1108,8 +1108,8 @@ private slots:
             QVERIFY(connection->requestCaptureShutdown());
             QTRY_VERIFY_WITH_TIMEOUT(connection->captureControlState().retirementReady,4000);
         }
-        manager->remove(connection); delete connection;
         QVERIFY(owner.isNull());
+        QVERIFY(manager->getConnections().isEmpty());
     }
     void guiReleaseRetry_data() {
         QTest::addColumn<QString>("action");
