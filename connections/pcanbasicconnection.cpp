@@ -259,21 +259,44 @@ bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutd
 
 bool PCANBasicConnection::stopCapture()
 {
-    if (mStopInFlight) return false;
-    mCaptureStopPending = true;
+    bool previousPending = false;
+    {
+        QMutexLocker control(&mControlMutex);
+        if (mStopInFlight || mStartInFlight || mRetirementReady) return false;
+        mStopInFlight = true;
+        previousPending = mCaptureStopPending.exchange(true);
+        mStopRequestedAt = PcanHealth::nowMs();
+    }
+
     bool released = false;
     auto action = [this, &released] {
         if (mReleaseUnknown) retryResourceRelease();
         else stop();
-        released = !mReleaseUnknown.load() && !mInitialized && !mTrace;
-        if (released && mTraceNamingPending) released = finalizeTraceNames();
+        released = !mReleaseUnknown.load() && !mInitialized && !mTrace && mDeviceReleased.load();
+        if (released && traceClosureSafe() && mTraceNamingPending) released = finalizeTraceNames();
     };
+    const bool accepted = QThread::currentThread() == thread() ||
+        QMetaObject::invokeMethod(this, action, Qt::BlockingQueuedConnection);
+    if (!accepted) {
+        {
+            QMutexLocker control(&mControlMutex);
+            mStopInFlight = false;
+            mCaptureStopPending = previousPending;
+            mStopRequestedAt = -1;
+        }
+        emit error("Unable to dispatch synchronous PCAN Stop; prior state restored");
+        return false;
+    }
     if (QThread::currentThread() == thread()) action();
-    else if (!QMetaObject::invokeMethod(this, action, Qt::BlockingQueuedConnection)) return false;
     const bool namingPending = mTraceNamingPending.load();
     const bool diagnostics = namingPending ? false : finishDiagnostics();
     const bool finished = released && traceClosureSafe() && diagnostics && !namingPending;
-    mCaptureStopPending = !finished;
+    {
+        QMutexLocker control(&mControlMutex);
+        mCaptureStopPending = !finished;
+        mStopInFlight = false;
+        mStopRequestedAt = -1;
+    }
     return finished;
 }
 

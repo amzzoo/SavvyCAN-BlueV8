@@ -62,6 +62,7 @@ public:
         quint64 displayDropped = 0;
     };
     virtual CaptureControlState captureControlState() const { return {}; }
+    // True means the asynchronous Start request was accepted; captureStartFinished reports its outcome.
     virtual bool startCapture(const QString&) { return false; }
     // Legacy synchronous control for non-GUI callers.
     virtual bool stopCapture() { return false; }
