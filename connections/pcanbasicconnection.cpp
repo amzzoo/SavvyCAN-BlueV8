@@ -343,6 +343,9 @@ bool PCANBasicConnection::finishDiagnostics()
 
 bool PCANBasicConnection::prepareForDestruction()
 {
+    // Shutdown retirement can be safe with Trace still UNKNOWN after confirmed
+    // device release and diagnostic completion; do not reinterpret that as OFF.
+    if (mRetired && mRetirementReady) return true;
     if (mStopInFlight || mCaptureStopPending || mTraceNamingPending) return false;
     if (!mInitialized && !traceClosureSafe()) return false;
     if (mRetired) {

@@ -65,7 +65,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     }
     const auto info = connection->captureControlState();
     const bool starting = info.startInFlight;
-    const bool stopping = info.releaseUnknown || info.stopPending;
+    const bool stopping = !info.retirementReady && (info.releaseUnknown || info.stopPending);
     QString traceClose;
     switch (info.traceClosure) {
     case CANConnection::TraceClosure::NotStarted: traceClose = QObject::tr("未启用"); break;
@@ -74,8 +74,8 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     default: traceClose = QStringLiteral("UNKNOWN"); break;
     }
     ui->btnTraceCapture->setEnabled(!info.stopInFlight && !starting && !state.busy && !info.retirementReady);
-    ui->btnCaptureToggle->setEnabled(!info.stopInFlight && !starting);
-    ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting);
+    ui->btnCaptureToggle->setEnabled(!info.stopInFlight && !starting && !info.retirementReady);
+    ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
     if (info.active || stopping || starting) ui->cbCaptureScenario->setCurrentText(info.scenario);
     ui->btnTraceCapture->setText(starting ? QObject::tr("启动中") :
         info.stopInFlight ? QObject::tr("停止中") : stopping ? QObject::tr("重试停止") :

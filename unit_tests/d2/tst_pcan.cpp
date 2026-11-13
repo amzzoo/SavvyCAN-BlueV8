@@ -423,6 +423,7 @@ private slots:
         QVERIFY(c.captureControlState().startSucceeded);
         QCOMPARE(c.getStatus(),CANCon::CONNECTED);
         QVERIFY(c.stopCapture());
+        worker(c,[&] { api->initializedHook = {}; });
 
         worker(c,[&] { api->initResult = PCAN_ERROR_ILLHW; });
         QVERIFY(c.startCapture("failed-start"));
