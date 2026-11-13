@@ -442,7 +442,7 @@ private slots:
             guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear();
         });
         auto* connection=static_cast<PCANBasicConnection*>(
-            window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,500000,false,0,true,false));
+            window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,500000,false,0,true,true,false));
         QVERIFY(connection); window.connModel->add(connection); window.ui->tableConnections->selectRow(0);
         QSemaphore entered, resume;
         worker(*connection,[&] { guiApis[0]->initializedHook=[&] { entered.release(); resume.acquire(); }; });
@@ -954,6 +954,10 @@ private slots:
         QVERIFY(first); window.connModel->add(first); window.ui->tableConnections->selectRow(0);
         auto label=[&] { return window.connModel->data(window.connModel->index(0,5),Qt::DisplayRole).toString(); };
         QCOMPARE(window.connModel->data(window.connModel->index(0,3),Qt::DisplayRole).toInt(),250000);
+        QTRY_VERIFY_WITH_TIMEOUT(!first->captureControlState().startInFlight,4000);
+        const auto initialStart=first->captureControlState();
+        QCOMPARE(initialStart.startCompleted,initialStart.startRequest);
+        window.connModel->refresh();
         if (fault=="none") { QCOMPARE(first->getStatus(),CANCon::CONNECTED); QVERIFY(label().contains("completeness UNKNOWN")); }
         else { QCOMPARE(first->getStatus(),CANCon::NOT_CONNECTED); QVERIFY(label().startsWith("Not Connected")); QVERIFY(label().contains("FAILED/UNKNOWN")); }
         QPointer<CANConnection> old=first;
@@ -969,8 +973,16 @@ private slots:
         auto* reset=static_cast<PCANBasicConnection*>(window.connModel->getAtIdx(0));
         QCOMPARE(reset->requestedBitrate(),250000);
         QCOMPARE(window.connModel->data(window.connModel->index(0,3),Qt::DisplayRole).toInt(),250000);
+        window.connModel->refresh();
         if (fault=="none") { QCOMPARE(reset->getStatus(),CANCon::CONNECTED); QVERIFY(label().contains("completeness UNKNOWN")); }
-        else { QCOMPARE(reset->getStatus(),CANCon::NOT_CONNECTED); QVERIFY(label().startsWith("Not Connected")); QVERIFY(label().contains("FAILED/UNKNOWN")); }
+        else {
+            // Reset after a failed Start creates a fresh idle connection; the
+            // previous session failure must not be copied onto the replacement.
+            QCOMPARE(reset->getStatus(),CANCon::NOT_CONNECTED);
+            QVERIFY(label().startsWith("Not Connected"));
+            QVERIFY(label().contains("completeness UNKNOWN"));
+            QVERIFY(!label().contains("FAILED/UNKNOWN"));
+        }
         QVERIFY(!label().contains("completeness COMPLETE"));
     }
     void guiResetPreservesIdleAndActive_data() {
