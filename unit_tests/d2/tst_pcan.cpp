@@ -438,13 +438,18 @@ private slots:
         QTemporaryDir dir; guiCaptureRoot=dir.path(); guiApis.clear();
         guiApiFactory=[] { return std::make_shared<FakeApi>(); };
         ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+        QSemaphore entered, resume;
+        PCANBasicConnection* connection=nullptr;
         auto cleanup=qScopeGuard([&] {
+            resume.release();
+            if (connection && connection->captureControlState().startInFlight)
+                QTRY_VERIFY_WITH_TIMEOUT(!connection->captureControlState().startInFlight,4000);
+            clearConnections(window);
             guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear();
         });
-        auto* connection=static_cast<PCANBasicConnection*>(
+        connection=static_cast<PCANBasicConnection*>(
             window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,500000,false,0,true,true,false));
         QVERIFY(connection); window.connModel->add(connection); window.ui->tableConnections->selectRow(0);
-        QSemaphore entered, resume;
         worker(*connection,[&] { guiApis[0]->initializedHook=[&] { entered.release(); resume.acquire(); }; });
         QVERIFY(connection->startCapture("starting"));
         QVERIFY(entered.tryAcquire(1,1000));
