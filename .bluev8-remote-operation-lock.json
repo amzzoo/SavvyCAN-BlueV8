@@ -2,17 +2,22 @@
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
   "status": "ACTIVE",
-  "lock_id": "bluev8-d2-core-20261112",
-  "owner": "ChatGPT GPT-6",
-  "target_branch": "codex/d2-windows-integration-20261110",
-  "target_head_at_acquisition": "8c6161a1e83f71f4dc0f24d2fa4c03425dcb8403",
+  "lock_id": "bluev8-rules-20261113-092112z",
+  "owner": "ChatGPT GPT-6 (current browser session)",
+  "target_branch": "codex/bluev8-dev-lite-20261107",
+  "target_head_at_acquisition": "b51d5349652352a3bc0ced7b91bdd760a6b22a06",
   "scope": [
-    "P1: prevent idle PCAN Reset from starting capture",
-    "P1: define safe handling/retry/explicit exit for released-device Trace UNKNOWN",
-    "P1: verify official PCAN Trace persistence and observable error evidence; do not claim unverified hardware behavior",
-    "P2: make Start interaction asynchronous and prevent duplicate-click state inversion"
+    "E1/B1/B2/B3 minimal rules changes",
+    "Synchronize the active D2 branch; no production or CI changes"
   ],
-  "acquired_at_utc": "2026-11-12T15:05:44Z",
-  "lease_expires_at_utc": "2026-11-13T03:05:44Z",
-  "release": "Only the owner releases after final remote read-back; renew the lease before expiry if work remains."
+  "acquired_at_utc": "2026-11-13T09:21:12Z",
+  "lease_expires_at_utc": "2026-11-13T21:21:12Z",
+  "release": "Release by confirmed holder after source and target readback; expired lease is not auto-release.",
+  "owner_session_id": "UNKNOWN",
+  "target_branches": [
+    "codex/bluev8-dev-lite-20261107",
+    "codex/d2-windows-integration-20261110"
+  ],
+  "previous_lock_id": "bluev8-d2-core-20261112",
+  "recovery_authorization": "User confirmed old ChatGPT session stopped and authorized this session to take over at 2026-11-13T09:21:12Z"
 }
