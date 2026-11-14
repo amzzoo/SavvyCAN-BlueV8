@@ -1,12 +1,18 @@
 # BlueV8 当前状态
 
-## 异步退出复核、CSV 失败确认与 Stop 请求诊断：验证中（2026-11-15）
+## 异步退出复核、CSV 失败确认与 Stop 请求诊断完成（2026-11-15）
 
-用户最新授权合并两会话建议为三项，L2，主会话 Codex UNKNOWN/会话 UNKNOWN，无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`，基线 `86fea6a66d4cdf655268104e63441e0193893a2f`。三项均已从当前调用链确认并实现最小修复；范围为 mainwindow、DBC 编辑版本、PCAN queueStop 和对应测试/已有 CI 必需行，不改接收/Trace/线程架构，不扩排空、逐条错误日志、硬件或长时间压力测试。
+用户授权合并两会话建议为三项，L2，Codex UNKNOWN/会话 UNKNOWN，主会话，无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`，基线 `86fea6a66d4cdf655268104e63441e0193893a2f`。三项均已核实可达并修复，源码 `682520ab4cbe382fd54f2bb3558c388ea9330cc0` 已普通单 ref Push 并回读一致；本段之后仅同步必要结果，不改源码或重复验证。
 
-最终关闭复核 DBC 版本与当前 CSV，仅新修改重新询问；CSV 旧错误保留并要求显式确认，No 不关闭新 CSV，首次新 Flush 失败仍否决关闭。已完成的 PCAN 退役不自动回滚，取消保留数据、CSV 和对象。Stop 成功投递后立即发布线程安全时间戳，Worker 也在收尾前发布以覆盖快速完成；失败投递不发布，持久化复用现有约一秒 Diagnostics，禁止 Reader 同步 I/O。决定见 DEC-D2-CLOSE-RECHECK。
+1. 最终关闭重新核对当前 DBC 编辑版本与 CSV。QPointer＋编辑版本保存明确批准，无新修改不重复确认；已 dirty 文件再修改、新文件和模态事件处理后均不能沿用旧批准。选择 No 保留数据库、新 CSV 和连接对象；已完成的 PCAN 退役不自动回滚/重建。
+2. Stop 成功投递后调用者立即发布既有线程安全健康状态；Worker 在收尾前也发布同一时间，CAS 保留首个请求。失败投递不发布，生命周期状态按原路径回滚。现有独立 Diagnostics 已实测在 Reader Read 阻塞期间将该时间写入 health.jsonl，不增加 Reader 同步 I/O。
+3. 首次最终 CSV Flush 失败否决退出。文件/错误及失败版本在 MainWindow 保留，后续打开 CSV 清全局错误也不能抹去；再次关闭默认 No，必须明确 Yes，且风险确认先于关闭新 CSV。失败文件通过原公开接口幂等处理，不重复 Flush/关闭。
 
-已有 Qt/ASan+UBSan D2 定向 6 PASS/0 FAIL/0 SKIP；新 GUI 定向目标正在既有本机构建中，尚无结果。Windows 将复用既有 focused CI 验证正式应用、D2/P1；旧已成功运行不重查。必要命令和结果在功能工作区 `reports/Test_Evidence/CloseRecheck/20261115/`。当前本会话 guard `d1ec3eb276d1481f9984cb6d7552cec0`，远程锁 `codex-close3-d1ec3eb2-20261115` ACTIVE；以实际锁记录为准，不抢占。待必要验证、正常 Commit/单 ref Push、远程回读和释放自有锁后停止。
+本机真实 Qt6.8.3/Fake/ASan+UBSan：D2 定向 6、GUI 定向 10 PASS，均 0 FAIL/0 SKIP，无 sanitizer 诊断；GUI 包含新增修改/CSV 重开/风险 No/Yes 及既有关闭正常、取消与异步失败。首次新增 isOpen 检查误用私有 continuousFile 导致本机编译 exit2、Windows 应用构建 exit2/Step exit1；已仅恢复使用公开 closeContinuousNative（文件关闭时直接返回、无重复 I/O），原始失败保留。没有跳过用例或放宽阈值。
+
+Windows [Run43620902207](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43620902207) / Job132526128213 SUCCESS，绑定上述源码：x64 正式应用及 D2/P1 构建 exit0；D2 Fake 171、P1 Isolation 26、Logging 23 PASS，均 0 FAIL/0 SKIP，测试进程 exit0。实际 Ninja 定义逐目标两份 PCAN 单元：正式 SavvyCAN 有 BLUEV8_NATIVE_PCAN、无 BLUEV8_PCAN_TEST_HOOKS，Fake/必要 P1 静态库有测试宏。只取得并校验 8,455 字节必要摘要，完整成功制品未下载。命令、Qt 原件、失败和当前结果入口：功能工作区 `reports/Test_Evidence/CloseRecheck/20261115/results.json`；完整首次 Windows 失败日志在其注明的本机忽略 runtime。决定见 DEC-D2-CLOSE-RECHECK。
+
+本批实现与软件验证完成，仅正常同步本条/必要证据、回读远程并释放两把自有锁后停止；不进入排空策略、逐条错误日志、硬件、长压或架构任务。Diagnostics 仍约一秒采样，突发终止/磁盘阻塞不能保证时间戳已持久化；Fake 不替代真实 PCAN/TRC 验收。SESSION_HANDOFF 无额外未记录事项。本会话 guard d1ec3eb276d1481f9984cb6d7552cec0、远程锁 codex-close3-d1ec3eb2-20261115，释放状态以实际锁记录为准，不抢占。
 
 ## 关闭事务、存储收尾与 Ready 契约完成（2026-11-14）
 

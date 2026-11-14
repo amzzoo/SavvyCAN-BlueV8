@@ -1,0 +1,134 @@
+{
+  "date": "2026-11-15",
+  "risk": "L2",
+  "owner": "Codex UNKNOWN",
+  "session": "UNKNOWN",
+  "subagents": false,
+  "branch": "codex/d2-windows-integration-20261110",
+  "base_commit": "86fea6a66d4cdf655268104e63441e0193893a2f",
+  "source_commit": "682520ab4cbe382fd54f2bb3558c388ea9330cc0",
+  "findings": [
+    {
+      "id": "P1-exit-recheck",
+      "confirmed": true,
+      "reachability": "closeEvent skipped DBC/CSV whenever mClosePrepared was true; queued retirement completion calls close while editor/CSV actions remain usable",
+      "fix": "Revalidate current dirty revisions and current CSV before final exit; QPointer plus revision approvals avoid re-prompting unchanged dirty files; modal-return validation; No retains edits/CSV/object."
+    },
+    {
+      "id": "P2-stop-request-diagnostics",
+      "confirmed": true,
+      "reachability": "queueStop accepted while Read blocks; old captureStopRequestedAt was only set in Worker lambda; independent Diagnostics samples -1 until SDK returns",
+      "fix": "Caller and Worker idempotently publish same first request into captured shared health state after successful dispatch/before finalization respectively; failed dispatch does not publish; existing Diagnostics persists it."
+    },
+    {
+      "id": "P2-csv-second-close",
+      "confirmed": true,
+      "reachability": "failed closeContinuousNative closes the file; stopContinuousLog clears continuousLogging; next close skipped sticky error check",
+      "fix": "Retain failed filename/error and failure revision across later opens. First failure vetoes exit. Later close requires explicit default-No acknowledgement before closing a new active CSV; no repeated failed-file I/O."
+    }
+  ],
+  "local": {
+    "d2": {
+      "platform": "macOS real Qt6.8.3/Fake; ASan+UBSan, detect_leaks=0",
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0,
+      "commands": "d2-commands.jsonl",
+      "raw": [
+        "d2-focused.txt",
+        "d2-focused.xml",
+        "d2-console.log"
+      ],
+      "reuse": "D2 input unchanged by 682520a; follow-up commit only restores the public CSV close call in mainwindow.cpp. No repeated D2 local test."
+    },
+    "p1": {
+      "platform": "macOS real Qt6.8.3/Fake; ASan+UBSan, detect_leaks=0",
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0,
+      "commands": "p1-commands.jsonl",
+      "raw": [
+        "p1-focused.txt",
+        "p1-focused.xml",
+        "p1-console.log"
+      ],
+      "first_build_exit": 2,
+      "first_failure": "p1-build.log",
+      "successful_build_exit": 0,
+      "successful_build_log": "p1-build-v2.log"
+    }
+  },
+  "windows": {
+    "run": 43620902207,
+    "job": 132526128213,
+    "head_sha": "682520ab4cbe382fd54f2bb3558c388ea9330cc0",
+    "status": "SUCCESS",
+    "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43620902207",
+    "app_build_exit": 0,
+    "d2": {
+      "passed": 171,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    "isolation": {
+      "passed": 26,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    "logging": {
+      "passed": 23,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    "actual_compile_definitions": {
+      "SavvyCAN": {
+        "BLUEV8_NATIVE_PCAN": true,
+        "BLUEV8_PCAN_TEST_HOOKS": false
+      },
+      "bluev8_d2_fake": {
+        "BLUEV8_NATIVE_PCAN": true,
+        "BLUEV8_PCAN_TEST_HOOKS": true
+      },
+      "bluev8_p1_core": {
+        "BLUEV8_NATIVE_PCAN": true,
+        "BLUEV8_PCAN_TEST_HOOKS": true
+      },
+      "pcan_translation_units_per_target": 2
+    },
+    "summary_artifact": {
+      "id": 14124099166,
+      "bytes": 8455,
+      "sha256": "d416010dcd3a898f11e03d76a41f172ac8ea1b72529b016ad746bc979ccf4ee6"
+    },
+    "raw": "windows-final/",
+    "full_success_artifact_downloaded": false
+  },
+  "boundaries": [
+    "A cancellation after already completed PCAN retirement retains data and the original object, without automatically restoring capture.",
+    "Stop persistence uses the existing roughly one-second Diagnostics sampling. No guarantee for process termination before a successful subsequent sample/flush or while the diagnostic filesystem is blocked.",
+    "Fake PCAN and synthetic TRC fixtures do not establish native device trace integrity. No hardware, long stress, drain-policy, error journal or architecture change."
+  ],
+  "prior_failures": [
+    {
+      "source": "73b973bff2f82436f67d0a790cd4705f8d0c0a03",
+      "run": 43620374376,
+      "job": 132524508326,
+      "reason": "New isOpen check accessed private FrameFileIO::continuousFile. Corrected to the existing public closeContinuousNative, which does no I/O when already closed. No FrameFileIO API change.",
+      "local_build_exit": 2,
+      "windows_app_build_exit": 2,
+      "raw": [
+        "p1-build.log",
+        "windows-first-failure-excerpt.txt"
+      ],
+      "windows_step_exit": 1,
+      "original_windows_log": "reports/Development/backup-runtime/close-recheck-20261115/windows-first-job.log",
+      "correction_commit": "682520ab4cbe382fd54f2bb3558c388ea9330cc0"
+    }
+  ],
+  "delivery": "Later result/checkpoint commit changes no source or test inputs; reuse successful validation without repeating CI."
+}

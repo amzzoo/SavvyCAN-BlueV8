@@ -1,0 +1,84 @@
+-- Configuring done (4.4s)
+-- Generating done (1.3s)
+-- Build files have been written to: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build
+[  0%] Built target bluev8_p1_core_autogen_timestamp_deps
+[  0%] Automatic MOC and UIC for target bluev8_p1_core
+[  0%] Built target bluev8_p1_core_autogen
+[  2%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bluev8_p1_core_autogen/mocs_compilation.cpp.o
+[  2%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bisectwindow.cpp.o
+[  4%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bus_protocols/handler_factory.cpp.o
+[  6%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bus_protocols/uds_handler.cpp.o
+[  6%] Building CXX object CMakeFiles/bluev8_p1_core.dir/canbridgewindow.cpp.o
+[  8%] Building CXX object CMakeFiles/bluev8_p1_core.dir/candatagrid.cpp.o
+[  8%] Building CXX object CMakeFiles/bluev8_p1_core.dir/canfilter.cpp.o
+[ 10%] Building CXX object CMakeFiles/bluev8_p1_core.dir/canframemodel.cpp.o
+[ 10%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canbus.cpp.o
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/canframemodel.cpp:289:13: warning: enumeration value 'DataDec' not handled in switch [-Wswitch]
+    switch (col)
+            ^~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/canframemodel.cpp:289:13: note: add missing switch cases
+    switch (col)
+            ^
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/canframemodel.cpp:698:39: warning: comparison of different enumeration types ('CommFrame::FrameType' and 'QCanBusFrame::FrameType') [-Wenum-compare]
+            if (thisFrame.frameType() == QCanBusFrame::RemoteRequestFrame)
+                ~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 10%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canconfactory.cpp.o
+[ 12%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canconmanager.cpp.o
+2 warnings generated.
+[ 12%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canconnection.cpp.o
+[ 14%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canconnectionmodel.cpp.o
+[ 14%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canlogserver.cpp.o
+[ 14%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canserver.cpp.o
+[ 17%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/picoflexray.cpp.o
+[ 17%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/picoflexrayparser.cpp.o
+[ 19%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/connectionwindow.cpp.o
+[ 19%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/gvretserial.cpp.o
+[ 19%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/lawicel_serial.cpp.o
+[ 21%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/mqtt_bus.cpp.o
+[ 21%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/newconnectiondialog.cpp.o
+[ 23%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/serialbusconnection.cpp.o
+[ 23%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/socketcand.cpp.o
+[ 23%] Building CXX object CMakeFiles/bluev8_p1_core.dir/dbc/dbc_classes.cpp.o
+[ 25%] Building CXX object CMakeFiles/bluev8_p1_core.dir/dbc/dbchandler.cpp.o
+[ 25%] Building CXX object CMakeFiles/bluev8_p1_core.dir/dbc/dbcloadsavewindow.cpp.o
+[ 27%] Building CXX object CMakeFiles/bluev8_p1_core.dir/dbc/dbcmaineditor.cpp.o
+[ 27%] Building CXX object CMakeFiles/bluev8_p1_core.dir/dbc/dbcmessageeditor.cpp.o
+[ 27%] Building CXX object CMakeFiles/bluev8_p1_core.dir/dbc/dbcnodeduplicateeditor.cpp.o
+[ 29%] Building CXX object CMakeFiles/bluev8_p1_core.dir/dbc/dbcnodeeditor.cpp.o
+[ 29%] Building CXX object CMakeFiles/bluev8_p1_core.dir/dbc/dbcnoderebaseeditor.cpp.o
+[ 31%] Building CXX object CMakeFiles/bluev8_p1_core.dir/dbc/dbcsignaleditor.cpp.o
+[ 31%] Building CXX object CMakeFiles/bluev8_p1_core.dir/filterutility.cpp.o
+[ 31%] Building CXX object CMakeFiles/bluev8_p1_core.dir/re/udsfirmwareuploaderwindow.cpp.o
+[ 34%] Building CXX object CMakeFiles/bluev8_p1_core.dir/lognotes.cpp.o
+[ 34%] Building CXX object CMakeFiles/bluev8_p1_core.dir/lognotesdialog.cpp.o
+[ 36%] Building CXX object CMakeFiles/bluev8_p1_core.dir/lognotespanel.cpp.o
+[ 36%] Building CXX object CMakeFiles/bluev8_p1_core.dir/markerpresets.cpp.o
+[ 36%] Building CXX object CMakeFiles/bluev8_p1_core.dir/markerpresetsdialog.cpp.o
+[ 38%] Building CXX object CMakeFiles/bluev8_p1_core.dir/shortcutcheck.cpp.o
+[ 38%] Building CXX object CMakeFiles/bluev8_p1_core.dir/frameplaybackobject.cpp.o
+[ 40%] Building CXX object CMakeFiles/bluev8_p1_core.dir/frameplaybackwindow.cpp.o
+[ 40%] Building CXX object CMakeFiles/bluev8_p1_core.dir/framesenderobject.cpp.o
+[ 40%] Building CXX object CMakeFiles/bluev8_p1_core.dir/framesenderwindow.cpp.o
+[ 42%] Building CXX object CMakeFiles/bluev8_p1_core.dir/github/githubaccountdialog.cpp.o
+[ 42%] Building CXX object CMakeFiles/bluev8_p1_core.dir/github/githubbrowserdialog.cpp.o
+[ 44%] Building CXX object CMakeFiles/bluev8_p1_core.dir/github/githubcache.cpp.o
+[ 44%] Building CXX object CMakeFiles/bluev8_p1_core.dir/github/githubclient.cpp.o
+[ 44%] Building CXX object CMakeFiles/bluev8_p1_core.dir/github/githubdeviceflow.cpp.o
+[ 46%] Building CXX object CMakeFiles/bluev8_p1_core.dir/github/githubsettings.cpp.o
+[ 46%] Building CXX object CMakeFiles/bluev8_p1_core.dir/helpwindow.cpp.o
+[ 48%] Building CXX object CMakeFiles/bluev8_p1_core.dir/jsedit.cpp.o
+[ 48%] Building CXX object CMakeFiles/bluev8_p1_core.dir/mainsettingsdialog.cpp.o
+[ 48%] Building CXX object CMakeFiles/bluev8_p1_core.dir/mainwindow.cpp.o
+[ 51%] Building CXX object CMakeFiles/bluev8_p1_core.dir/motorcontrollerconfigwindow.cpp.o
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/mainwindow.cpp:2358:22: error: 'continuousFile' is a private member of 'FrameFileIO'
+    if (FrameFileIO::continuousFile.isOpen()) FrameFileIO::closeContinuousNative();
+                     ^
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/framefileio.h:140:18: note: declared private here
+    static QFile continuousFile;
+                 ^
+1 error generated.
+make[3]: *** [CMakeFiles/bluev8_p1_core.dir/mainwindow.cpp.o] Error 1
+make[3]: *** Waiting for unfinished jobs....
+make[2]: *** [CMakeFiles/bluev8_p1_core.dir/all] Error 2
+make[1]: *** [CMakeFiles/bluev8_p1_isolation.dir/rule] Error 2
+make: *** [bluev8_p1_isolation] Error 2
