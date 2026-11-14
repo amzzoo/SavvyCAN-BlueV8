@@ -136,14 +136,21 @@ class PcanTest : public QObject
     }
     static void clearConnections(ConnectionWindow& window) {
         while (window.connModel->rowCount()) {
-            auto* c=window.connModel->getAtIdx(0);
-            window.ui->tableConnections->selectRow(0); removeConnection(window);
-            if (window.connModel->rowCount() && window.connModel->getAtIdx(0)==c) {
-                // Test-only abandonment of an already SDK-released Fake after
-                // assertions. Product UI must retain this unconfirmed session.
-                QVERIFY(c->captureControlState().deviceReleased);
-                window.connModel->remove(c); delete c;
-            }
+            QPointer<CANConnection> connection(window.connModel->getAtIdx(0));
+            QVERIFY(connection);
+            auto state = connection->captureControlState();
+            if (state.supported && state.startInFlight)
+                QTRY_VERIFY_WITH_TIMEOUT(!connection->captureControlState().startInFlight,4000);
+            state = connection->captureControlState();
+            if (state.supported && !state.retirementReady && !state.stopInFlight)
+                QVERIFY(connection->requestCaptureShutdown());
+            if (state.supported)
+                QTRY_VERIFY_WITH_TIMEOUT(connection->captureControlState().retirementReady,4000);
+            window.ui->tableConnections->selectRow(0);
+            const int rows = window.connModel->rowCount();
+            removeConnection(window);
+            QTRY_COMPARE_WITH_TIMEOUT(window.connModel->rowCount(), rows - 1,4000);
+            QVERIFY(connection.isNull());
         }
     }
     static QByteArray journal(PCANBasicConnection& c) {
