@@ -684,8 +684,8 @@ private slots:
         QMetaObject::invokeMethod(capture,[&] { api->uninitializeHook=[&] { entered.release(); resume.acquire(); }; },Qt::BlockingQueuedConnection);
         QVERIFY(QMetaObject::invokeMethod(window->connectionWindow,"handleRemoveConn",Qt::DirectConnection));
         QVERIFY(entered.tryAcquire(1,1500));
-        QTRY_VERIFY(window->ui->btnCaptureToggle->toolTip().contains(QStringLiteral("其他连接")));
-        QVERIFY(window->ui->btnCaptureToggle->isEnabled()); // other backends retain their display control
+        QTRY_VERIFY(window->ui->btnCaptureToggle->isEnabled()); // wait for the existing 250ms UI refresh
+        QVERIFY(window->ui->btnCaptureToggle->toolTip().contains(QStringLiteral("其他连接")));
         resume.release(); QTRY_VERIFY_WITH_TIMEOUT(old.isNull(),4000);
         QTRY_VERIFY(window->ui->btnCaptureToggle->isEnabled());
         QVERIFY(manager->getConnections().contains(&other));
