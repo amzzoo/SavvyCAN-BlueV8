@@ -140,19 +140,22 @@ class PcanTest : public QObject
             QVERIFY(connection);
             auto state = connection->captureControlState();
             if (state.supported && state.startInFlight)
-                QTRY_VERIFY_WITH_TIMEOUT(!connection->captureControlState().startInFlight,4000);
+                QVERIFY(QTest::qWaitFor([&] { return !connection || !connection->captureControlState().startInFlight; },4000));
+            if (!connection) continue;
             state = connection->captureControlState();
             if (state.supported && state.stopInFlight)
-                QTRY_VERIFY_WITH_TIMEOUT(!connection->captureControlState().stopInFlight,4000);
+                QVERIFY(QTest::qWaitFor([&] { return !connection || !connection->captureControlState().stopInFlight; },4000));
+            if (!connection) continue;
             state = connection->captureControlState();
             if (state.supported && !state.retirementReady)
                 QVERIFY(connection->requestCaptureShutdown());
             if (state.supported)
-                QTRY_VERIFY_WITH_TIMEOUT(connection->captureControlState().retirementReady,4000);
+                QVERIFY(QTest::qWaitFor([&] { return !connection || connection->captureControlState().retirementReady; },4000));
+            if (!connection) continue;
             window.ui->tableConnections->selectRow(0);
             const int rows = window.connModel->rowCount();
             removeConnection(window);
-            QTRY_COMPARE_WITH_TIMEOUT(window.connModel->rowCount(), rows - 1,4000);
+            QVERIFY(QTest::qWaitFor([&] { return window.connModel->rowCount() == rows - 1; },4000));
             QVERIFY(connection.isNull());
         }
     }
@@ -973,6 +976,7 @@ private slots:
         const auto initialStart=first->captureControlState();
         QCOMPARE(initialStart.startCompleted,initialStart.startRequest);
         window.connModel->refresh();
+        window.ui->tableConnections->selectRow(0); // model reset clears the current selection
         if (fault=="none") { QCOMPARE(first->getStatus(),CANCon::CONNECTED); QVERIFY(label().contains("completeness UNKNOWN")); }
         else { QCOMPARE(first->getStatus(),CANCon::NOT_CONNECTED); QVERIFY(label().startsWith("Not Connected")); QVERIFY(label().contains("FAILED/UNKNOWN")); }
         QPointer<CANConnection> old=first;
@@ -1014,7 +1018,7 @@ private slots:
             clearConnections(window);
             guiApiFactory={}; guiApis.clear(); guiCaptureRoot.clear();
         });
-        auto* first=window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,500000,false,0,true,false);
+        auto* first=window.create(CANCon::PCAN_BASIC,"PCAN_USBBUS1",{},0,500000,false,0,true,true,false);
         QVERIFY(first); window.connModel->add(first); window.ui->tableConnections->selectRow(0);
         if (wasActive) QVERIFY(startAndWait(*static_cast<PCANBasicConnection*>(first),"急加速"));
         resetConnection(window);

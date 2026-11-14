@@ -351,7 +351,7 @@ void ConnectionWindow::captureControlFinished(quint64 request)
     if (row < 0) return;
     ui->tableConnections->selectRow(row);
     if (action.reset) {
-        const auto saved = mPendingResetStates.take(connection);
+        const auto saved = mPendingResetStates.value(connection);
         resetConnection(connection, saved.wasActive, saved.scenario);
     } else handleRemoveConn();
 }
@@ -393,7 +393,7 @@ void ConnectionWindow::handleResetConn()
     if (!mPendingResetStates.contains(connection))
         mPendingResetStates.insert(connection, {capture.active, capture.scenario});
     if (!prepareCaptureAction(connection, true)) return;
-    const auto saved = mPendingResetStates.take(connection);
+    const auto saved = mPendingResetStates.value(connection);
     resetConnection(connection, saved.wasActive, saved.scenario);
 }
 
@@ -430,10 +430,11 @@ void ConnectionWindow::resetConnection(CANConnection* conn_p, bool restoreCaptur
     }
 
     conn_p->stop();
-    conn_p = nullptr;
     auto* replacement = create(type, port, driver, serSpeed, busSpeed, canFd, dataRate,
                                listenOnly, active, !capture.supported);
     if (!replacement) return;
+    // Keep the original capture intent if the factory is temporarily unavailable.
+    mPendingResetStates.remove(conn_p);
     connModel->replace(selIdx, replacement);
     if (capture.supported && restoreCapture && !replacement->startCapture(scenario))
         getDebugText(tr("Reset completed but the previous PCAN capture could not be queued; connection remains idle."));

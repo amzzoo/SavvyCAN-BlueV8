@@ -426,7 +426,10 @@ private slots:
         auto api = std::make_shared<FakeApi>();
         PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("controls"), api);
         auto *manager = CANConManager::getInstance(); manager->add(&capture);
-        auto cleanup = qScopeGuard([&] { manager->remove(&capture); capture.prepareForDestruction(); });
+        auto cleanup = qScopeGuard([&] {
+            QVERIFY(QTest::qWaitFor([&] { const auto s=capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; },4000));
+            manager->remove(&capture); capture.prepareForDestruction();
+        });
         auto worker = [&](const std::function<void()>& f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QCOMPARE(api->initializes.load(), 0);
@@ -437,6 +440,7 @@ private slots:
         QCOMPARE(api->initializes.load(), 0);
         window->ui->cbCaptureScenario->setCurrentIndex(0);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         QVERIFY(capture.captureControlState().active);
         QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
         const QString first = capture.sessionDirectory();
@@ -465,6 +469,7 @@ private slots:
         const QString custom = QStringLiteral("冷车/启动:自定义");
         window->ui->cbCaptureScenario->setEditText(custom);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         QVERIFY(capture.captureControlState().active);
         const QString second = capture.sessionDirectory(); QVERIFY(second != first);
         QCOMPARE(capture.captureControlState().scenario, custom);
@@ -493,13 +498,15 @@ private slots:
         PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("async-stop"),api);
         auto* manager=CANConManager::getInstance(); manager->add(&capture);
         QSemaphore entered,resume;
-        auto cleanup=qScopeGuard([&] { resume.release();
-            QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,4000);
-            manager->remove(&capture); capture.prepareForDestruction(); });
-        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
-        QTest::mouseClick(window->ui->btnTraceCapture,Qt::LeftButton); QVERIFY(capture.captureControlState().active);
         std::atomic<bool> first{true};
         auto block=[&] { if(first.exchange(false)) { entered.release(); resume.acquire(); } };
+        auto cleanup=qScopeGuard([&] { resume.release();
+            QVERIFY(QTest::qWaitFor([&] { const auto s=capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; },4000));
+            manager->remove(&capture); capture.prepareForDestruction(); });
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active);
         if(read) {
             QMetaObject::invokeMethod(&capture,[&] { api->readHook=block; },Qt::BlockingQueuedConnection);
             QVERIFY(entered.tryAcquire(1,1500));
@@ -511,7 +518,8 @@ private slots:
         QVERIFY(capture.captureControlState().stopInFlight); QVERIFY(!capture.requestCaptureStop());
         QVERIFY(!capture.startCapture("blocked")); QVERIFY(!capture.prepareForDestruction());
         QVERIFY(!window->ui->btnTraceCapture->isEnabled());
-        QCloseEvent close; window->closeEvent(&close); QVERIFY(!close.isAccepted());
+        // Close now continues asynchronously; the dedicated exit test covers it.
+        // Keep this fixture open to verify Stop followed by another Start.
         int heartbeat=0; QTimer timer; connect(&timer,&QTimer::timeout,this,[&] { ++heartbeat; }); timer.start(20);
         QTRY_VERIFY_WITH_TIMEOUT(heartbeat>=5,500);
         QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains(read ? "CAN_Read" : "CAN_Uninitialize"),1000);
@@ -524,11 +532,17 @@ private slots:
         QVERIFY(!capture.captureControlState().stopPending); QCOMPARE(api->uninitializes.load(),1);
         QTRY_VERIFY(window->ui->cbCaptureScenario->isEnabled());
         // The next session cannot inherit a stale stop completion.
-        QTest::mouseClick(window->ui->btnTraceCapture,Qt::LeftButton); QVERIFY(capture.captureControlState().active);
+        QTest::mouseClick(window->ui->btnTraceCapture,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active);
         QVERIFY(!api->wrongThread.load());
         QVERIFY(capture.requestCaptureStop()); QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,3000);
     }
+    void captureExitUsesAsyncRetirement_data() {
+        QTest::addColumn<bool>("read"); QTest::newRow("Read")<<true; QTest::newRow("Uninitialize")<<false;
+    }
     void captureExitUsesAsyncRetirement() {
+        QFETCH(bool,read);
         static QEventLoopLocker keepQtTestAlive;
         Q_UNUSED(keepQtTestAlive);
         window->show();
@@ -536,24 +550,28 @@ private slots:
         PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("exit-retirement"),api);
         auto* manager=CANConManager::getInstance(); manager->add(&capture);
         QSemaphore entered,resume;
+        std::atomic<bool> first{true};
+        auto block=[&] { if(first.exchange(false)) { entered.release(); resume.acquire(); } };
         auto cleanup=qScopeGuard([&] {
             resume.release();
-            QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
-            QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,4000);
+            QVERIFY(QTest::qWaitFor([&] { const auto s=capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; },4000));
             manager->remove(&capture); capture.prepareForDestruction();
         });
         QVERIFY(capture.startCapture("exit"));
-        std::atomic<bool> first{true};
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active);
         QMetaObject::invokeMethod(&capture,[&] {
-            api->readHook=[&] { if(first.exchange(false)) { entered.release(); resume.acquire(); } };
+            if (read) api->readHook=block;
+            else api->uninitializeHook=block;
         },Qt::BlockingQueuedConnection);
-        QVERIFY(entered.tryAcquire(1,1500));
+        if (read) QVERIFY(entered.tryAcquire(1,1500));
         QCloseEvent event; QElapsedTimer latency; latency.start(); window->closeEvent(&event);
         QVERIFY(latency.elapsed()<250); QVERIFY(!event.isAccepted());
+        if (!read) QVERIFY(entered.tryAcquire(1,1500));
         QVERIFY(capture.captureControlState().stopInFlight);
         int ticks=0; QTimer timer; connect(&timer,&QTimer::timeout,this,[&] { ++ticks; }); timer.start(20);
         QTRY_VERIFY_WITH_TIMEOUT(ticks>=5,500);
-        QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains("CAN_Read"),1000);
+        QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains(read ? "CAN_Read" : "CAN_Uninitialize"),1000);
         resume.release(); QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,3000);
         QVERIFY(!capture.captureControlState().stopInFlight);
         QVERIFY(capture.captureControlState().deviceReleased);
@@ -573,13 +591,13 @@ private slots:
         auto* manager=CANConManager::getInstance(); manager->add(&capture);
         auto cleanup=qScopeGuard([&] {
             if (capture.captureControlState().startInFlight)
-                QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+                QVERIFY(QTest::qWaitFor([&] { return !capture.captureControlState().startInFlight; },4000));
             if (capture.captureControlState().stopInFlight)
-                QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,4000);
+                QVERIFY(QTest::qWaitFor([&] { return !capture.captureControlState().stopInFlight; },4000));
             if (!capture.captureControlState().retirementReady) {
                 QMetaObject::invokeMethod(&capture,[&] { api->uninitResult=PCAN_ERROR_OK; },Qt::BlockingQueuedConnection);
                 QVERIFY(capture.requestCaptureShutdown());
-                QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,4000);
+                QVERIFY(QTest::qWaitFor([&] { return capture.captureControlState().retirementReady; },4000));
             }
             manager->remove(&capture); capture.prepareForDestruction();
         });
@@ -628,6 +646,7 @@ private slots:
         auto worker = [&](const std::function<void()>& f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         if (fault == "release" || fault == "filename-conflict") {
             QVERIFY(capture.captureControlState().active);
             QString originalTrace, conflictingTrace;
