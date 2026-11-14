@@ -1,25 +1,22 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "bluev8-d2-capture-lifecycle-20261113-0524z",
+  "status": "ACTIVE",
+  "lock_id": "bluev8-d2-capture-lifecycle-fix-20261114-0314z",
   "owner": "ChatGPT GPT-6 (current conversation)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "codex/d2-windows-integration-20261110",
   "target_branches": [
     "codex/d2-windows-integration-20261110"
   ],
-  "target_head_at_acquisition": "d371f41f4dbf1ae3f03f30d20debfe8fe578786e",
+  "target_head_at_acquisition": "2a6261b62962ff87eae30418ee34cc5f954d1acc",
   "scope": [
-    "Fix PCAN Trace UNKNOWN safe shutdown without claiming Trace OFF or reinitializing",
-    "Make PCAN Start asynchronous and serialize Start/Stop/Reset/Remove/close",
-    "Preserve pre-retirement active/scenario state across Reset",
-    "Restore Stop state and report errors if queued invocation is rejected",
-    "Resume pending MainWindow close after successful asynchronous retirement; retain on failure",
-    "Add only directly related D2 lifecycle regression tests"
+    "Fix D2 PCAN lifecycle Windows Fake Qt heap-corruption failure with minimal directly related test/production changes",
+    "Verify focused Windows Fake Qt lifecycle tests and required existing D2 tests",
+    "Commit and push only verified D2 changes; leave main and other branches untouched"
   ],
-  "acquired_at_utc": "2026-11-13T05:24:54Z",
-  "previous_lock_id": "bluev8-d2-trace-monitor-20261113-1102z",
+  "acquired_at_utc": "2026-11-14T03:14:18Z",
+  "previous_lock_id": "bluev8-d2-capture-lifecycle-20261113-0524z",
   "released_at_utc": "2026-11-13T19:29:20Z",
   "target_head_at_release": "2a6261b62962ff87eae30418ee34cc5f954d1acc",
   "release_reason": "Manual recovery explicitly approved by the user after read-only verification: owner_session_id was UNKNOWN; all associated Windows workflow jobs were completed; target branch had advanced through the recorded scope to 2a6261b62962ff87eae30418ee34cc5f954d1acc; no pending CI run or remote write was observed. Prior ACTIVE record retained in Git history."
