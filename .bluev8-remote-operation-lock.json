@@ -1,19 +1,16 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-close-storage-ea486c68-20261114",
+  "status": "ACTIVE",
+  "lock_id": "codex-ready-d5378083-20261114",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
   "target_branch": "codex/d2-windows-integration-20261110",
-  "target_head_at_acquisition": "21a34d885edc463ef9b2fb8f61aec40db86fddd8",
+  "target_head_at_acquisition": "fd8ca6519ca6da7cba4f73dc27eec48823039b5e",
   "scope": [
-    "Approved L2 close transaction and GUI dispatch fixes; storage observation barrier/final metadata/cooldown; isolate test hooks; focused local and Windows validation; normal single feature ref push",
-    "Local shared guard ea486c6825e04defb63d2def300c89c6; no subagents; preserve main and unrelated changes"
+    "User-approved minimal adoption of Ready-to-Stop contract, PCAN Start/Stop-only UI, preserve other backends; finish existing close/storage P1 validation; focused verification and ordinary feature-branch delivery",
+    "Local shared guard d53780833ef940d7916560147c0fcdc8; no subagents, native device/vehicle execution, error aggregation, new Writer/thread/queue"
   ],
-  "acquired_at_utc": "2026-11-14 11:04:17 UTC",
-  "previous_lock_id": "codex-d2-lifecycle-recovery-afd112f1-20261114",
-  "released_at_utc": "2026-11-14 13:54:17 UTC",
-  "target_head_at_release": "fd8ca6519ca6da7cba4f73dc27eec48823039b5e",
-  "release_reason": "User explicitly requested pause. fd8ca6519ca6da7cba4f73dc27eec48823039b5e was pushed and read back. Windows Run43601909630 was launched; terminal result has not been inspected. Preserve uncommitted CloseStorage test evidence; no more source/test/CI work or feature-branch commits in this pause closeout."
+  "acquired_at_utc": "2026-11-14 14:10:42 UTC",
+  "previous_lock_id": "codex-close-storage-ea486c68-20261114"
 }
