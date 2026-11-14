@@ -2355,7 +2355,7 @@ void MainWindow::editLogNotes()
 void MainWindow::continuousLogFailed()
 {
     continuousLogging = false;
-    if (FrameFileIO::continuousFile.isOpen()) FrameFileIO::closeContinuousNative();
+    FrameFileIO::closeContinuousNative(); // already closed: returns without another flush
     mFailedCSV = FrameFileIO::continuousFileName() + '\n' + FrameFileIO::continuousLogError();
     ++mCSVFailureRevision;
     ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
