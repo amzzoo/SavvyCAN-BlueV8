@@ -203,8 +203,9 @@ try {
         $rules = Get-Content (Join-Path $BuildPath 'CMakeFiles/impl-Release.ninja')
         $inside = $false; $matched = 0
         foreach ($line in $rules) {
-            if ($line -match '^build ') {
-                $inside = $line -match ('^build CMakeFiles/' + [regex]::Escape($Target) + '\.dir/Release/.*connections/pcan(basicconnection|diagnostics)\.cpp\.obj:')
+            $rule = $line.Replace('\','/')
+            if ($rule -match '^build ') {
+                $inside = $rule -match ('^build CMakeFiles/' + [regex]::Escape($Target) + '\.dir/Release/.*connections/pcan(basicconnection|diagnostics)\.cpp\.obj:')
             }
             if ($inside -and $line -match '^  DEFINES =') {
                 if ($line -notmatch '(?:^|\s)-DBLUEV8_NATIVE_PCAN(?:\s|$)') { throw "$Target lacks native PCAN definition" }
@@ -214,7 +215,10 @@ try {
                 ++$matched
             }
         }
-        if ($matched -ne 2) { throw "$Target PCAN implementation compile rules missing: $matched" }
+        if ($matched -ne 2) {
+            $rules | Select-String -Pattern 'pcanbasicconnection|pcandiagnostics' | Write-Output
+            throw "$Target PCAN implementation compile rules missing: $matched"
+        }
         Write-Output "$Target PCAN compile definitions verified; test hooks=$TestHooks"
     }
     # Release keeps CMake's /O2 /Ob2 /DNDEBUG /MD defaults, with no /Zi or shared compile PDB.
@@ -224,10 +228,10 @@ try {
             '-DBLUEV8_NATIVE_PCAN=ON',"-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude",'-DUSE_LIBUSB=OFF'))
         Invoke-Logged 'build-app' 'cmake' @('--build',$appPath,'--config','Release','--parallel',"$parallel")
         Save-NinjaTiming 'app' $appPath
+        Copy-Item (Join-Path $appPath 'CMakeFiles/impl-Release.ninja') (Join-Path $logPath 'app-Release.ninja')
         Assert-PcanCompileDefinitions $appPath 'SavvyCAN' $false
         Copy-Item $dllPath (Join-Path $appPath 'Release/PCANBasic.dll')
         Copy-Item (Join-Path $appPath 'CMakeCache.txt') (Join-Path $logPath 'app-CMakeCache.txt')
-        Copy-Item (Join-Path $appPath 'CMakeFiles/impl-Release.ninja') (Join-Path $logPath 'app-Release.ninja')
         [ordered]@{
             cmake = @(Get-Content (Join-Path $appPath 'CMakeCache.txt') | Where-Object {
                 $_ -match '^CMAKE_(CXX_COMPILER|CXX_FLAGS|CXX_FLAGS_RELEASE|CXX_COMPILER_LAUNCHER|GENERATOR|CONFIGURATION_TYPES):'
