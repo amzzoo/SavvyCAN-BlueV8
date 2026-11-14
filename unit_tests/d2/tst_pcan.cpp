@@ -142,7 +142,10 @@ class PcanTest : public QObject
             if (state.supported && state.startInFlight)
                 QTRY_VERIFY_WITH_TIMEOUT(!connection->captureControlState().startInFlight,4000);
             state = connection->captureControlState();
-            if (state.supported && !state.retirementReady && !state.stopInFlight)
+            if (state.supported && state.stopInFlight)
+                QTRY_VERIFY_WITH_TIMEOUT(!connection->captureControlState().stopInFlight,4000);
+            state = connection->captureControlState();
+            if (state.supported && !state.retirementReady)
                 QVERIFY(connection->requestCaptureShutdown());
             if (state.supported)
                 QTRY_VERIFY_WITH_TIMEOUT(connection->captureControlState().retirementReady,4000);
