@@ -547,7 +547,7 @@ private slots:
     }
     void captureExitUsesAsyncRetirement() {
         QFETCH(bool,read);
-        static QEventLoopLocker keepQtTestAlive;
+        QEventLoopLocker keepQtTestAlive; // release before main() destroys QApplication
         Q_UNUSED(keepQtTestAlive);
         window->show();
         auto api=std::make_shared<FakeApi>();
@@ -587,7 +587,7 @@ private slots:
         QCoreApplication::processEvents();
     }
     void captureExitFailureRetainsOwner() {
-        static QEventLoopLocker keepQtTestAlive;
+        QEventLoopLocker keepQtTestAlive; // release before main() destroys QApplication
         Q_UNUSED(keepQtTestAlive);
         window->show();
         auto api=std::make_shared<FakeApi>();
