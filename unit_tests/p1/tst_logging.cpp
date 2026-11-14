@@ -512,7 +512,8 @@ private slots:
         auto api = std::make_shared<FakeApi>();
         PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("close-cancel"),api);
         auto* manager = CANConManager::getInstance(); manager->add(&capture);
-        const int dbcIndex = dbc ? window->dbcHandler->createBlankFile() : -1;
+        const int dbcIndex = dbc ? window->dbcHandler->getFileCount() : -1;
+        if (dbc) window->dbcHandler->createBlankFile(); // returns the new count, not its zero-based index
         auto cleanup = qScopeGuard([&] {
             if (dbcIndex >= 0) window->dbcHandler->removeDBCFile(dbcIndex);
             manager->remove(&capture); capture.prepareForDestruction();
@@ -522,7 +523,8 @@ private slots:
         QVERIFY(capture.captureControlState().active);
         bool questionSeen = false;
         if (dbc) {
-            window->dbcHandler->getFileByIdx(dbcIndex)->setDirtyFlag();
+            auto* file=window->dbcHandler->getFileByIdx(dbcIndex); QVERIFY(file);
+            file->setDirtyFlag();
             QTimer::singleShot(0, window, [&] {
                 auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
                 if (!box) return;
@@ -556,7 +558,8 @@ private slots:
         auto* manager = CANConManager::getInstance(); manager->add(&capture);
         QSemaphore entered, resume;
         std::atomic<bool> first{true};
-        const int dbcIndex = window->dbcHandler->createBlankFile();
+        const int dbcIndex = window->dbcHandler->getFileCount();
+        window->dbcHandler->createBlankFile();
         auto cleanup = qScopeGuard([&] {
             resume.release();
             QVERIFY(QTest::qWaitFor([&] { return !capture.captureControlState().stopInFlight; },4000));
@@ -569,7 +572,8 @@ private slots:
         QVERIFY(capture.captureControlState().active);
         QVERIFY(start());
         const int flushes = P1LoggingFaults::flushCalls();
-        window->dbcHandler->getFileByIdx(dbcIndex)->setDirtyFlag();
+        auto* file=window->dbcHandler->getFileByIdx(dbcIndex); QVERIFY(file);
+        file->setDirtyFlag();
         int questions = 0;
         QTimer dismiss;
         connect(&dismiss,&QTimer::timeout,this,[&] {
