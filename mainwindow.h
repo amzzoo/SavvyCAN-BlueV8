@@ -41,6 +41,7 @@
 #include "lognotes.h"
 #include "markerpresets.h"
 #include <QShortcut>
+#include <QPointer>
 
 class CANConnection;
 class LogNotesPanel;
@@ -273,6 +274,10 @@ private:
     bool rowExpansionActive = false;
     bool mClosePending = false;
     bool mClosePreflightInProgress = false, mClosePrepared = false;
+    struct ConfirmedDBC { QPointer<DBCFile> file; quint64 revision; };
+    QList<ConfirmedDBC> mCloseConfirmedDBC;
+    QString mFailedCSV;
+    quint64 mCSVFailureRevision = 0, mCloseAcknowledgedCSV = 0;
     QList<CANConnection*> mCloseRetirementRequests;
 
     //private methods

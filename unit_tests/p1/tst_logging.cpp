@@ -142,6 +142,9 @@ private slots:
         window->mClosePrepared = false;
         window->mClosePending = false;
         window->mClosePreflightInProgress = false;
+        window->mCloseConfirmedDBC.clear();
+        window->mFailedCSV.clear();
+        window->mCSVFailureRevision = window->mCloseAcknowledgedCSV = 0;
     }
     void cleanup() {
         if (FrameFileIO::continuousFile.isOpen()) FrameFileIO::closeContinuousNative();
@@ -560,6 +563,139 @@ private slots:
         QMetaObject::invokeMethod(&capture,[&] { api->data(3); },Qt::BlockingQueuedConnection);
         QTRY_VERIFY_WITH_TIMEOUT(window->model->rowCount()>=3,1500);
         if (!dbc) QCOMPARE(FrameFileIO::continuousLogError(),error);
+    }
+    void captureCloseRevalidatesDBC_data() {
+        QTest::addColumn<bool>("alreadyDirty");
+        QTest::newRow("new-edit") << false;
+        QTest::newRow("approved-then-edited") << true;
+    }
+    void captureCloseRevalidatesDBC() {
+        QFETCH(bool, alreadyDirty);
+        QEventLoopLocker keepQtTestAlive;
+        auto api=std::make_shared<FakeApi>();
+        QSemaphore entered, resume;
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("close-edit"),api);
+        auto* manager=CANConManager::getInstance(); manager->add(&capture);
+        const int index=window->dbcHandler->getFileCount(); window->dbcHandler->createBlankFile();
+        auto* file=window->dbcHandler->getFileByIdx(index); QVERIFY(file);
+        auto cleanup=qScopeGuard([&] {
+            window->mClosePending=false;
+            window->dbcHandler->removeDBCFile(index);
+            resume.release();
+            QVERIFY(QTest::qWaitFor([&] { return !capture.captureControlState().stopInFlight; },4000));
+            manager->remove(&capture); capture.prepareForDestruction(); window->show();
+        });
+        QVERIFY(capture.startCapture("close-edit"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active);
+        if (alreadyDirty) file->setDirtyFlag();
+        int questions=0; auto reply=QMessageBox::Yes;
+        QTimer answers;
+        connect(&answers,&QTimer::timeout,this,[&] {
+            if (auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                ++questions;
+                if (auto* button=box->button(reply)) QTest::mouseClick(button,Qt::LeftButton);
+                else box->close();
+            }
+        });
+        answers.start(10);
+        QMetaObject::invokeMethod(&capture,[&] { api->uninitializeHook=[&] { entered.release(); resume.acquire(); }; },Qt::BlockingQueuedConnection);
+        QCloseEvent initial; window->closeEvent(&initial); QVERIFY(!initial.isAccepted());
+        QVERIFY(entered.tryAcquire(1,1500)); QCOMPARE(questions,alreadyDirty ? 1 : 0);
+        file->setDirtyFlag(); // also increments while the file was already dirty
+        QVERIFY(start()); const auto csv=FrameFileIO::continuousFileName();
+        const int flushes=P1LoggingFaults::flushCalls();
+        reply=QMessageBox::No; resume.release();
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,4000);
+        QTRY_COMPARE(questions,alreadyDirty ? 2 : 1);
+        QVERIFY(window->isVisible()); QVERIFY(!window->mClosePrepared); QVERIFY(!window->mClosePending);
+        QVERIFY(file->getDirtyFlag()); QVERIFY(manager->getConnections().contains(&capture));
+        QVERIFY(window->continuousLogging); QVERIFY(FrameFileIO::continuousFile.isOpen());
+        QCOMPARE(FrameFileIO::continuousFileName(),csv); QCOMPARE(P1LoggingFaults::flushCalls(),flushes);
+        reply=QMessageBox::Yes;
+        QVERIFY(window->close());
+        QCOMPARE(questions,alreadyDirty ? 3 : 2);
+        QVERIFY(!FrameFileIO::continuousFile.isOpen()); QCOMPARE(P1LoggingFaults::flushCalls(),flushes+1);
+        answers.stop();
+    }
+    void captureCloseReopenedCSV() {
+        QEventLoopLocker keepQtTestAlive;
+        auto api=std::make_shared<FakeApi>(); QSemaphore entered, resume;
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("close-new-csv"),api);
+        auto* manager=CANConManager::getInstance(); manager->add(&capture);
+        auto cleanup=qScopeGuard([&] {
+            window->mClosePending=false; resume.release();
+            QVERIFY(QTest::qWaitFor([&] { return !capture.captureControlState().stopInFlight; },4000));
+            manager->remove(&capture); capture.prepareForDestruction(); window->show();
+        });
+        QVERIFY(capture.startCapture("close-new-csv"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active); QVERIFY(start());
+        QMetaObject::invokeMethod(&capture,[&] { api->uninitializeHook=[&] { entered.release(); resume.acquire(); }; },Qt::BlockingQueuedConnection);
+        QCloseEvent initial; window->closeEvent(&initial); QVERIFY(!initial.isAccepted());
+        QVERIFY(entered.tryAcquire(1,1500)); QVERIFY(!FrameFileIO::continuousFile.isOpen());
+        QVERIFY(start()); const QString csv=FrameFileIO::continuousFileName();
+        const int flushes=P1LoggingFaults::flushCalls(); P1LoggingFaults::failFlush(flushes+1);
+        resume.release();
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,4000);
+        QTRY_VERIFY(!window->continuousLogging);
+        QVERIFY(window->isVisible()); QVERIFY(!window->mClosePrepared);
+        QVERIFY(!FrameFileIO::continuousFile.isOpen());
+        QCOMPARE(P1LoggingFaults::flushCalls(),flushes+1);
+        QVERIFY(window->mFailedCSV.contains(csv)); QVERIFY(!FrameFileIO::continuousLogError().isEmpty());
+    }
+    void captureCloseCSVFailureAcknowledgement() {
+        QEventLoopLocker keepQtTestAlive;
+        auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("close-csv-risk"),api);
+        auto* manager=CANConManager::getInstance(); manager->add(&capture);
+        auto cleanup=qScopeGuard([&] {
+            window->mClosePending=false;
+            QVERIFY(QTest::qWaitFor([&] { return !capture.captureControlState().stopInFlight; },4000));
+            manager->remove(&capture); capture.prepareForDestruction(); window->show();
+        });
+        QVERIFY(capture.startCapture("close-csv-risk"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active); QVERIFY(start());
+        const QString failedCSV=FrameFileIO::continuousFileName();
+        P1LoggingFaults::failFlush(P1LoggingFaults::flushCalls()+1);
+        QCloseEvent first; window->closeEvent(&first); QVERIFY(!first.isAccepted());
+        const QString failure=FrameFileIO::continuousLogError(); QVERIFY(!failure.isEmpty());
+        const int failedFlushes=P1LoggingFaults::flushCalls();
+        QVERIFY(!FrameFileIO::continuousFile.isOpen()); QCOMPARE(api->uninitializes.load(),0);
+        int questions=0; bool originalFailureShown=true; auto reply=QMessageBox::No;
+        QTimer answers;
+        connect(&answers,&QTimer::timeout,this,[&] {
+            if (auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                ++questions;
+                originalFailureShown &= box->text().contains(failedCSV) && box->text().contains(failure);
+                if (auto* button=box->button(reply)) QTest::mouseClick(button,Qt::LeftButton);
+                else box->close();
+            }
+        });
+        answers.start(10);
+        QCloseEvent second; window->closeEvent(&second); QVERIFY(!second.isAccepted());
+        QCOMPARE(questions,1); QVERIFY(originalFailureShown);
+        QCOMPARE(P1LoggingFaults::flushCalls(),failedFlushes); QCOMPARE(FrameFileIO::continuousLogError(),failure);
+        QVERIFY(capture.captureControlState().active); QCOMPARE(api->uninitializes.load(),0);
+        // Software filename fixture: Fake PCAN does not generate native TRC.
+        { QFile f(capture.sessionDirectory()+"/PCAN_USBBUS1_1.trc"); QVERIFY(f.open(QIODevice::WriteOnly)); QVERIFY(f.write("fixture")>0); }
+        QMetaObject::invokeMethod(&capture,[&] { api->data(2); },Qt::BlockingQueuedConnection);
+        QTRY_VERIFY(window->model->rowCount()>=2);
+        QVERIFY(start()); QVERIFY(FrameFileIO::continuousLogError().isEmpty());
+        const int reopenedFlushes=P1LoggingFaults::flushCalls();
+        QCloseEvent third; window->closeEvent(&third); QVERIFY(!third.isAccepted());
+        QCOMPARE(questions,2); QVERIFY(originalFailureShown);
+        QVERIFY(window->continuousLogging); QVERIFY(FrameFileIO::continuousFile.isOpen());
+        QCOMPARE(P1LoggingFaults::flushCalls(),reopenedFlushes); QCOMPARE(api->uninitializes.load(),0);
+        reply=QMessageBox::Yes;
+        QCloseEvent fourth; window->closeEvent(&fourth); QVERIFY(!fourth.isAccepted());
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,4000);
+        QTRY_VERIFY(!window->isVisible());
+        QCOMPARE(questions,3); QVERIFY(originalFailureShown);
+        QVERIFY(!FrameFileIO::continuousFile.isOpen()); QCOMPARE(P1LoggingFaults::flushCalls(),reopenedFlushes+1);
+        QCOMPARE(api->uninitializes.load(),1); QVERIFY(window->mFailedCSV.contains(failure));
+        answers.stop();
     }
     void captureClosePreflightRunsOnce() {
         QEventLoopLocker keepQtTestAlive;

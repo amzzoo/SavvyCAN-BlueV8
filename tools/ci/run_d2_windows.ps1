@@ -271,7 +271,7 @@ try {
         'guiBlockedReaderBackpressure(1s)','guiBlockedReaderBackpressure(5s)',
         'traceStorageBarrier(Stop)','traceStorageBarrier(fatal-drain)','traceStorageFinalMetadata(normal)',
         'traceStorageFinalMetadata(query-failure)','traceStorageStopDuringQuery','traceStorageSlowQueryCooldown',
-        'traceStorageEmptyVolumeDoesNotProveGrowth','traceReadySnapshotAndRecordingInterval') }
+        'traceStorageEmptyVolumeDoesNotProveGrowth','traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked') }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         $p1Cases = if ($Focused) { @('logging','isolation') } else { @('protocol','network','ui','logging','isolation') }
@@ -284,6 +284,8 @@ try {
                 'captureAsyncStopBlockedSdk(Read)','captureAsyncStopBlockedSdk(Uninitialize)',
                 'captureExitUsesAsyncRetirement(Read)','captureExitUsesAsyncRetirement(Uninitialize)','captureExitFailureRetainsOwner',
                 'captureCloseCancellation(DBC-No)','captureCloseCancellation(CSV-flush)','captureClosePreflightRunsOnce',
+                'captureCloseRevalidatesDBC(new-edit)','captureCloseRevalidatesDBC(approved-then-edited)',
+                'captureCloseReopenedCSV','captureCloseCSVFailureAcknowledgement',
                 'captureSettingsRemainResponsive(blocked-Read)','captureSettingsRemainResponsive(blocked-restart)',
                 'captureRemovalRestoresDisplayToggle') } else { @() }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"

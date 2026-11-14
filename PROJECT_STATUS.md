@@ -1,5 +1,13 @@
 # BlueV8 当前状态
 
+## 异步退出复核、CSV 失败确认与 Stop 请求诊断：验证中（2026-11-15）
+
+用户最新授权合并两会话建议为三项，L2，主会话 Codex UNKNOWN/会话 UNKNOWN，无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`，基线 `86fea6a66d4cdf655268104e63441e0193893a2f`。三项均已从当前调用链确认并实现最小修复；范围为 mainwindow、DBC 编辑版本、PCAN queueStop 和对应测试/已有 CI 必需行，不改接收/Trace/线程架构，不扩排空、逐条错误日志、硬件或长时间压力测试。
+
+最终关闭复核 DBC 版本与当前 CSV，仅新修改重新询问；CSV 旧错误保留并要求显式确认，No 不关闭新 CSV，首次新 Flush 失败仍否决关闭。已完成的 PCAN 退役不自动回滚，取消保留数据、CSV 和对象。Stop 成功投递后立即发布线程安全时间戳，Worker 也在收尾前发布以覆盖快速完成；失败投递不发布，持久化复用现有约一秒 Diagnostics，禁止 Reader 同步 I/O。决定见 DEC-D2-CLOSE-RECHECK。
+
+已有 Qt/ASan+UBSan D2 定向 6 PASS/0 FAIL/0 SKIP；新 GUI 定向目标正在既有本机构建中，尚无结果。Windows 将复用既有 focused CI 验证正式应用、D2/P1；旧已成功运行不重查。必要命令和结果在功能工作区 `reports/Test_Evidence/CloseRecheck/20261115/`。当前本会话 guard `d1ec3eb276d1481f9984cb6d7552cec0`，远程锁 `codex-close3-d1ec3eb2-20261115` ACTIVE；以实际锁记录为准，不抢占。待必要验证、正常 Commit/单 ref Push、远程回读和释放自有锁后停止。
+
 ## 关闭事务、存储收尾与 Ready 契约完成（2026-11-14）
 
 L2，Codex UNKNOWN、会话 UNKNOWN，主会话，无子代理。用户批准继续修改，并采纳 Kimi 审计中适用的 Ready/Start-Stop 建议。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`，本批基线 `21a34d8`；关闭/存储实现 `3542f77`、Ready/Start-Stop 实现 `484083e`，最终测试源码 `2a573c45b301acd266abf5ab0fea7f2354e50a59` 已普通单 ref Push 并回读一致。

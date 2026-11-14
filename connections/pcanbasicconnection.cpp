@@ -210,13 +210,19 @@ bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutd
 #endif
     }
 
-    auto* owner = QCoreApplication::instance()->thread();
-    const bool accepted = !rejectDispatch && QMetaObject::invokeMethod(this, [this, request, retire, allowUnconfirmedTraceShutdown, owner] {
-        mStopWorkerRequest = request;
-        if (mHealth) {
+    // Both callers publish the same accepted request. The Worker publishes
+    // before it can finish Diagnostics; the caller publishes without waiting
+    // for a blocked SDK call. Failed dispatch never publishes a timestamp.
+    const auto recordStop = [health = std::atomic_load(&mHealth), at = mStopRequestedAt.load()] {
+        if (health) {
             qint64 unset = -1;
-            mHealth->captureStopRequestedAt.compare_exchange_strong(unset, mStopRequestedAt.load());
+            health->captureStopRequestedAt.compare_exchange_strong(unset, at);
         }
+    };
+    auto* owner = QCoreApplication::instance()->thread();
+    const bool accepted = !rejectDispatch && QMetaObject::invokeMethod(this, [this, request, retire, allowUnconfirmedTraceShutdown, owner, recordStop] {
+        mStopWorkerRequest = request;
+        recordStop();
         if (mReleaseUnknown) retryResourceRelease();
         else stop();
         const bool released = !mReleaseUnknown.load() && !mInitialized && !mTrace && mDeviceReleased.load();
@@ -264,6 +270,7 @@ bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutd
         emit error("Unable to queue PCAN Stop/retirement request; prior state restored; retry explicitly");
         return false;
     }
+    recordStop();
     return true;
 }
 

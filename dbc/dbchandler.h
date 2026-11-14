@@ -86,6 +86,7 @@ public:
     void setAssocBus(int bus);
     void setDirtyFlag();
     bool getDirtyFlag();
+    quint64 getDirtyRevision() const { return mDirtyRevision; }
     void clearDirtyFlag();
     void sort();
 
@@ -100,6 +101,7 @@ private:
     QString filePath;
     int assocBuses; //-1 = all buses, 0 = first bus, 1 = second bus, etc.
     bool isDirty; //has the file been modified?
+    quint64 mDirtyRevision = 0; // GUI edits, including changes to an already dirty file
 
     bool parseAttribute(QString inpString, DBC_ATTRIBUTE &attr);
     QVariant processAttributeVal(QString input, DBC_ATTRIBUTE_VAL_TYPE typ);

@@ -508,6 +508,46 @@ private slots:
         QCOMPARE(final["trace_final"].toObject()["state"].toString(),QString("unknown"));
         QVERIFY(!api->wrongThread.load());
     }
+    void stopRequestRecordedWhileWorkerBlocked() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        QSemaphore entered, resume; std::atomic<bool> first{true};
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        auto cleanup=qScopeGuard([&] {
+            resume.release();
+            QVERIFY(QTest::qWaitFor([&] { return !c.captureControlState().stopInFlight; },4000));
+            c.prepareForDestruction();
+        });
+        c.start(); QVERIFY(c.captureControlState().active);
+        worker(c,[&] { api->readHook=[&] { if(first.exchange(false)) { entered.release(); resume.acquire(); } }; });
+        QVERIFY(entered.tryAcquire(1,1500));
+        c.mRejectNextStopDispatchForTest=true; // atomic hook; Worker is deliberately blocked
+        QVERIFY(!c.requestCaptureStop());
+        QCOMPARE(c.mHealth->captureStopRequestedAt.load(),qint64(-1));
+        QVERIFY(!c.captureControlState().stopInFlight); QVERIFY(!c.captureControlState().stopPending);
+        const auto before=PcanHealth::nowMs();
+        QVERIFY(c.requestCaptureStop());
+        const auto accepted=c.mHealth->captureStopRequestedAt.load();
+        QVERIFY(accepted>=before); QVERIFY(accepted<=PcanHealth::nowMs());
+        QVERIFY(!c.requestCaptureStop());
+        QCOMPARE(c.mHealth->captureStopRequestedAt.load(),accepted);
+        const auto persisted=[&] {
+            QFile file(c.sessionDirectory()+"/health.jsonl");
+            if (!file.open(QIODevice::ReadOnly)) return false;
+            for (const auto& line : file.readAll().split('\n')) {
+                const auto sample=QJsonDocument::fromJson(line).object();
+                if (sample["runtime_evidence"].toObject()["capture_stop_requested_mono_ms"].toInteger(-1)==accepted &&
+                    sample["read_in_progress"].toBool()) return true;
+            }
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(persisted(),3000); // real Diagnostics flush, before SDK Read returns
+        QVERIFY(c.captureControlState().stopInFlight); QCOMPARE(api->uninitializes.load(),0);
+        resume.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,4000);
+        const auto final=QJsonDocument::fromJson(journal(c)).object();
+        QCOMPARE(final["final_state"].toObject()["capture_stop_requested_mono_ms"].toInteger(),accepted);
+        QVERIFY(c.captureControlState().deviceReleased); QVERIFY(!api->wrongThread.load());
+    }
     void diagnosticsFinalTrace_data() {
         QTest::addColumn<QString>("fault"); QTest::addColumn<QString>("state");
         QTest::newRow("off")<<QString("none")<<QString("confirmed_off");

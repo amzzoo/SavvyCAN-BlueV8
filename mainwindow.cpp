@@ -636,22 +636,50 @@ void MainWindow::closeEvent(QCloseEvent *event)
     // A modal confirmation can process another close event. Only one preflight
     // or asynchronous retirement transaction may run at a time.
     if (mClosePreflightInProgress || mClosePending) { event->ignore(); return; }
+    mClosePreflightInProgress = true;
+    auto preflightFinished = qScopeGuard([this] { mClosePreflightInProgress = false; });
     if (!mClosePrepared) {
-        mClosePreflightInProgress = true;
-        auto preflightFinished = qScopeGuard([this] { mClosePreflightInProgress = false; });
-        for (int i = 0; i < dbcHandler->getFileCount(); ++i) {
-            auto* file = dbcHandler->getFileByIdx(i);
-            if (file->getDirtyFlag() && QMessageBox::question(this, "Unsaved DBC", "DBC File:\n" +
-                file->getFilename() + "\nAppears to have unsaved changes\nReally close without saving?",
-                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-                event->ignore(); return;
-            }
-        }
-        // closeContinuousNative always closes its file, even after a failed
-        // final flush. Keep that failure visible and leave PCAN untouched.
-        if (continuousLogging && !stopContinuousLog()) { event->ignore(); return; }
-        mClosePrepared = true;
+        mCloseConfirmedDBC.clear();
+        mCloseAcknowledgedCSV = 0;
     }
+    const auto confirmed = [this](DBCFile* file) {
+        for (const auto& approval : mCloseConfirmedDBC)
+            if (approval.file == file && approval.revision == file->getDirtyRevision()) return true;
+        return false;
+    };
+    const auto cancel = [&] { mClosePrepared = false; event->ignore(); };
+    // Revalidate on the final close too. An unchanged approval survives the
+    // asynchronous wait; edits to an already dirty DBC require a new decision.
+    for (int i = 0; i < dbcHandler->getFileCount(); ++i) {
+        QPointer<DBCFile> file = dbcHandler->getFileByIdx(i);
+        if (file->getDirtyFlag() && !confirmed(file)) {
+            const auto revision = file->getDirtyRevision();
+            if (QMessageBox::question(this, "Unsaved DBC", "DBC File:\n" + file->getFilename() +
+                "\nAppears to have unsaved changes\nReally close without saving?",
+                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) { cancel(); return; }
+            mCloseConfirmedDBC.append({file, revision});
+        }
+    }
+    // A later CSV open can clear FrameFileIO's error. Preserve the failure
+    // until an explicit exit decision; ask before closing any new active CSV.
+    if (!mFailedCSV.isEmpty() && mCloseAcknowledgedCSV != mCSVFailureRevision) {
+        const auto revision = mCSVFailureRevision;
+        if (QMessageBox::question(this, tr("CSV log incomplete"),
+            tr("A CSV log failed and may be incomplete.\n%1\nClose anyway?").arg(mFailedCSV),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) { cancel(); return; }
+        mCloseAcknowledgedCSV = revision;
+    }
+    // Modal questions can process edits or DBC-list changes. Never use an
+    // approval for a revision that changed while another question was open.
+    for (int i = 0; i < dbcHandler->getFileCount(); ++i) {
+        auto* file = dbcHandler->getFileByIdx(i);
+        if (file->getDirtyFlag() && !confirmed(file)) { cancel(); return; }
+    }
+    if (mCSVFailureRevision != mCloseAcknowledgedCSV) { cancel(); return; }
+    // Revalidate the live CSV on the final close too. A failed close vetoes
+    // this attempt; a later attempt acknowledges risk without repeating I/O.
+    if (continuousLogging && !stopContinuousLog()) { cancel(); return; }
+    mClosePrepared = true;
 
     for (auto* connection : CANConManager::getInstance()->getConnections()) {
         const auto info = connection->captureControlState();
@@ -2327,7 +2355,9 @@ void MainWindow::editLogNotes()
 void MainWindow::continuousLogFailed()
 {
     continuousLogging = false;
-    FrameFileIO::closeContinuousNative();
+    if (FrameFileIO::continuousFile.isOpen()) FrameFileIO::closeContinuousNative();
+    mFailedCSV = FrameFileIO::continuousFileName() + '\n' + FrameFileIO::continuousLogError();
+    ++mCSVFailureRevision;
     ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
     ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));
     ui->lblContMsg->setText(tr("LOG FAILED - incomplete"));

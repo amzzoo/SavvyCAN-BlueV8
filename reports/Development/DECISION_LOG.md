@@ -258,3 +258,12 @@ Remove/Reset/正常退出复用原 Worker 的停止序列，收尾成功后将 Q
 用户要求采纳 Kimi 审计中的适用建议并继续修改。仅补明确记录区间与 PCAN Start/Stop 操作：Trace 开启且回读成功后发布 Ready，GUI 同时要求观测新鲜、采集有效且无在途 Start/Stop；Ready 不代表文件完整。session.json/健康采样保留单调 Ready 时刻和首个已接受 Stop 请求时刻，启动阶段与 Stop 后尾部不在承诺区间，两次 Start 是独立会话。
 
 PCAN 不再提供暂停显示入口；混合后端时原按钮仅影响其他连接，保留其他后端行为及已有 PCAN 底层兼容接口。不增加线程、Writer、接收队列或异常聚合策略；SDK 永久阻塞仍只能观测，不能强杀或伪造释放。真实 PCAN/TRC 验收仍未执行。修正现有关闭测试为真实点击 QMessageBox 的 Yes/No，不能用直接结束对话框替代用户按钮选择。
+
+
+## DEC-D2-CLOSE-RECHECK（2026-11-15）
+
+- 用户授权三项修复；基线 86fea6a，L2，Codex UNKNOWN/会话 UNKNOWN，无子代理。源码可达性：closeEvent 的 mClosePrepared 跳过异步等待后的全部检查；stopContinuousLog 失败已关闭文件并清 continuousLogging，下一次关闭因此绕过 sticky error；queueStop 的首个 Stop 时间仅由 Worker 写入，Read 阻塞时独立 Diagnostics 看不到它。
+- 关闭改为每次复核当前 DBC/CSV。DBC 增加 GUI 编辑版本（setDirtyFlag 及内容赋值递增），使用 QPointer＋版本保存本次明确批准；无新修改不重复询问，新增修改和文件会重新确认，模态问题返回后再验证批准仍有效。保留原 dirty 语义/保存格式。取消保留 DBC、新 CSV 和连接对象；已经完成的 PCAN 退役不自动重建或回滚。
+- CSV 错误在 MainWindow 保留文件/错误与失败版本，独立于后续打开文件会清空的 FrameFileIO error。首次最终 Flush 失败否决退出；以后关闭默认 No 的显式风险确认在关闭任何新 CSV 之前执行。确认仅适用本次失败版本/关闭事务，失败文件不重复 Flush/关闭；原始失败保持可查。
+- Stop 复用现有线程安全健康状态：成功投递返回后由调用者发布同一时间戳，Worker 也在收尾前发布，CAS 保留首个请求。失败投递不发布任何临时时间戳，生命周期标志沿用原回滚；GUI 只做原子更新，既有约一秒 Diagnostics 采样/写盘保持，不能保证下次采样前突发进程终止已落盘。
+- 替代：冻结所有 DBC 编辑窗口会扩大 UI 作用域，无条件重复确认会破坏已有无修改不重复询问契约，因此使用轻量版本复核。不新增线程/Writer/日志协议，不改 Reader、Trace、排空或硬件验收。证据入口 reports/Test_Evidence/CloseRecheck/20261115/。
