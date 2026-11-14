@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "bluev8-d2-capture-lifecycle-20261113-0524z",
   "owner": "ChatGPT GPT-6 (current conversation)",
   "owner_session_id": "UNKNOWN",
@@ -19,5 +19,8 @@
     "Add only directly related D2 lifecycle regression tests"
   ],
   "acquired_at_utc": "2026-11-13T05:24:54Z",
-  "previous_lock_id": "bluev8-d2-trace-monitor-20261113-1102z"
+  "previous_lock_id": "bluev8-d2-trace-monitor-20261113-1102z",
+  "released_at_utc": "2026-11-13T19:29:20Z",
+  "target_head_at_release": "2a6261b62962ff87eae30418ee34cc5f954d1acc",
+  "release_reason": "Manual recovery explicitly approved by the user after read-only verification: owner_session_id was UNKNOWN; all associated Windows workflow jobs were completed; target branch had advanced through the recorded scope to 2a6261b62962ff87eae30418ee34cc5f954d1acc; no pending CI run or remote write was observed. Prior ACTIVE record retained in Git history."
 }
