@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "codex-d2-lifecycle-recovery-afd112f1-20261114",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
@@ -17,5 +17,8 @@
   ],
   "acquired_at_utc": "2026-11-14 09:03:31 UTC",
   "previous_lock_id": "bluev8-d2-capture-lifecycle-fix-20261114-0314z",
-  "recovery_authorization": "User explicitly confirmed browser ChatGPT has stopped and handed this task to Codex on 2026-11-14; prior ACTIVE record retained in Git history."
+  "recovery_authorization": "User explicitly confirmed browser ChatGPT has stopped and handed this task to Codex on 2026-11-14; prior ACTIVE record retained in Git history.",
+  "released_at_utc": "2026-11-14T09:45:37Z",
+  "target_head_at_release": "21a34d885edc463ef9b2fb8f61aec40db86fddd8",
+  "release_reason": "User-confirmed browser handoff completed. Reset fix and lifecycle fixture repairs pushed and read back; Windows run 43581333668/job 132406493472 SUCCESS, all 284 Qt rows passed and process exited normally. Validation/checkpoint commit 21a34d885edc463ef9b2fb8f61aec40db86fddd8 read back; no further writes in this scope."
 }
