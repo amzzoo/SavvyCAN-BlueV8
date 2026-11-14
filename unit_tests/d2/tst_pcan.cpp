@@ -1400,6 +1400,16 @@ private slots:
         auto finish=qScopeGuard([&] { worker(c,[&] { api->uninitializeHook={}; }); c.prepareForDestruction(); });
         c.start(); QPointer<QWinEventNotifier> source=c.mNotifier;
         HANDLE owned=c.mReceiveEvent;
+        // Keep the event identity alive: Windows may reuse a closed handle's
+        // numeric value for a Diagnostics file before this assertion runs.
+        using CompareHandles = BOOL (WINAPI*)(HANDLE,HANDLE);
+        const auto compare=reinterpret_cast<CompareHandles>(
+            GetProcAddress(GetModuleHandleW(L"kernelbase.dll"),"CompareObjectHandles"));
+        QVERIFY(compare);
+        HANDLE identity=nullptr;
+        QVERIFY(DuplicateHandle(GetCurrentProcess(),owned,GetCurrentProcess(),&identity,0,FALSE,DUPLICATE_SAME_ACCESS));
+        auto closeIdentity=qScopeGuard([&] { CloseHandle(identity); });
+        QVERIFY(compare(owned,identity)); // positive control: this is the original event
         worker(c,[&] {
             c.mMonitor->stop(); // Only the actual receive event can deliver this fault.
             connect(c.mNotifier,&QWinEventNotifier::activated,&c,[&] { ++activations; },Qt::DirectConnection);
@@ -1418,7 +1428,10 @@ private slots:
         worker(c,[&] {
             QVERIFY(!c.mNotifier->isEnabled()); QCOMPARE(c.mNotifier->handle(),HANDLE(nullptr));
             QCOMPARE(c.mReceiveEvent,static_cast<void*>(nullptr));
-            DWORD flags=0; QVERIFY(!GetHandleInformation(owned,&flags));
+            DWORD flags=0;
+            const bool numberStillValid=GetHandleInformation(owned,&flags);
+            QVERIFY(!compare(owned,identity)); // an unclosed original event must fail
+            qInfo() << "original_receive_handle_number_reused" << numberStillValid;
             api->uninitializeHook={};
         });
 #else

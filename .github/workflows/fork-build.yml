@@ -192,6 +192,7 @@ jobs:
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildApp
 
       - name: Build selected D2 and P1 test programs
+        id: build-d2-tests
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildTests
 
@@ -205,6 +206,7 @@ jobs:
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestD1
 
       - name: Run integrated P1 and CSV-PCAN isolation tests
+        if: ${{ !cancelled() && steps.build-d2-tests.outcome == 'success' }}
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestP1
 
