@@ -1,12 +1,18 @@
 # BlueV8 当前状态
 
-## 关闭事务与 Trace 存储修复：验证中（2026-11-14）
+## 关闭事务、存储收尾与 Ready 契约完成（2026-11-14）
 
-用户已明确“开始”，L2，Codex UNKNOWN、会话 UNKNOWN，主会话，无子代理。沿用 codex/d2-windows-integration-20261110 / reports/Development/backup-runtime/p1-fixes-20261109/worktree，基线 21a34d8；本批实现 3542f774d9d730af1b672d44dc33d5f809908396 已普通单 ref Push，Windows Run43588792251 / Job132428885604 正在验证，尚未取得终态。
+L2，Codex UNKNOWN、会话 UNKNOWN，主会话，无子代理。用户批准继续修改，并采纳 Kimi 审计中适用的 Ready/Start-Stop 建议。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`，本批基线 `21a34d8`；关闭/存储实现 `3542f77`、Ready/Start-Stop 实现 `484083e`，最终测试源码 `2a573c45b301acd266abf5ab0fea7f2354e50a59` 已普通单 ref Push 并回读一致。
 
-范围仅已确认的关闭事务、PCAN 设置/暂停的 GUI 同步等待、移除后按钮恢复、存储监控屏障/最终观测/间隔，以及测试入口隔离；空分卷不作为可靠写入证据，不放宽 SUSPECT。重要决定见 DEC-D2-CLOSE-STORAGE。Mac 真实 Qt6.8.3/ASan+UBSan 最终定向 D2 28 PASS/0 FAIL/0 SKIP，无 sanitizer 诊断；没有重跑旧的全 D2 本机测试。Mac P1 两次广泛 GUI 重编由本会话中止，wrapper exit130、子命令终态 UNKNOWN，原件保留，不冒称本机 GUI 测试通过；GUI 改用本次必要的 Windows 全 P1 Isolation＋相关日志回归。Windows 只构建正式应用、D2 Fake 和相关 P1，未扩 D1/无关回归。
+DBC/CSV 全部前置检查成功后才异步退役，取消后原采集继续；重复关闭不重复确认/关闭 CSV。Trace 命名前关闭存储监控准入并在 Worker 有界等待在途扫描，保留最后完成的真实观测和时间，查询失败不写零结果；10 秒间隔从完成时计算，空分卷不作为可靠写入证据。正式应用隔离测试宏，PCAN GUI 设置按值排队。决定见 DEC-D2-CLOSE-STORAGE。
 
-两处测试回调状态寿命和屏障超时断言已补，最终提交对应的 Windows 结果待取得；必要原始命令/输出见功能工作区 reports/Test_Evidence/CloseStorage/20261114/。仍持本会话主工作区共享 guard 和远程操作锁 codex-close-storage-ea486c68-20261114；锁归属由实际文件/远程记录核对，不抢占。后续完成最终提交对应的 Windows 验证、正常同步必要结果、远程回读并释放两把自有锁后停止。无硬件/原生 TRC 写盘验收，完整性 UNKNOWN。
+Ready 要求新鲜的 Trace ON 成功回读，session.json/健康采样保留 Ready 和首个已接受 Stop 请求时刻；启动阶段和 Stop 后尾部不在承诺区间，两次 Start 是独立会话，完整性仍 UNKNOWN。PCAN 界面仅 Start/Stop，混合连接保留其他后端的暂停显示。不增加线程、Writer、接收队列或异常聚合。见 DEC-D2-READY-WINDOW。
+
+Windows [Run43606097284](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43606097284) / Job132480944623 SUCCESS，绑定上述最终源码：x64 正式应用、D2/P1 构建均 exit0；完整 D2 Fake 170、P1 Isolation 22、相关 Logging 23 PASS，均 0 FAIL/0 SKIP，测试进程 exit0。实际 Ninja 定义核对每目标两份 PCAN 编译单元：正式 SavvyCAN 有 BLUEV8_NATIVE_PCAN、无 BLUEV8_PCAN_TEST_HOOKS，Fake 与必要 P1 静态库有测试宏。仅下载并校验 8,336 字节必要摘要，完整成功制品未下载。
+
+Mac 真实 Qt6.8.3/Fake/ASan+UBSan：原关闭/存储定向 28 PASS、新增及相关定向 14 PASS、文案与边界修正定向 5 PASS，均 0 FAIL/0 SKIP，无 sanitizer 诊断；有重叠及初始化/清理行，不相加。Mac P1 两次广泛重编由本会话中止，wrapper exit130、子进程终态 UNKNOWN，不冒称本机 GUI 通过。Windows 过程中的 checker 路径、HANDLE 数值复用、DBC 索引、确认框按钮及 UI 刷新/旧文案测试失败和修正均保留，未跳过用例或放宽阈值。必要命令/结果入口：功能工作区 `reports/Test_Evidence/CloseStorage/20261114/results.json`、`commands.jsonl`；完整失败原件位于其忽略的 `reports/Development/backup-runtime/close-storage-20261114/`。
+
+本批实现与软件验证完成，仅正常同步本条和必要证据、回读远程并释放本会话共享 guard/远程操作锁后停止，不扩功能/研究/回归。锁原始记录为准，本会话 guard d53780833ef940d7916560147c0fcdc8、远程 lock_id codex-ready-d5378083-20261114；不抢占他人锁。SESSION_HANDOFF 无额外未记录事项。真实 PCAN/官方 TRC 持续写盘、100MB 分卷、满盘及内容完整性仍未执行；SDK 永久阻塞不能安全强杀，Status/Error 中间原文非逐条持久化；Fake 不能替代原生验收。
 
 ## 远端生命周期接续修复完成（2026-11-14）
 

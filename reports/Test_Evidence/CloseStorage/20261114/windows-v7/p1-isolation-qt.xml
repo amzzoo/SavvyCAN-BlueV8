@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="TestP1Logging" timestamp="2026&#x002D;11&#x002D;14T14:37:56" hostname="runnervm9zap3" tests="22" failures="1" errors="0" skipped="0" time="18.025">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;llp64 shared (dynamic) release build; by MSVC 2022)"/>
+  </properties>
+  <testcase name="initTestCase" classname="TestP1Logging" time="0.051">
+    <system-out>
+      <![CDATA[64 bit OS detected. Requesting a large preallocation]]>
+      <![CDATA[Settings file:  "C:/Users/runneradmin/AppData/Local/Temp/bluev8_p1_isolation-zGUSRl/BlueV8-Logging-Isolated/Logging-Regression.ini"]]>
+      <![CDATA[Previously loaded DBC file count:  0]]>
+      <![CDATA["en"]]>
+      <![CDATA[64 bit OS detected. Requesting a large preallocation]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[normal row height =  16]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[QFontDatabase: Cannot find font directory D:/a/SavvyCAN-BlueV8/Qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.]]>
+    </system-err>
+  </testcase>
+  <testcase name="captureControlsStartStopAndScenario" classname="TestP1Logging" time="1.253">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="captureControlFailures(initialize)" classname="TestP1Logging" time="0.572">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="captureControlFailures(trace&#x002D;enable)" classname="TestP1Logging" time="0.417">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="captureControlFailures(release)" classname="TestP1Logging" time="1.555">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="captureControlFailures(filename&#x002D;conflict)" classname="TestP1Logging" time="1.513">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="captureAsyncStopBlockedSdk(Read)" classname="TestP1Logging" time="3.232">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="captureAsyncStopBlockedSdk(Uninitialize)" classname="TestP1Logging" time="3.027">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="captureExitUsesAsyncRetirement(Read)" classname="TestP1Logging" time="0.477">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="captureExitUsesAsyncRetirement(Uninitialize)" classname="TestP1Logging" time="0.263">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="captureExitFailureRetainsOwner" classname="TestP1Logging" time="0.154">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="captureCloseCancellation(DBC&#x002D;No)" classname="TestP1Logging" time="0.268">
+    <system-out>
+      <![CDATA[QVariant(QString, "#ffffff")]]>
+      <![CDATA[QVariant(QString, "#000000")]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="captureCloseCancellation(CSV&#x002D;flush)" classname="TestP1Logging" time="0.324">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="captureClosePreflightRunsOnce" classname="TestP1Logging" time="0.118">
+    <system-out>
+      <![CDATA[QVariant(QString, "#ffffff")]]>
+      <![CDATA[QVariant(QString, "#000000")]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="captureSettingsRemainResponsive(blocked&#x002D;Read)" classname="TestP1Logging" time="0.376">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[Show connectionwindow]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="captureSettingsRemainResponsive(blocked&#x002D;restart)" classname="TestP1Logging" time="0.343">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[Show connectionwindow]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="captureRemovalRestoresDisplayToggle" classname="TestP1Logging" time="0.071">
+    <failure type="fail" message="&apos;window&#x002D;&gt;ui&#x002D;&gt;btnCaptureToggle&#x002D;&gt;isEnabled()&apos; returned FALSE. ()"/>
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[Show connectionwindow]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="csvFailureKeepsPcanCapture(row)" classname="TestP1Logging" time="1.050">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="csvFailureKeepsPcanCapture(filtered&#x002D;row)" classname="TestP1Logging" time="1.053">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="csvFailureKeepsPcanCapture(flush)" classname="TestP1Logging" time="1.063">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="csvFailureKeepsPcanCapture(header)" classname="TestP1Logging" time="0.816">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="cleanupTestCase" classname="TestP1Logging" time="0.028"/>
+</testsuite>

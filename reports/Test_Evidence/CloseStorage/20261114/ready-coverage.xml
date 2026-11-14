@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="PcanTest" timestamp="2026&#x002D;11&#x002D;14T22:31:28" hostname="yudeMacBook&#x002D;Air.local" tests="5" failures="0" errors="0" skipped="0" time="0.295">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang&#x002D;1500.3.9.4))"/>
+  </properties>
+  <testcase name="initTestCase" classname="PcanTest" time="0.012"/>
+  <testcase name="preTraceArrivalRemainsUnknown" classname="PcanTest" time="0.075">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="boundedStopLeavesTailUnknown" classname="PcanTest" time="0.065">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceReadySnapshotAndRecordingInterval" classname="PcanTest" time="0.125">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="cleanupTestCase" classname="PcanTest" time="0.000"/>
+</testsuite>

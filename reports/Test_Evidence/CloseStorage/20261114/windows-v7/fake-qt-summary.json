@@ -1,0 +1,861 @@
+{
+  "source": "fake-qt.xml",
+  "scope": "actual QtTest JUnit testcase records, including lifecycle/data rows",
+  "counts": {
+    "PASS": 170,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "cases": [
+    {
+      "name": "initTestCase",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsProcessLockAndRecovery",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsRecoveryCompatibility",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsRecoverySkipsLinks",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsEndReason(normal)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsEndReason(startup)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsEndReason(capture)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsEndReason(release)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsEndReason(diagnostic-unavailable)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(none-sync)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(none-queued)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(set-sync)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(set-queued)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(get-sync)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(get-queued)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(on-sync)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(on-queued)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceRetryWhileReleaseUnknown",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiLifecycleSlowDiagnostics",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiLifecycleBlocked(remove-read)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiLifecycleBlocked(remove-uninit)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiLifecycleBlocked(reset-read)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiLifecycleBlocked(reset-uninit)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiLifecycleBlocked(destructor-read)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiLifecycleBlocked(destructor-uninit)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startCaptureAsyncLifecycle",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiActionsRejectedDuringAsyncStart",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopQueueDispatchFailureRestoresState",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceUnknownSafeShutdown",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsFinalTrace(off)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsFinalTrace(still-on)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsFinalTrace(get-failure)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsFinalTrace(close-failure)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceStorageMonitorObservations",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceReadySnapshotAndRecordingInterval",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceStorageBarrier(Stop)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceStorageBarrier(fatal-drain)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceStorageFinalMetadata(normal)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceStorageFinalMetadata(query-failure)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceStorageStopDuringQuery",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceStorageSlowQueryCooldown",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceStorageEmptyVolumeDoesNotProveGrowth",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsAdditionalMetrics",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsBlockedRead",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsPressureErrorsAndHeartbeat",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsRingAndSamplingGap",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceFinalization(no-data)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceFinalization(normal)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceFinalization(missing)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceFinalization(empty)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceFinalization(mismatch)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceFinalization(collision)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsDiskFailure(open-failure)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsDiskFailure(short-write)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsSlowDiskAndSafeExit",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "asyncStopSlowDiagnostics",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "asyncStopBlocksOwnershipActions",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "fatalReleaseBeforeDiagnostics",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsStartupTimeoutAndStartGate",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsMetadataFailure",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsSlowWriteGap",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsSessionIsolation",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiCreationAndReset(dll)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiCreationAndReset(initialize)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiCreationAndReset(trace)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiCreationAndReset(none)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiResetPreservesIdleAndActive(idle-reset-stays-idle)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiResetPreservesIdleAndActive(active-reset-restores-scenario)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiResetBlockedOnUncertainRelease",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiRemoveQueuedContinuation",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiReleaseRetry(remove)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiReleaseRetry(reset)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiReleaseRetry(reset-factory-unavailable)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "windowShutdownRetainsUnknownOwner",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopStartWithStaleContinuation",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "monitorCallbackRelease(device-status)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "monitorCallbackRelease(trace-inactive)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "receiveEventFatalRead",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiLoadSkipsUnavailableBackend(backend-unavailable)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiLoadSkipsUnavailableBackend(unsupported-pcan-fd)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiMalformedSavedArraysPreserved(portNames)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiMalformedSavedArraysPreserved(driverNames)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiMalformedSavedArraysPreserved(devTypes)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiMalformedSavedArraysPreserved(serialSpeeds)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiMalformedSavedArraysPreserved(busSpeeds)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiMalformedSavedArraysPreserved(CanFds)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiMalformedSavedArraysPreserved(DataRates)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiNormalRestoreStillSaves(complete)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiNormalRestoreStillSaves(optional-missing)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiNormalRestoreStillSaves(optional-short)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiNormalRestoreStillSaves(empty)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(dll)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(occupied)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(listen_set)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(listen_get)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(listen_mismatch)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(post_listen)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(initialize)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(initialize_caution)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(receive_set)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(receive_get)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(receive_mismatch)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(rtr_set)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(rtr_get)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(rtr_mismatch)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(error_get)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(error_mismatch)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(status_get)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(status_mismatch)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(error_frames)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(status_frames)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(trace_location)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(trace_size)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(trace_configure)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(trace_enable)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "startFailures(trace_verify)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "unsafeFlushReservationCounterexample",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "resetTimeBasisDuringPcanReservation",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "creationAndStartupState(dll)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "creationAndStartupState(initialize)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "creationAndStartupState(trace)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "creationAndStartupState(directory)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "creationAndStartupState(none)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "receiveConfigurationFromDisabledState",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "preTraceArrivalRemainsUnknown",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "boundedStopLeavesTailUnknown",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "releaseFaults(trace_disable)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "releaseFaults(trace_readback)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "releaseFaults(uninitialize)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "releaseFaults(unregister_event)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "journalWriteFailures(startup)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "journalWriteFailures(display_drop)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "journalWriteFailures(stop)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "receiveAndBackpressure",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiBlockedReaderBackpressure(1s)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "guiBlockedReaderBackpressure(5s)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "receiveAcrossSecondBoundary",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "visibleIntegrityAndDrops",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceConfigurationAndIndependentSessions",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "transmitRejectedBeforeEcho",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "errors(controller_overrun)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "errors(driver_overrun)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "errors(combined_overrun_empty)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "errors(busoff)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "errors(disconnect)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "healthFramesAndRemote",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "watchdogTraceFailure",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "watchdogDisconnect",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "displaySuspendKeepsReceiver",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "settingsRejectionJournalFailureKeepsCapture(read-only)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "settingsRejectionJournalFailureKeepsCapture(closed)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "immutablePassiveSettings",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "invalidChannelAndBitrate",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "sessionDirectoryFailure",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "failedReleaseIsRecorded",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "journalFailureKeepsCapture",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "destructorReleasesWithoutExplicitStop",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "trc11Records",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "trc11AcrossSecondBoundary",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "trc11Malformed(truncated)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "trc11Malformed(bad_dlc)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "trc11Malformed(bad_byte)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "trc11Malformed(bad_time)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "trc11Malformed(not_can_id)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "windowsNativeDllLoader",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "windowsReceiveEvent",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "cleanupTestCase",
+      "class": "PcanTest",
+      "status": "PASS"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+Internal ctest changing into directory: D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/p1
+Test project D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/p1
+    Start 5: bluev8_p1_isolation
+1/1 Test #5: bluev8_p1_isolation ..............***Failed   18.16 sec
+
+
+0% tests passed, 1 tests failed out of 1
+
+Total Test time (real) =  18.17 sec
+
+The following tests FAILED:
+	  5 - bluev8_p1_isolation (Failed)
+Errors while running CTest
