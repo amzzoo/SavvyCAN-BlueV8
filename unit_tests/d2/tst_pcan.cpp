@@ -449,7 +449,7 @@ private slots:
         guiApiFactory=[] { return std::make_shared<FakeApi>(); };
         ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
         QSemaphore entered, resume;
-        PCANBasicConnection* connection=nullptr;
+        QPointer<PCANBasicConnection> connection;
         auto cleanup=qScopeGuard([&] {
             resume.release();
             if (connection && connection->captureControlState().startInFlight)
