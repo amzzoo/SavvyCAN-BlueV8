@@ -1834,7 +1834,7 @@ private slots:
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start();
         QVERIFY(beforeTrace); QVERIFY(c.getQueue().peek());
         c.stop(); auto log=journal(c);
-        QVERIFY(log.contains("initial pre-Trace interval not covered")); QVERIFY(log.contains("completeness=UNKNOWN"));
+        QVERIFY(log.contains("startup and post-Stop tail excluded")); QVERIFY(log.contains("completeness=UNKNOWN"));
         QVERIFY(!log.contains("completeness=COMPLETE"));
     }
     void boundedStopLeavesTailUnknown() {
@@ -1844,7 +1844,7 @@ private slots:
         worker(c,[&] { api->data(5000); const int before=api->reads; c.stop(); drained=api->reads-before; pending=int(api->records.size()); });
         QCOMPARE(drained,4096); QCOMPARE(pending,904); QCOMPARE(api->uninitializes.load(),1);
         QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED); QVERIFY(!c.hasCaptureFailure());
-        const auto log=journal(c); QVERIFY(log.contains("unread tail/arrivals at stop not guaranteed"));
+        const auto log=journal(c); QVERIFY(log.contains("startup and post-Stop tail excluded"));
         QVERIFY(log.contains("completeness=UNKNOWN"));
     }
     void releaseFaults_data() {
