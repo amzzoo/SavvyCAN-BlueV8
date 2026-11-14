@@ -2,22 +2,20 @@
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
   "status": "ACTIVE",
-  "lock_id": "bluev8-d2-capture-lifecycle-fix-20261114-0314z",
-  "owner": "ChatGPT GPT-6 (current conversation)",
+  "lock_id": "codex-d2-lifecycle-recovery-afd112f1-20261114",
+  "owner": "Codex",
   "owner_session_id": "UNKNOWN",
   "target_branch": "codex/d2-windows-integration-20261110",
   "target_branches": [
     "codex/d2-windows-integration-20261110"
   ],
-  "target_head_at_acquisition": "2a6261b62962ff87eae30418ee34cc5f954d1acc",
+  "target_head_at_acquisition": "cef6cff30a993689bfbe396afe5b8c8c0f35cad7",
   "scope": [
-    "Fix D2 PCAN lifecycle Windows Fake Qt heap-corruption failure with minimal directly related test/production changes",
-    "Verify focused Windows Fake Qt lifecycle tests and required existing D2 tests",
-    "Commit and push only verified D2 changes; leave main and other branches untouched"
+    "Fix existing PCAN Reset/retirement and directly related async lifecycle test failures; no feature expansion",
+    "Use local shared guard afd112f1a607403aaebdc98a3a49b8a3",
+    "Build and run focused existing tests; normal single feature branch commit/push"
   ],
-  "acquired_at_utc": "2026-11-14T03:14:18Z",
-  "previous_lock_id": "bluev8-d2-capture-lifecycle-20261113-0524z",
-  "released_at_utc": "2026-11-13T19:29:20Z",
-  "target_head_at_release": "2a6261b62962ff87eae30418ee34cc5f954d1acc",
-  "release_reason": "Manual recovery explicitly approved by the user after read-only verification: owner_session_id was UNKNOWN; all associated Windows workflow jobs were completed; target branch had advanced through the recorded scope to 2a6261b62962ff87eae30418ee34cc5f954d1acc; no pending CI run or remote write was observed. Prior ACTIVE record retained in Git history."
+  "acquired_at_utc": "2026-11-14 09:03:31 UTC",
+  "previous_lock_id": "bluev8-d2-capture-lifecycle-fix-20261114-0314z",
+  "recovery_authorization": "User explicitly confirmed browser ChatGPT has stopped and handed this task to Codex on 2026-11-14; prior ACTIVE record retained in Git history."
 }
