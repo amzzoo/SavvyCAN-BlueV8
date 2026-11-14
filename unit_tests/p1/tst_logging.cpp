@@ -3,6 +3,9 @@
 #include <QCloseEvent>
 #include <QEventLoop>
 #include <QLabel>
+#include <QTableView>
+#include <QPushButton>
+#include <QPointer>
 #include <QMessageBox>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -132,7 +135,14 @@ private slots:
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket*>()) socket->close();
         window->show();
     }
-    void init() { P1LoggingFaults::reset(); }
+    void init() {
+        P1LoggingFaults::reset();
+        // Accepted-close tests deliberately keep QApplication alive and re-show
+        // this shared window; a new test begins a new close transaction.
+        window->mClosePrepared = false;
+        window->mClosePending = false;
+        window->mClosePreflightInProgress = false;
+    }
     void cleanup() {
         if (FrameFileIO::continuousFile.isOpen()) FrameFileIO::closeContinuousNative();
         window->continuousLogging = false;
@@ -491,6 +501,179 @@ private slots:
         QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
         QVERIFY(!api->wrongThread.load());
         window->ui->cbCaptureScenario->setCurrentIndex(0);
+    }
+    void captureCloseCancellation_data() {
+        QTest::addColumn<bool>("dbc");
+        QTest::newRow("DBC-No") << true;
+        QTest::newRow("CSV-flush") << false;
+    }
+    void captureCloseCancellation() {
+        QFETCH(bool, dbc);
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("close-cancel"),api);
+        auto* manager = CANConManager::getInstance(); manager->add(&capture);
+        const int dbcIndex = dbc ? window->dbcHandler->createBlankFile() : -1;
+        auto cleanup = qScopeGuard([&] {
+            if (dbcIndex >= 0) window->dbcHandler->removeDBCFile(dbcIndex);
+            manager->remove(&capture); capture.prepareForDestruction();
+        });
+        QVERIFY(capture.startCapture("close-cancel"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active);
+        bool questionSeen = false;
+        if (dbc) {
+            window->dbcHandler->getFileByIdx(dbcIndex)->setDirtyFlag();
+            QTimer::singleShot(0, window, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                questionSeen = true;
+                QCloseEvent repeated; window->closeEvent(&repeated);
+                QVERIFY(!repeated.isAccepted());
+                box->done(QMessageBox::No);
+            });
+        } else {
+            QVERIFY(start());
+            P1LoggingFaults::failFlush(P1LoggingFaults::flushCalls()+1);
+        }
+        QCloseEvent event; window->closeEvent(&event);
+        QVERIFY(!event.isAccepted()); QVERIFY(window->isVisible());
+        QCOMPARE(questionSeen, dbc);
+        QVERIFY(capture.captureControlState().active);
+        QVERIFY(!capture.captureControlState().stopInFlight);
+        QVERIFY(!capture.captureControlState().retirementReady);
+        QCOMPARE(api->uninitializes.load(),0);
+        QCOMPARE(capture.captureControlState().stopRequest,quint64(0));
+        const QString error = FrameFileIO::continuousLogError();
+        if (!dbc) { QVERIFY(!error.isEmpty()); QVERIFY(window->ui->lblContMsg->text().contains("FAILED")); }
+        QMetaObject::invokeMethod(&capture,[&] { api->data(3); },Qt::BlockingQueuedConnection);
+        QTRY_VERIFY_WITH_TIMEOUT(window->model->rowCount()>=3,1500);
+        if (!dbc) QCOMPARE(FrameFileIO::continuousLogError(),error);
+    }
+    void captureClosePreflightRunsOnce() {
+        QEventLoopLocker keepQtTestAlive;
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("close-once"),api);
+        auto* manager = CANConManager::getInstance(); manager->add(&capture);
+        QSemaphore entered, resume;
+        const int dbcIndex = window->dbcHandler->createBlankFile();
+        auto cleanup = qScopeGuard([&] {
+            resume.release();
+            QVERIFY(QTest::qWaitFor([&] { return !capture.captureControlState().stopInFlight; },4000));
+            window->dbcHandler->removeDBCFile(dbcIndex);
+            manager->remove(&capture); capture.prepareForDestruction();
+            window->show();
+        });
+        QVERIFY(capture.startCapture("close-once"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active);
+        QVERIFY(start());
+        const int flushes = P1LoggingFaults::flushCalls();
+        window->dbcHandler->getFileByIdx(dbcIndex)->setDirtyFlag();
+        int questions = 0;
+        QTimer dismiss;
+        connect(&dismiss,&QTimer::timeout,this,[&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                ++questions;
+                QCloseEvent repeated; window->closeEvent(&repeated);
+                QVERIFY(!repeated.isAccepted());
+                box->done(QMessageBox::Yes);
+            }
+        });
+        dismiss.start(10);
+        std::atomic<bool> first{true};
+        QMetaObject::invokeMethod(&capture,[&] {
+            api->uninitializeHook = [&] { if (first.exchange(false)) { entered.release(); resume.acquire(); } };
+        },Qt::BlockingQueuedConnection);
+        QCloseEvent event; window->closeEvent(&event); QVERIFY(!event.isAccepted());
+        QVERIFY(entered.tryAcquire(1,1500));
+        QCOMPARE(questions,1); QCOMPARE(P1LoggingFaults::flushCalls(),flushes+1);
+        QVERIFY(!FrameFileIO::continuousFile.isOpen());
+        QCloseEvent repeated; window->closeEvent(&repeated); QVERIFY(!repeated.isAccepted());
+        QCOMPARE(capture.captureControlState().stopRequest,quint64(1));
+        resume.release();
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,4000);
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(),1500);
+        QCOMPARE(questions,1); QCOMPARE(P1LoggingFaults::flushCalls(),flushes+1);
+        dismiss.stop();
+    }
+    void captureSettingsRemainResponsive_data() {
+        QTest::addColumn<bool>("starting");
+        QTest::newRow("blocked-Read") << false;
+        QTest::newRow("blocked-restart") << true;
+    }
+    void captureSettingsRemainResponsive() {
+        QFETCH(bool, starting);
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("settings-responsive"),api);
+        auto* manager = CANConManager::getInstance(); manager->add(&capture);
+        QSemaphore entered, resume, releaseWatchdog;
+        auto cleanup = qScopeGuard([&] {
+            resume.release();
+            QVERIFY(QTest::qWaitFor([&] { const auto s=capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; },4000));
+            manager->remove(&capture); capture.prepareForDestruction();
+            window->connectionWindow->hide();
+        });
+        QVERIFY(capture.startCapture("settings-first"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active);
+        window->connectionWindow->show();
+        auto* table = window->connectionWindow->findChild<QTableView*>("tableConnections");
+        QVERIFY(table); table->selectRow(0);
+        std::atomic<bool> first{true};
+        auto block = [&] { if (first.exchange(false)) { entered.release(); resume.acquire(); } };
+        if (starting) {
+            QVERIFY(capture.requestCaptureStop());
+            QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,4000);
+            QMetaObject::invokeMethod(&capture,[&] { api->initializedHook=block; },Qt::BlockingQueuedConnection);
+            QVERIFY(capture.startCapture("settings-restart"));
+        } else QMetaObject::invokeMethod(&capture,[&] { api->readHook=block; },Qt::BlockingQueuedConnection);
+        QVERIFY(entered.tryAcquire(1,2000));
+        // A separate watchdog releases a regression's blocking GUI dispatch;
+        // the test still fails its latency assertion instead of hanging cleanup.
+        std::thread watchdog([&] { releaseWatchdog.tryAcquire(1,1500); resume.release(); });
+        auto join = qScopeGuard([&] { releaseWatchdog.release(); watchdog.join(); });
+        auto* save = window->connectionWindow->findChild<QPushButton*>("btnSaveBus");
+        QVERIFY(save); QVERIFY(save->isEnabled());
+        QElapsedTimer latency; latency.start(); QTest::mouseClick(save,Qt::LeftButton);
+        QVERIFY(latency.elapsed()<250);
+        if (!starting) { latency.restart(); window->connectionWindow->setSuspendAll(false); QVERIFY(latency.elapsed()<250); }
+        int ticks=0; QTimer timer; connect(&timer,&QTimer::timeout,this,[&] { ++ticks; }); timer.start(20);
+        QTRY_VERIFY_WITH_TIMEOUT(ticks>=3,500);
+        releaseWatchdog.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active);
+        QVERIFY(!api->wrongThread.load());
+    }
+    void captureRemovalRestoresDisplayToggle() {
+        auto api = std::make_shared<FakeApi>();
+        auto* capture = new PCANBasicConnection("PCAN_USBBUS1",500000,temp.filePath("remove-toggle"),api);
+        QPointer<PCANBasicConnection> old(capture);
+        LoggingInput other;
+        auto* manager = CANConManager::getInstance(); manager->add(&other); manager->add(capture);
+        QSemaphore entered, resume;
+        auto cleanup = qScopeGuard([&] {
+            resume.release();
+            QVERIFY(QTest::qWaitFor([&] { return !old || !old->captureControlState().stopInFlight; },4000));
+            if (old) { manager->remove(old); if (old->prepareForDestruction()) delete old.data(); }
+            manager->remove(&other); window->connectionWindow->hide();
+        });
+        QVERIFY(capture->startCapture("remove-toggle"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture->captureControlState().startInFlight,4000);
+        QVERIFY(capture->captureControlState().active);
+        window->connectionWindow->show();
+        auto* table=window->connectionWindow->findChild<QTableView*>("tableConnections");
+        QVERIFY(table); table->selectRow(1);
+        QMetaObject::invokeMethod(capture,[&] { api->uninitializeHook=[&] { entered.release(); resume.acquire(); }; },Qt::BlockingQueuedConnection);
+        QVERIFY(QMetaObject::invokeMethod(window->connectionWindow,"handleRemoveConn",Qt::DirectConnection));
+        QVERIFY(entered.tryAcquire(1,1500));
+        QTRY_VERIFY(!window->ui->btnCaptureToggle->isEnabled());
+        resume.release(); QTRY_VERIFY_WITH_TIMEOUT(old.isNull(),4000);
+        QTRY_VERIFY(window->ui->btnCaptureToggle->isEnabled());
+        QVERIFY(manager->getConnections().contains(&other));
+        const bool before=window->allowCapture;
+        QTest::mouseClick(window->ui->btnCaptureToggle,Qt::LeftButton);
+        QCOMPARE(window->allowCapture,!before);
+        QTest::mouseClick(window->ui->btnCaptureToggle,Qt::LeftButton);
     }
     void captureAsyncStopBlockedSdk_data() {
         QTest::addColumn<bool>("read"); QTest::newRow("Read")<<true; QTest::newRow("Uninitialize")<<false;

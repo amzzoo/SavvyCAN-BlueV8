@@ -70,7 +70,9 @@ protected:
     bool piSendFrame(const CommFrame&) override { return false; }
     bool piSendFrames(const QList<CommFrame>&) override { return false; }
 private:
-    friend class PcanTest; // Focused journal failure injection, no public production control.
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+    friend class PcanTest;
+#endif
     bool queueStop(bool retire, bool allowUnconfirmedTraceShutdown = false);
     bool traceClosureSafe() const;
     void drain();
@@ -89,7 +91,10 @@ private:
     std::shared_ptr<PCANBasicApi> mApi;
     std::shared_ptr<PcanHealth::State> mHealth;
     std::unique_ptr<PcanDiagnostics> mDiagnostics;
-    PcanDiagnostics::SinkFactory mDiagnosticSink; // test friend injects I/O faults
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+    PcanDiagnostics::SinkFactory mDiagnosticSink;
+    std::function<void(PcanDiagnostics&)> mDiagnosticSetupForTest;
+#endif
     QString mCaptureRoot, mSessionDirectory;
     mutable QMutex mCaptureMetadataMutex;
     QMutex mControlMutex; // serialize Start/Stop acceptance without holding it during SDK work
@@ -120,7 +125,7 @@ private:
     std::atomic<quint64> mDisplayDropped{0};
     std::atomic<bool> mFailure{false};
     std::atomic<bool> mReleaseUnknown{false};
-#ifdef BLUEV8_NATIVE_PCAN
+#ifdef BLUEV8_PCAN_TEST_HOOKS
     std::atomic<bool> mRejectNextStopDispatchForTest{false};
 #endif
 #ifdef Q_OS_WIN

@@ -37,7 +37,7 @@ add_executable(bluev8_d2_fake tst_pcan.cpp
     "${ROOT}/helpwindow.cpp" "${ROOT}/helpwindow.h"
     "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp")
 target_include_directories(bluev8_d2_fake PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PCAN_BASIC_INCLUDE_DIR}")
-target_compile_definitions(bluev8_d2_fake PRIVATE BLUEV8_NATIVE_PCAN)
+target_compile_definitions(bluev8_d2_fake PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_TEST_HOOKS)
 if(NOT WIN32)
     target_compile_definitions(bluev8_d2_fake PRIVATE BLUEV8_PCAN_FAKE)
 endif()

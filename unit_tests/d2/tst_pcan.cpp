@@ -584,6 +584,155 @@ private slots:
         QVERIFY(state->storageLastAlert.contains("query failed")); // survives journal failure
         QCOMPARE(state->captureFailure.load(), false);
     }
+    void traceStorageBarrier_data() {
+        QTest::addColumn<bool>("fatal");
+        QTest::newRow("Stop") << false;
+        QTest::newRow("fatal-drain") << true;
+    }
+    void traceStorageBarrier() {
+        QFETCH(bool, fatal);
+        QTemporaryDir root; auto api=std::make_shared<FakeApi>(); api->data(1);
+        QSemaphore entered,resume;
+        std::atomic<int> scans{0};
+        PCANBasicConnection c("PCAN_USBBUS1",500000,root.path(),api);
+        c.mDiagnosticSetupForTest=[&](PcanDiagnostics& d) {
+            d.mStorageScanHook=[&] { ++scans; entered.release(); resume.acquire(); };
+        };
+        auto cleanup=qScopeGuard([&] {
+            resume.release();
+            QVERIFY(QTest::qWaitFor([&] { return !c.captureControlState().stopInFlight; },4000));
+            c.stopCapture(); QVERIFY(c.prepareForDestruction());
+        });
+        c.start(); QVERIFY(c.captureControlState().active);
+        QVERIFY(entered.tryAcquire(1,2000));
+        QVERIFY(c.mHealth->storageInProgress.load());
+        const QString session=c.sessionDirectory();
+        const QString raw=QDir(session).filePath("PCAN_USBBUS1.trc");
+        const QString target=QDir(session).filePath(QFileInfo(session).fileName().section('-',0,0)+"_巡航_PCAN_USBBUS1.trc");
+        QVERIFY(QFileInfo::exists(raw));
+        if (fatal) {
+            QVERIFY(QMetaObject::invokeMethod(&c,[&] {
+                FakeApi::Record r; r.result=PCAN_ERROR_ILLHW; api->records.push_back(r); c.drain();
+            },Qt::QueuedConnection));
+        } else QVERIFY(c.requestCaptureStop());
+        QTRY_COMPARE_WITH_TIMEOUT(api->uninitializes.load(),1,1000);
+        // Device release has completed, while naming must still wait for the
+        // admitted scan. No GUI wait, new scan, or premature final metadata.
+        QVERIFY(QFileInfo::exists(raw)); QVERIFY(!QFileInfo::exists(target));
+        QCOMPARE(scans.load(),1);
+        const auto before=QJsonDocument::fromJson(contents(QDir(session).filePath("session.json"))).object();
+        QVERIFY(!before["closed_normally"].toBool());
+        resume.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!c.mHealth->storageInProgress.load(),2000);
+        if (fatal) QTRY_COMPARE_WITH_TIMEOUT(c.getStatus(),CANCon::NOT_CONNECTED,2000);
+        else QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3000);
+        QVERIFY(c.mDiagnostics->wait(2500));
+        QVERIFY(!QFileInfo::exists(raw)); QVERIFY(QFileInfo::exists(target));
+        const auto final=QJsonDocument::fromJson(contents(QDir(session).filePath("session.json"))).object();
+        QVERIFY(final["closed_normally"].toBool());
+        const auto state=final["final_state"].toObject();
+        QCOMPARE(state["storage_file_state"].toInt(),1);
+        QCOMPARE(state["trace_volume_count"].toInteger(),qint64(1));
+        QVERIFY(state["trace_total_bytes"].toInteger()>0);
+        QVERIFY(state["storage_checked_ms"].toInteger()>=0);
+        QVERIFY(!state["storage_query_in_progress"].toBool());
+        QCOMPARE(final["end_reason"].toString(),fatal ? QString("capture_failure") : QString("normal_stop"));
+        QCOMPARE(scans.load(),1); QVERIFY(!api->wrongThread.load());
+    }
+    void traceStorageFinalMetadata_data() {
+        QTest::addColumn<bool>("queryFailure");
+        QTest::newRow("normal") << false;
+        QTest::newRow("query-failure") << true;
+    }
+    void traceStorageFinalMetadata() {
+        QFETCH(bool,queryFailure); QTemporaryDir root;
+        const QString session=root.filePath("session"); QVERIFY(QDir().mkpath(session));
+        auto state=std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(session,{},state,[]{return 0;},8);
+        d.monitorStorage(PcanHealth::nowMs());
+        QCOMPARE(state->storageFileState.load(),1);
+        if (queryFailure) {
+            QVERIFY(QDir(session).removeRecursively());
+            d.monitorStorage(PcanHealth::nowMs());
+            QVERIFY(QDir().mkpath(session)); // allow recording the actual query failure after recovery
+        }
+        const auto checked=state->storageChecked.load();
+        d.start(); QVERIFY(d.waitUntilReady(1000)==PcanDiagnostics::Startup::Ready);
+        d.requestStop(); QVERIFY(d.wait(2000));
+        const auto final=QJsonDocument::fromJson(contents(QDir(session).filePath("session.json"))).object();
+        const auto observation=final["final_state"].toObject();
+        QCOMPARE(observation["storage_file_state"].toInt(),queryFailure ? 3 : 1);
+        QCOMPARE(observation["storage_checked_ms"].toInteger(),checked);
+        QVERIFY(observation.contains("storage_space_state"));
+        QVERIFY(observation.contains("storage_bytes_available"));
+        QVERIFY(observation.contains("trace_last_growth_ms"));
+        QVERIFY(observation.contains("storage_last_alert"));
+        if (queryFailure) {
+            QVERIFY(observation["trace_volume_count"].isNull());
+            QCOMPARE(observation["trace_total_bytes"].toInteger(),qint64(-1));
+            QVERIFY(observation["storage_last_alert"].toString().contains("query failed"));
+        } else {
+            QCOMPARE(observation["trace_volume_count"].toInteger(),qint64(0));
+            QCOMPARE(observation["trace_total_bytes"].toInteger(),qint64(0));
+        }
+    }
+    void traceStorageStopDuringQuery() {
+        QTemporaryDir root; auto state=std::make_shared<PcanHealth::State>();
+        state->traceActive=true;
+        QSemaphore entered,resume;
+        PcanDiagnostics d(root.path(),{},state,[]{return 0;},8);
+        d.mStorageScanHook=[&] { entered.release(); resume.acquire(); };
+        auto cleanup=qScopeGuard([&] { resume.release(); d.requestStop(); QVERIFY(d.wait(2000)); });
+        d.start(); QVERIFY(entered.tryAcquire(1,1500));
+        QVERIFY(state->storageInProgress.load());
+        d.requestStop(); QVERIFY(!d.wait(25));
+        const auto pending=QJsonDocument::fromJson(contents(root.filePath("session.json"))).object();
+        QVERIFY(!pending["closed_normally"].toBool());
+        QCOMPARE(pending["final_state"].toObject()["storage_checked_ms"].toInteger(),qint64(-1));
+        QCOMPARE(state->storageChecked.load(),qint64(-1));
+        resume.release(); QVERIFY(d.wait(2000));
+        const auto final=QJsonDocument::fromJson(contents(root.filePath("session.json"))).object();
+        QVERIFY(final["closed_normally"].toBool());
+        const auto observation=final["final_state"].toObject();
+        QCOMPARE(observation["storage_file_state"].toInt(),1); // Stop is not a query failure
+        QVERIFY(observation["storage_checked_ms"].toInteger()>=0);
+        QVERIFY(!observation["storage_query_in_progress"].toBool());
+        QVERIFY(observation["storage_last_alert"].toString().isEmpty());
+    }
+    void traceStorageSlowQueryCooldown() {
+        QTemporaryDir root; auto state=std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(root.path(),{},state,[]{return 0;},8);
+        qint64 now=100000;
+        int scans=0;
+        d.mStorageClockForTest=[&] { return now; };
+        d.mStorageScanHook=[&] { ++scans; now+=15000; }; // controlled 15s query, no wall-clock sleep
+        QVERIFY(d.storageDue(now));
+        d.monitorStorage(now);
+        QCOMPARE(scans,1); QCOMPARE(d.mLastStorageRun,now);
+        QVERIFY(!d.storageDue(now)); QVERIFY(!d.storageDue(now+9999));
+        QVERIFY(d.storageDue(now+10000));
+        const auto last=state->storageChecked.load();
+        QVERIFY(d.quiesceStorage(0));
+        now+=10000; d.monitorStorage(now);
+        QCOMPARE(scans,1); QCOMPARE(state->storageChecked.load(),last);
+    }
+    void traceStorageEmptyVolumeDoesNotProveGrowth() {
+        QTemporaryDir root; auto state=std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(root.path(),{},state,[]{return 0;},8);
+        QFile first(root.filePath("PCAN_USBBUS1.trc"));
+        QVERIFY(first.open(QIODevice::WriteOnly)); QCOMPARE(first.write("bytes"),qint64(5)); first.close();
+        d.monitorStorage(PcanHealth::nowMs());
+        for (int cycle=1; cycle<=3; ++cycle) {
+            if (cycle==2) { QFile empty(root.filePath("PCAN_USBBUS1_1.trc")); QVERIFY(empty.open(QIODevice::WriteOnly)); }
+            state->received=quint64(cycle);
+            d.monitorStorage(PcanHealth::nowMs());
+            QCOMPARE(state->storageFileState.load(),cycle==3 ? 2 : 1);
+        }
+        QCOMPARE(state->traceVolumes.load(),quint64(2));
+        QCOMPARE(state->traceBytes.load(),qint64(5));
+        // File creation alone is not demonstrated SDK write progress.
+        QVERIFY(!state->captureFailure.load());
+    }
     void diagnosticsAdditionalMetrics() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>(); api->data(2);
         for(const auto type : {PCAN_MESSAGE_STATUS,PCAN_MESSAGE_ERRFRAME,PCAN_MESSAGE_RTR}) {

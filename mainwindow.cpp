@@ -1,3 +1,4 @@
+#include <QScopeGuard>
 #ifdef BLUEV8_NATIVE_PCAN
 #include "connections/pcandiagnostics.h"
 #endif
@@ -58,6 +59,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     if (state.owner != connection) { state.owner = connection; state.error.clear(); }
     ui->btnTraceCapture->setEnabled(connection != nullptr);
     if (!connection) {
+        ui->btnCaptureToggle->setEnabled(true);
         ui->cbCaptureScenario->setEnabled(count == 0);
         ui->btnTraceCapture->setText(QObject::tr("开始采集"));
         ui->lblTraceCaptureStatus->setText(count ? QObject::tr("请仅保留一个 PCAN 连接") : QObject::tr("请先配置 PCAN 连接"));
@@ -556,7 +558,16 @@ void MainWindow::exitApp()
 void MainWindow::checkPendingCaptureClose()
 {
     if (!mClosePending) return;
-    bool waiting = false, failed = false;
+    bool waiting = false;
+    QStringList failures;
+    const auto failure = [](CANConnection* connection, const CANConnection::CaptureControlState& s) {
+        return QObject::tr("%1: device release %2; diagnostics %3; Trace naming %4; operation %5\n%6")
+            .arg(connection->getPort())
+            .arg(s.deviceReleased ? QObject::tr("confirmed") : QObject::tr("UNKNOWN"))
+            .arg(s.diagnosticsComplete ? QObject::tr("complete") : QObject::tr("pending"))
+            .arg(s.namingComplete ? QObject::tr("complete") : QObject::tr("unconfirmed"))
+            .arg(s.operation, s.health);
+    };
     for (auto* connection : CANConManager::getInstance()->getConnections()) {
         const auto info = connection->captureControlState();
         if (!info.supported || info.retirementReady) continue;
@@ -579,7 +590,7 @@ void MainWindow::checkPendingCaptureClose()
             continue;
         }
         if (mCloseRetirementRequests.contains(connection)) {
-            failed = true;
+            failures.append(failure(connection, info));
             continue;
         }
         connect(connection, &CANConnection::captureControlFinished,
@@ -594,15 +605,16 @@ void MainWindow::checkPendingCaptureClose()
             const auto after = connection->captureControlState();
             if (after.retirementReady) continue;
             if (after.startInFlight || after.stopInFlight) waiting = true;
-            else failed = true;
+            else failures.append(failure(connection, after));
         }
     }
     if (waiting) return;
-    if (failed) {
+    if (!failures.isEmpty()) {
         mClosePending = false;
+        mClosePrepared = false;
         mCloseRetirementRequests.clear();
         QMessageBox::warning(this, tr("PCAN shutdown incomplete"),
-            tr("PCAN device release or diagnostic cleanup is not confirmed. The connection owner is retained; the application has not been forced to exit. Resolve the reported error and close again."));
+            tr("PCAN shutdown is not confirmed. The connection owner is retained. Resolve the reported error and close again.\n\n") + failures.join("\n\n"));
         return;
     }
     mClosePending = false;
@@ -612,46 +624,40 @@ void MainWindow::checkPendingCaptureClose()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    // Retain ownership while the existing worker finishes SDK/disk operations.
-    // A released device may retire with Trace UNKNOWN; this does not claim OFF.
-    bool captureClosing = false;
-    for (auto* connection : CANConManager::getInstance()->getConnections()) {
-        const auto info = connection->captureControlState();
-        if (info.supported && !info.retirementReady) { captureClosing = true; break; }
-    }
-    if (captureClosing) {
-        mClosePending = true;
-        event->ignore();
-        checkPendingCaptureClose();
-        return;
-    }
-    mClosePending = false;
-    mCloseRetirementRequests.clear();
-    QMessageBox::StandardButton confirmDialog;
-
-    for (int i = 0; i < dbcHandler->getFileCount(); i++)
-    {
-        DBCFile *file = dbcHandler->getFileByIdx(i);
-        if (file->getDirtyFlag())
-        {
-            confirmDialog = QMessageBox::question(this, "Unsaved DBC", "DBC File:\n" + file->getFilename() + "\nAppears to have unsaved changes\nReally close without saving?", QMessageBox::Yes|QMessageBox::No);
-            if (confirmDialog != QMessageBox::Yes)
-            {
-                event->ignore();
-                return;
+    // A modal confirmation can process another close event. Only one preflight
+    // or asynchronous retirement transaction may run at a time.
+    if (mClosePreflightInProgress || mClosePending) { event->ignore(); return; }
+    if (!mClosePrepared) {
+        mClosePreflightInProgress = true;
+        auto preflightFinished = qScopeGuard([this] { mClosePreflightInProgress = false; });
+        for (int i = 0; i < dbcHandler->getFileCount(); ++i) {
+            auto* file = dbcHandler->getFileByIdx(i);
+            if (file->getDirtyFlag() && QMessageBox::question(this, "Unsaved DBC", "DBC File:\n" +
+                file->getFilename() + "\nAppears to have unsaved changes\nReally close without saving?",
+                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+                event->ignore(); return;
             }
         }
+        // closeContinuousNative always closes its file, even after a failed
+        // final flush. Keep that failure visible and leave PCAN untouched.
+        if (continuousLogging && !stopContinuousLog()) { event->ignore(); return; }
+        mClosePrepared = true;
     }
 
-    if (continuousLogging && !stopContinuousLog())
-    {
-        event->ignore(); // allow the user to see the final flush failure before exiting
-        return;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        const auto info = connection->captureControlState();
+        if (info.supported && !info.retirementReady) {
+            mClosePending = true;
+            event->ignore();
+            checkPendingCaptureClose();
+            return;
+        }
     }
+    mCloseRetirementRequests.clear();
     removeEventFilter(this);
     writeSettings();
     event->accept();
-    QApplication::quit(); // accepted main-window close also terminates auxiliary windows
+    QApplication::quit();
 }
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)

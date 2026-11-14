@@ -199,7 +199,7 @@ bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutd
         mStopRequestedAt = PcanHealth::nowMs();
         request = ++mStopRequest;
         mRetirementInFlight = retire;
-#ifdef BLUEV8_NATIVE_PCAN
+#ifdef BLUEV8_PCAN_TEST_HOOKS
         rejectDispatch = mRejectNextStopDispatchForTest.exchange(false);
 #endif
     }
@@ -427,6 +427,7 @@ QString PCANBasicConnection::healthSummary(const std::shared_ptr<PcanHealth::Sta
             .arg(qMax<qint64>(0, now - checkedStorage));
     }
     { QMutexLocker lock(&h.textMutex);
+      if (!h.lastFailure.isEmpty()) text += QStringLiteral("；最近故障：") + h.lastFailure;
       if (!h.storageLastAlert.isEmpty()) text += QStringLiteral("；最近存盘告警：") + h.storageLastAlert; }
     if (h.rawHealthNotSaved) text += QStringLiteral("；Status/Error原始文本未逐条保存");
     return text;
@@ -513,8 +514,15 @@ void PCANBasicConnection::piStarted()
         {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"},
         {"event_preservation", "latest sampled text only; intermediate events not journalled; Status/Error raw text not saved"},
         {"coverage", "initial pre-Trace interval not covered; unread tail/arrivals at stop not guaranteed; completeness=UNKNOWN"}};
+    PcanDiagnostics::SinkFactory diagnosticSink;
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+    diagnosticSink = mDiagnosticSink;
+#endif
     mDiagnostics = std::make_unique<PcanDiagnostics>(mSessionDirectory, metadata, mHealth,
-        [this] { return getQueue().approximateDepth(); }, getQueue().capacity(), mDiagnosticSink);
+        [this] { return getQueue().approximateDepth(); }, getQueue().capacity(), diagnosticSink);
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+    if (mDiagnosticSetupForTest) mDiagnosticSetupForTest(*mDiagnostics);
+#endif
     // Signal-only forwarding: error delivery never waits for the PCAN Reader event loop.
     connect(mDiagnostics.get(), &PcanDiagnostics::diagnosticError, this, &CANConnection::error, Qt::DirectConnection);
     mDiagnostics->start(QThread::LowPriority);
@@ -738,6 +746,14 @@ bool PCANBasicConnection::finalizeTraceNames()
     mNamingInProgress = true;
     operation(PcanHealth::Operation::Naming);
     auto namingFinished = qScopeGuard([this] { operation(PcanHealth::Operation::Idle); mNamingInProgress = false; });
+    // The device is already released. Close only storage-query admission and
+    // wait for its in-flight observation; Diagnostics must still commit metadata
+    // after naming. A timeout retains the owner for an explicit retry.
+    if (mDiagnostics && !mDiagnostics->quiesceStorage(2000)) {
+        mTraceNamingPending = true;
+        const QString message = "Trace storage observation still in flight; naming deferred; retry Stop explicitly";
+        event(message); emit error(message); return false;
+    }
     const QRegularExpression original(QStringLiteral("^PCAN_USBBUS1(?:_[0-9]+)?\\.trc$"),
                                       QRegularExpression::CaseInsensitiveOption);
     const QDir dir(mSessionDirectory);

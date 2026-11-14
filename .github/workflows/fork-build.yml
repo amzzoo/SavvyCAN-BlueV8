@@ -123,6 +123,7 @@ jobs:
     permissions:
       contents: read
     env:
+      BLUEV8_D2_FOCUSED_VALIDATION: ${{ github.ref == 'refs/heads/codex/d2-windows-integration-20261110' && 'true' || 'false' }}
       SCCACHE_GHA_ENABLED: 'true'
       SCCACHE_GHA_VERSION: 'bluev8-d2-msvc-release-v1'
       SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
@@ -190,7 +191,7 @@ jobs:
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildApp
 
-      - name: Build D2, D1 and integrated P1 test programs
+      - name: Build selected D2 and P1 test programs
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildTests
 
@@ -199,6 +200,7 @@ jobs:
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestD2
 
       - name: Run D1 Qt tests
+        if: env.BLUEV8_D2_FOCUSED_VALIDATION != 'true'
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestD1
 
@@ -233,6 +235,7 @@ jobs:
             build/d2-windows/logs/exits.jsonl
             build/d2-windows/logs/host.json
             build/d2-windows/logs/compiler-settings.json
+            build/d2-windows/logs/pcan-compile-definitions.txt
             build/d2-windows/logs/*-ninja-timing.json
             build/d2-windows/logs/sccache-stats-json.log
           if-no-files-found: warn

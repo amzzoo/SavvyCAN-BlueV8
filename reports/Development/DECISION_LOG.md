@@ -241,3 +241,13 @@ Windows使用集成核心的原生Reader类型与Fake注入。Mac不声称验证
 用户批准仅补 Trace OFF 确认及 GUI 生命周期漏洞，L2，Codex UNKNOWN，无子代理。设备释放和 Trace Closure 分开：只有未启用或成功 OFF 设置＋有效 OFF 回读才解除 Stop/Start/退役门，Uninitialize 成功不能代替 OFF 确认。若已释放且无法再确认，保留 UNKNOWN/ON，不重初始化或强制关闭以伪造恢复。
 
 Remove/Reset/正常退出复用原 Worker 的停止序列，收尾成功后将 QObject/诊断对象交回 GUI、退出既有 Worker；finished 后才允许删除/替换。拒绝继续在 GUI BlockingQueued/诊断 join 的方案；ConnectionWindow 直接析构先请求收尾并保留未完成对象。GUI 使用不可变总线快照，避免配置读取先于停止请求阻塞。每连接只保存一个 UI 操作意图，失败后清除意图并等显式重试，不是接收队列或新线程。独立请求代号、4096 排空和 UNKNOWN 完整性边界不变；保留同步接口给受控兼容调用/测试，普通 Stop 不退役。
+
+## DEC-D2-CLOSE-STORAGE（2026-11-14）
+
+- 原因：关闭前先退役会使 DBC 取消/CSV 最终 Flush 失败失去原采集；Diagnostics 的目录扫描可能与 Trace 最终命名交错，且最后存储观测未完整写入 session.json。
+- 决定：先串行执行全部 DBC 确认，再按 FrameFileIO 既有语义关闭 CSV；这些步骤成功后才异步退役 PCAN。保留前置完成状态，阻止重复关闭重入；退役失败保留所有权、显示释放/诊断/命名事实及已记录故障，新的显式关闭重新检查。CSV 的结束边界位于 PCAN 退役之前。
+- 存储：Trace OFF/设备释放仍优先；命名前仅关闭存储监控准入，并在原 Worker 有界等待在途扫描（每次屏障最多 2 秒）。超时保留原文件和连接，等待显式重试；不在 GUI 等待、不强制结束线程。普通 Stop 与 fatal/mDraining 共用 finalizeTraceNames 屏障，Diagnostics 保持运行至命名完成。
+- 替代：提前结束整个 Diagnostics 会在命名完成前冻结最终证据，因此不采用。已经准入的查询完成后才发布真实观测，Stop 不作为查询失败；最终 session.json 复用该观测。未执行保持 UNKNOWN/-1，查询失败的分卷数写 null、总字节 -1；保留 health 原 trace_file_state，并增加 storage_file_state 同名最终字段。
+- 调度：已有单调时钟继续沿用，10 秒间隔从查询完成时计算，不补追周期。PEAK 参数说明只保证达到上限后创建新分卷，没有建立“空分卷等于持续写入”的前提，因此保留原 SUSPECT 条件；不声称硬件 Trace 完整。
+- 兼容：PCAN 设置和显示暂停按值排队到现有 Worker，Start/Stop/退役在途拒绝设置；其他后端继续原行为。独立 BLUEV8_PCAN_TEST_HOOKS 仅用于实际编译 PCAN 测试实现及必要静态库，正式应用不定义。没有增加采集线程、Writer 或数据队列。
+- 验证入口：reports/Test_Evidence/CloseStorage/20261114/；原生持续写盘、分卷、满盘及内容完整性仍未执行，Fake 不能替代。

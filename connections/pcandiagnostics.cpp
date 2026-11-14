@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QMutexLocker>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QStorageInfo>
 #include <QRegularExpression>
 #include <QUuid>
@@ -65,8 +66,19 @@ PcanDiagnostics::PcanDiagnostics(QString directory, QJsonObject metadata,
     : mDirectory(std::move(directory)), mMetadata(std::move(metadata)), mState(std::move(state)),
       mDepth(std::move(depth)), mCapacity(capacity), mSinkFactory(std::move(sink)) {}
 PcanDiagnostics::~PcanDiagnostics() { if (isRunning()) { requestStop(); wait(); } }
+bool PcanDiagnostics::quiesceStorage(unsigned long timeoutMs)
+{
+    QDeadlineTimer deadline{qint64(timeoutMs)};
+    QMutexLocker lock(&mStorageMutex);
+    mStorageEnabled = false;
+    while (mStorageInFlight && !deadline.hasExpired()) mStorageIdle.wait(&mStorageMutex, deadline);
+    return !mStorageInFlight;
+}
 void PcanDiagnostics::requestStop()
 {
+    // No wait here: the Diagnostics thread completes any real observation and
+    // then writes final metadata. Trace naming uses quiesceStorage separately.
+    { QMutexLocker lock(&mStorageMutex); mStorageEnabled = false; }
     QMutexLocker lock(&mMutex);
     if (!mStop) {
         mStopRequestedAt = PcanHealth::nowMs();
@@ -158,21 +170,57 @@ QJsonObject PcanDiagnostics::sample(qint64 now)
         {"resource_release_unknown", s.releaseUnknown.load()},
         {"startup_timed_out", s.startupTimedOut.load()}, {"previous_write_ms", mLastWriteMs}, {"max_write_ms", mMaxWriteMs},
         {"diagnostic_incomplete", s.incomplete.load()}, {"write_errors", qint64(s.writeErrors.load())},
-        {"last_write_error", mLastWriteError},
-        {"storage_checked_ms", s.storageChecked.load()},
+        {"last_write_error", mLastWriteError}};
+    const auto storage = storageObservation();
+    for (auto it = storage.begin(); it != storage.end(); ++it) o.insert(it.key(), it.value());
+    return o;
+}
+QJsonObject PcanDiagnostics::storageObservation() const
+{
+    const auto& s = *mState;
+    const int files = s.storageFileState.load();
+    QJsonObject o{{"storage_checked_ms", s.storageChecked.load()},
         {"storage_space_state", s.storageSpaceState.load()},
         {"storage_bytes_available", s.storageBytesAvailable.load()},
-        {"trace_file_state", s.storageFileState.load()},
-        {"trace_volume_count", qint64(s.traceVolumes.load())},
+        {"storage_file_state", files}, {"trace_file_state", files}, // retain the existing health.jsonl name
+        {"trace_volume_count", files == 1 || files == 2 ? QJsonValue(qint64(s.traceVolumes.load())) : QJsonValue()},
         {"trace_total_bytes", s.traceBytes.load()},
-        {"trace_last_growth_ms", s.traceLastGrowth.load()}};
+        {"trace_last_growth_ms", s.traceLastGrowth.load()},
+        {"storage_query_in_progress", s.storageInProgress.load()}};
+    QMutexLocker lock(&s.textMutex);
+    o.insert("storage_last_alert", s.storageLastAlert);
     return o;
+}
+qint64 PcanDiagnostics::storageNow() const
+{
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+    if (mStorageClockForTest) return mStorageClockForTest();
+#endif
+    return PcanHealth::nowMs();
+}
+bool PcanDiagnostics::storageDue(qint64 now) const
+{
+    return mLastStorageRun < 0 || now - mLastStorageRun >= 10000;
 }
 void PcanDiagnostics::monitorStorage(qint64 now)
 {
-    // No locks around filesystem operations. Skip missed cycles, never catch up.
+    Q_UNUSED(now);
     if (stopped()) return;
-    mLastStorageRun = now;
+    {
+        QMutexLocker lock(&mStorageMutex);
+        if (!mStorageEnabled || mStorageInFlight) return;
+        mStorageInFlight = true;
+    }
+    mState->storageInProgress = true;
+    auto completed = qScopeGuard([this] {
+        mLastStorageRun = storageNow(); // cooldown starts after completion; missed cycles are skipped
+        mState->storageInProgress = false;
+        QMutexLocker lock(&mStorageMutex);
+        mStorageInFlight = false;
+        mStorageIdle.wakeAll();
+    });
+    // No mutex is held during filesystem work. Once admitted, finish and publish
+    // the observation even if Stop arrives; cancellation is not a query failure.
     auto& state = *mState;
     int space = 3; // explicit query failure, not low disk
     qint64 available = -1;
@@ -181,20 +229,20 @@ void PcanDiagnostics::monitorStorage(qint64 now)
         available = volume.bytesAvailable();
         if (available >= 0) space = available < qint64(256) * 1024 * 1024 ? 2 : 1;
     }
-    state.storageBytesAvailable = available;
-    state.storageSpaceState = space;
-
     // This session's own raw and renamed PCAN TRC segments only.
     int files = 3; // query failed
     qint64 total = -1;
     quint64 count = 0;
     const QFileInfo directory(mDirectory);
-    if (!stopped() && directory.isDir() && directory.isReadable() &&
+    if (directory.isDir() && directory.isReadable() &&
         !directory.isSymLink() && !directory.isJunction()) {
         const QDir dir(mDirectory);
         const QString prefix = mMetadata.value("trace_filename_prefix").toString();
         const QRegularExpression expected(QStringLiteral("^(?:PCAN_USBBUS1|%1PCAN_USBBUS1)(?:_[0-9]+)?\\.trc$")
             .arg(QRegularExpression::escape(prefix)), QRegularExpression::CaseInsensitiveOption);
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+        if (mStorageScanHook) mStorageScanHook();
+#endif
         total = 0;
         for (const auto& entry : dir.entryInfoList(QDir::Files | QDir::NoSymLinks, QDir::Name)) {
             if (!expected.match(entry.fileName()).hasMatch()) continue;
@@ -223,10 +271,12 @@ void PcanDiagnostics::monitorStorage(qint64 now)
     if (files == 3) { // A failed query is NOT a zero-growth observation.
         mNoGrowthCycles = 0; mPreviousTraceBytes = -1;
     }
+    state.storageBytesAvailable = available;
+    state.storageSpaceState = space;
     state.traceVolumes = count;
     state.traceBytes = total;
     state.storageFileState = files;
-    state.storageChecked = PcanHealth::nowMs();
+    state.storageChecked = storageNow();
 
     // Sticky, bounded last warning survives diagnostic sink failure.
     QString warning;
@@ -284,7 +334,7 @@ bool PcanDiagnostics::saveMetadata(bool finished)
     o.insert("startup_timed_out", mState->startupTimedOut.load());
     o.insert("max_write_ms", mMaxWriteMs);
     // Final atomic observations, not another nominal one-second sample.
-    o.insert("final_state", QJsonObject{{"capture_failure", mState->captureFailure.load()},
+    QJsonObject finalState{{"capture_failure", mState->captureFailure.load()},
         {"resource_release_unknown", mState->releaseUnknown.load()}, {"reader_active", mState->readerActive.load()},
         {"last_error", qint64(mState->lastError.load())}, {"read_ok", qint64(mState->readOK.load())},
         {"read_empty", qint64(mState->readEmpty.load())}, {"read_errors", qint64(mState->readErrors.load())},
@@ -292,7 +342,10 @@ bool PcanDiagnostics::saveMetadata(bool finished)
         {"data_frames", qint64(mState->dataFrames.load())}, {"status_frames", qint64(mState->statusFrames.load())},
         {"error_frames", qint64(mState->errorFrames.load())}, {"rtr_frames", qint64(mState->rtrFrames.load())},
         {"last_successful_read_ms", mState->lastReadOK.load()}, {"max_drain_ms", mState->maxDrainMs.load()},
-        {"last_error_ms", mState->lastErrorAt.load()}});
+        {"last_error_ms", mState->lastErrorAt.load()}};
+    const auto storage = storageObservation();
+    for (auto it = storage.begin(); it != storage.end(); ++it) finalState.insert(it.key(), it.value());
+    o.insert("final_state", finalState);
     QSaveFile file(QDir(mDirectory).filePath("session.json"));
     const auto data = QJsonDocument(o).toJson();
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
@@ -326,7 +379,7 @@ void PcanDiagnostics::run()
         auto snapshot = sample(PcanHealth::nowMs());
         retain(snapshot); // Memory evidence remains available even while the disk stalls.
         if (!stopped() && mState->traceActive.load() &&
-            (mLastStorageRun < 0 || PcanHealth::nowMs() - mLastStorageRun >= 10000))
+            storageDue(PcanHealth::nowMs()))
             monitorStorage(PcanHealth::nowMs());
         if (writable) {
             const auto writeStarted = PcanHealth::nowMs();

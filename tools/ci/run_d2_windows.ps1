@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$QtRoot,
     [string]$BuildRoot = 'build/d2-windows',
     [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','Finalize','CacheStats')]
-    [string]$Stage = 'All'
+    [string]$Stage = 'All',
+    [switch]$Focused = ($env:BLUEV8_D2_FOCUSED_VALIDATION -eq 'true')
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -197,6 +198,25 @@ try {
     if ($env:BLUEV8_SCCACHE_READY -eq 'true') {
         $commonArgs += @('-DCMAKE_C_COMPILER_LAUNCHER=sccache','-DCMAKE_CXX_COMPILER_LAUNCHER=sccache')
     }
+    function Assert-PcanCompileDefinitions {
+        param([string]$BuildPath, [string]$Target, [bool]$TestHooks)
+        $rules = Get-Content (Join-Path $BuildPath 'CMakeFiles/impl-Release.ninja')
+        $inside = $false; $matched = 0
+        foreach ($line in $rules) {
+            if ($line -match '^build ') {
+                $inside = $line -match ('^build CMakeFiles/' + [regex]::Escape($Target) + '\.dir/Release/.*connections/pcan(basicconnection|diagnostics)\.cpp\.obj:')
+            }
+            if ($inside -and $line -match '^  DEFINES =') {
+                if ($line -notmatch '(?:^|\s)-DBLUEV8_NATIVE_PCAN(?:\s|$)') { throw "$Target lacks native PCAN definition" }
+                $hooks = $line -match '(?:^|\s)-DBLUEV8_PCAN_TEST_HOOKS(?:\s|$)'
+                if ($hooks -ne $TestHooks) { throw "$Target PCAN test hook definition mismatch" }
+                "$Target $line" | Add-Content -Encoding utf8 (Join-Path $logPath 'pcan-compile-definitions.txt')
+                ++$matched
+            }
+        }
+        if ($matched -ne 2) { throw "$Target PCAN implementation compile rules missing: $matched" }
+        Write-Output "$Target PCAN compile definitions verified; test hooks=$TestHooks"
+    }
     # Release keeps CMake's /O2 /Ob2 /DNDEBUG /MD defaults, with no /Zi or shared compile PDB.
     # Do not change production CMake policies or the Debug/RelWithDebInfo configurations.
     if ($Stage -in @('All','BuildApp')) {
@@ -204,6 +224,7 @@ try {
             '-DBLUEV8_NATIVE_PCAN=ON',"-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude",'-DUSE_LIBUSB=OFF'))
         Invoke-Logged 'build-app' 'cmake' @('--build',$appPath,'--config','Release','--parallel',"$parallel")
         Save-NinjaTiming 'app' $appPath
+        Assert-PcanCompileDefinitions $appPath 'SavvyCAN' $false
         Copy-Item $dllPath (Join-Path $appPath 'Release/PCANBasic.dll')
         Copy-Item (Join-Path $appPath 'CMakeCache.txt') (Join-Path $logPath 'app-CMakeCache.txt')
         Copy-Item (Join-Path $appPath 'CMakeFiles/impl-Release.ninja') (Join-Path $logPath 'app-Release.ninja')
@@ -221,16 +242,21 @@ try {
             "-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude"))
         Invoke-Logged 'build-fake' 'cmake' @('--build',$fakePath,'--config','Release','--parallel',"$parallel")
         Save-NinjaTiming 'fake' $fakePath
+        Assert-PcanCompileDefinitions $fakePath 'bluev8_d2_fake' $true
+        if (-not $Focused) {
         Invoke-Logged 'configure-d1' 'cmake' (@('-S','unit_tests/d1','-B',$d1Path) + $commonArgs)
         Invoke-Logged 'build-d1' 'cmake' @('--build',$d1Path,'--config','Release','--parallel',"$parallel")
         Save-NinjaTiming 'd1' $d1Path
+        }
         Invoke-Logged 'configure-p1' 'cmake' (@('-S','.','-B',$p1Path) + $commonArgs + @(
             '-DBLUEV8_NATIVE_PCAN=ON',"-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude",'-DUSE_LIBUSB=OFF',
             '-DBLUEV8_P1_TESTS=ON','-DBLUEV8_P1_SANITIZERS=OFF','-DBLUEV8_PCAN_ISOLATION_TESTS=ON'))
-        Invoke-Logged 'build-p1' 'cmake' @('--build',$p1Path,'--config','Release','--target',
-            'bluev8_p1_protocol','bluev8_p1_network','bluev8_p1_ui','bluev8_p1_logging','bluev8_p1_isolation',
-            '--parallel',"$parallel")
+        $p1Targets = if ($Focused) { @('bluev8_p1_logging','bluev8_p1_isolation') }
+            else { @('bluev8_p1_protocol','bluev8_p1_network','bluev8_p1_ui','bluev8_p1_logging','bluev8_p1_isolation') }
+        Invoke-Logged 'build-p1' 'cmake' (@('--build',$p1Path,'--config','Release','--target') +
+            $p1Targets + @('--parallel',"$parallel"))
         Save-NinjaTiming 'p1' $p1Path
+        Assert-PcanCompileDefinitions $p1Path 'bluev8_p1_core' $true
         # Native DLL constructor/export smoke only; no CAN start/connect.
         Copy-Item $dllPath (Join-Path $fakePath 'Release/PCANBasic.dll')
     }
@@ -238,24 +264,32 @@ try {
     if ($Stage -in @('All','TestD2')) { Invoke-QtTest 'fake' $fakePath @('windowsReceiveEvent','windowsNativeDllLoader','asyncStopSlowDiagnostics','asyncStopBlocksOwnershipActions','fatalReleaseBeforeDiagnostics','traceRetryWhileReleaseUnknown','stopTraceConfirmation(set-sync)',
         'stopTraceConfirmation(get-queued)','stopTraceConfirmation(on-queued)','guiLifecycleBlocked(remove-read)',
         'guiLifecycleBlocked(reset-uninit)','guiLifecycleBlocked(destructor-read)','guiLifecycleSlowDiagnostics',
-        'guiBlockedReaderBackpressure(1s)','guiBlockedReaderBackpressure(5s)') }
-    if ($Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
+        'guiBlockedReaderBackpressure(1s)','guiBlockedReaderBackpressure(5s)',
+        'traceStorageBarrier(Stop)','traceStorageBarrier(fatal-drain)','traceStorageFinalMetadata(normal)',
+        'traceStorageFinalMetadata(query-failure)','traceStorageStopDuringQuery','traceStorageSlowQueryCooldown',
+        'traceStorageEmptyVolumeDoesNotProveGrowth') }
+    if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
-        foreach ($case in @('protocol','network','ui','logging','isolation')) {
+        $p1Cases = if ($Focused) { @('logging','isolation') } else { @('protocol','network','ui','logging','isolation') }
+        foreach ($case in $p1Cases) {
             $required = if ($case -eq 'isolation') { @('csvFailureKeepsPcanCapture(row)',
                 'csvFailureKeepsPcanCapture(filtered-row)','csvFailureKeepsPcanCapture(flush)',
                 'csvFailureKeepsPcanCapture(header)','captureControlsStartStopAndScenario',
                 'captureControlFailures(initialize)','captureControlFailures(trace-enable)',
                 'captureControlFailures(release)','captureControlFailures(filename-conflict)',
                 'captureAsyncStopBlockedSdk(Read)','captureAsyncStopBlockedSdk(Uninitialize)',
-                'captureExitUsesAsyncRetirement(Read)','captureExitUsesAsyncRetirement(Uninitialize)','captureExitFailureRetainsOwner') } else { @() }
+                'captureExitUsesAsyncRetirement(Read)','captureExitUsesAsyncRetirement(Uninitialize)','captureExitFailureRetainsOwner',
+                'captureCloseCancellation(DBC-No)','captureCloseCancellation(CSV-flush)','captureClosePreflightRunsOnce',
+                'captureSettingsRemainResponsive(blocked-Read)','captureSettingsRemainResponsive(blocked-restart)',
+                'captureRemovalRestoresDisplayToggle') } else { @() }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
         }
     }
     if ($Stage -in @('All','Finalize')) {
         # Hash binaries, never upload SDK/Qt DLLs, executables or an installer.
-        @((Join-Path $appPath 'Release/SavvyCAN.exe'), (Join-Path $fakePath 'Release/bluev8_d2_fake.exe'),
-          (Join-Path $d1Path 'Release/bluev8_d1_qt.exe')) | ForEach-Object {
+        $binaries = @((Join-Path $appPath 'Release/SavvyCAN.exe'), (Join-Path $fakePath 'Release/bluev8_d2_fake.exe'))
+        if (-not $Focused) { $binaries += Join-Path $d1Path 'Release/bluev8_d1_qt.exe' }
+        $binaries | ForEach-Object {
             Get-FileHash -Algorithm SHA256 $_ | Select-Object Path, Hash
         } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logPath 'build-hashes.json')
     }

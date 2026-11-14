@@ -141,7 +141,14 @@ void CANConnection::start()
 
 void CANConnection::suspend(bool pSuspend)
 {
-    if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return;
+    if (QThread::currentThread() != thread()) {
+        const auto state = captureControlState();
+        if (state.supported) {
+            if (state.startInFlight || state.stopInFlight || state.retirementReady) return;
+            QMetaObject::invokeMethod(this, [this, pSuspend] { piSuspend(pSuspend); }, Qt::QueuedConnection);
+            return;
+        }
+    }
     /* execute in mThread_p context */
     if( mThread_p && (mThread_p != QThread::currentThread()) ) {
         QMetaObject::invokeMethod(this, "suspend",
@@ -206,7 +213,16 @@ bool CANConnection::getBusSettings(int pBusIdx, CANBus& pBus)
 
 void CANConnection::setBusSettings(int pBusIdx, CANBus pBus)
 {
-    if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return;
+    if (QThread::currentThread() != thread()) {
+        const auto state = captureControlState();
+        if (state.supported) {
+            if (state.startInFlight || state.stopInFlight || state.retirementReady) return;
+            // PCAN validates immutable settings on its Worker. Never wait behind
+            // a blocked Read/SDK operation from the GUI.
+            QMetaObject::invokeMethod(this, [this, pBusIdx, pBus] { piSetBusSettings(pBusIdx, pBus); }, Qt::QueuedConnection);
+            return;
+        }
+    }
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) ) {
         QMetaObject::invokeMethod(this, "setBusSettings",

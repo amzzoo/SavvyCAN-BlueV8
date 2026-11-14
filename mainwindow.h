@@ -272,6 +272,7 @@ private:
     QPoint contextMenuPosition;
     bool rowExpansionActive = false;
     bool mClosePending = false;
+    bool mClosePreflightInProgress = false, mClosePrepared = false;
     QList<CANConnection*> mCloseRetirementRequests;
 
     //private methods

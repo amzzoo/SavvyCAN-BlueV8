@@ -35,6 +35,7 @@ struct State {
     std::atomic<int> storageSpaceState{0}, storageFileState{0}; // 0 unknown, 1 ok/observed, 2 low/suspect, 3 query failed
     std::atomic<qint64> storageChecked{-1}, storageBytesAvailable{-1}, traceBytes{-1}, traceLastGrowth{-1};
     std::atomic<quint64> traceVolumes{0};
+    std::atomic<bool> storageInProgress{false};
     QString storageLastAlert; // guarded by textMutex; retained if health.jsonl becomes unwritable
 
     std::atomic<quint64> readSequence{0}, readOK{0}, readEmpty{0}, readErrors{0}, received{0}, dropped{0};
@@ -59,6 +60,7 @@ public:
                     std::function<int()> depth, int capacity, SinkFactory sink = {});
     ~PcanDiagnostics() override; // owner must stop/join before destroying
     void requestStop();
+    bool quiesceStorage(unsigned long timeoutMs); // closes admission; caller is the released-device Worker
     Startup waitUntilReady(unsigned long timeoutMs);
     void markEnded(const QString& reason, const QString& utc = {}, qint64 monoMs = -1); // first actual terminal event, independent of disk latency
 signals:
@@ -69,8 +71,15 @@ public:
 protected:
     void run() override;
 private:
+#ifdef BLUEV8_PCAN_TEST_HOOKS
     friend class PcanTest;
+    std::function<void()> mStorageScanHook;
+    std::function<qint64()> mStorageClockForTest;
+#endif
     QJsonObject sample(qint64 now);
+    bool storageDue(qint64 now) const;
+    qint64 storageNow() const;
+    QJsonObject storageObservation() const;
     void monitorStorage(qint64 now); // same diagnostics thread; no Reader or GUI filesystem I/O
     void retain(const QJsonObject& snapshot);
     void writeFailure(const QString& reason);
@@ -86,6 +95,9 @@ private:
     const SinkFactory mSinkFactory;
     mutable QMutex mMutex;
     QWaitCondition mWake, mReadyWake;
+    mutable QMutex mStorageMutex;
+    QWaitCondition mStorageIdle;
+    bool mStorageEnabled = true, mStorageInFlight = false;
     bool mStop = false;
     Startup mStartup = Startup::Waiting;
     QString mEndedUtc, mEndReason;
