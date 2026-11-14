@@ -555,6 +555,7 @@ private slots:
         PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("close-once"),api);
         auto* manager = CANConManager::getInstance(); manager->add(&capture);
         QSemaphore entered, resume;
+        std::atomic<bool> first{true};
         const int dbcIndex = window->dbcHandler->createBlankFile();
         auto cleanup = qScopeGuard([&] {
             resume.release();
@@ -580,7 +581,6 @@ private slots:
             }
         });
         dismiss.start(10);
-        std::atomic<bool> first{true};
         QMetaObject::invokeMethod(&capture,[&] {
             api->uninitializeHook = [&] { if (first.exchange(false)) { entered.release(); resume.acquire(); } };
         },Qt::BlockingQueuedConnection);
@@ -607,6 +607,8 @@ private slots:
         PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("settings-responsive"),api);
         auto* manager = CANConManager::getInstance(); manager->add(&capture);
         QSemaphore entered, resume, releaseWatchdog;
+        std::atomic<bool> first{true};
+        auto block = [&] { if (first.exchange(false)) { entered.release(); resume.acquire(); } };
         auto cleanup = qScopeGuard([&] {
             resume.release();
             QVERIFY(QTest::qWaitFor([&] { const auto s=capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; },4000));
@@ -619,8 +621,6 @@ private slots:
         window->connectionWindow->show();
         auto* table = window->connectionWindow->findChild<QTableView*>("tableConnections");
         QVERIFY(table); table->selectRow(0);
-        std::atomic<bool> first{true};
-        auto block = [&] { if (first.exchange(false)) { entered.release(); resume.acquire(); } };
         if (starting) {
             QVERIFY(capture.requestCaptureStop());
             QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,4000);

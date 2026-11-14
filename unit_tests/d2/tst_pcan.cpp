@@ -685,12 +685,15 @@ private slots:
         auto cleanup=qScopeGuard([&] { resume.release(); d.requestStop(); QVERIFY(d.wait(2000)); });
         d.start(); QVERIFY(entered.tryAcquire(1,1500));
         QVERIFY(state->storageInProgress.load());
+        QVERIFY(!d.quiesceStorage(0)); // bounded failure keeps the admitted query alive
+        QCOMPARE(state->storageSpaceState.load(),0); // no partial observation publication
         d.requestStop(); QVERIFY(!d.wait(25));
         const auto pending=QJsonDocument::fromJson(contents(root.filePath("session.json"))).object();
         QVERIFY(!pending["closed_normally"].toBool());
         QCOMPARE(pending["final_state"].toObject()["storage_checked_ms"].toInteger(),qint64(-1));
         QCOMPARE(state->storageChecked.load(),qint64(-1));
         resume.release(); QVERIFY(d.wait(2000));
+        QVERIFY(d.quiesceStorage(0));
         const auto final=QJsonDocument::fromJson(contents(root.filePath("session.json"))).object();
         QVERIFY(final["closed_normally"].toBool());
         const auto observation=final["final_state"].toObject();

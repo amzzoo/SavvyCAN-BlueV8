@@ -1,5 +1,13 @@
 # BlueV8 当前状态
 
+## 关闭事务与 Trace 存储修复：验证中（2026-11-14）
+
+用户已明确“开始”，L2，Codex UNKNOWN、会话 UNKNOWN，主会话，无子代理。沿用 codex/d2-windows-integration-20261110 / reports/Development/backup-runtime/p1-fixes-20261109/worktree，基线 21a34d8；本批实现 3542f774d9d730af1b672d44dc33d5f809908396 已普通单 ref Push，Windows Run43588792251 / Job132428885604 正在验证，尚未取得终态。
+
+范围仅已确认的关闭事务、PCAN 设置/暂停的 GUI 同步等待、移除后按钮恢复、存储监控屏障/最终观测/间隔，以及测试入口隔离；空分卷不作为可靠写入证据，不放宽 SUSPECT。重要决定见 DEC-D2-CLOSE-STORAGE。Mac 真实 Qt6.8.3/ASan+UBSan 最终定向 D2 28 PASS/0 FAIL/0 SKIP，无 sanitizer 诊断；没有重跑旧的全 D2 本机测试。Mac P1 两次广泛 GUI 重编由本会话中止，wrapper exit130、子命令终态 UNKNOWN，原件保留，不冒称本机 GUI 测试通过；GUI 改用本次必要的 Windows 全 P1 Isolation＋相关日志回归。Windows 只构建正式应用、D2 Fake 和相关 P1，未扩 D1/无关回归。
+
+两处测试回调状态寿命和屏障超时断言已补，最终提交对应的 Windows 结果待取得；必要原始命令/输出见功能工作区 reports/Test_Evidence/CloseStorage/20261114/。仍持本会话主工作区共享 guard 和远程操作锁 codex-close-storage-ea486c68-20261114；锁归属由实际文件/远程记录核对，不抢占。后续完成最终提交对应的 Windows 验证、正常同步必要结果、远程回读并释放两把自有锁后停止。无硬件/原生 TRC 写盘验收，完整性 UNKNOWN。
+
 ## 远端生命周期接续修复完成（2026-11-14）
 
 用户确认浏览器 ChatGPT 已停止并交由 Codex 接手；L2，主会话、会话 UNKNOWN，无子代理。原功能工作区已从 d4ebc63 安全快进至浏览器提交 cef6cff，继续沿用 `codex/d2-windows-integration-20261110`；本批源码提交 69005f2、57a6946、65b062d572f49797737e28f54486ba9cf237348f 均已普通单 ref Push。main 和其他用户差异保留。
