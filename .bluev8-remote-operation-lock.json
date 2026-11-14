@@ -1,28 +1,16 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-ready-d5378083-20261114",
+  "status": "ACTIVE",
+  "lock_id": "codex-close3-d1ec3eb2-20261115",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
   "target_branch": "codex/d2-windows-integration-20261110",
-  "target_head_at_acquisition": "fd8ca6519ca6da7cba4f73dc27eec48823039b5e",
+  "target_head_at_acquisition": "86fea6a66d4cdf655268104e63441e0193893a2f",
   "scope": [
-    "User-approved minimal adoption of Ready-to-Stop contract, PCAN Start/Stop-only UI, preserve other backends; finish existing close/storage P1 validation; focused verification and ordinary feature-branch delivery",
-    "Local shared guard d53780833ef940d7916560147c0fcdc8; no subagents, native device/vehicle execution, error aggregation, new Writer/thread/queue"
+    "User-authorized three issues: revalidate edits/CSV during asynchronous exit, accepted Stop timestamp visible before Worker execution, explicit CSV failure exit acknowledgement",
+    "Owner Codex UNKNOWN/session UNKNOWN; mainwindow, minimal DBC edit revision, queueStop and focused regression/CI/evidence; no architecture or hardware expansion"
   ],
-  "acquired_at_utc": "2026-11-14 14:10:42 UTC",
-  "previous_lock_id": "codex-close-storage-ea486c68-20261114",
-  "released_at_utc": "2026-11-14 14:49:33 UTC",
-  "target_head_at_release": "86fea6a66d4cdf655268104e63441e0193893a2f",
-  "validated_source_head": "2a573c45b301acd266abf5ab0fea7f2354e50a59",
-  "ci": {
-    "run": 43606097284,
-    "job": 132480944623,
-    "conclusion": "success",
-    "d2": 170,
-    "isolation": 22,
-    "logging": 23
-  },
-  "release_reason": "User-authorized close/storage and minimal Ready contract completed; necessary evidence pushed; no further task expansion"
+  "acquired_at_utc": "2026-11-14 17:04:51 UTC",
+  "previous_lock_id": "codex-ready-d5378083-20261114"
 }
