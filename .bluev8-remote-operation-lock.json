@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "codex-close3-d1ec3eb2-20261115",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
@@ -12,5 +12,17 @@
     "Owner Codex UNKNOWN/session UNKNOWN; mainwindow, minimal DBC edit revision, queueStop and focused regression/CI/evidence; no architecture or hardware expansion"
   ],
   "acquired_at_utc": "2026-11-14 17:04:51 UTC",
-  "previous_lock_id": "codex-ready-d5378083-20261114"
+  "previous_lock_id": "codex-ready-d5378083-20261114",
+  "released_at_utc": "2026-11-14 17:41:27 UTC",
+  "target_head_at_release": "09de64f98ed4afb850d7dd6312368a4722f8e44a",
+  "validated_source_head": "682520ab4cbe382fd54f2bb3558c388ea9330cc0",
+  "ci": {
+    "run": 43620902207,
+    "job": 132526128213,
+    "conclusion": "success",
+    "d2": 171,
+    "isolation": 26,
+    "logging": 23
+  },
+  "release_reason": "Three authorized fixes verified and delivered; no source changes after successful CI. No remaining batch work."
 }
