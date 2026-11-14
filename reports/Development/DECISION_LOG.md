@@ -251,3 +251,10 @@ Remove/Reset/正常退出复用原 Worker 的停止序列，收尾成功后将 Q
 - 调度：已有单调时钟继续沿用，10 秒间隔从查询完成时计算，不补追周期。PEAK 参数说明只保证达到上限后创建新分卷，没有建立“空分卷等于持续写入”的前提，因此保留原 SUSPECT 条件；不声称硬件 Trace 完整。
 - 兼容：PCAN 设置和显示暂停按值排队到现有 Worker，Start/Stop/退役在途拒绝设置；其他后端继续原行为。独立 BLUEV8_PCAN_TEST_HOOKS 仅用于实际编译 PCAN 测试实现及必要静态库，正式应用不定义。没有增加采集线程、Writer 或数据队列。
 - 验证入口：reports/Test_Evidence/CloseStorage/20261114/；原生持续写盘、分卷、满盘及内容完整性仍未执行，Fake 不能替代。
+
+
+## DEC-D2-READY-WINDOW（2026-11-14）
+
+用户要求采纳 Kimi 审计中的适用建议并继续修改。仅补明确记录区间与 PCAN Start/Stop 操作：Trace 开启且回读成功后发布 Ready，GUI 同时要求观测新鲜、采集有效且无在途 Start/Stop；Ready 不代表文件完整。session.json/健康采样保留单调 Ready 时刻和首个已接受 Stop 请求时刻，启动阶段与 Stop 后尾部不在承诺区间，两次 Start 是独立会话。
+
+PCAN 不再提供暂停显示入口；混合后端时原按钮仅影响其他连接，保留其他后端行为及已有 PCAN 底层兼容接口。不增加线程、Writer、接收队列或异常聚合策略；SDK 永久阻塞仍只能观测，不能强杀或伪造释放。真实 PCAN/TRC 验收仍未执行。修正现有关闭测试为真实点击 QMessageBox 的 Yes/No，不能用直接结束对话框替代用户按钮选择。

@@ -52,6 +52,8 @@ QJsonObject runtimeEvidence(const PcanHealth::State& s)
         {"raw_health_text_not_saved", qint64(s.rawHealthNotSaved.load())},
         {"event_observations", qint64(s.sampledEvents.load())},
         {"display_was_suspended", s.displayWasSuspended.load()},
+        {"trace_ready_mono_ms", s.traceReadyAt.load()},
+        {"capture_stop_requested_mono_ms", s.captureStopRequestedAt.load()},
         {"last_error_hex", QString("%1").arg(s.lastError.load(),8,16,QChar('0'))},
         {"event_preservation", "latest sampled text only; intermediate observations not saved"}};
     QMutexLocker lock(&s.textMutex);
@@ -335,6 +337,8 @@ bool PcanDiagnostics::saveMetadata(bool finished)
     o.insert("max_write_ms", mMaxWriteMs);
     // Final atomic observations, not another nominal one-second sample.
     QJsonObject finalState{{"capture_failure", mState->captureFailure.load()},
+        {"trace_ready_mono_ms", mState->traceReadyAt.load()},
+        {"capture_stop_requested_mono_ms", mState->captureStopRequestedAt.load()},
         {"resource_release_unknown", mState->releaseUnknown.load()}, {"reader_active", mState->readerActive.load()},
         {"last_error", qint64(mState->lastError.load())}, {"read_ok", qint64(mState->readOK.load())},
         {"read_empty", qint64(mState->readEmpty.load())}, {"read_errors", qint64(mState->readErrors.load())},

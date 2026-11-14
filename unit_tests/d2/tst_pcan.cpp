@@ -584,6 +584,39 @@ private slots:
         QVERIFY(state->storageLastAlert.contains("query failed")); // survives journal failure
         QCOMPARE(state->captureFailure.load(), false);
     }
+    void traceReadySnapshotAndRecordingInterval() {
+        QTemporaryDir root; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,root.path(),api);
+        QVERIFY(!c.captureControlState().traceReady);
+        c.start(); QVERIFY(c.captureControlState().traceReady);
+        const auto readyAt=c.mHealth->traceReadyAt.load();
+        QVERIFY(readyAt>=0); QCOMPARE(c.mHealth->captureStopRequestedAt.load(),qint64(-1));
+        worker(c,[&] {
+            c.mMonitor->stop();
+            c.mHealth->traceChecked=PcanHealth::nowMs()-2000;
+            QVERIFY(!c.captureControlState().traceReady);
+            c.mHealth->traceChecked=PcanHealth::nowMs();
+            ++c.mHealth->traceSequence;
+            QVERIFY(!c.captureControlState().traceReady); // changing observation is UNKNOWN
+            ++c.mHealth->traceSequence;
+            c.mHealth->traceActive=false;
+            QVERIFY(!c.captureControlState().traceReady);
+            c.mHealth->traceActive=true;
+        });
+        QVERIFY(c.captureControlState().traceReady);
+        const auto requestedAt=PcanHealth::nowMs();
+        QVERIFY(c.requestCaptureStop());
+        QVERIFY(!c.captureControlState().traceReady);
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3000);
+        const auto final=QJsonDocument::fromJson(journal(c)).object();
+        const auto interval=final["final_state"].toObject();
+        QCOMPARE(interval["trace_ready_mono_ms"].toInteger(),readyAt);
+        QVERIFY(interval["capture_stop_requested_mono_ms"].toInteger()>=requestedAt);
+        QVERIFY(final["coverage"].toString().contains("post-Stop tail excluded"));
+        QVERIFY(startAndWait(c,"independent-next-session"));
+        QCOMPARE(c.mHealth->captureStopRequestedAt.load(),qint64(-1));
+        QVERIFY(c.stopCapture()); QVERIFY(c.prepareForDestruction());
+    }
     void traceStorageBarrier_data() {
         QTest::addColumn<bool>("fatal");
         QTest::newRow("Stop") << false;

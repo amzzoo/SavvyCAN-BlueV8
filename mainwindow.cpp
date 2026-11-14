@@ -57,9 +57,15 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
 {
     int count = 0; auto* connection = captureConnection(count);
     if (state.owner != connection) { state.owner = connection; state.error.clear(); }
+    bool otherConnections = false;
+    for (auto* candidate : CANConManager::getInstance()->getConnections())
+        if (candidate->getType() != CANCon::PCAN_BASIC) { otherConnections = true; break; }
+    const bool displayControl = count == 0 || otherConnections;
+    ui->btnCaptureToggle->setVisible(displayControl);
+    ui->btnCaptureToggle->setEnabled(displayControl);
+    ui->btnCaptureToggle->setToolTip(count ? QObject::tr("仅暂停其他连接的显示；PCAN 请使用开始/停止采集") : QString());
     ui->btnTraceCapture->setEnabled(connection != nullptr);
     if (!connection) {
-        ui->btnCaptureToggle->setEnabled(true);
         ui->cbCaptureScenario->setEnabled(count == 0);
         ui->btnTraceCapture->setText(QObject::tr("开始采集"));
         ui->lblTraceCaptureStatus->setText(count ? QObject::tr("请仅保留一个 PCAN 连接") : QObject::tr("请先配置 PCAN 连接"));
@@ -76,17 +82,19 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     default: traceClose = QStringLiteral("UNKNOWN"); break;
     }
     ui->btnTraceCapture->setEnabled(!info.stopInFlight && !starting && !state.busy && !info.retirementReady);
-    ui->btnCaptureToggle->setEnabled(!info.stopInFlight && !starting && !info.retirementReady);
     ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
     if (info.active || stopping || starting) ui->cbCaptureScenario->setCurrentText(info.scenario);
     ui->btnTraceCapture->setText(starting ? QObject::tr("启动中") :
         info.stopInFlight ? QObject::tr("停止中") : stopping ? QObject::tr("重试停止") :
         info.active ? QObject::tr("停止采集") : QObject::tr("开始采集"));
-    QString status = starting ? QObject::tr("启动中") :
+    QString status = starting ? QObject::tr("启动中，尚未记录") :
                      stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? QObject::tr("采集异常") :
                      (info.startCompleted && !info.startSucceeded) ? QObject::tr("启动失败，可检查诊断记录后重试") :
-                     info.active ? QObject::tr("采集中") : QObject::tr("未采集");
-    if (starting) status = QObject::tr("启动中 #%1 / %2ms；%3 %4ms")
+                     info.traceReady ? QObject::tr("Trace Ready，已启用记录；完整性未验证") :
+                     info.active ? QObject::tr("采集运行中；Trace 状态 UNKNOWN/过期") :
+                     info.traceClosure == CANConnection::TraceClosure::ConfirmedOff ? QObject::tr("停止完成；当前未记录") :
+                     QObject::tr("未采集，尚未记录");
+    if (starting) status = QObject::tr("启动中，尚未记录 #%1 / %2ms；%3 %4ms")
         .arg(info.startRequest).arg(info.startAgeMs).arg(info.operation).arg(info.operationAgeMs);
     if (info.stopInFlight) {
         status = QObject::tr("停止中 #%1 / %2ms；%3 %4ms；设备释放%5 / 诊断收尾%6 / 命名%7")
@@ -103,6 +111,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
         .arg(info.namingComplete ? QObject::tr("完成") : QObject::tr("未完成"));
     status += QObject::tr("；设备释放%1；Trace关闭：%2").arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认")).arg(traceClose);
     if (info.retirementReady) status += QObject::tr("；连接已退役");
+    status += QObject::tr("；记录区间从 Trace Ready 至 Stop 请求；启动前和停止尾部不保证，两次会话之间不记录");
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
     ui->lblTraceCaptureStatus->setText(status);
@@ -2081,7 +2090,12 @@ bool MainWindow::markerTime(qint64 &timeUs) const
     };
     //the frame list selects single cells, so the clicked frame is the current index's row (selectedRows() is empty)
     const QModelIndex current = ui->canFramesView->currentIndex();
-    const bool capturing = anyBusConnected() && allowCapture;
+    bool capturing = anyBusConnected() && allowCapture;
+    if (!capturing)
+        for (auto* connection : CANConManager::getInstance()->getConnections())
+            if (connection->getType() == CANCon::PCAN_BASIC && connection->getStatus() == CANCon::CONNECTED) {
+                capturing = true; break;
+            }
     if (!capturing && current.isValid() && ui->canFramesView->selectionModel()->isSelected(current)
         && current.row() < frames->count())
         timeUs = timeOf(frames->at(current.row()));
@@ -2759,6 +2773,12 @@ Data Bytes: 88 10 00 13 BB 00 06 00
 
 void MainWindow::toggleCapture()
 {
+    bool pcan = false, other = false;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        if (connection->getType() == CANCon::PCAN_BASIC) pcan = true;
+        else other = true;
+    }
+    if (pcan && !other) return; // PCAN sessions use Start/Stop, including programmatic button activation.
     allowCapture = !allowCapture;
     if (allowCapture)
         ui->btnCaptureToggle->setText(tr("暂停显示"));

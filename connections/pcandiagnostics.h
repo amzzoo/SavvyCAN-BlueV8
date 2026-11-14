@@ -29,6 +29,7 @@ struct State {
     std::atomic<qint64> operationStarted{-1};
     std::atomic<quint64> overruns{0}, queueOverruns{0}, rawHealthNotSaved{0}, sampledEvents{0};
     std::atomic<bool> displayWasSuspended{false};
+    std::atomic<qint64> traceReadyAt{-1}, captureStopRequestedAt{-1};
     mutable QMutex textMutex;
     QString latestEvent, lastFailure; // bounded latest observations, never a journal/queue
     // Independent filesystem observations. Advisory only; never a Trace integrity verdict.

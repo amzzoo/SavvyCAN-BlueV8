@@ -111,6 +111,12 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
     const auto health = std::atomic_load(&mHealth); // lifetime survives worker session replacement
     info.health = healthSummary(health);
     if (health) {
+        const auto traceSequence = health->traceSequence.load();
+        const auto checked = health->traceChecked.load();
+        const bool on = health->traceActive.load() && health->traceStatus.load() == PCAN_ERROR_OK;
+        info.traceReady = info.active && !info.failed && !info.startInFlight && !info.stopInFlight &&
+            info.traceClosure == TraceClosure::Active && checked >= 0 && now - checked <= 1500 && on &&
+            !(traceSequence & 1) && traceSequence == health->traceSequence.load();
         const auto before = health->operationSequence.load();
         const auto op = health->operation.load(); const auto started = health->operationStarted.load();
         if (!(before & 1) && before == health->operationSequence.load()) {
@@ -207,6 +213,10 @@ bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutd
     auto* owner = QCoreApplication::instance()->thread();
     const bool accepted = !rejectDispatch && QMetaObject::invokeMethod(this, [this, request, retire, allowUnconfirmedTraceShutdown, owner] {
         mStopWorkerRequest = request;
+        if (mHealth) {
+            qint64 unset = -1;
+            mHealth->captureStopRequestedAt.compare_exchange_strong(unset, mStopRequestedAt.load());
+        }
         if (mReleaseUnknown) retryResourceRelease();
         else stop();
         const bool released = !mReleaseUnknown.load() && !mInitialized && !mTrace && mDeviceReleased.load();
@@ -270,6 +280,10 @@ bool PCANBasicConnection::stopCapture()
 
     bool released = false;
     auto action = [this, &released] {
+        if (mHealth) {
+            qint64 unset = -1;
+            mHealth->captureStopRequestedAt.compare_exchange_strong(unset, mStopRequestedAt.load());
+        }
         if (mReleaseUnknown) retryResourceRelease();
         else stop();
         released = !mReleaseUnknown.load() && !mInitialized && !mTrace && mDeviceReleased.load();
@@ -513,7 +527,7 @@ void PCANBasicConnection::piStarted()
         {"trace", "PEAK segmented TRC 1.1; file presence/durability unverified"},
         {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"},
         {"event_preservation", "latest sampled text only; intermediate events not journalled; Status/Error raw text not saved"},
-        {"coverage", "initial pre-Trace interval not covered; unread tail/arrivals at stop not guaranteed; completeness=UNKNOWN"}};
+        {"coverage", "requested recording interval: confirmed Trace ON to first accepted Stop request; startup and post-Stop tail excluded; completeness=UNKNOWN"}};
     PcanDiagnostics::SinkFactory diagnosticSink;
 #ifdef BLUEV8_PCAN_TEST_HOOKS
     diagnosticSink = mDiagnosticSink;
@@ -594,6 +608,7 @@ void PCANBasicConnection::piStarted()
     mHealth->traceStatus = PCAN_ERROR_OK;
     mHealth->traceChecked = PcanHealth::nowMs();
     ++mHealth->traceSequence;
+    mHealth->traceReadyAt = mHealth->traceChecked.load(); // SDK readiness, not GUI paint time or durability
     mHealth->readerActive = true;
     if (!event("Trace active; bitrate=" + QString::number(mBusData[0].mBus.getSpeed()) +
                "; segmented=100MB; initial pre-Trace interval not covered; API times are Windows boot microseconds")) { release(); return; }

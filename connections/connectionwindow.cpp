@@ -457,7 +457,7 @@ void ConnectionWindow::setSuspendAll(bool pSuspend)
     QList<CANConnection*>& conns = CANConManager::getInstance()->getConnections();
 
     foreach(CANConnection* conn_p, conns)
-        conn_p->suspend(pSuspend);
+        if (conn_p->getType() != CANCon::PCAN_BASIC) conn_p->suspend(pSuspend);
 
     connModel->refresh();
 }

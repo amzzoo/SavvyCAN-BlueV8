@@ -486,11 +486,17 @@ private slots:
         const QString second = capture.sessionDirectory(); QVERIFY(second != first);
         QCOMPARE(capture.captureControlState().scenario, custom);
         { QFile f(second + "/PCAN_USBBUS1_2.trc"); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write("custom fixture"), qint64(14)); }
-        QTest::mouseClick(window->ui->btnCaptureToggle, Qt::LeftButton);
+        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains("Trace Ready"));
+        QVERIFY(window->ui->btnCaptureToggle->isHidden());
+        QVERIFY(!window->ui->btnCaptureToggle->isEnabled());
+        const bool displaying=window->allowCapture;
+        window->toggleCapture(); // hidden or programmatic activation cannot pause PCAN
+        QCOMPARE(window->allowCapture,displaying);
+        window->connectionWindow->setSuspendAll(true); // the legacy control only affects other backends
         QVERIFY(worker([&] { api->data(8); }));
-        QTRY_COMPARE(capture.displayDroppedFrames(), quint64(8));
+        QTRY_VERIFY(window->model->rowCount()>=16);
+        QCOMPARE(capture.displayDroppedFrames(),quint64(0));
         QVERIFY(capture.captureControlState().active); QCOMPARE(api->uninitializes.load(), 1);
-        QTest::mouseClick(window->ui->btnCaptureToggle, Qt::LeftButton);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY(!capture.captureControlState().stopInFlight);
         metadata = QJsonDocument::fromJson(readFile(second + "/session.json")).object();
@@ -498,6 +504,10 @@ private slots:
         QVERIFY(metadata["trace_filename_prefix"].toString().contains(QStringLiteral("冷车_启动_自定义")));
         QCOMPARE(readFile(second + '/' + metadata["trace_filename_prefix"].toString() + "PCAN_USBBUS1_2.trc"), QByteArray("custom fixture"));
         QCOMPARE(metadata["trace_final"].toObject()["state"].toString(), QString("confirmed_off"));
+        const auto interval=metadata["final_state"].toObject();
+        QVERIFY(interval["trace_ready_mono_ms"].toInteger()>=0);
+        QVERIFY(interval["capture_stop_requested_mono_ms"].toInteger()>=interval["trace_ready_mono_ms"].toInteger());
+        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("停止完成")));
         QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
         QVERIFY(!api->wrongThread.load());
         window->ui->cbCaptureScenario->setCurrentIndex(0);
@@ -531,7 +541,7 @@ private slots:
                 questionSeen = true;
                 QCloseEvent repeated; window->closeEvent(&repeated);
                 QVERIFY(!repeated.isAccepted());
-                box->done(QMessageBox::No);
+                QTest::mouseClick(box->button(QMessageBox::No),Qt::LeftButton);
             });
         } else {
             QVERIFY(start());
@@ -581,7 +591,7 @@ private slots:
                 ++questions;
                 QCloseEvent repeated; window->closeEvent(&repeated);
                 QVERIFY(!repeated.isAccepted());
-                box->done(QMessageBox::Yes);
+                QTest::mouseClick(box->button(QMessageBox::Yes),Qt::LeftButton);
             }
         });
         dismiss.start(10);
@@ -632,6 +642,10 @@ private slots:
             QVERIFY(capture.startCapture("settings-restart"));
         } else QMetaObject::invokeMethod(&capture,[&] { api->readHook=block; },Qt::BlockingQueuedConnection);
         QVERIFY(entered.tryAcquire(1,2000));
+        if (starting) {
+            QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("启动中，尚未记录")),1000);
+            QVERIFY(!capture.captureControlState().traceReady);
+        }
         // A separate watchdog releases a regression's blocking GUI dispatch;
         // the test still fails its latency assertion instead of hanging cleanup.
         std::thread watchdog([&] { releaseWatchdog.tryAcquire(1,1500); resume.release(); });
@@ -670,7 +684,8 @@ private slots:
         QMetaObject::invokeMethod(capture,[&] { api->uninitializeHook=[&] { entered.release(); resume.acquire(); }; },Qt::BlockingQueuedConnection);
         QVERIFY(QMetaObject::invokeMethod(window->connectionWindow,"handleRemoveConn",Qt::DirectConnection));
         QVERIFY(entered.tryAcquire(1,1500));
-        QTRY_VERIFY(!window->ui->btnCaptureToggle->isEnabled());
+        QTRY_VERIFY(window->ui->btnCaptureToggle->toolTip().contains(QStringLiteral("其他连接")));
+        QVERIFY(window->ui->btnCaptureToggle->isEnabled()); // other backends retain their display control
         resume.release(); QTRY_VERIFY_WITH_TIMEOUT(old.isNull(),4000);
         QTRY_VERIFY(window->ui->btnCaptureToggle->isEnabled());
         QVERIFY(manager->getConnections().contains(&other));
