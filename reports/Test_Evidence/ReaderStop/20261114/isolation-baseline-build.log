@@ -1,0 +1,37 @@
+Detected locale "C" with character encoding "US-ASCII", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+-- Configuring done (4.5s)
+-- Generating done (3.3s)
+-- Build files have been written to: /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build
+[  0%] Built target bluev8_p1_core_autogen_timestamp_deps
+[  0%] Automatic MOC and UIC for target bluev8_p1_core
+[  0%] Built target bluev8_p1_core_autogen
+[  2%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bluev8_p1_core_autogen/mocs_compilation.cpp.o
+[  2%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bisectwindow.cpp.o
+[  4%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bus_protocols/handler_factory.cpp.o
+[  6%] Building CXX object CMakeFiles/bluev8_p1_core.dir/bus_protocols/uds_handler.cpp.o
+[  6%] Building CXX object CMakeFiles/bluev8_p1_core.dir/canbridgewindow.cpp.o
+[  8%] Building CXX object CMakeFiles/bluev8_p1_core.dir/canframemodel.cpp.o
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/canframemodel.cpp:289:13: warning: enumeration value 'DataDec' not handled in switch [-Wswitch]
+    switch (col)
+            ^~~
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/canframemodel.cpp:289:13: note: add missing switch cases
+    switch (col)
+            ^
+/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/canframemodel.cpp:698:39: warning: comparison of different enumeration types ('CommFrame::FrameType' and 'QCanBusFrame::FrameType') [-Wenum-compare]
+            if (thisFrame.frameType() == QCanBusFrame::RemoteRequestFrame)
+                ~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2 warnings generated.
+[  8%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canconfactory.cpp.o
+[ 10%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canconmanager.cpp.o
+[ 10%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canconnection.cpp.o
+[ 12%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canconnectionmodel.cpp.o
+[ 12%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canlogserver.cpp.o
+[ 12%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/canserver.cpp.o
+[ 14%] Building CXX object CMakeFiles/bluev8_p1_core.dir/connections/picoflexray.cpp.o
+make[3]: *** [CMakeFiles/bluev8_p1_core.dir/connections/picoflexray.cpp.o] Interrupt: 2
+make[2]: *** [CMakeFiles/bluev8_p1_core.dir/all] Interrupt: 2
+make[1]: *** [CMakeFiles/bluev8_p1_isolation.dir/rule] Interrupt: 2
+make: *** [bluev8_p1_isolation] Interrupt: 2

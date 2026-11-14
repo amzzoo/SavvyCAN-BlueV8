@@ -1,5 +1,17 @@
 # BlueV8 当前状态
 
+## 远端生命周期接续修复完成（2026-11-14）
+
+用户确认浏览器 ChatGPT 已停止并交由 Codex 接手；L2，主会话、会话 UNKNOWN，无子代理。原功能工作区已从 d4ebc63 安全快进至浏览器提交 cef6cff，继续沿用 `codex/d2-windows-integration-20261110`；本批源码提交 69005f2、57a6946、65b062d572f49797737e28f54486ba9cf237348f 均已普通单 ref Push。main 和其他用户差异保留。
+
+业务修复仅保留 Reset 的原采集状态/场景，直到替换连接创建成功；工厂暂不可用时显式重试仍恢复原意图，避免用退役后的 active=false 推断原状态，空闲连接仍保持空闲，无接口改动。修正测试模型刷新后丢失选中行、禁用自动启动的参数位置、失败清理提前退出及 QPointer 生命周期；主窗口用例等待异步 Start 与现有控件刷新，分别验证 Stop/重启与 Read/Uninitialize 阻塞退出。两处静态 QEventLoopLocker 改为局部对象，消除 QApplication 销毁后的析构崩溃；CI 必须通过两个退出数据行。最终 4096 条排空和完整性 UNKNOWN 边界不变，无功能扩展。
+
+本机真实 Qt6.8.3/Fake/ASan+UBSan：D2 158 PASS、0 FAIL、4 Windows 专用 SKIP，无 sanitizer 诊断。Windows [Run43581333668](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43581333668) / Job132406493472 SUCCESS：完整应用及全部测试程序构建通过，D2 162、D1 11、协议51、网络5、UI16、日志23、隔离16，共284 PASS / 0 FAIL / 0 SKIP，测试进程正常退出。Job 5分28秒；缓存242命中/5未命中，97.98%；应用编译71.59秒、P1编译86.93秒。
+
+失败原件保留：本机初始 Reset 失败、夹具修正后剩余1项真实 Reset 失败，以及 Windows 首轮 GUI 7项失败、次轮284行已通过但进程退出 SegFault 的原始栈。Mac GUI 大范围重编由本会话中止（exit -2），该入口改用上述 Windows CI 验证，不冒称本机已运行。必要结果见功能工作区 `reports/Test_Evidence/ReaderStop/20261114/results.json`；完整解码失败 Job 日志保留在其注明的本机忽略 runtime，成功制品未下载。无硬件/原生 TRC 写盘验收，完整性仍 UNKNOWN。
+
+接手前本地锁已不存在；旧远程 ACTIVE 经用户确认原写入者停止后人工交接。本批验证已完成，收尾仅正常同步本次结果/Checkpoint、远程回读并释放本地共享锁与远程操作锁后停止，不进入下一批；SESSION_HANDOFF 无额外必要接续信息。
+
 ## Trace 低频存储监控与 Windows CI 完成（2026-11-13）
 
 D2 分支 `codex/d2-windows-integration-20261110` 新增低频、只读存储观测：诊断线程约每 10 秒检查目标卷可用空间及本会话 PCAN TRC 分卷数量/累计字节；接收持续增长而文件连续 3 个有效周期无增长时标记 `SUSPECT`；查询失败单独标记，不伪装为零增长。仅在 Trace 已确认启用后启动观测；不增加线程、不在 Reader/GUI 执行文件系统 I/O、不将预警作为停止采集条件。最近告警保留在内存健康状态，诊断日志写入失败时仍可读取。
