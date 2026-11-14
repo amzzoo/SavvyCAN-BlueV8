@@ -441,6 +441,7 @@ private slots:
         window->ui->cbCaptureScenario->setCurrentIndex(0);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QVERIFY(capture.captureControlState().active);
         QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
         const QString first = capture.sessionDirectory();
@@ -470,6 +471,7 @@ private slots:
         window->ui->cbCaptureScenario->setEditText(custom);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QVERIFY(capture.captureControlState().active);
         const QString second = capture.sessionDirectory(); QVERIFY(second != first);
         QCOMPARE(capture.captureControlState().scenario, custom);
@@ -506,6 +508,7 @@ private slots:
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture,Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QVERIFY(capture.captureControlState().active);
         if(read) {
             QMetaObject::invokeMethod(&capture,[&] { api->readHook=block; },Qt::BlockingQueuedConnection);
@@ -534,6 +537,7 @@ private slots:
         // The next session cannot inherit a stale stop completion.
         QTest::mouseClick(window->ui->btnTraceCapture,Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QVERIFY(capture.captureControlState().active);
         QVERIFY(!api->wrongThread.load());
         QVERIFY(capture.requestCaptureStop()); QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,3000);
@@ -647,6 +651,7 @@ private slots:
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         if (fault == "release" || fault == "filename-conflict") {
             QVERIFY(capture.captureControlState().active);
             QString originalTrace, conflictingTrace;
@@ -682,7 +687,7 @@ private slots:
             if (fault == "filename-conflict") { QVERIFY(!QFile::exists(originalTrace)); QCOMPARE(readFile(conflictingTrace), QByteArray("original")); }
         } else {
             QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
-            QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("失败")));
+            QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("采集异常")));
             QVERIFY(worker([&] { api->initResult = PCAN_ERROR_OK; api->failSet = -1; }));
         }
         if (fault=="trace-enable") {
@@ -698,6 +703,8 @@ private slots:
             return;
         }
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QVERIFY(capture.captureControlState().active);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY(!capture.captureControlState().stopInFlight);

@@ -247,7 +247,8 @@ try {
                 'csvFailureKeepsPcanCapture(header)','captureControlsStartStopAndScenario',
                 'captureControlFailures(initialize)','captureControlFailures(trace-enable)',
                 'captureControlFailures(release)','captureControlFailures(filename-conflict)',
-                'captureAsyncStopBlockedSdk(Read)','captureAsyncStopBlockedSdk(Uninitialize)','captureExitUsesAsyncRetirement','captureExitFailureRetainsOwner') } else { @() }
+                'captureAsyncStopBlockedSdk(Read)','captureAsyncStopBlockedSdk(Uninitialize)',
+                'captureExitUsesAsyncRetirement(Read)','captureExitUsesAsyncRetirement(Uninitialize)','captureExitFailureRetainsOwner') } else { @() }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
         }
     }
