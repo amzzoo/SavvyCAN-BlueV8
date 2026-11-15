@@ -194,6 +194,10 @@ private slots:
     void cleanup() {
         if (FrameFileIO::continuousFile.isOpen()) FrameFileIO::closeContinuousNative();
         window->continuousLogging = false;
+        // The sender caches frames through queued framesUpdated callbacks and
+        // borrows the model's vector. Drain those reads before this fixture
+        // destroys its contents for the next data row.
+        QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
         for (auto *box : window->findChildren<QMessageBox*>()) delete box;
     }

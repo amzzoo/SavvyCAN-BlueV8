@@ -275,3 +275,5 @@ PCAN 不再提供暂停显示入口；混合后端时原按钮仅影响其他连
 - 异步关闭先订阅 Start/Control 完成信号，再读状态和发退役请求；Unique＋Queued 避免重复连接和同步完成时重入。Stop 与 Retirement 共用 Control 完成信号。拒绝以增加轮询或 GUI 阻塞等待弥补订阅窗口，保留原有 Worker、所有权和失败处理契约。
 - CSV 将单条错误改为 GUI 所有的未确认记录列表，每次失败保留唯一递增编号、文件名和错误。确认展示列表快照；No 不移除，Yes 只移除该快照的编号范围，模态期间新增记录保留并否决本次关闭，下一次继续确认。按文件名去重或确认后清空整个列表均会误确认新失败，故不采用。明确 Yes 的确认持续有效，不依赖 FrameFileIO 后续清错，也不重复失败文件 I/O。
 - 兼容影响限于更准确的 Dirty/退出确认与异步进度；DBC/CSV 格式、PCAN SDK、接收/Trace 和其他后端不变，无新增依赖或产品线程。证据入口 reports/Test_Evidence/FourFixes/20261115/；并发回归用测试线程＋信号量固定完成时序，关闭周期回调，覆盖 Start/Stop/Retirement。
+
+- Windows 首验 43721618965：应用/D2/Logging 及新增竞态行通过，后续 csvFailureKeepsPcanCapture(flush) 发生堆损坏，原始制品保留。直接相关夹具发现 cleanup 在 queued FrameSender 缓存读完成前 clearFrames，借用向量存在跨行销毁竞态；仅在夹具清空前增加 Worker 屏障，不改生产 Sender 或跳过任何用例。崩溃精确栈未取得，不将此关联冒称已证明的唯一根因。
