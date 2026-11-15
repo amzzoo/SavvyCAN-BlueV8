@@ -1,28 +1,16 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-close3-d1ec3eb2-20261115",
+  "status": "ACTIVE",
+  "lock_id": "codex-fourfixes-bf1cc970-20261115",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
   "target_branch": "codex/d2-windows-integration-20261110",
-  "target_head_at_acquisition": "86fea6a66d4cdf655268104e63441e0193893a2f",
+  "target_head_at_acquisition": "09de64f98ed4afb850d7dd6312368a4722f8e44a",
   "scope": [
-    "User-authorized three issues: revalidate edits/CSV during asynchronous exit, accepted Stop timestamp visible before Worker execution, explicit CSV failure exit acknowledgement",
-    "Owner Codex UNKNOWN/session UNKNOWN; mainwindow, minimal DBC edit revision, queueStop and focused regression/CI/evidence; no architecture or hardware expansion"
+    "Only four user-authorized fixes: Signal dirty/revision, empty Undo preservation, completion subscription race, all unacknowledged CSV failures",
+    "Owner Codex UNKNOWN/session UNKNOWN; direct implementations, focused regression tests, existing Windows CI and necessary evidence; no subagents or hardware"
   ],
-  "acquired_at_utc": "2026-11-14 17:04:51 UTC",
-  "previous_lock_id": "codex-ready-d5378083-20261114",
-  "released_at_utc": "2026-11-14 17:41:27 UTC",
-  "target_head_at_release": "09de64f98ed4afb850d7dd6312368a4722f8e44a",
-  "validated_source_head": "682520ab4cbe382fd54f2bb3558c388ea9330cc0",
-  "ci": {
-    "run": 43620902207,
-    "job": 132526128213,
-    "conclusion": "success",
-    "d2": 171,
-    "isolation": 26,
-    "logging": 23
-  },
-  "release_reason": "Three authorized fixes verified and delivered; no source changes after successful CI. No remaining batch work."
+  "acquired_at_utc": "2026-11-15 13:47:26 UTC",
+  "previous_lock_id": "codex-close3-d1ec3eb2-20261115"
 }
