@@ -1,0 +1,127 @@
+{
+  "date": "2026-11-15",
+  "risk": "L2",
+  "owner": "Codex UNKNOWN",
+  "session": "UNKNOWN",
+  "subagents": false,
+  "branch": "codex/d2-windows-integration-20261110",
+  "base_commit": "09de64f98ed4afb850d7dd6312368a4722f8e44a",
+  "source_commit": "d4f46ac19d2d87541a9957e3d1839da8e2350324",
+  "fixes": [
+    "Signal bitfield changes mark dirty and increment revision once after applying existing clamping; unchanged clicks do not add undo entries.",
+    "Empty signal Undo leaves the file dirty flag and revision unchanged.",
+    "Connect Start and Control completion before reading state, with unique queued delivery. Deterministic semaphore tests emit on a concurrent thread during the snapshot; periodic close checks are disabled. Start/Stop also exercise immediate retirement completion.",
+    "Append unacknowledged CSV failures with unique IDs, filenames and errors. No retains all records; Yes removes only the displayed snapshot. New failures, including the same filename, remain and veto the current close."
+  ],
+  "local": {
+    "platform": "macOS real Qt6.8.3, ASan+UBSan, detect_leaks=0; synthetic connection and Fake PCAN, no native CAN device",
+    "build_exit": 0,
+    "ctest_exit": 0,
+    "ctest_targets": 2,
+    "logging": {
+      "PASS": 31,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "isolation": {
+      "PASS": 29,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "new_required_rows": 11,
+    "sanitizer_diagnostics": 0,
+    "sanitizer_check": "ASan/UBSan patterns absent from CTest Testing/Temporary/LastTest.log for the two executed targets",
+    "commands": "commands.jsonl",
+    "raw": [
+      "fixture-final/ctest.log",
+      "fixture-final/ctest.xml",
+      "fixture-final/logging-qt.txt",
+      "fixture-final/logging-qt.xml",
+      "fixture-final/isolation-qt.txt",
+      "fixture-final/isolation-qt.xml"
+    ],
+    "successful_build_log": "build-fixture.log (local only)"
+  },
+  "boundaries": [
+    "Only the four authorized fixes; no architecture, drain-policy, hardware or unrelated regression work.",
+    "Fake and synthetic sources do not establish native PCAN/TRC integrity."
+  ],
+  "production_commit": "58de44f5ae44d4e0c473266d526b1381f2dcdc61",
+  "prior_windows": [
+    {
+      "run": 43721618965,
+      "status": "failure",
+      "head_sha": "58de44f5ae44d4e0c473266d526b1381f2dcdc61",
+      "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43721618965",
+      "job": 132834636209,
+      "app_build_exit": 0,
+      "d2": {
+        "PASS": 171,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "logging": {
+        "PASS": 31,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "isolation": "process aborted with Windows heap corruption 0xc0000374 during csvFailureKeepsPcanCapture(flush); new Start/Stop/Retirement race rows already passed; XML empty, no successful completion claimed",
+      "isolation_ctest_exit": 8,
+      "raw": "windows-first/",
+      "original_job": "reports/Development/backup-runtime/fourfixes-20261115/windows-first-job.log (local only)",
+      "archive_sha256": "038e605ffe4c6c8770cbc6685dbd1db974609bed5e7ef986692e3db19b366d47",
+      "correction": "Test cleanup now drains queued FrameSender reads before destroying the borrowed model vector. This is a concrete cleanup race, not a proven exact crash stack; no production Sender change."
+    }
+  ],
+  "diagnostics": [
+    {
+      "command_entry": "commands.jsonl:3",
+      "raw": [
+        "failure-diagnostic-local.txt",
+        "failure-diagnostic-local.xml",
+        "failure-diagnostic-local-console.log"
+      ],
+      "counts": {
+        "PASS": 9,
+        "FAIL": 1,
+        "SKIP": 0
+      },
+      "exit": 1,
+      "result": "No heap crash reproduced locally. Adjacent captureRemovalRestoresDisplayToggle failed its existing immediate tooltip assertion when this subset ran without the earlier GUI-control fixtures; not an acceptance run. Raw failure preserved; no unrelated assertion/threshold change."
+    }
+  ],
+  "windows": {
+    "run": 43723161715,
+    "job": 132839300195,
+    "status": "SUCCESS",
+    "head_sha": "d4f46ac19d2d87541a9957e3d1839da8e2350324",
+    "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43723161715",
+    "app_build_exit": 0,
+    "test_program_build_exit": 0,
+    "d2": {
+      "PASS": 171,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "logging": {
+      "PASS": 31,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "isolation": {
+      "PASS": 29,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "new_required_rows": 11,
+    "test_process_exits": 0,
+    "summary_artifact": {
+      "id": 14165053900,
+      "bytes": 8545,
+      "sha256": "8de48bc4dc6062d855c3bd6b7c89ee50bf8c3165705e72c0218cc857e9b70ad3"
+    },
+    "raw": "windows-final/",
+    "full_success_artifact_downloaded": false
+  },
+  "delivery": "Following evidence/checkpoint commit changes no production or test input; validated input d4f46ac is retained. No repeated CI."
+}

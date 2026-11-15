@@ -1,0 +1,27 @@
+Internal ctest changing into directory: D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/p1
+Test project D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/p1
+    Start 5: bluev8_p1_isolation
+1/1 Test #5: bluev8_p1_isolation ..............Exit code 0xc0000374
+***Exception:  19.66 sec
+A crash occurred in D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\build\d2-windows\p1\Release\bluev8_p1_isolation.exe.
+While testing csvFailureKeepsPcanCapture
+Function time: 2401ms Total time: 17963ms
+
+Exception address: 0x00007FFD862ACDF6
+Exception code   : 0xc0000005
+A crash occurred in D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\build\d2-windows\p1\Release\bluev8_p1_isolation.exe.
+While testing csvFailureKeepsPcanCapture
+Function time: 2635ms Total time: 18197ms
+
+Exception address: 0x00007FFD5B212147
+Exception code   : 0xc0000005
+
+
+0% tests passed, 1 tests failed out of 1
+
+Total Test time (real) =  19.66 sec
+
+The following tests FAILED:
+	  5 - bluev8_p1_isolation (Exit code 0xc0000374
+)
+Errors while running CTest

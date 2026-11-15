@@ -1,5 +1,17 @@
 # BlueV8 当前状态
 
+## DBC Dirty、异步关闭订阅与全部 CSV 失败确认修复完成（2026-11-15）
+
+用户本轮仅授权四项，L2，Codex UNKNOWN/会话 UNKNOWN，主会话、无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`，基线 `09de64f`；生产修复 `58de44f5ae44d4e0c473266d526b1381f2dcdc61`、最终验证输入 `d4f46ac19d2d87541a9957e3d1839da8e2350324` 均已普通单 ref Push 并回读一致。
+
+Signal 位图点击按最终实际变化标记 Dirty 并递增 Revision；空 Undo 保持全文件 Dirty/Revision。关闭先连接 Start/Control 完成信号再读状态，使用 Unique＋Queued；信号量回归固定并发完成时序并关闭周期检查，覆盖 Start/Stop/Retirement。CSV 保存全部未确认文件/错误和唯一编号，No 全留，Yes 仅确认展示快照，确认期间新增或同名新失败继续保留并否决本次退出。
+
+本机真实 Qt6.8.3/Fake/ASan+UBSan：相关 Logging 31、Isolation 29 PASS，均 0 FAIL/0 SKIP，无 sanitizer 诊断。Windows [Run43723161715](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43723161715) / Job132839300195 SUCCESS，绑定最终验证输入：正式应用及测试程序构建 exit0；D2 Fake171、Logging31、Isolation29 PASS，均 0 FAIL/0 SKIP，11 个新增数据行逐项通过。仅取得并校验 8,545 字节必要成功摘要。
+
+首个 Windows Run43721618965 在旧 CSV/PCAN 隔离行堆损坏，原件保留；仅修正测试 cleanup，使 queued Sender 缓存读完成后再清空借用的模型向量，未改生产 Sender/断言/阈值，精确崩溃栈仍未知。本机诊断子集另有旧即时 tooltip 断言失败，单独记录，最终相关两组完整通过；不以当前通过覆盖失败历史。决定见 DEC-D2-FOUR-FIXES，必要命令/结果/原件见功能工作区 `reports/Test_Evidence/FourFixes/20261115/results.json`。
+
+四项实现与软件验证完成；收尾只同步本段和必要证据，回读最终 SHA 并释放自有本机/远程操作锁后停止。D2 整体仍 PARTIAL，Fake 不替代原生 PCAN/TRC；不进入下一批。SESSION_HANDOFF 无额外必要接续信息。main、其他用户差异和旧备份保留。
+
 ## 异步退出复核、CSV 失败确认与 Stop 请求诊断完成（2026-11-15）
 
 用户授权合并两会话建议为三项，L2，Codex UNKNOWN/会话 UNKNOWN，主会话，无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`，基线 `86fea6a66d4cdf655268104e63441e0193893a2f`。三项均已核实可达并修复，源码 `682520ab4cbe382fd54f2bb3558c388ea9330cc0` 已普通单 ref Push 并回读一致；本段之后仅同步必要结果，不改源码或重复验证。
