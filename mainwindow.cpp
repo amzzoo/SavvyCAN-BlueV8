@@ -578,11 +578,17 @@ void MainWindow::checkPendingCaptureClose()
             .arg(s.operation, s.health);
     };
     for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        // Subscribe before observing in-flight state. A Worker can complete
+        // during the snapshot; queued delivery also prevents synchronous
+        // completion from reentering this close transaction.
+        const auto delivery = Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection);
+        connect(connection, &CANConnection::captureStartFinished,
+                this, &MainWindow::checkPendingCaptureClose, delivery);
+        connect(connection, &CANConnection::captureControlFinished,
+                this, &MainWindow::checkPendingCaptureClose, delivery);
         const auto info = connection->captureControlState();
         if (!info.supported || info.retirementReady) continue;
         if (info.startInFlight) {
-            connect(connection, &CANConnection::captureStartFinished,
-                    this, &MainWindow::checkPendingCaptureClose, Qt::UniqueConnection);
             waiting = true;
             continue;
         }
@@ -593,8 +599,6 @@ void MainWindow::checkPendingCaptureClose()
                     mCloseRetirementRequests.removeAll(connection);
                 });
             }
-            connect(connection, &CANConnection::captureControlFinished,
-                    this, &MainWindow::checkPendingCaptureClose, Qt::UniqueConnection);
             waiting = true;
             continue;
         }
@@ -602,8 +606,6 @@ void MainWindow::checkPendingCaptureClose()
             failures.append(failure(connection, info));
             continue;
         }
-        connect(connection, &CANConnection::captureControlFinished,
-                this, &MainWindow::checkPendingCaptureClose, Qt::UniqueConnection);
         if (connection->requestCaptureShutdown()) {
             mCloseRetirementRequests.append(connection);
             connect(connection, &QObject::destroyed, this, [this, connection] {
@@ -640,7 +642,6 @@ void MainWindow::closeEvent(QCloseEvent *event)
     auto preflightFinished = qScopeGuard([this] { mClosePreflightInProgress = false; });
     if (!mClosePrepared) {
         mCloseConfirmedDBC.clear();
-        mCloseAcknowledgedCSV = 0;
     }
     const auto confirmed = [this](DBCFile* file) {
         for (const auto& approval : mCloseConfirmedDBC)
@@ -662,12 +663,16 @@ void MainWindow::closeEvent(QCloseEvent *event)
     }
     // A later CSV open can clear FrameFileIO's error. Preserve the failure
     // until an explicit exit decision; ask before closing any new active CSV.
-    if (!mFailedCSV.isEmpty() && mCloseAcknowledgedCSV != mCSVFailureRevision) {
-        const auto revision = mCSVFailureRevision;
+    if (!mFailedCSVs.isEmpty()) {
+        const auto failures = mFailedCSVs;
+        QStringList details;
+        for (const auto& failure : failures)
+            details.append(failure.filename + '\n' + failure.error);
         if (QMessageBox::question(this, tr("CSV log incomplete"),
-            tr("A CSV log failed and may be incomplete.\n%1\nClose anyway?").arg(mFailedCSV),
+            tr("CSV logs failed and may be incomplete.\n%1\nClose anyway?").arg(details.join("\n\n")),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) { cancel(); return; }
-        mCloseAcknowledgedCSV = revision;
+        const auto lastShown = failures.last().id;
+        mFailedCSVs.removeIf([lastShown](const FailedCSV& failure) { return failure.id <= lastShown; });
     }
     // Modal questions can process edits or DBC-list changes. Never use an
     // approval for a revision that changed while another question was open.
@@ -675,7 +680,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
         auto* file = dbcHandler->getFileByIdx(i);
         if (file->getDirtyFlag() && !confirmed(file)) { cancel(); return; }
     }
-    if (mCSVFailureRevision != mCloseAcknowledgedCSV) { cancel(); return; }
+    if (!mFailedCSVs.isEmpty()) { cancel(); return; }
     // Revalidate the live CSV on the final close too. A failed close vetoes
     // this attempt; a later attempt acknowledges risk without repeating I/O.
     if (continuousLogging && !stopContinuousLog()) { cancel(); return; }
@@ -2356,8 +2361,7 @@ void MainWindow::continuousLogFailed()
 {
     continuousLogging = false;
     FrameFileIO::closeContinuousNative(); // already closed: returns without another flush
-    mFailedCSV = FrameFileIO::continuousFileName() + '\n' + FrameFileIO::continuousLogError();
-    ++mCSVFailureRevision;
+    mFailedCSVs.append({++mCSVFailureRevision, FrameFileIO::continuousFileName(), FrameFileIO::continuousLogError()});
     ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
     ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));
     ui->lblContMsg->setText(tr("LOG FAILED - incomplete"));

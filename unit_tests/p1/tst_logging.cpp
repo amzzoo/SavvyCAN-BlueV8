@@ -21,6 +21,7 @@
 #endif
 #include "mainwindow.h"
 #include "framefileio.h"
+#include "dbc/dbcsignaleditor.h"
 #include "logging_faults.h"
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
 #include "fake_pcan_api.h"
@@ -31,7 +32,7 @@
 
 // Only the input source is synthetic; the queue, manager, model, GUI timers,
 // file serialization and QFile are the production implementations.
-class LoggingInput final : public CANConnection
+class LoggingInput : public CANConnection
 {
 public:
     LoggingInput() : CANConnection("test", "test", CANCon::NONE, 0, 500000,
@@ -43,6 +44,50 @@ protected:
     void piSetBusSettings(int i, CANBus b) override { setBusConfig(i, b); }
     bool piGetBusSettings(int i, CANBus &b) override { return getBusConfig(i, b); }
     bool piSendFrame(const CommFrame&) override { return false; }
+};
+
+// Force completion after the state snapshot is taken and before it is returned.
+// No timer, random delay or production test hook determines the interleaving.
+class CloseRaceInput final : public LoggingInput
+{
+    const int kind; // 0 Start, 1 Stop, 2 Retirement
+    mutable QSemaphore snapshotRead, emitted;
+    std::atomic<bool> completed{false}, retired{false}, canceled{false};
+    std::thread worker;
+public:
+    mutable std::atomic<bool> armed{false};
+    mutable bool emissionObserved = false;
+    int shutdownRequests = 0;
+    explicit CloseRaceInput(int phase) : kind(phase), worker([this] {
+        snapshotRead.acquire();
+        if (canceled.load()) return;
+        completed = true;
+        if (kind == 2) retired = true;
+        if (kind == 0) emit captureStartFinished(1);
+        else emit captureControlFinished(1);
+        emitted.release();
+    }) {}
+    ~CloseRaceInput() override {
+        canceled = true; snapshotRead.release(); worker.join();
+    }
+    CaptureControlState captureControlState() const override {
+        CaptureControlState info;
+        info.supported = true; info.retirementReady = retired.load();
+        const bool inFlight = !completed.load();
+        info.startInFlight = inFlight && kind == 0;
+        info.stopInFlight = inFlight && kind != 0;
+        info.retirementInFlight = info.stopInFlight && kind == 2;
+        if (armed.exchange(false)) {
+            snapshotRead.release();
+            emissionObserved = emitted.tryAcquire(1,1500);
+        }
+        return info; // deliberately return the snapshot taken before completion
+    }
+    bool requestCaptureShutdown() override {
+        ++shutdownRequests; retired = true;
+        emit captureControlFinished(2); // exercise immediate completion too
+        return true;
+    }
 };
 
 class ShortLogSink final : public QIODevice
@@ -143,8 +188,8 @@ private slots:
         window->mClosePending = false;
         window->mClosePreflightInProgress = false;
         window->mCloseConfirmedDBC.clear();
-        window->mFailedCSV.clear();
-        window->mCSVFailureRevision = window->mCloseAcknowledgedCSV = 0;
+        window->mFailedCSVs.clear();
+        window->mCSVFailureRevision = 0;
     }
     void cleanup() {
         if (FrameFileIO::continuousFile.isOpen()) FrameFileIO::closeContinuousNative();
@@ -212,6 +257,143 @@ private slots:
         QVERIFY(!FrameFileIO::continuousLogError().isEmpty());
         QVERIFY(window->ui->lblContMsg->text().contains("incomplete"));
         QVERIFY(!FrameFileIO::continuousFile.isOpen());
+    }
+    void signalBitfieldDirtyRevision_data() {
+        QTest::addColumn<int>("type"); QTest::addColumn<int>("clicked");
+        QTest::addColumn<int>("expected"); QTest::addColumn<bool>("dirty");
+        QTest::newRow("integer-clean") << int(UNSIGNED_INT) << 12 << 12 << false;
+        QTest::newRow("integer-dirty") << int(UNSIGNED_INT) << 12 << 12 << true;
+        QTest::newRow("single-clamped") << int(SP_FLOAT) << 63 << 39 << false;
+        QTest::newRow("double-clamped") << int(DP_FLOAT) << 63 << 7 << true;
+    }
+    void signalBitfieldDirtyRevision() {
+        QFETCH(int,type); QFETCH(int,clicked); QFETCH(int,expected); QFETCH(bool,dirty);
+        const int index=window->dbcHandler->getFileCount(); window->dbcHandler->createBlankFile();
+        auto cleanup=qScopeGuard([&] { window->dbcHandler->removeDBCFile(index); });
+        auto* file=window->dbcHandler->getFileByIdx(index);
+        DBC_MESSAGE message; message.len=8;
+        auto deleteSignals=qScopeGuard([&] { delete message.sigHandler; });
+        DBC_NODE node; node.name="Receiver";
+        DBC_SIGNAL signal; signal.name="Bitfield"; signal.startBit=0; signal.receiver=&node;
+        signal.parentMessage=&message; signal.valType=DBC_SIG_VAL_TYPE(type);
+        signal.signalSize=type==SP_FLOAT ? 32 : type==DP_FLOAT ? 64 : 1;
+        QVERIFY(message.sigHandler->addSignal(&signal));
+        DBCSignalEditor editor; editor.setFileIdx(index); editor.setMessageRef(&message);
+        editor.setSignalRef(&signal); editor.refreshView();
+        file->clearDirtyFlag(); if (dirty) file->setDirtyFlag();
+        const auto before=file->getDirtyRevision();
+        QVERIFY(QMetaObject::invokeMethod(&editor,"bitfieldLeftClicked",Q_ARG(int,clicked)));
+        QCOMPARE(signal.startBit,expected); QVERIFY(file->getDirtyFlag());
+        QCOMPARE(file->getDirtyRevision(),before+1);
+        QVERIFY(QMetaObject::invokeMethod(&editor,"bitfieldLeftClicked",Q_ARG(int,clicked)));
+        QCOMPARE(signal.startBit,expected); QCOMPARE(file->getDirtyRevision(),before+1);
+        // An unchanged (including clamped) click must not add another undo entry.
+        QTest::keyRelease(&editor,Qt::Key_Z,Qt::ControlModifier);
+        QCOMPARE(signal.startBit,0);
+        file->setDirtyFlag(); const auto revision=file->getDirtyRevision();
+        QTest::keyRelease(&editor,Qt::Key_Z,Qt::ControlModifier);
+        QVERIFY(file->getDirtyFlag()); QCOMPARE(file->getDirtyRevision(),revision);
+    }
+    void signalEmptyUndoPreservesDirty() {
+        const int index=window->dbcHandler->getFileCount(); window->dbcHandler->createBlankFile();
+        auto cleanup=qScopeGuard([&] { window->dbcHandler->removeDBCFile(index); });
+        auto* file=window->dbcHandler->getFileByIdx(index);
+        DBCSignalEditor editor; editor.setFileIdx(index);
+        file->setDirtyFlag(); file->setDirtyFlag();
+        const auto revision=file->getDirtyRevision();
+        QTest::keyRelease(&editor,Qt::Key_Z,Qt::ControlModifier);
+        QVERIFY(file->getDirtyFlag()); QCOMPARE(file->getDirtyRevision(),revision);
+    }
+    void captureCloseCompletionRace_data() {
+        QTest::addColumn<int>("kind");
+        QTest::newRow("Start") << 0; QTest::newRow("Stop") << 1; QTest::newRow("Retirement") << 2;
+    }
+    void captureCloseCompletionRace() {
+        QFETCH(int,kind); QEventLoopLocker keepQtTestAlive;
+        CloseRaceInput capture(kind);
+        auto* manager=CANConManager::getInstance(); manager->add(&capture);
+        // Completion must drive progress without the periodic fallback check.
+        window->updateTimer.stop();
+        auto cleanup=qScopeGuard([&] {
+            window->mClosePending=false; manager->remove(&capture);
+            window->updateTimer.start(); window->show();
+        });
+        window->mClosePrepared=true; window->mClosePending=true; capture.armed=true;
+        window->checkPendingCaptureClose();
+        QVERIFY(capture.emissionObserved); QVERIFY(window->mClosePending);
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(),1500);
+        QVERIFY(!window->mClosePending); QCOMPARE(capture.shutdownRequests,kind==2 ? 0 : 1);
+    }
+    void multipleCSVFailuresAcknowledgement_data() {
+        QTest::addColumn<QString>("newFailure");
+        QTest::newRow("no-new-failure") << QString();
+        QTest::newRow("new-C-during-confirmation") << QString("C.csv");
+        QTest::newRow("same-file-during-confirmation") << QString("A.csv");
+    }
+    void multipleCSVFailuresAcknowledgement() {
+        QFETCH(QString,newFailure); QEventLoopLocker keepQtTestAlive;
+        const auto failCSV=[&](const QString& name) {
+            QVERIFY(FrameFileIO::beginContinuousNative(temp.filePath(name)));
+            window->startContinuousLog(false);
+            if (name == "B.csv") {
+                P1LoggingFaults::failWrite(P1LoggingFaults::writeCalls()+1,-1);
+                window->logReceivedFrame(nullptr,{frame(1)});
+                QVERIFY(!window->continuousLogging);
+            } else {
+                P1LoggingFaults::failFlush(P1LoggingFaults::flushCalls()+1);
+                QVERIFY(!window->stopContinuousLog());
+            }
+        };
+        failCSV("A.csv"); failCSV("B.csv");
+        QCOMPARE(window->mFailedCSVs.size(),2);
+        const auto original=window->mFailedCSVs;
+        QVERIFY(original[0].error != original[1].error);
+        const auto answer=[&](QMessageBox::StandardButton reply, bool addFailure) {
+            QTimer::singleShot(0,window,[&,reply,addFailure] {
+                auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box); QCOMPARE(box->defaultButton(),box->button(QMessageBox::No));
+                for (const auto& failure : original) {
+                    QVERIFY(box->text().contains(failure.filename));
+                    QVERIFY(box->text().contains(failure.error));
+                }
+                if (addFailure) failCSV(newFailure);
+                QTest::mouseClick(box->button(reply),Qt::LeftButton);
+            });
+        };
+        answer(QMessageBox::No,false);
+        QCloseEvent canceled; window->closeEvent(&canceled); QVERIFY(!canceled.isAccepted());
+        QCOMPARE(window->mFailedCSVs.size(),2);
+        for (int i=0;i<2;++i) {
+            QCOMPARE(window->mFailedCSVs[i].id,original[i].id);
+            QCOMPARE(window->mFailedCSVs[i].filename,original[i].filename);
+            QCOMPARE(window->mFailedCSVs[i].error,original[i].error);
+        }
+        answer(QMessageBox::Yes,!newFailure.isEmpty());
+        QCloseEvent accepted; window->closeEvent(&accepted);
+        if (newFailure.isEmpty()) {
+            QVERIFY(accepted.isAccepted()); QVERIFY(window->mFailedCSVs.isEmpty());
+        } else {
+            QVERIFY(!accepted.isAccepted()); QCOMPARE(window->mFailedCSVs.size(),1);
+            const auto pending=window->mFailedCSVs.first();
+            QCOMPARE(pending.filename,temp.filePath(newFailure)); QVERIFY(pending.id>original.last().id);
+            // Only the new record may appear on subsequent confirmations.
+            const auto answerNew=[&](QMessageBox::StandardButton reply) {
+                QTimer::singleShot(0,window,[&,reply] {
+                    auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    QVERIFY(box); QVERIFY(box->text().contains(pending.filename));
+                    QVERIFY(box->text().contains(pending.error));
+                    QVERIFY(!box->text().contains(temp.filePath("B.csv")));
+                    QTest::mouseClick(box->button(reply),Qt::LeftButton);
+                });
+            };
+            answerNew(QMessageBox::No);
+            QCloseEvent no; window->closeEvent(&no); QVERIFY(!no.isAccepted());
+            QCOMPARE(window->mFailedCSVs.size(),1); QCOMPARE(window->mFailedCSVs.first().id,pending.id);
+            answerNew(QMessageBox::Yes);
+            QCloseEvent yes; window->closeEvent(&yes); QVERIFY(yes.isAccepted());
+            QVERIFY(window->mFailedCSVs.isEmpty());
+        }
+        window->show();
     }
     void finalFlushFailureRejectsClose() {
         QVERIFY(start()); QVERIFY(breakBufferedFile());
@@ -642,7 +824,7 @@ private slots:
         QVERIFY(window->isVisible()); QVERIFY(!window->mClosePrepared);
         QVERIFY(!FrameFileIO::continuousFile.isOpen());
         QCOMPARE(P1LoggingFaults::flushCalls(),flushes+1);
-        QVERIFY(window->mFailedCSV.contains(csv)); QVERIFY(!FrameFileIO::continuousLogError().isEmpty());
+        QCOMPARE(window->mFailedCSVs.size(),1); QCOMPARE(window->mFailedCSVs.first().filename,csv); QVERIFY(!FrameFileIO::continuousLogError().isEmpty());
     }
     void captureCloseCSVFailureAcknowledgement() {
         QEventLoopLocker keepQtTestAlive;
@@ -694,7 +876,7 @@ private slots:
         QTRY_VERIFY(!window->isVisible());
         QCOMPARE(questions,3); QVERIFY(originalFailureShown);
         QVERIFY(!FrameFileIO::continuousFile.isOpen()); QCOMPARE(P1LoggingFaults::flushCalls(),reopenedFlushes+1);
-        QCOMPARE(api->uninitializes.load(),1); QVERIFY(window->mFailedCSV.contains(failure));
+        QCOMPARE(api->uninitializes.load(),1); QVERIFY(window->mFailedCSVs.isEmpty());
         answers.stop();
     }
     void captureClosePreflightRunsOnce() {

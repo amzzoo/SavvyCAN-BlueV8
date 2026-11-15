@@ -276,8 +276,9 @@ private:
     bool mClosePreflightInProgress = false, mClosePrepared = false;
     struct ConfirmedDBC { QPointer<DBCFile> file; quint64 revision; };
     QList<ConfirmedDBC> mCloseConfirmedDBC;
-    QString mFailedCSV;
-    quint64 mCSVFailureRevision = 0, mCloseAcknowledgedCSV = 0;
+    struct FailedCSV { quint64 id; QString filename, error; };
+    QList<FailedCSV> mFailedCSVs;
+    quint64 mCSVFailureRevision = 0;
     QList<CANConnection*> mCloseRetirementRequests;
 
     //private methods

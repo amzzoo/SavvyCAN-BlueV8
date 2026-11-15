@@ -810,17 +810,16 @@ void DBCSignalEditor::bitfieldLeftClicked(int bit)
 {
     if (currentSignal == nullptr) return;
 
-    pushToUndoBuffer();
-    currentSignal->startBit = bit;
+    int startBit = bit;
     if (currentSignal->valType == SP_FLOAT)
     {
         if (dbcMessage)
         {
             int maxBit = ((dbcMessage->len * 8) - 32 + 7);
             if (maxBit < 0) maxBit = 0;
-            if (currentSignal->startBit > maxBit) currentSignal->startBit = maxBit;
+            if (startBit > maxBit) startBit = maxBit;
         }
-        else if (currentSignal->startBit > 31) currentSignal->startBit = 39;
+        else if (startBit > 31) startBit = 39;
     }
 
     if (currentSignal->valType == DP_FLOAT)
@@ -829,10 +828,14 @@ void DBCSignalEditor::bitfieldLeftClicked(int bit)
         {
             int maxBit = ((dbcMessage->len * 8) - 64 + 7);
             if (maxBit < 0) maxBit = 0;
-            if (currentSignal->startBit > maxBit) currentSignal->startBit = maxBit;
+            if (startBit > maxBit) startBit = maxBit;
         }
-        else currentSignal->startBit = 7;
+        else startBit = 7;
     }
+    if (currentSignal->startBit == startBit) return;
+    pushToUndoBuffer();
+    currentSignal->startBit = startBit;
+    dbcFile->setDirtyFlag();
     fillSignalForm(currentSignal);
 }
 
@@ -932,7 +935,6 @@ void DBCSignalEditor::popFromUndoBuffer()
 {
     if (undoBuffer.empty())
     {
-        dbcFile->clearDirtyFlag(); //TODO: Don't do this. Implement per-item dirty flags.
         qDebug() << "Undo buffer empty";
         return; //can't pop if there are no stored entries!
     }

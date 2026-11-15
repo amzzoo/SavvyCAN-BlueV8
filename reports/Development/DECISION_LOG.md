@@ -267,3 +267,11 @@ PCAN 不再提供暂停显示入口；混合后端时原按钮仅影响其他连
 - CSV 错误在 MainWindow 保留文件/错误与失败版本，独立于后续打开文件会清空的 FrameFileIO error。首次最终 Flush 失败否决退出；以后关闭默认 No 的显式风险确认在关闭任何新 CSV 之前执行。确认仅适用本次失败版本/关闭事务，失败文件不重复 Flush/关闭；原始失败保持可查。
 - Stop 复用现有线程安全健康状态：成功投递返回后由调用者发布同一时间戳，Worker 也在收尾前发布，CAS 保留首个请求。失败投递不发布任何临时时间戳，生命周期标志沿用原回滚；GUI 只做原子更新，既有约一秒 Diagnostics 采样/写盘保持，不能保证下次采样前突发进程终止已落盘。
 - 替代：冻结所有 DBC 编辑窗口会扩大 UI 作用域，无条件重复确认会破坏已有无修改不重复询问契约，因此使用轻量版本复核。不新增线程/Writer/日志协议，不改 Reader、Trace、排空或硬件验收。证据入口 reports/Test_Evidence/CloseRecheck/20261115/。
+
+
+## DEC-D2-FOUR-FIXES（2026-11-15）
+
+- 用户仅授权四项，基线 09de64f，L2，Codex UNKNOWN/会话 UNKNOWN，无子代理。Signal 位图点击先计算沿用原规则的最终起始位，仅实际变化时保存 Undo 并 setDirtyFlag（含已 Dirty 文件的 Revision）；空 Undo 不影响文件级未保存状态。
+- 异步关闭先订阅 Start/Control 完成信号，再读状态和发退役请求；Unique＋Queued 避免重复连接和同步完成时重入。Stop 与 Retirement 共用 Control 完成信号。拒绝以增加轮询或 GUI 阻塞等待弥补订阅窗口，保留原有 Worker、所有权和失败处理契约。
+- CSV 将单条错误改为 GUI 所有的未确认记录列表，每次失败保留唯一递增编号、文件名和错误。确认展示列表快照；No 不移除，Yes 只移除该快照的编号范围，模态期间新增记录保留并否决本次关闭，下一次继续确认。按文件名去重或确认后清空整个列表均会误确认新失败，故不采用。明确 Yes 的确认持续有效，不依赖 FrameFileIO 后续清错，也不重复失败文件 I/O。
+- 兼容影响限于更准确的 Dirty/退出确认与异步进度；DBC/CSV 格式、PCAN SDK、接收/Trace 和其他后端不变，无新增依赖或产品线程。证据入口 reports/Test_Evidence/FourFixes/20261115/；并发回归用测试线程＋信号量固定完成时序，关闭周期回调，覆盖 Start/Stop/Retirement。

@@ -286,8 +286,14 @@ try {
                 'captureCloseCancellation(DBC-No)','captureCloseCancellation(CSV-flush)','captureClosePreflightRunsOnce',
                 'captureCloseRevalidatesDBC(new-edit)','captureCloseRevalidatesDBC(approved-then-edited)',
                 'captureCloseReopenedCSV','captureCloseCSVFailureAcknowledgement',
+                'captureCloseCompletionRace(Start)','captureCloseCompletionRace(Stop)','captureCloseCompletionRace(Retirement)',
                 'captureSettingsRemainResponsive(blocked-Read)','captureSettingsRemainResponsive(blocked-restart)',
-                'captureRemovalRestoresDisplayToggle') } else { @() }
+                'captureRemovalRestoresDisplayToggle') } elseif ($case -eq 'logging') { @(
+                'signalBitfieldDirtyRevision(integer-clean)','signalBitfieldDirtyRevision(integer-dirty)',
+                'signalBitfieldDirtyRevision(single-clamped)','signalBitfieldDirtyRevision(double-clamped)',
+                'signalEmptyUndoPreservesDirty','multipleCSVFailuresAcknowledgement(no-new-failure)',
+                'multipleCSVFailuresAcknowledgement(new-C-during-confirmation)',
+                'multipleCSVFailuresAcknowledgement(same-file-during-confirmation)') } else { @() }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
         }
     }
