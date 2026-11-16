@@ -79,12 +79,54 @@
     }
   ],
   "windows": {
-    "status": "PENDING after normal source Push"
+    "status": "SUCCESS",
+    "run": 43862323150,
+    "job": 133282015341,
+    "head_sha": "4ea13e155384c00d5f43adfb708e75937f978bde",
+    "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43862323150",
+    "app_build_exit": 0,
+    "test_program_build_exit": 0,
+    "test_process_exits": 0,
+    "d2": {
+      "PASS": 175,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "logging": {
+      "PASS": 31,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "isolation": {
+      "PASS": 33,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "new_required_rows": 8,
+    "production_test_macros": "SavvyCAN has BLUEV8_NATIVE_PCAN, no BLUEV8_PCAN_TEST_HOOKS; both PCAN compile units checked by CI",
+    "summary_artifact": {
+      "id": 14224273943,
+      "bytes": 8718,
+      "sha256": "320f117fae34b9a79021d93bf7b3dbac17b0f8ca359dc102b5b54038bb11e880"
+    },
+    "raw": "windows/",
+    "full_success_artifact_downloaded": false
   },
   "boundaries": [
     "No new dependencies/SDK, capture architecture, CSV/DBC feature change or new acquisition thread.",
     "Fake minimum input did not reproduce GUI Stop starvation; Manager not changed.",
     "Native PCAN/TRC sustained writing, rollover, disk-full, disconnect, content completeness and durability remain unverified."
   ],
-  "delivery": "Normal single-ref source Push then Windows validation; final evidence/docs only use skip ci."
+  "delivery": "Source 4ea13e1 pushed and remotely matched; Windows validation successful. Following commit changes only final evidence/checkpoint and uses skip ci; no repeated CI.",
+  "source_commit": "4ea13e155384c00d5f43adfb708e75937f978bde",
+  "git_sync": {
+    "source_push": "success; single ref; remote SHA matched",
+    "transport": "existing credentials; transient HTTP/1.1 and existing local proxy; direct HTTP2/HTTP1 failed before proxy success",
+    "credentials_or_proxy_configuration_changed": false,
+    "failures_before_success": [
+      "Default sandbox could not read existing credentials; elevated direct HTTPS returned HTTP2 framing error.",
+      "Direct HTTP1.1 Push returned empty reply; remote remained original baseline.",
+      "Using existing local proxy and credentials succeeded; no proxy/credential configuration changed."
+    ]
+  }
 }

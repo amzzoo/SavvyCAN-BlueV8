@@ -1,14 +1,16 @@
 # BlueV8 当前状态
 
-## 采集收尾两项修复，本机通过、Windows 待验证（2026-11-16）
+## 采集收尾两项修复与软件验证完成（2026-11-16）
 
-用户明确“开始”，授权两项 P2 修复及 GUI 排空的最小验证。L2，Codex UNKNOWN/会话 UNKNOWN，主会话、无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`；基线 `ef3edbd2b26978edcf152b4d98bf146d7b2a00ad`，共享 guard `81ecd540d40244b4b4fbd8007997ad75`。
+用户明确“开始”，授权两项 P2 修复及 GUI 排空的最小验证。L2，Codex UNKNOWN/会话 UNKNOWN，主会话、无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`；基线 `ef3edbd2`，源码 `4ea13e155384c00d5f43adfb708e75937f978bde` 已正常单 ref Push 并远程回读一致。
 
 TRC 不可恢复时仅在设备已释放后默认 No 明确询问，Yes 仍须 Diagnostics 完成才允许退出退役；原文件、失败和普通 Start/Stop/Reset 安全门保留。释放重试通过现有 Diagnostics 的 metadata-only 收尾刷新最终证据，保留首次 Trace/释放故障及首次结束时刻/原因；不增加采集线程，不在 Reader/GUI 同步写盘。决定见 DEC-D2-CAPTURE-FINALIZE。
 
-本机 Qt6.8.3/Fake/ASan+UBSan：D2 定向26 PASS/0 FAIL/1 Windows 专用 SKIP；Logging31、Isolation33 PASS，均0 FAIL/0 SKIP，无 sanitizer 诊断。8 个新增必过数据行已纳入 Windows 清单。10k/s、最多2秒的有界 Fake/真实 MainWindow/Manager 探针，预定1秒 Stop，请求晚11ms接受，已接收10190；未复现 GUI 饥饿，不修改 Manager、不宣称普遍有界。初次 GUI 入口未选中新方法；注册后3项标题识别失败及60秒超时原件保留。单例确认 macOS offscreen 标题为空，改按提示正文识别并实际点击 No/Yes 后整组通过，未放宽断言/期限。
+本机 Qt6.8.3/Fake/ASan+UBSan：D2 定向26 PASS/0 FAIL/1 Windows 专用 SKIP；Logging31、Isolation33 PASS，均0 FAIL/0 SKIP，无 sanitizer 诊断。10k/s、最多2秒的有界 Fake/真实 MainWindow/Manager 探针，预定1秒 Stop，请求晚11ms接受、已接收10190；未复现 GUI 饥饿，不修改 Manager、不宣称普遍有界。初次 GUI 入口未选中新方法；注册后3项标题识别失败及原60秒超时原件保留。单例确认 macOS offscreen 标题为空，改按提示正文识别并实际点击 No/Yes 后整组通过，未放宽断言/期限。
 
-结果/命令/原件：功能工作区 `reports/Test_Evidence/CaptureFinalize/20261116/results.json`。主会话 Diff/故障路径审查已完成。下一步仅正常单 ref Commit/Push、Windows 正式应用和相关 D2/P1 验证、远程回读及自有锁收尾；不扩硬件/长压/架构。D2 仍 PARTIAL，官方 TRC 完整性 UNKNOWN。main、用户差异和旧原件保留。
+Windows [Run43862323150](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43862323150) / Job133282015341 SUCCESS，绑定上述源码：正式应用和测试程序构建 exit0；D2 Fake175、Logging31、Isolation33 PASS，均0 FAIL/0 SKIP，8个新增必过数据行逐项通过。SavvyCAN 两个 PCAN 编译单元有 BLUEV8_NATIVE_PCAN、无 BLUEV8_PCAN_TEST_HOOKS。仅下载并校验8,718字节必要摘要，完整成功制品未下载。结果、实际命令及失败原件：功能工作区 `reports/Test_Evidence/CaptureFinalize/20261116/results.json`。
+
+本批修复与软件验证完成；仅同步本段和最终证据、远程回读并释放自有 guard `81ecd540d40244b4b4fbd8007997ad75` 后停止，不扩硬件/长压/架构。原生 Git 直连传输失败后使用既有代理的临时参数完成 Push，未改凭据或代理配置。SESSION_HANDOFF 无额外必要信息。D2 仍 PARTIAL，原生 PCAN/TRC 持续写盘、分卷、故障传播、完整性和耐久性仍未验；main、用户差异和旧原件保留。
 
 ## DBC Dirty、异步关闭订阅与全部 CSV 失败确认修复完成（2026-11-15）
 
