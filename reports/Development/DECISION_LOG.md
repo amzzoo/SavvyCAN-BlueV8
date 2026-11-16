@@ -277,3 +277,11 @@ PCAN 不再提供暂停显示入口；混合后端时原按钮仅影响其他连
 - 兼容影响限于更准确的 Dirty/退出确认与异步进度；DBC/CSV 格式、PCAN SDK、接收/Trace 和其他后端不变，无新增依赖或产品线程。证据入口 reports/Test_Evidence/FourFixes/20261115/；并发回归用测试线程＋信号量固定完成时序，关闭周期回调，覆盖 Start/Stop/Retirement。
 
 - Windows 首验 43721618965：应用/D2/Logging 及新增竞态行通过，后续 csvFailureKeepsPcanCapture(flush) 发生堆损坏，原始制品保留。直接相关夹具发现 cleanup 在 queued FrameSender 缓存读完成前 clearFrames，借用向量存在跨行销毁竞态；仅在夹具清空前增加 Worker 屏障，不改生产 Sender 或跳过任何用例。崩溃精确栈未取得，不将此关联冒称已证明的唯一根因。
+
+## DEC-D2-CAPTURE-FINALIZE（2026-11-16）
+
+- 用户批准修复只读复查的两项 P2，L2，Codex UNKNOWN/会话 UNKNOWN，主会话、无子代理；基线 ef3edbd2，沿用 D2 集成分支。
+- 退出把设备所有权与文件验收分开：首次普通关闭仍尝试原收尾；确认设备释放但文件命名/缺失失败时，默认 No 明确询问是否带失败证据退出。仅这次明确 Yes 可请求 shutdown-with-file-failure；Worker 再核对设备已释放且 Diagnostics 完成才退役。普通 Stop/Start/Reset 门不放宽，原始文件不删除/补造，失败和完整性 UNKNOWN 保留。模态交互使用 QPointer 快照并防重入。
+- 释放重试以终态版本判断最终元数据是否过期。先有界 join 原 Diagnostics，必要时复用同一个 QThread 对象，仅重新获取 active.lock 并原子提交 metadata，不重开 health、不重复采样或扫描、不在 Reader/GUI 同步写盘、不增加采集线程。首次结束时刻/原因和首次 Trace/释放故障快照保留；重试后的 final_state/trace_final 单独更新。写入/锁失败继续报告诊断不完整，旧文件保留；无无限自动重试。
+- 替代：仅保留首次失败会丢失后来恢复事实；直接清除命名失败会误放行新会话；在 GUI 写元数据会重新阻塞控制；因此采用上述最小收尾契约。兼容影响是新增可选关闭接口及 additive 元数据字段，其他后端沿用既有行为。
+- GUI 排空仅做有界 10k/s Fake 与真实 MainWindow/Manager/Stop 路径验证，CSV 关闭；不以单次通过证明所有负载有界，不扩展 Manager 算法或硬件/长压。实际结果及原件入口 reports/Test_Evidence/CaptureFinalize/20261116/；原生 PCAN/TRC 完整性仍 UNKNOWN。

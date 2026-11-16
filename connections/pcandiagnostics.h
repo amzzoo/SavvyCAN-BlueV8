@@ -28,7 +28,8 @@ struct State {
     std::atomic<Operation> operation{Operation::Idle};
     std::atomic<qint64> operationStarted{-1};
     std::atomic<quint64> overruns{0}, queueOverruns{0}, rawHealthNotSaved{0}, sampledEvents{0};
-    std::atomic<bool> displayWasSuspended{false};
+    std::atomic<bool> displayWasSuspended{false}, traceFilesAbandoned{false};
+    std::atomic<quint64> finalRevision{0}; // published after a terminal/retry observation
     std::atomic<qint64> traceReadyAt{-1}, captureStopRequestedAt{-1};
     mutable QMutex textMutex;
     QString latestEvent, lastFailure; // bounded latest observations, never a journal/queue
@@ -61,6 +62,7 @@ public:
                     std::function<int()> depth, int capacity, SinkFactory sink = {});
     ~PcanDiagnostics() override; // owner must stop/join before destroying
     void requestStop();
+    bool refreshFinalState(); // after join only; reuses this thread for a metadata-only update
     bool quiesceStorage(unsigned long timeoutMs); // closes admission; caller is the released-device Worker
     Startup waitUntilReady(unsigned long timeoutMs);
     void markEnded(const QString& reason, const QString& utc = {}, qint64 monoMs = -1); // first actual terminal event, independent of disk latency
@@ -102,6 +104,9 @@ private:
     bool mStop = false;
     Startup mStartup = Startup::Waiting;
     QString mEndedUtc, mEndReason;
+    QJsonObject mFirstEndEvidence;
+    bool mRefreshOnly = false;
+    std::atomic<quint64> mFinalAttemptedRevision{0};
     qint64 mEndedMono = -1;
     int mQueueObservedPeak = 0;
     quint64 mRecovered = 0;

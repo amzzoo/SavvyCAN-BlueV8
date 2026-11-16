@@ -48,6 +48,7 @@ public:
     bool requestCaptureStop() override;
     bool requestCaptureRetirement() override;
     bool requestCaptureShutdown() override;
+    bool requestCaptureShutdownWithFileFailure() override;
     quint64 displayDroppedFrames() const { return mDisplayDropped.load(); }
     bool hasCaptureFailure() const { return mFailure.load(); }
     bool resourceReleaseUnknown() const { return mReleaseUnknown.load(); }
@@ -73,7 +74,7 @@ private:
 #ifdef BLUEV8_PCAN_TEST_HOOKS
     friend class PcanTest;
 #endif
-    bool queueStop(bool retire, bool allowUnconfirmedTraceShutdown = false);
+    bool queueStop(bool retire, bool allowUnconfirmedTraceShutdown = false, bool allowIncompleteFiles = false);
     bool traceClosureSafe() const;
     void drain();
     bool finishDiagnostics();

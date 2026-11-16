@@ -1,0 +1,104 @@
+********* Start testing of PcanTest *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+PASS   : PcanTest::initTestCase()
+QDEBUG : PcanTest::traceRetryPersistsFinalEvidence() CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceRetryPersistsFinalEvidence() CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceRetryPersistsFinalEvidence() CANConnection::setStatus =  0
+PASS   : PcanTest::traceRetryPersistsFinalEvidence()
+PASS   : PcanTest::diagnosticsFinalRefreshFailureRetainsOriginal()
+QDEBUG : PcanTest::shutdownFileFailureStillRequiresSafeOwnership(release-unknown) CANConnection::setStatus =  1
+QDEBUG : PcanTest::shutdownFileFailureStillRequiresSafeOwnership(release-unknown) CANConnection::setStatus =  0
+QDEBUG : PcanTest::shutdownFileFailureStillRequiresSafeOwnership(release-unknown) CANConnection::setStatus =  0
+PASS   : PcanTest::shutdownFileFailureStillRequiresSafeOwnership(release-unknown)
+QDEBUG : PcanTest::shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked) CANConnection::setStatus =  1
+QDEBUG : PcanTest::shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked) CANConnection::setStatus =  0
+PASS   : PcanTest::shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)
+QDEBUG : PcanTest::traceRetryWhileReleaseUnknown() CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceRetryWhileReleaseUnknown() CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceRetryWhileReleaseUnknown() CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceRetryWhileReleaseUnknown() CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceRetryWhileReleaseUnknown() CANConnection::setStatus =  0
+PASS   : PcanTest::traceRetryWhileReleaseUnknown()
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  0
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  0
+PASS   : PcanTest::stopTraceConfirmation(none-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  0
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  0
+PASS   : PcanTest::stopTraceConfirmation(none-queued)
+QDEBUG : PcanTest::stopTraceConfirmation(set-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(set-sync) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(set-sync) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(set-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(set-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(set-queued) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(set-queued) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(set-queued)
+QDEBUG : PcanTest::stopTraceConfirmation(get-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(get-sync) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(get-sync) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(get-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(get-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(get-queued) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(get-queued) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(get-queued)
+QDEBUG : PcanTest::stopTraceConfirmation(on-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(on-sync) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(on-sync) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(on-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(on-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(on-queued) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(on-queued) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(on-queued)
+QDEBUG : PcanTest::releaseFaults(trace_disable) CANConnection::setStatus =  1
+QDEBUG : PcanTest::releaseFaults(trace_disable) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::releaseFaults(trace_disable) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::releaseFaults(trace_disable)
+QDEBUG : PcanTest::releaseFaults(trace_readback) CANConnection::setStatus =  1
+QDEBUG : PcanTest::releaseFaults(trace_readback) CANConnection::setStatus =  0
+PASS   : PcanTest::releaseFaults(trace_readback)
+QDEBUG : PcanTest::releaseFaults(uninitialize) CANConnection::setStatus =  1
+QDEBUG : PcanTest::releaseFaults(uninitialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::releaseFaults(uninitialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::releaseFaults(uninitialize) CANConnection::setStatus =  0
+PASS   : PcanTest::releaseFaults(uninitialize)
+SKIP   : PcanTest::releaseFaults(unregister_event) Windows receive event ownership only
+   Loc: [/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/unit_tests/d2/tst_pcan.cpp(1976)]
+QDEBUG : PcanTest::traceStorageBarrier(Stop) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceStorageBarrier(Stop) CANConnection::setStatus =  0
+PASS   : PcanTest::traceStorageBarrier(Stop)
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  0
+PASS   : PcanTest::traceStorageBarrier(fatal-drain)
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  0
+PASS   : PcanTest::asyncStopSlowDiagnostics()
+QDEBUG : PcanTest::diagnosticsSessionIsolation() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsSessionIsolation() CANConnection::setStatus =  0
+QDEBUG : PcanTest::diagnosticsSessionIsolation() CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsSessionIsolation() CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsSessionIsolation()
+QDEBUG : PcanTest::diagnosticsFinalTrace(off) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsFinalTrace(off) CANConnection::setStatus =  0
+PASS   : PcanTest::diagnosticsFinalTrace(off)
+QDEBUG : PcanTest::diagnosticsFinalTrace(still-on) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsFinalTrace(still-on) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::diagnosticsFinalTrace(still-on) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::diagnosticsFinalTrace(still-on)
+QDEBUG : PcanTest::diagnosticsFinalTrace(get-failure) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsFinalTrace(get-failure) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::diagnosticsFinalTrace(get-failure) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::diagnosticsFinalTrace(get-failure)
+QDEBUG : PcanTest::diagnosticsFinalTrace(close-failure) CANConnection::setStatus =  1
+QDEBUG : PcanTest::diagnosticsFinalTrace(close-failure) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::diagnosticsFinalTrace(close-failure) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::diagnosticsFinalTrace(close-failure)
+PASS   : PcanTest::cleanupTestCase()
+Totals: 26 passed, 0 failed, 1 skipped, 0 blacklisted, 7558ms
+********* Finished testing of PcanTest *********

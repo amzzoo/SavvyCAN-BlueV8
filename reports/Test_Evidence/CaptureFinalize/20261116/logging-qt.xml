@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="TestP1Logging" timestamp="2026&#x002D;11&#x002D;16T19:44:19" hostname="yudeMacBook&#x002D;Air.local" tests="31" failures="0" errors="0" skipped="0" time="4.651">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang&#x002D;1500.3.9.4))"/>
+  </properties>
+  <testcase name="initTestCase" classname="TestP1Logging" time="1.652">
+    <system-out>
+      <![CDATA[64 bit OS detected. Requesting a large preallocation]]>
+      <![CDATA[Settings file:  "/private/var/folders/q8/wrllp5js0ql_n_wk2tgw4bqr0000gn/T/bluev8_p1_logging-hIRtKw/BlueV8-Logging-Isolated/Logging-Regression.ini"]]>
+      <![CDATA[Previously loaded DBC file count:  0]]>
+      <![CDATA["en"]]>
+      <![CDATA[64 bit OS detected. Requesting a large preallocation]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[normal row height =  19]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[qt.qpa.fonts: Populating font family aliases took 160 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. ]]>
+    </system-err>
+  </testcase>
+  <testcase name="headerFailures(header&#x002D;negative)" classname="TestP1Logging" time="0.283">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="headerFailures(header&#x002D;short)" classname="TestP1Logging" time="0.187">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="headerFailures(header&#x002D;flush)" classname="TestP1Logging" time="0.047">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="nthRowFailure(first&#x002D;row&#x002D;negative)" classname="TestP1Logging" time="0.102">
+    <system-out>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="nthRowFailure(third&#x002D;row&#x002D;negative)" classname="TestP1Logging" time="0.173">
+    <system-out>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="nthRowFailure(third&#x002D;row&#x002D;short)" classname="TestP1Logging" time="0.138">
+    <system-out>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="nthRowFailure(filtered&#x002D;third&#x002D;row&#x002D;short)" classname="TestP1Logging" time="0.118">
+    <system-out>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="emptyAndSingleBatch" classname="TestP1Logging" time="0.002">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="displayCapacityBoundaries(below)" classname="TestP1Logging" time="0.139">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="displayCapacityBoundaries(at)" classname="TestP1Logging" time="0.094">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="displayCapacityBoundaries(above)" classname="TestP1Logging" time="0.098">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="displayCapacityBoundaries(double&#x002D;above)" classname="TestP1Logging" time="0.220">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="repeatedStopIsIdempotent" classname="TestP1Logging" time="0.001">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="menuStartStopAndModeSwitch" classname="TestP1Logging" time="0.439">
+    <system-out>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="cancelLogCreation(idle)" classname="TestP1Logging" time="0.059">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="cancelLogCreation(switch&#x002D;mode)" classname="TestP1Logging" time="0.048">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="cancelLogCreation(after&#x002D;failure)" classname="TestP1Logging" time="0.092">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="flushFailureStopsGui(periodic)" classname="TestP1Logging" time="0.007">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="flushFailureStopsGui(stop)" classname="TestP1Logging" time="0.008">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="finalFlushFailureRejectsClose" classname="TestP1Logging" time="0.007">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="successfulRoundTripAndNewSessionCounts" classname="TestP1Logging" time="0.002">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="signalBitfieldDirtyRevision(integer&#x002D;clean)" classname="TestP1Logging" time="0.012">
+    <system-out>
+      <![CDATA[QVariant(QString, "#ffffff")]]>
+      <![CDATA[QVariant(QString, "#000000")]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Pushing to undo buffer]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Popping undo buffer]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Undo buffer empty]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="signalBitfieldDirtyRevision(integer&#x002D;dirty)" classname="TestP1Logging" time="0.005">
+    <system-out>
+      <![CDATA[QVariant(QString, "#ffffff")]]>
+      <![CDATA[QVariant(QString, "#000000")]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Pushing to undo buffer]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Popping undo buffer]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Undo buffer empty]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="signalBitfieldDirtyRevision(single&#x002D;clamped)" classname="TestP1Logging" time="0.008">
+    <system-out>
+      <![CDATA[QVariant(QString, "#ffffff")]]>
+      <![CDATA[QVariant(QString, "#000000")]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Pushing to undo buffer]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Popping undo buffer]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Undo buffer empty]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="signalBitfieldDirtyRevision(double&#x002D;clamped)" classname="TestP1Logging" time="0.006">
+    <system-out>
+      <![CDATA[QVariant(QString, "#ffffff")]]>
+      <![CDATA[QVariant(QString, "#000000")]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Pushing to undo buffer]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Popping undo buffer]]>
+      <![CDATA[false * false]]>
+      <![CDATA[Undo buffer empty]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="signalEmptyUndoPreservesDirty" classname="TestP1Logging" time="0.006">
+    <system-out>
+      <![CDATA[QVariant(QString, "#ffffff")]]>
+      <![CDATA[QVariant(QString, "#000000")]]>
+      <![CDATA[Undo buffer empty]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+  </testcase>
+  <testcase name="multipleCSVFailuresAcknowledgement(no&#x002D;new&#x002D;failure)" classname="TestP1Logging" time="0.150">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="multipleCSVFailuresAcknowledgement(new&#x002D;C&#x002D;during&#x002D;confirmation)" classname="TestP1Logging" time="0.220">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="multipleCSVFailuresAcknowledgement(same&#x002D;file&#x002D;during&#x002D;confirmation)" classname="TestP1Logging" time="0.292">
+    <system-out>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="cleanupTestCase" classname="TestP1Logging" time="0.020"/>
+</testsuite>

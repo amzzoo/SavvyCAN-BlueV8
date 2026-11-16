@@ -566,7 +566,7 @@ void MainWindow::exitApp()
 //the close event can be trapped and ignored so put unsaved warnings in here so the user can abort the program closing if they forgot to save things.
 void MainWindow::checkPendingCaptureClose()
 {
-    if (!mClosePending) return;
+    if (!mClosePending || mCloseTracePromptInProgress) return;
     bool waiting = false;
     QStringList failures;
     const auto failure = [](CANConnection* connection, const CANConnection::CaptureControlState& s) {
@@ -577,7 +577,11 @@ void MainWindow::checkPendingCaptureClose()
             .arg(s.namingComplete ? QObject::tr("complete") : QObject::tr("unconfirmed"))
             .arg(s.operation, s.health);
     };
-    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+    QList<QPointer<CANConnection>> connections;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) connections.append(connection);
+    for (const auto& guarded : connections) {
+        if (!guarded) continue; // modal risk confirmation may remove a connection
+        auto* connection = guarded.data();
         // Subscribe before observing in-flight state. A Worker can complete
         // during the snapshot; queued delivery also prevents synchronous
         // completion from reentering this close transaction.
@@ -603,6 +607,24 @@ void MainWindow::checkPendingCaptureClose()
             continue;
         }
         if (mCloseRetirementRequests.contains(connection)) {
+            if (info.deviceReleased && info.namingPending && !mCloseAcknowledgedTraceFiles.contains(connection)) {
+                QPointer<CANConnection> retained(connection);
+                mCloseTracePromptInProgress = true;
+                const auto answer = QMessageBox::question(this, tr("Trace files incomplete"),
+                    tr("The PCAN device has been released, but Trace files could not be finalized. "
+                       "The recording remains failed or unverified. Existing files will be retained.\n%1\n"
+                       "Exit with incomplete Trace files?").arg(info.directory),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+                mCloseTracePromptInProgress = false;
+                if (answer != QMessageBox::Yes) {
+                    mClosePending = false; mClosePrepared = false;
+                    mCloseRetirementRequests.clear();
+                    return;
+                }
+                if (!retained) continue;
+                mCloseAcknowledgedTraceFiles.append(retained);
+                if (retained->requestCaptureShutdownWithFileFailure()) { waiting = true; continue; }
+            }
             failures.append(failure(connection, info));
             continue;
         }
@@ -642,6 +664,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     auto preflightFinished = qScopeGuard([this] { mClosePreflightInProgress = false; });
     if (!mClosePrepared) {
         mCloseConfirmedDBC.clear();
+        mCloseAcknowledgedTraceFiles.clear();
     }
     const auto confirmed = [this](DBCFile* file) {
         for (const auto& approval : mCloseConfirmedDBC)

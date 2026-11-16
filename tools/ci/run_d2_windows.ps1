@@ -271,7 +271,10 @@ try {
         'guiBlockedReaderBackpressure(1s)','guiBlockedReaderBackpressure(5s)',
         'traceStorageBarrier(Stop)','traceStorageBarrier(fatal-drain)','traceStorageFinalMetadata(normal)',
         'traceStorageFinalMetadata(query-failure)','traceStorageStopDuringQuery','traceStorageSlowQueryCooldown',
-        'traceStorageEmptyVolumeDoesNotProveGrowth','traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked') }
+        'traceStorageEmptyVolumeDoesNotProveGrowth','traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
+        'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal',
+        'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
+        'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)') }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         $p1Cases = if ($Focused) { @('logging','isolation') } else { @('protocol','network','ui','logging','isolation') }
@@ -288,7 +291,9 @@ try {
                 'captureCloseReopenedCSV','captureCloseCSVFailureAcknowledgement',
                 'captureCloseCompletionRace(Start)','captureCloseCompletionRace(Stop)','captureCloseCompletionRace(Retirement)',
                 'captureSettingsRemainResponsive(blocked-Read)','captureSettingsRemainResponsive(blocked-restart)',
-                'captureRemovalRestoresDisplayToggle') } elseif ($case -eq 'logging') { @(
+                'captureRemovalRestoresDisplayToggle','captureStopDuringContinuousInput',
+                'captureExitWithIncompleteTraceFiles(missing)','captureExitWithIncompleteTraceFiles(empty)',
+                'captureExitWithIncompleteTraceFiles(collision)') } elseif ($case -eq 'logging') { @(
                 'signalBitfieldDirtyRevision(integer-clean)','signalBitfieldDirtyRevision(integer-dirty)',
                 'signalBitfieldDirtyRevision(single-clamped)','signalBitfieldDirtyRevision(double-clamped)',
                 'signalEmptyUndoPreservesDirty','multipleCSVFailuresAcknowledgement(no-new-failure)',

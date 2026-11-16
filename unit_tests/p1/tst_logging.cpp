@@ -1110,6 +1110,104 @@ private slots:
         window->show();
         QCoreApplication::processEvents();
     }
+    void captureStopDuringContinuousInput() {
+        auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("live-stop"),api);
+        auto* manager=CANConManager::getInstance(); manager->add(&capture);
+        qint64 started=-1, generated=0;
+        auto cleanup=qScopeGuard([&] {
+            QVERIFY(QTest::qWaitFor([&] { return !capture.captureControlState().stopInFlight; },4000));
+            manager->remove(&capture); capture.stopCapture(); capture.prepareForDestruction();
+        });
+        QVERIFY(capture.startCapture("live-stop"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(&capture,[&] {
+            started=PcanHealth::nowMs();
+            api->readHook=[&] {
+                // Finite paced source: 10k/s for at most two seconds, independent
+                // of GUI dispatch. It cannot hang the test with unbounded input.
+                const auto due=qMin(qint64(20000),qMax(qint64(0),PcanHealth::nowMs()-started)*10);
+                if (api->records.empty() && generated<due) { api->data(1); ++generated; }
+            };
+        },Qt::BlockingQueuedConnection));
+        qint64 clicked=-1;
+        QTimer::singleShot(1000,window,[&] { clicked=PcanHealth::nowMs(); window->ui->btnTraceCapture->click(); });
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().stopCompleted>0,4000);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,4000);
+        const auto metadata=QJsonDocument::fromJson(readFile(capture.sessionDirectory()+"/session.json")).object();
+        const auto accepted=metadata["final_state"].toObject()["capture_stop_requested_mono_ms"].toInteger(-1);
+        const auto received=metadata["final_state"].toObject()["received"].toInteger();
+        qInfo()<<"paced_fake_fps"<<10000<<"timer_delay_ms"<<clicked-started-1000
+               <<"stop_accepted_delay_ms"<<accepted-started-1000<<"received"<<received;
+        QVERIFY(clicked>=started+1000); QVERIFY(accepted>=clicked);
+        QVERIFY(accepted-started-1000<500); QVERIFY(received>=1000);
+        QVERIFY(capture.captureControlState().deviceReleased); QVERIFY(!capture.resourceReleaseUnknown());
+        QVERIFY(!api->wrongThread.load());
+    }
+    void captureExitWithIncompleteTraceFiles_data() {
+        QTest::addColumn<QString>("fault");
+        for (auto name : {"missing", "empty", "collision"}) QTest::newRow(name)<<QString(name);
+    }
+    void captureExitWithIncompleteTraceFiles() {
+        QFETCH(QString,fault); QEventLoopLocker keepQtTestAlive;
+        auto api=std::make_shared<FakeApi>(); api->traceOutputEnabled=false; api->data(1);
+        PCANBasicConnection capture("PCAN_USBBUS1",500000,temp.filePath("exit-files"),api);
+        auto* manager=CANConManager::getInstance(); manager->add(&capture); window->show();
+        QString original,target;
+        auto cleanup=qScopeGuard([&] {
+            if (capture.captureControlState().stopInFlight)
+                QVERIFY(QTest::qWaitFor([&] { return !capture.captureControlState().stopInFlight; },4000));
+            if (!capture.captureControlState().retirementReady) {
+                capture.requestCaptureShutdownWithFileFailure();
+                QVERIFY(QTest::qWaitFor([&] { return capture.captureControlState().retirementReady; },4000));
+            }
+            manager->remove(&capture); capture.prepareForDestruction(); window->show();
+        });
+        QVERIFY(capture.startCapture("exit-files"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        const auto dir=capture.sessionDirectory(); original=dir+"/PCAN_USBBUS1.trc";
+        const auto meta=QJsonDocument::fromJson(readFile(dir+"/session.json")).object();
+        target=dir+'/'+meta["trace_filename_prefix"].toString()+"PCAN_USBBUS1.trc";
+        if (fault!="missing") {
+            QFile f(original); QVERIFY(f.open(QIODevice::WriteOnly));
+            if (fault=="collision") QCOMPARE(f.write("original"),qint64(8));
+        }
+        if (fault=="collision") { QFile f(target); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write("existing"),qint64(8)); }
+        bool yes=false,questionSeen=false,defaultNo=false,unexpected=false;
+        QTimer responder;
+        connect(&responder,&QTimer::timeout,this,[&] {
+            if (auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                // macOS offscreen may expose an empty QMessageBox window title.
+                if (box->text().contains("Exit with incomplete Trace files?")) {
+                    questionSeen=true; defaultNo=box->defaultButton()==box->button(QMessageBox::No);
+                    box->button(yes ? QMessageBox::Yes : QMessageBox::No)->click();
+                } else { unexpected=true; box->accept(); }
+            }
+        });
+        responder.start(10);
+        QCloseEvent no; window->closeEvent(&no); QVERIFY(!no.isAccepted());
+        QTRY_VERIFY_WITH_TIMEOUT(questionSeen,4000); QVERIFY(defaultNo); QVERIFY(!unexpected);
+        QVERIFY(window->isVisible()); QVERIFY(!capture.captureControlState().retirementReady);
+        QVERIFY(capture.captureControlState().deviceReleased); QVERIFY(capture.captureControlState().namingPending);
+        QVERIFY(!capture.startCapture("forbidden"));
+        const auto uninitialized=api->uninitializes.load();
+        questionSeen=false; yes=true;
+        QCloseEvent accepted; window->closeEvent(&accepted); QVERIFY(!accepted.isAccepted());
+        QTRY_VERIFY_WITH_TIMEOUT(questionSeen,4000);
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,4000);
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(),2000);
+        responder.stop(); QVERIFY(!unexpected); QCOMPARE(api->uninitializes.load(),uninitialized);
+        QVERIFY(capture.captureControlState().namingPending); QVERIFY(!capture.captureControlState().namingComplete);
+        QVERIFY(capture.hasCaptureFailure()); QVERIFY(!capture.startCapture("retired"));
+        if (fault=="missing") QVERIFY(!QFile::exists(original));
+        if (fault=="empty") { QVERIFY(QFile::exists(original)); QCOMPARE(QFileInfo(original).size(),qint64(0)); }
+        if (fault=="collision") { QCOMPARE(readFile(original),QByteArray("original")); QCOMPARE(readFile(target),QByteArray("existing")); }
+        const auto final=QJsonDocument::fromJson(readFile(dir+"/session.json")).object();
+        QVERIFY(final["final_state"].toObject()["trace_files_abandoned_for_shutdown"].toBool());
+        QVERIFY(final["final_state"].toObject()["capture_failure"].toBool());
+        QCOMPARE(final["capture_completeness"].toString(),QString("UNKNOWN"));
+    }
     void captureExitFailureRetainsOwner() {
         QEventLoopLocker keepQtTestAlive; // release before main() destroys QApplication
         Q_UNUSED(keepQtTestAlive);

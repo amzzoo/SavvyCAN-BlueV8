@@ -280,6 +280,8 @@ private:
     QList<FailedCSV> mFailedCSVs;
     quint64 mCSVFailureRevision = 0;
     QList<CANConnection*> mCloseRetirementRequests;
+    QList<QPointer<CANConnection>> mCloseAcknowledgedTraceFiles;
+    bool mCloseTracePromptInProgress = false;
 
     //private methods
     QString getSignalNameFromPosition(QPoint pos);

@@ -1,0 +1,146 @@
+{
+  "source": "d2-focused.xml",
+  "scope": "actual QtTest JUnit testcase records, including lifecycle/data rows",
+  "counts": {
+    "PASS": 26,
+    "FAIL": 0,
+    "SKIP": 1
+  },
+  "cases": [
+    {
+      "name": "initTestCase",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceRetryPersistsFinalEvidence",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsFinalRefreshFailureRetainsOriginal",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "shutdownFileFailureStillRequiresSafeOwnership(release-unknown)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceRetryWhileReleaseUnknown",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(none-sync)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(none-queued)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(set-sync)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(set-queued)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(get-sync)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(get-queued)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(on-sync)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "stopTraceConfirmation(on-queued)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "releaseFaults(trace_disable)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "releaseFaults(trace_readback)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "releaseFaults(uninitialize)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "releaseFaults(unregister_event)",
+      "class": "PcanTest",
+      "status": "SKIP"
+    },
+    {
+      "name": "traceStorageBarrier(Stop)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceStorageBarrier(fatal-drain)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "asyncStopSlowDiagnostics",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsSessionIsolation",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsFinalTrace(off)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsFinalTrace(still-on)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsFinalTrace(get-failure)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "diagnosticsFinalTrace(close-failure)",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "cleanupTestCase",
+      "class": "PcanTest",
+      "status": "PASS"
+    }
+  ]
+}

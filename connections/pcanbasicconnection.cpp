@@ -104,6 +104,7 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
     info.retirementReady = mRetirementReady.load();
     info.busConfigured = mBusSettingsValid.load();
     info.busSettings = mBusData[0].mBus; // immutable requested PCAN settings
+    info.namingPending = mTraceNamingPending.load();
     info.namingComplete = traceClosureSafe() && !mTraceNamingPending.load() && !mNamingInProgress.load();
     const auto now = PcanHealth::nowMs();
     if (info.stopInFlight) info.stopAgeMs = qMax<qint64>(0, now - mStopRequestedAt.load());
@@ -192,7 +193,9 @@ bool PCANBasicConnection::requestCaptureStop() { return queueStop(false); }
 bool PCANBasicConnection::requestCaptureRetirement() { return queueStop(true); }
 bool PCANBasicConnection::requestCaptureShutdown() { return queueStop(true, true); }
 
-bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutdown)
+bool PCANBasicConnection::requestCaptureShutdownWithFileFailure() { return queueStop(true, true, true); }
+
+bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutdown, bool allowIncompleteFiles)
 {
     bool previousPending = false;
     bool rejectDispatch = false;
@@ -220,7 +223,7 @@ bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutd
         }
     };
     auto* owner = QCoreApplication::instance()->thread();
-    const bool accepted = !rejectDispatch && QMetaObject::invokeMethod(this, [this, request, retire, allowUnconfirmedTraceShutdown, owner, recordStop] {
+    const bool accepted = !rejectDispatch && QMetaObject::invokeMethod(this, [this, request, retire, allowUnconfirmedTraceShutdown, allowIncompleteFiles, owner, recordStop] {
         mStopWorkerRequest = request;
         recordStop();
         if (mReleaseUnknown) retryResourceRelease();
@@ -229,11 +232,18 @@ bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutd
         if (released && traceClosureSafe() && mTraceNamingPending) finalizeTraceNames();
         const bool namingPending = released && traceClosureSafe() && mTraceNamingPending;
         operation(PcanHealth::Operation::Diagnostics);
-        const bool diagnostics = namingPending ? false : finishDiagnostics();
+        const bool acknowledgedFiles = retire && allowIncompleteFiles && released && mTraceNamingPending;
+        if (acknowledgedFiles && mHealth) {
+            mFailure = true; mHealth->captureFailure = true;
+            mHealth->traceFilesAbandoned = true;
+            ++mHealth->finalRevision;
+            event("User acknowledged incomplete Trace files for shutdown; originals retained; completeness FAILED/UNKNOWN");
+        }
+        const bool diagnostics = namingPending && !acknowledgedFiles ? false : finishDiagnostics();
         operation(PcanHealth::Operation::Idle);
         const bool traceSafe = traceClosureSafe();
         const bool captureStopped = released && traceSafe && diagnostics && !mTraceNamingPending;
-        const bool retirementSafe = released && diagnostics && !mTraceNamingPending &&
+        const bool retirementSafe = released && diagnostics && (!mTraceNamingPending || acknowledgedFiles) &&
             (traceSafe || allowUnconfirmedTraceShutdown);
         mCaptureStopPending = !captureStopped;
         if (released && !traceSafe)
@@ -357,6 +367,8 @@ bool PCANBasicConnection::finishDiagnostics()
     // Only called by the owner before destruction or before the next acquisition.
     // A blocked disk retains this connection/queue until an explicit retry succeeds.
     mDiagnosticsComplete = mDiagnostics->wait(2000);
+    if (mDiagnosticsComplete && mDiagnostics->refreshFinalState())
+        mDiagnosticsComplete = mDiagnostics->wait(2000);
     if (mDiagnosticsComplete) return true;
     emit error("PCAN diagnostics still closing; object retained; retry Remove/Reset after disk recovery");
     return false;
@@ -933,6 +945,7 @@ void PCANBasicConnection::release(const char* reason)
     if (mDiagnostics) {
         const QString endReason = mReleaseUnknown ? "resource_release_unknown" :
             !mCaptureStarted ? "startup_failure" : QString::fromLatin1(reason);
+        ++mHealth->finalRevision;
         mDiagnostics->markEnded(endReason, endedUtc, endedMono);
         if (mDraining) mDiagnosticStopPending = true;
         else if (!mTraceNamingPending) mDiagnostics->requestStop();

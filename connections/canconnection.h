@@ -53,6 +53,7 @@ public:
         bool releaseUnknown = false, stopPending = false, stopInFlight = false;
         bool startInFlight = false, startSucceeded = false, retirementInFlight = false;
         bool deviceReleased = true, diagnosticsComplete = true, namingComplete = true;
+        bool namingPending = false;
         quint64 stopRequest = 0, stopCompleted = 0, startRequest = 0, startCompleted = 0;
         qint64 stopAgeMs = -1, startAgeMs = -1, operationAgeMs = -1;
         QString operation, health;
@@ -73,6 +74,8 @@ public:
     // Shutdown may retire a released device while preserving an unconfirmed Trace state.
     // This never claims Trace OFF and never authorizes another capture session.
     virtual bool requestCaptureShutdown() { return requestCaptureRetirement(); }
+    // Explicit user acknowledgement for shutdown only; device release is still required.
+    virtual bool requestCaptureShutdownWithFileFailure() { return false; }
 
     /**
      * @brief CANConnection destructor

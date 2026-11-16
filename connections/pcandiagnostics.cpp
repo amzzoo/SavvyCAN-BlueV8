@@ -92,6 +92,14 @@ void PcanDiagnostics::requestStop()
     mStop = true;
     mWake.wakeAll();
 }
+bool PcanDiagnostics::refreshFinalState()
+{
+    // Owner serializes calls and has joined the previous run. No Reader or GUI I/O.
+    if (isRunning() || mFinalAttemptedRevision.load() == mState->finalRevision.load()) return false;
+    mRefreshOnly = true;
+    start(QThread::LowPriority);
+    return true;
+}
 PcanDiagnostics::Startup PcanDiagnostics::waitUntilReady(unsigned long timeoutMs)
 {
     QDeadlineTimer deadline{qint64(timeoutMs)};
@@ -106,6 +114,13 @@ void PcanDiagnostics::markEnded(const QString& reason, const QString& utc, qint6
     mEndedUtc = utc.isEmpty() ? QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) : utc;
     mEndedMono = monoMs < 0 ? PcanHealth::nowMs() : monoMs;
     mEndReason = reason;
+    mFirstEndEvidence = {{"trace_final", finalTrace()},
+        {"resource_release_unknown", mState->releaseUnknown.load()},
+        {"capture_failure", mState->captureFailure.load()},
+        {"last_error", qint64(mState->lastError.load())},
+        {"last_error_ms", mState->lastErrorAt.load()}};
+    QMutexLocker text(&mState->textMutex);
+    mFirstEndEvidence.insert("last_failure", mState->lastFailure);
 }
 bool PcanDiagnostics::stopped() const
 {
@@ -309,6 +324,8 @@ void PcanDiagnostics::writeFailure(const QString& reason)
 }
 bool PcanDiagnostics::saveMetadata(bool finished)
 {
+    const auto revision = mState->finalRevision.load();
+    if (finished) mFinalAttemptedRevision = revision;
     auto o = mMetadata;
     o.insert("schema", 2);
     o.insert("recovery_protocol", 1);
@@ -324,6 +341,7 @@ bool PcanDiagnostics::saveMetadata(bool finished)
     o.insert("tail_missed_periods", qint64(mTailMissed));
     { QMutexLocker lock(&mMutex);
       o.insert("stop_requested_ms", mStopRequestedAt);
+      o.insert("first_end_evidence", mFirstEndEvidence);
       if (!mEndedUtc.isEmpty()) {
           o.insert("ended_utc", mEndedUtc); o.insert("ended_mono_ms", mEndedMono); o.insert("end_reason", mEndReason);
       }
@@ -339,6 +357,7 @@ bool PcanDiagnostics::saveMetadata(bool finished)
     QJsonObject finalState{{"capture_failure", mState->captureFailure.load()},
         {"trace_ready_mono_ms", mState->traceReadyAt.load()},
         {"capture_stop_requested_mono_ms", mState->captureStopRequestedAt.load()},
+        {"trace_files_abandoned_for_shutdown", mState->traceFilesAbandoned.load()},
         {"resource_release_unknown", mState->releaseUnknown.load()}, {"reader_active", mState->readerActive.load()},
         {"last_error", qint64(mState->lastError.load())}, {"read_ok", qint64(mState->readOK.load())},
         {"read_empty", qint64(mState->readEmpty.load())}, {"read_errors", qint64(mState->readErrors.load())},
@@ -364,6 +383,11 @@ void PcanDiagnostics::run()
     active.setStaleLockTime(0); // long-lived session: never infer staleness from elapsed wall time
     const bool locked = active.tryLock(0);
     if (!locked) writeFailure("active.lock unavailable; diagnostic files disabled");
+    if (mRefreshOnly) {
+        if (locked) saveMetadata(true);
+        else mFinalAttemptedRevision = mState->finalRevision.load();
+        return; // do not reopen/truncate health.jsonl or run recovery/sampling again
+    }
     const bool metadataOK = locked && saveMetadata(false);
     const auto path = QDir(mDirectory).filePath("health.jsonl");
     std::unique_ptr<QIODevice> sink;

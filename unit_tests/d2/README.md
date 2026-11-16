@@ -87,6 +87,17 @@ UNKNOWN, Reset keeps the old owner and does not create a new capture that its
 destructor could uninitialize. The row reports release UNKNOWN / Reset blocked.
 A driver that keeps failing release can leave resources pending process exit.
 
+If Trace files cannot be finalized after confirmed device release, normal Stop and
+Reset remain gated. Application exit offers an explicit default-No acknowledgement;
+Yes permits shutdown retirement only after device release and Diagnostics completion.
+Original files and failure flags remain, and no new capture is authorized. Metadata
+records `final_state.trace_files_abandoned_for_shutdown`; completeness remains UNKNOWN.
+Release retries refresh stale final metadata on the existing Diagnostics QThread after
+joining the prior run, with the session lock and QSaveFile. This metadata-only pass
+retains health.jsonl and `first_end_evidence`, including the first Trace/ownership
+failure, and preserves the original end time/reason. Lock/write failure is reported
+as incomplete diagnostic evidence; it never becomes a Trace integrity PASS.
+
 TRC 1.1 import recognises the actual RTR marker (and legacy R), Warng and Error.
 Health rows use CommFrame::ErrorFrame/UnknownError because CommFrame has no native
 PCAN status kind. Their eight-byte opaque payload is the original four-byte big-endian ID/code
