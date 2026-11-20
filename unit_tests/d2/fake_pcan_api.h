@@ -7,6 +7,7 @@
 #include <deque>
 #include <map>
 #include <atomic>
+#include <cstring>
 #include <functional>
 #include "connections/pcanbasicconnection.h"
 class FakeApi : public PCANBasicApi
@@ -26,6 +27,7 @@ public:
     bool continuousData=false;
     QList<TPCANParameter> sets;
     QString location;
+    QString locationReadback = QStringLiteral("C:\\elsewhere"); // returned when mismatch==PCAN_TRACE_LOCATION
     std::atomic<int> initializes{0}, uninitializes{0}, reads{0};
     std::atomic<TPCANBaudrate> initializedBitrate{0};
     int failSet=-1, failGet=-1, mismatch=-1;
@@ -59,6 +61,12 @@ public:
         checkThread();
         if (getHook) getHook(p);
         if (p==failGet) return PCAN_ERROR_ILLPARAMTYPE;
+        if (p==PCAN_TRACE_LOCATION) { // string parameter: copy with terminator, honor buffer size
+            const QByteArray value = p==mismatch ? locationReadback.toLocal8Bit() : location.toLocal8Bit();
+            if (n < DWORD(value.size()+1)) return PCAN_ERROR_ILLPARAMVAL;
+            memcpy(v, value.constData(), size_t(value.size()+1));
+            return PCAN_ERROR_OK;
+        }
         if (n!=sizeof(DWORD)) return PCAN_ERROR_ILLPARAMVAL;
         *static_cast<DWORD*>(v) = (p==mismatch || (postListenMismatch && initializes && p==PCAN_LISTEN_ONLY)) ? 0 : values[p];
         return PCAN_ERROR_OK;

@@ -1821,7 +1821,7 @@ private slots:
         QTest::addColumn<QString>("fault");
         for (auto name : {"dll","occupied","listen_set","listen_get","listen_mismatch","post_listen","initialize","initialize_caution",
                           "receive_set","receive_get","receive_mismatch","rtr_set","rtr_get","rtr_mismatch",
-                          "error_get","error_mismatch","status_get","status_mismatch","error_frames","status_frames","trace_location","trace_size","trace_configure","trace_enable","trace_verify"})
+                          "error_get","error_mismatch","status_get","status_mismatch","error_frames","status_frames","trace_location","trace_location_get","trace_location_mismatch","trace_size","trace_configure","trace_enable","trace_verify"})
             QTest::newRow(name)<<QString(name);
     }
     void startFailures() {
@@ -1838,6 +1838,8 @@ private slots:
         if(fault=="error_frames") api->failSet=PCAN_ALLOW_ERROR_FRAMES;
         if(fault=="status_frames") api->failSet=PCAN_ALLOW_STATUS_FRAMES;
         if(fault=="trace_location") api->failSet=PCAN_TRACE_LOCATION;
+        if(fault=="trace_location_get") api->failGet=PCAN_TRACE_LOCATION;
+        if(fault=="trace_location_mismatch") api->mismatch=PCAN_TRACE_LOCATION;
         if(fault=="trace_size") api->failSet=PCAN_TRACE_SIZE;
         if(fault=="trace_configure") api->failSet=PCAN_TRACE_CONFIGURE;
         if(fault=="trace_enable") api->failSet=PCAN_TRACE_STATUS;
@@ -1857,6 +1859,107 @@ private slots:
         QCOMPARE(api->initializes.load(),before ? 0 : 1);
         QCOMPARE(api->uninitializes.load(),(before || fault=="initialize") ? 0 : 1);
         QVERIFY(journal(c).contains("FAILED/UNKNOWN")); QVERIFY(c.getQueue().peek()==nullptr);
+        if (fault.startsWith("trace_location_")) {
+            QVERIFY(!api->sets.contains(PCAN_TRACE_SIZE)); // refused before any further Trace setup
+            QVERIFY(c.mHealth->lastFailure.contains("Verify Trace location"));
+        }
+    }
+    void traceLocationReadbackEquivalentPath() {
+        // Windows path semantics: case, separator style and a trailing separator are not a mismatch.
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        auto api=std::make_shared<FakeApi>();
+        api->initializedHook=[raw=api.get()] {
+            raw->mismatch=PCAN_TRACE_LOCATION;
+            raw->getHook=[raw](TPCANParameter p) {
+                if (p==PCAN_TRACE_LOCATION) raw->locationReadback=QDir::toNativeSeparators(raw->location).toUpper()+'/';
+            };
+        };
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        c.start(); QCOMPARE(c.getStatus(),CANCon::CONNECTED); QVERIFY(!c.hasCaptureFailure());
+        QVERIFY(api->sets.contains(PCAN_TRACE_STATUS));
+        c.stop(); QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED);
+    }
+    void finalDrainNotRecordedAfterEarlierFailure() {
+        // Stop after a startup failure has no final drain and must not replace the closed session's final event.
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>(); api->mismatch=PCAN_LISTEN_ONLY;
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        c.start(); QVERIFY(c.hasCaptureFailure());
+        QString before; { QMutexLocker lock(&c.mHealth->textMutex); before=c.mHealth->latestEvent; }
+        c.stop();
+        QCOMPARE(c.mHealth->finalDrainExit.load(),0);
+        QString after; { QMutexLocker lock(&c.mHealth->textMutex); after=c.mHealth->latestEvent; }
+        QCOMPARE(after,before); QVERIFY(after.contains("FAILED/UNKNOWN"));
+    }
+    void finalDrainOutcomeRecorded_data() {
+        QTest::addColumn<int>("frames"); QTest::addColumn<QString>("exit"); QTest::addColumn<int>("reads");
+        QTest::newRow("empty_observed")<<10<<"queue_empty_observed"<<11;
+        QTest::newRow("call_limit")<<5000<<"read_call_limit_reached"<<4096;
+    }
+    void finalDrainOutcomeRecorded() {
+        QFETCH(int,frames); QFETCH(QString,exit); QFETCH(int,reads);
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,6002); c.start();
+        worker(c,[&] { c.mMonitor->stop(); api->data(frames); c.stop(); });
+        QCOMPARE(QString(PcanHealth::finalDrainName(c.mHealth->finalDrainExit.load())),exit);
+        QCOMPARE(c.mHealth->finalDrainReads.load(),reads);
+        QVERIFY(c.captureControlState().health.contains(exit=="read_call_limit_reached" ? "尾部可能未读入Trace" : "观察到空队列"));
+        QVERIFY(c.mDiagnostics->wait(2000));
+        const auto evidence=QJsonDocument::fromJson(contents(QDir(c.sessionDirectory()).filePath("session.json")))
+            .object()["runtime_evidence"].toObject();
+        QCOMPARE(evidence["final_drain_exit"].toString(),exit);
+        QCOMPARE(evidence["final_drain_reads"].toInt(),reads);
+    }
+    void traceStorageRegressionLatched() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        auto state = std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(root.path(), QJsonObject{{"session_id","storage-fake"},{"trace_filename_prefix","scenario_"}},
+                          state, [] { return 0; }, 8);
+        const auto write=[&](const QString& name, const QByteArray& data) {
+            QFile f(QDir(root.path()).filePath(name)); QVERIFY(f.open(QIODevice::WriteOnly|QIODevice::Truncate));
+            QCOMPARE(f.write(data),qint64(data.size()));
+        };
+        const qint64 start=PcanHealth::nowMs();
+        write("PCAN_USBBUS1_1.trc","0123456789"); write("PCAN_USBBUS1_2.trc","abcdef");
+        d.monitorStorage(start);
+        QCOMPARE(state->storageFileState.load(),1); QCOMPARE(state->traceBytes.load(),qint64(16));
+        QCOMPARE(state->storageAlertLatched.load(),0); QCOMPARE(state->storageAlertFirstMs.load(),qint64(-1));
+        QCOMPARE(state->traceSizeFallbacks.load(),quint64(0)); // readable volumes use the handle size
+        write("PCAN_USBBUS1_2.trc","ab"); // truncated
+        d.monitorStorage(start+10000);
+        QCOMPARE(state->storageFileState.load(),2);
+        QCOMPARE(state->storageAlertLatched.load(),int(PcanHealth::State::StorageRegression));
+        QVERIFY(state->storageAlertFirstMs.load()>=0);
+        QVERIFY(state->storageLastAlert.contains("decreased"));
+        const auto first=state->storageAlertFirstMs.load();
+        write("PCAN_USBBUS1_2.trc","abcdefghijkl"); // growth resumes: current state recovers, latch stays
+        d.monitorStorage(start+20000);
+        QCOMPARE(state->storageFileState.load(),1);
+        QCOMPARE(state->storageAlertLatched.load(),int(PcanHealth::State::StorageRegression));
+        QCOMPARE(state->storageAlertFirstMs.load(),first);
+        QVERIFY(QFile::remove(QDir(root.path()).filePath("PCAN_USBBUS1_1.trc"))); // volume count drops
+        write("PCAN_USBBUS1_2.trc",QByteArray(64,'x')); // even with more total bytes
+        d.monitorStorage(start+30000);
+        QCOMPARE(state->storageFileState.load(),2);
+        const auto observation=d.storageObservation();
+        QCOMPARE(observation["storage_alert_latched"].toInt(),int(PcanHealth::State::StorageRegression));
+        QCOMPARE(observation["storage_alert_first_ms"].toInteger(),first);
+        QCOMPARE(state->captureFailure.load(),false); // advisory history, not an acquisition verdict
+    }
+    void traceStorageNoGrowthAndQueryFailureLatched() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        auto state = std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(root.path(), QJsonObject{{"session_id","storage-fake"},{"trace_filename_prefix","scenario_"}},
+                          state, [] { return 0; }, 8);
+        const qint64 start=PcanHealth::nowMs();
+        d.monitorStorage(start);
+        for (int cycle=1; cycle<=3; ++cycle) { state->received=quint64(cycle*100); d.monitorStorage(start+cycle*10000); }
+        QCOMPARE(state->storageFileState.load(),2);
+        QCOMPARE(state->storageAlertLatched.load(),int(PcanHealth::State::StorageNoGrowth));
+        QVERIFY(QDir(root.path()).removeRecursively());
+        d.monitorStorage(start+40000);
+        QCOMPARE(state->storageFileState.load(),3);
+        QCOMPARE(state->storageAlertLatched.load(),
+                 int(PcanHealth::State::StorageNoGrowth | PcanHealth::State::StorageQueryFailed));
     }
     void unsafeFlushReservationCounterexample() {
         // Deterministic replay of the old manager's flush between get()/queue().

@@ -23,6 +23,7 @@ struct TraceOperation {
 };
 enum class Operation { Idle, Read, TraceCheck, StatusCheck, TraceOff, EventUnregister, Uninitialize, Naming, JournalClose, Diagnostics };
 const char* operationName(Operation);
+const char* finalDrainName(int exit);
 struct State {
     std::atomic<quint64> operationSequence{0}, traceSequence{0};
     std::atomic<Operation> operation{Operation::Idle};
@@ -39,6 +40,18 @@ struct State {
     std::atomic<quint64> traceVolumes{0};
     std::atomic<bool> storageInProgress{false};
     QString storageLastAlert; // guarded by textMutex; retained if health.jsonl becomes unwritable
+    // Sticky storage advisory history: bits are only ever added, never cleared, so a
+    // transient episode stays machine-readable after later observations recover.
+    // Distinct from captureFailure (acquisition failed) and incomplete (diagnostic
+    // evidence gap); a set bit is suspicion, not proof of lost frames.
+    enum StorageAlert : int { StorageLowSpace = 1, StorageQueryFailed = 2, StorageNoGrowth = 4, StorageRegression = 8 };
+    std::atomic<int> storageAlertLatched{0};
+    std::atomic<qint64> storageAlertFirstMs{-1};
+    // Volumes whose size came from directory metadata because an open-handle size query failed.
+    std::atomic<quint64> traceSizeFallbacks{0};
+    // Outcome of the bounded final drain at Stop. 0 not run, 1 empty queue observed,
+    // 2 read-call limit reached (unread tail possible, not proven), 3 ended by error/release.
+    std::atomic<int> finalDrainExit{0}, finalDrainReads{-1};
 
     std::atomic<quint64> readSequence{0}, readOK{0}, readEmpty{0}, readErrors{0}, received{0}, dropped{0};
     std::atomic<qint64> readStart{-1}, readComplete{-1}, maxReadMs{0}, readerProgress{-1}, traceChecked{-1};
@@ -117,7 +130,7 @@ private:
     qint64 mLastSample = -1, mLastWriteMs = 0, mMaxWriteMs = 0;
     QString mLastWriteError;
     qint64 mLastStorageRun = -1, mPreviousTraceBytes = -1;
-    quint64 mPreviousReceived = 0;
+    quint64 mPreviousReceived = 0, mPreviousVolumes = 0;
     int mNoGrowthCycles = 0, mPreviousSpaceState = 0, mPreviousFileState = 0;
 };
 #endif

@@ -459,6 +459,21 @@ QString PCANBasicConnection::healthSummary(const std::shared_ptr<PcanHealth::Sta
             .arg(h.traceVolumes.load()).arg(h.traceBytes.load())
             .arg(qMax<qint64>(0, now - checkedStorage));
     }
+    if (const int latched = h.storageAlertLatched.load()) {
+        QStringList reasons;
+        if (latched & PcanHealth::State::StorageLowSpace) reasons << QStringLiteral("空间不足");
+        if (latched & PcanHealth::State::StorageQueryFailed) reasons << QStringLiteral("查询失败");
+        if (latched & PcanHealth::State::StorageNoGrowth) reasons << QStringLiteral("接收增长但TRC未增长");
+        if (latched & PcanHealth::State::StorageRegression) reasons << QStringLiteral("TRC字节/分卷数减少");
+        const qint64 first = h.storageAlertFirstMs.load();
+        text += QStringLiteral("；存盘可疑(已锁存，不自动清除)：%1；首次 %2ms前")
+            .arg(reasons.join('/')).arg(first < 0 ? -1 : qMax<qint64>(0, now - first));
+    }
+    if (const int exit = h.finalDrainExit.load()) {
+        text += exit == 2 ? QStringLiteral("；最终排空达到读取上限(%1次)，尾部可能未读入Trace").arg(h.finalDrainReads.load())
+              : exit == 1 ? QStringLiteral("；最终排空观察到空队列(%1次读取)").arg(h.finalDrainReads.load())
+                          : QStringLiteral("；最终排空因错误/释放结束(%1次读取)").arg(h.finalDrainReads.load());
+    }
     { QMutexLocker lock(&h.textMutex);
       if (!h.lastFailure.isEmpty()) text += QStringLiteral("；最近故障：") + h.lastFailure;
       if (!h.storageLastAlert.isEmpty()) text += QStringLiteral("；最近存盘告警：") + h.storageLastAlert; }
@@ -603,6 +618,25 @@ void PCANBasicConnection::piStarted()
     }
     s = mApi->set(mChannel,PCAN_TRACE_LOCATION,location.data(),DWORD(location.size()+1));
     if (s != PCAN_ERROR_OK) { fail("Trace location",s); return; }
+    {
+        // Read back the directory the SDK will actually write to; every other Trace
+        // parameter is already verified by setChecked. Bounded buffer, terminator
+        // required, compared with Windows path semantics (case/separators/trailing).
+        QByteArray readback(4096, '\0');
+        s = mApi->get(mChannel,PCAN_TRACE_LOCATION,readback.data(),DWORD(readback.size()));
+        const qsizetype end = readback.indexOf('\0');
+        const auto normalized = [](const QString& path) {
+            return QDir::cleanPath(QDir::fromNativeSeparators(path));
+        };
+        const QString actual = end < 0 ? QString() : QString::fromLocal8Bit(readback.left(end));
+        const QString requested = QString::fromLocal8Bit(location);
+        if (s != PCAN_ERROR_OK || end < 0 ||
+            normalized(actual).compare(normalized(requested), Qt::CaseInsensitive) != 0) {
+            fail("Verify Trace location requested=" + requested + " actual=" +
+                 (end < 0 ? QStringLiteral("<unterminated>") : actual), s);
+            return;
+        }
+    }
     if (!setChecked(PCAN_TRACE_SIZE,100,"Trace size MB") ||
         !setChecked(PCAN_TRACE_CONFIGURE,TRACE_FILE_SEGMENTED,"Trace segmented 1.1")) return;
 #ifdef Q_OS_WIN
@@ -699,8 +733,16 @@ void PCANBasicConnection::drain()
     if (mNotifier) mNotifier->setEnabled(false);
 #endif
     bool empty = false;
+    int reads = 0;
+    // Record how this batch ended (piStop publishes it for the final drain) without
+    // changing the existing 4096-call bound.
+    auto recordExit = qScopeGuard([this, &empty, &reads] {
+        mLastDrainReads = reads;
+        mLastDrainExit = empty ? 1 : (reads >= 4096 && mInitialized && mTrace) ? 2 : 3;
+    });
     // Yield only to this worker's event loop: stop/health checks must remain serviceable under load.
     for (int n=0; n<4096 && mInitialized && mTrace; ++n) {
+        ++reads;
         TPCANMsg msg{}; TPCANTimestamp stamp{};
         mHealth->readerActive = true;
         mHealth->readerProgress = PcanHealth::nowMs();
@@ -956,7 +998,19 @@ void PCANBasicConnection::piStop()
 {
     // Drain the queue at the stop boundary; bounded so a live bus cannot prevent stop.
     if (mEvents.isOpen()) event("stop requested; bounded final drain; unread tail/arrivals at stop not guaranteed");
+    // Only a Stop of an active capture has a final drain. After an earlier failure/release
+    // the session is already closed; recording here would overwrite its final event.
+    const bool active = mInitialized && mTrace && !mClosing;
+    mLastDrainExit = 0; mLastDrainReads = 0; // stays "not_run" if drain() returns early
     drain();
+    if (active && mHealth) {
+        // Facts only: reaching the call limit means an unread tail is possible, not proven;
+        // an observed empty queue is not a completeness proof either.
+        mHealth->finalDrainReads = mLastDrainReads;
+        mHealth->finalDrainExit = mLastDrainExit;
+        event(QString("final drain: %1; CAN_Read calls=%2")
+              .arg(PcanHealth::finalDrainName(mLastDrainExit)).arg(mLastDrainReads));
+    }
     release("normal_stop");
 }
 void PCANBasicConnection::piSuspend(bool suspended)

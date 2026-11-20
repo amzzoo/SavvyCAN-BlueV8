@@ -23,6 +23,15 @@ qint64 PcanHealth::nowMs()
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 void PcanHealth::guiTickCompleted() { guiCompleted.store(nowMs(), std::memory_order_relaxed); }
+const char* PcanHealth::finalDrainName(int exit)
+{
+    switch (exit) {
+    case 1: return "queue_empty_observed";
+    case 2: return "read_call_limit_reached";
+    case 3: return "ended_by_error_or_release";
+    default: return "not_run";
+    }
+}
 
 const char* PcanHealth::operationName(Operation op)
 {
@@ -55,6 +64,8 @@ QJsonObject runtimeEvidence(const PcanHealth::State& s)
         {"trace_ready_mono_ms", s.traceReadyAt.load()},
         {"capture_stop_requested_mono_ms", s.captureStopRequestedAt.load()},
         {"last_error_hex", QString("%1").arg(s.lastError.load(),8,16,QChar('0'))},
+        {"final_drain_exit", PcanHealth::finalDrainName(s.finalDrainExit.load())},
+        {"final_drain_reads", s.finalDrainReads.load()},
         {"event_preservation", "latest sampled text only; intermediate observations not saved"}};
     QMutexLocker lock(&s.textMutex);
     result.insert("latest_event", s.latestEvent); result.insert("last_failure", s.lastFailure);
@@ -203,7 +214,10 @@ QJsonObject PcanDiagnostics::storageObservation() const
         {"trace_volume_count", files == 1 || files == 2 ? QJsonValue(qint64(s.traceVolumes.load())) : QJsonValue()},
         {"trace_total_bytes", s.traceBytes.load()},
         {"trace_last_growth_ms", s.traceLastGrowth.load()},
-        {"storage_query_in_progress", s.storageInProgress.load()}};
+        {"storage_query_in_progress", s.storageInProgress.load()},
+        {"storage_alert_latched", s.storageAlertLatched.load()},
+        {"storage_alert_first_ms", s.storageAlertFirstMs.load()},
+        {"trace_size_fallbacks", qint64(s.traceSizeFallbacks.load())}};
     QMutexLocker lock(&s.textMutex);
     o.insert("storage_last_alert", s.storageLastAlert);
     return o;
@@ -250,6 +264,7 @@ void PcanDiagnostics::monitorStorage(qint64 now)
     int files = 3; // query failed
     qint64 total = -1;
     quint64 count = 0;
+    bool regressed = false;
     const QFileInfo directory(mDirectory);
     if (directory.isDir() && directory.isReadable() &&
         !directory.isSymLink() && !directory.isJunction()) {
@@ -263,15 +278,30 @@ void PcanDiagnostics::monitorStorage(qint64 now)
         total = 0;
         for (const auto& entry : dir.entryInfoList(QDir::Files | QDir::NoSymLinks, QDir::Name)) {
             if (!expected.match(entry.fileName()).hasMatch()) continue;
-            if (entry.size() < 0 || total > std::numeric_limits<qint64>::max() - entry.size()) {
+            // Directory enumeration metadata may lag for a volume the SDK still holds
+            // open. Prefer the size from a short-lived read handle (shares read/write
+            // with the writer); if it cannot be opened, fall back to enumeration and
+            // count it so hardware evidence shows which method produced the size.
+            qint64 size = -1;
+            {
+                QFile handle(entry.absoluteFilePath());
+                if (handle.open(QIODevice::ReadOnly)) size = handle.size();
+            }
+            if (size < 0) { size = entry.size(); ++state.traceSizeFallbacks; }
+            if (size < 0 || total > std::numeric_limits<qint64>::max() - size) {
                 files = 3; total = -1; break;
             }
-            total += entry.size();
+            total += size;
             ++count;
         }
         if (total >= 0) {
             const quint64 received = state.received.load();
-            if (mPreviousTraceBytes >= 0 && total > mPreviousTraceBytes) {
+            // Bytes or volumes going backwards (deleted, truncated, quarantined) is
+            // never normal for an append-only session directory.
+            regressed = mPreviousTraceBytes >= 0 && (total < mPreviousTraceBytes || count < mPreviousVolumes);
+            if (regressed) {
+                mNoGrowthCycles = 0;
+            } else if (mPreviousTraceBytes >= 0 && total > mPreviousTraceBytes) {
                 state.traceLastGrowth = PcanHealth::nowMs(); // observed growth, not file mtime
                 mNoGrowthCycles = 0;
             } else if (mPreviousTraceBytes >= 0 && received > mPreviousReceived &&
@@ -280,13 +310,23 @@ void PcanDiagnostics::monitorStorage(qint64 now)
             } else {
                 mNoGrowthCycles = 0;
             }
-            files = mNoGrowthCycles >= 3 ? 2 : 1;
+            files = regressed || mNoGrowthCycles >= 3 ? 2 : 1;
             mPreviousTraceBytes = total;
             mPreviousReceived = received;
+            mPreviousVolumes = count;
         }
     }
     if (files == 3) { // A failed query is NOT a zero-growth observation.
-        mNoGrowthCycles = 0; mPreviousTraceBytes = -1;
+        mNoGrowthCycles = 0; mPreviousTraceBytes = -1; mPreviousVolumes = 0;
+    }
+    int latch = 0;
+    if (space == 2) latch |= PcanHealth::State::StorageLowSpace;
+    if (space == 3 || files == 3) latch |= PcanHealth::State::StorageQueryFailed;
+    if (files == 2 && !regressed) latch |= PcanHealth::State::StorageNoGrowth;
+    if (regressed) latch |= PcanHealth::State::StorageRegression;
+    if (latch && !state.storageAlertLatched.fetch_or(latch)) {
+        qint64 unset = -1;
+        state.storageAlertFirstMs.compare_exchange_strong(unset, storageNow());
     }
     state.storageBytesAvailable = available;
     state.storageSpaceState = space;
@@ -301,6 +341,8 @@ void PcanDiagnostics::monitorStorage(qint64 now)
     else if (space == 3) warning = QStringLiteral("Trace disk space query failed");
     if (files == 3) warning += (warning.isEmpty() ? QString() : QStringLiteral("; ")) +
         QStringLiteral("Trace volume query failed");
+    else if (regressed) warning += (warning.isEmpty() ? QString() : QStringLiteral("; ")) +
+        QStringLiteral("Trace files SUSPECT: total bytes or volume count decreased");
     else if (files == 2) warning += (warning.isEmpty() ? QString() : QStringLiteral("; ")) +
         QStringLiteral("Trace files SUSPECT: received frames increasing without observed growth");
     if (!warning.isEmpty()) {

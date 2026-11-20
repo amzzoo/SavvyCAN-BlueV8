@@ -120,6 +120,7 @@ private:
     bool mRetired = false;
     bool mCaptureStarted = false;
     bool mDiagnosticStopPending = false;
+    int mLastDrainExit = 0, mLastDrainReads = 0; // worker only; see PcanHealth::State::finalDrainExit
     quint64 mGeneration = 0;
     TPCANStatus mLastStatus = PCAN_ERROR_OK;
     quint64 mReportedDisplayDropped = 0;
