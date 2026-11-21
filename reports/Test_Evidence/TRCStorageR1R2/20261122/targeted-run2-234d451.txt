@@ -1,0 +1,130 @@
+********* Start testing of PcanTest *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 10.3.1 20210422 (Red Hat 10.3.1-1)), ubuntu 24.04
+PASS   : PcanTest::initTestCase()
+PASS   : PcanTest::finalDrainEvidenceGatedByExit()
+QDEBUG : PcanTest::finalDrainNotRecordedAfterEarlierFailure() CANConnection::setStatus =  0
+QDEBUG : PcanTest::finalDrainNotRecordedAfterEarlierFailure() CANConnection::setStatus =  0
+PASS   : PcanTest::finalDrainNotRecordedAfterEarlierFailure()
+QDEBUG : PcanTest::finalDrainOutcomeRecorded(empty_observed) CANConnection::setStatus =  1
+QDEBUG : PcanTest::finalDrainOutcomeRecorded(empty_observed) Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::finalDrainOutcomeRecorded(empty_observed) CANConnection::setStatus =  0
+PASS   : PcanTest::finalDrainOutcomeRecorded(empty_observed)
+QDEBUG : PcanTest::finalDrainOutcomeRecorded(call_limit) CANConnection::setStatus =  1
+QDEBUG : PcanTest::finalDrainOutcomeRecorded(call_limit) Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::finalDrainOutcomeRecorded(call_limit) CANConnection::setStatus =  0
+PASS   : PcanTest::finalDrainOutcomeRecorded(call_limit)
+QDEBUG : PcanTest::traceStorageBarrier(Stop) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceStorageBarrier(Stop) Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageBarrier(Stop) CANConnection::setStatus =  0
+PASS   : PcanTest::traceStorageBarrier(Stop)
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  0
+PASS   : PcanTest::traceStorageBarrier(fatal-drain)
+QDEBUG : PcanTest::traceStorageEmptyVolumeDoesNotProveGrowth() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageEmptyVolumeDoesNotProveGrowth() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageEmptyVolumeDoesNotProveGrowth() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageEmptyVolumeDoesNotProveGrowth() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+PASS   : PcanTest::traceStorageEmptyVolumeDoesNotProveGrowth()
+QDEBUG : PcanTest::traceStorageEmptyVolumeIsValid() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+PASS   : PcanTest::traceStorageEmptyVolumeIsValid()
+QDEBUG : PcanTest::traceStorageFinalMetadata(normal) Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+PASS   : PcanTest::traceStorageFinalMetadata(normal)
+QDEBUG : PcanTest::traceStorageFinalMetadata(query-failure) Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+PASS   : PcanTest::traceStorageFinalMetadata(query-failure)
+SKIP   : PcanTest::traceStorageLockedVolumeIsQueryFailure() Windows sharing semantics only
+   Loc: [/home/dev/projects/SavvyCAN-BlueV8/unit_tests/d2/tst_pcan.cpp(2007)]
+QDEBUG : PcanTest::traceStorageMonitorObservations() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageMonitorObservations() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageMonitorObservations() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageMonitorObservations() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageMonitorObservations() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageMonitorObservations() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageMonitorObservations() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageMonitorObservations() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+PASS   : PcanTest::traceStorageMonitorObservations()
+QDEBUG : PcanTest::traceStorageNoGrowthAndQueryFailureLatched() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageNoGrowthAndQueryFailureLatched() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageNoGrowthAndQueryFailureLatched() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageNoGrowthAndQueryFailureLatched() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+PASS   : PcanTest::traceStorageNoGrowthAndQueryFailureLatched()
+QDEBUG : PcanTest::traceStorageRegressionLatched() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageRegressionLatched() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageRegressionLatched() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageRegressionLatched() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+PASS   : PcanTest::traceStorageRegressionLatched()
+QDEBUG : PcanTest::traceStorageSizeQueryFailureNotRegression() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageSizeQueryFailureNotRegression() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceStorageSizeQueryFailureNotRegression() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+PASS   : PcanTest::traceStorageSizeQueryFailureNotRegression()
+QDEBUG : PcanTest::traceStorageSlowQueryCooldown() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+PASS   : PcanTest::traceStorageSlowQueryCooldown()
+QDEBUG : PcanTest::traceStorageStopDuringQuery() Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+PASS   : PcanTest::traceStorageStopDuringQuery()
+QDEBUG : PcanTest::traceFinalization(no-data) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(no-data) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(no-data)
+QDEBUG : PcanTest::traceFinalization(normal) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(normal) Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceFinalization(normal) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(normal)
+QDEBUG : PcanTest::traceFinalization(missing) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(missing) Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceFinalization(missing) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(missing)
+QDEBUG : PcanTest::traceFinalization(empty) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(empty) Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceFinalization(empty) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(empty)
+QDEBUG : PcanTest::traceFinalization(mismatch) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(mismatch)
+QDEBUG : PcanTest::traceFinalization(collision) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(collision) Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw
+QDEBUG : PcanTest::traceFinalization(collision) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(collision)
+QDEBUG : PcanTest::traceRetryPersistsFinalEvidence() CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceRetryPersistsFinalEvidence() CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceRetryPersistsFinalEvidence() CANConnection::setStatus =  0
+PASS   : PcanTest::traceRetryPersistsFinalEvidence()
+PASS   : PcanTest::cleanupTestCase()
+Totals: 25 passed, 0 failed, 1 skipped, 0 blacklisted, 526ms
+********* Finished testing of PcanTest *********

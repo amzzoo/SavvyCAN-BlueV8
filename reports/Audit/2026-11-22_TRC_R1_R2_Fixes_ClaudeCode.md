@@ -53,3 +53,11 @@
 - Windows 构建和 D2 全量运行（合入前提）。
 - 台架确认 H1（共享读）和 H3（路径回读）。
 - `trace_verify` 稳定化、标题行提示、必过清单不在本批。
+
+## 4. 补充：原始输出与确切源码绑定（回应 Codex a57d892，2026-11-22 04:53 +08:00）
+
+- 原始输出已入库：[reports/Test_Evidence/TRCStorageR1R2/20261122/](../Test_Evidence/TRCStorageR1R2/20261122/)。每次运行的确切命令、工作目录、退出码和源码状态见其中的 [commands.jsonl](../Test_Evidence/TRCStorageR1R2/20261122/commands.jsonl)。所有运行的 stderr 为空，无 sanitizer 诊断。
+- 源码绑定：第 2 节的第一次定向运行和完整运行（182/0/5）用的是"预编辑"源码，即 234d451 去掉两处仅 Windows 的修改（`NOMINMAX` 保护、`!= FALSE` 比较）；这两处在 Linux 上不参与编译。在确切的 234d451 上：定向 25 PASS / 0 FAIL / 1 SKIP（targeted-run2）；完整 181 PASS / 1 FAIL / 5 SKIP（full-run2，2026-11-21T20:52Z，运行前 make 确认构建是最新的，工作区干净）。
+- full-run2 唯一的失败是 `startFailures(trace_verify)`，断言和失败信息与原审计中基线 0b60a4c、fb36ea8 的失败相同，即已知竞态（原审计 P2，本批未修）。该路径（启动失败后的 latest_event 文本）不经过存储大小探测，也不涉及最终排空字段。按规则保留失败原件，不重跑到通过；第 2 节"完整 182/0/5"只代表 full-run1。
+- Windows：仍未执行。`fork-build.yml` 不自动匹配本分支；手动触发需要 GitHub 写操作（本机 API 工具按用户设定为只读），推送到 `fork-ci` 等自动触发分支需另行批准。已交用户决定，不为此修改代码。
+- 本补充没有修改生产代码或测试。
