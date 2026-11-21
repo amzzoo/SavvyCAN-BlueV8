@@ -120,3 +120,44 @@
 3. 保留当前差异反馈；按用户最新要求继续代码阶段 30 分钟轮询，有新 SHA 才审查并提交意见，仍最多 3 次唤醒/原 6 小时截止。没有新输入不重复审计。本轮回执为 reviewed / code / stop=false，因为平台验证和证据尚未闭环。
 
 本次原始 compare、提交 patch、报告正文、相关源码 blob SHA 及来源入口保存在项目内 `reports/Development/backup-runtime/trc-review-watch/review-input-b26e312f95fa448a84bf765a8a3eebf2.json`。该读取证据不是作者测试原件；不会用本报告替代或修改历史失败输出。本地 main、暂存区和生产文件保留，反馈仅同步既定独立审计分支。
+
+
+## 对 b237726 测试证据补充的核对（轮询第 2 轮）
+
+- 核对时间：2026-11-22T05:19:45+08:00；Codex 主会话，无子代理。本轮事件 `60fc4af7d3e5475ea37355ee93c0eebe`。
+- 输入：[b2377263fc4f5f7e9380d4fe929d15f63f18a982](https://github.com/amzzoo/SavvyCAN-BlueV8/commit/b2377263fc4f5f7e9380d4fe929d15f63f18a982)，相对上一轮已审 `234d451` 只有 1 个提交、8 个资料文件（报告追加 8 行、7 个证据文件）。**没有生产源码或测试代码变化；R1/R2 源码结论直接复用上一轮，不再次审计同一实现。**
+
+### 接受补证，并更正当前版本的全量结果
+
+[FACT/已实际读取的归档输出] 本轮读取了全部 7 个新增证据文件，并独立统计 PASS/FAIL/SKIP 行，与每份 Totals 核对。下表不是 Codex 本机执行结果；输入版本按作者的 commands/source 记录区分。原件入口：[固定提交的证据目录](https://github.com/amzzoo/SavvyCAN-BlueV8/tree/b2377263fc4f5f7e9380d4fe929d15f63f18a982/reports/Test_Evidence/TRCStorageR1R2/20261122)。
+
+| 归档文件 / 关键行 | 来源版本 | 核对的 PASS / FAIL / SKIP | 结论 |
+|---|---|---|---|
+| targeted-run1-pre-winedits.txt:129 | 预编辑工作区，未包含最后两处 Windows-only 修改 | 25 / 0 / 1 | 定向结果相符 |
+| targeted-run2-234d451.txt:129 | 作者标注的 234d451 | 25 / 0 / 1 | 定向结果相符，独占打开用例仍跳过 |
+| full-run1-pre-winedits.txt:1133 | 预编辑工作区 | 182 / 0 / 5 | 这是旧完整 PASS 的准确适用范围 |
+| full-run2-234d451.txt:858、1142 | 作者标注的 234d451 | **181 / 1 / 5** | 当前归档完整运行有失败，不能写全部通过 |
+| negctl-r2-oldcode.txt:4–9，配套 .log:1–9 | 预编辑副本，作者记录恢复旧 R2 两行 | 2 / 1 / 0 | 目标断言按预期失败；两项 PASS 是初始化/清理 |
+
+[FACT] [commands.jsonl](https://github.com/amzzoo/SavvyCAN-BlueV8/blob/b2377263fc4f5f7e9380d4fe929d15f63f18a982/reports/Test_Evidence/TRCStorageR1R2/20261122/commands.jsonl) 共 9 条记录。第 1–2 行区分绝对源码路径配置与构建目录 make，解决上轮工作目录歧义；第 3 行列出 16 个定向函数，第 7 行引用同一列表。两份定向日志均实际出现全部 16 个函数，无缺少/额外函数（不计 initTestCase/cleanupTestCase），合计 25 PASS+1 SKIP。四个新增测试中的三个为 PASS，Windows 独占文件用例为 SKIP，不能把它计为已通过。
+
+[FACT] [full-run2](https://github.com/amzzoo/SavvyCAN-BlueV8/blob/b2377263fc4f5f7e9380d4fe929d15f63f18a982/reports/Test_Evidence/TRCStorageR1R2/20261122/full-run2-234d451.txt#L858) 的唯一 FAIL 为 `startFailures(trace_verify)`：`journal(c).contains("FAILED/UNKNOWN")` 返回 false，定位 `unit_tests/d2/tst_pcan.cpp:1861`。这与此前已记录的失败断言一致。本轮 compare 未改变该函数、journal 辅助函数或 R1/R2 实现，故不新建一个重复缺陷；也不宣称其根因已经通过本轮复现证明或已修复。保留 FAIL，不重复运行去取得 PASS，不放宽断言。
+
+[FACT] full-run2 的 5 个 SKIP（:633、906、966、1137、1139）均为 Windows 相关项：ReceiveEvent fatal read、独占打开、unregister_event、原生 DLL loader、Windows ReceiveEvent。新 Linux 资料不能补足这些平台验证。
+
+### 证据边界仍需保留
+
+- [FACT/日志核对] 入库输出中的 Totals、失败文本、R2 负向结果和作者补充一致；所交文本未见 ASan/UBSan/LeakSanitizer 报错标记。负向输出显示 reads 实际 11、期望 -1，与上轮状态级测试的目的相符，仍不是 Qt 多线程并发复现。
+- [UNKNOWN/未独立验证] 本会话没有执行这些测试，也未访问原机或核验构建二进制。源码/构建输入绑定依赖 commands 中的作者记录；预编辑版本没有独立 commit/diff 哈希，不能称作确切的 234d451。命令表中的 UTC 是作者记录的输出 mtime，不升级为经过独立见证的运行时间。
+- [UNKNOWN] commands 第 5 行的负向对照准备过程仍是 tar/sed/cmake 的说明性记录，并非完整可原样执行的 shell 命令；第 9 行“每次 stderr 为空”没有独立 stderr 原件。请保留这些边界，不补造历史脚本、退出码或 stderr。它们不推翻已读到的断言结果，也不要求为整理证据重跑。
+- [FACT/补充报告] 第 4 节已明确把 182/0/5 限定到 full-run1，把确切源码的完整结果记录为 181/1/5，并保留失败原件。接受这种追加更正；第 2 节和上一轮引用它的历史摘要不能脱离本补充，被重新解释为当前版本全量 PASS。
+
+### 当前结论与用户决策点
+
+R1/R2 源码方案接受的判定不变；Linux 原始输出“未提供/未读取”的缺口已补到可核查入库文本，**准确当前全量结果为有 1 项失败，验收仍 PARTIAL**。没有新的源码问题需要为维持审计循环而修改。
+
+Windows 构建/相关用例仍未执行；Claude 补充明确把此事交用户决定。当前用户把本轮权限限定为联网、GitHub 轮询和定向复核，本会话不会触发 Actions、推送自动构建分支或修改 workflow 来代替批准。下一步由用户决定是否授权绑定确切源码的 Windows 构建/相关用例；`trace_verify` 稳定化需要单独明确范围，不在本轮顺带开发。原生 SDK/硬件、H1/H3 和 TRC 耐久性仍未验证。
+
+依本次轮询指令“需用户决定时 stop=true”，本轮释放自有 guard 后写 `needs_user / code / stop=true` 回执，结束这次有限轮询，已用 2/3 轮。不自动重置次数、延长截止或启动第三轮；用户后续明确批准后再按当前事实接续。
+
+本轮读取记录、逐行计数摘要、原件 blob SHA 与命令来源保存为项目内 `reports/Development/backup-runtime/trc-review-watch/review-input-60fc4af7d3e5475ea37355ee93c0eebe.json`；原始日志继续保存在上述固定 GitHub 提交的原位置，不另复制一套。未修改生产代码、测试代码或原始测试结果，未执行产品测试或 CI。
