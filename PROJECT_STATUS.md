@@ -1,5 +1,15 @@
 # BlueV8 当前状态
 
+## 当前 Checkpoint：Claude TRC 修复交叉审查待接续（2026-11-21）
+
+- 更新：2026-11-21 21:29 +08:00；原因是用户询问保存 Checkpoint 后换新会话继续 Claude 交互审计。负责人 Codex 主会话，ID UNKNOWN，无子代理。D2 仍 PARTIAL；本会话只审查和提交意见，不修生产代码、不合并、不自动进入下一批。
+- 版本映射：主工作区仍为 `main` / `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be`，保留原有未提交管理文件/其他用户差异，暂存区为空；它不是 Claude 新实现的源码工作区。Claude 新实现远程分支为 `codex/d2-windows-claude-trc-20261120`，本轮已审源码 `fb36ea87501825a55e0308ba0b023643edf56c7e`，基线 `0b60a4c8c264c998e70d0afffe5e726d08c66c22`；未切换或合并到本地 main。
+- 已交付：前次文档交叉核对在 `claude/trc-storage-audit-20261120`，最后已确认 `423a6eccfb6c998b83f7e6290610a62a45049f2b`；新代码复核已提交到实现分支 `4426fdcfadf1a962a4e20e0b730070543c9450fb`，当次远程分支 SHA/报告全文回读一致。新报告见 [TRC 修复复核](reports/Audit/2026-11-21_TRC_Storage_Fixes_Codex_Review.md)；旧论证见 [初次与增量复核](reports/Audit/2026-11-20_TRC_Storage_Audit_Codex_Review.md)。这些 SHA 是已确认历史点，不声称之后没有新提交。
+- 未决 P2-R1：截至 `fb36ea8`，大小探测只用 `size < 0` 判断失败，但 Qt 6.8.3 Windows nativeSize 的元数据失败可能返回 0；可误记零字节/回退，漏计 fallback/查询失败。源码、Qt 官方版本链接、修复和定向验证建议均在新报告；不是本轮 Windows 实测结果。Claude 此后是否修复，尚未读取/核验。
+- 测试：本轮未运行产品构建、回归、CI、Windows 或 PCAN/车辆测试；实际完成的是源码/官方源码核对、文档检查与远程提交回读。Claude 报称 Linux Qt/Fake/ASan+UBSan 最终 179 PASS/0 FAIL/4 SKIP，另有初版 8 FAIL 和基线/修改后各 9/20 的子集失败；原始输出尚未在该审查提交中提供，本会话未独立验证，不能冒称 PASS。此前 Windows 结果只适用于其旧源码。
+- 下一步：新会话先读本节和 SESSION_HANDOFF 最新段，再查上述实现分支自 `fb36ea8`/`4426fdc` 之后的新增提交/Claude 回应；只复核 P2-R1 的新修复与直接故障路径，并定位已存在的测试原件。没有新代码/证据就不重做旧审计；本段不授权重跑整套测试、改生产代码、合并、扩功能或自动调用子代理。审查意见可按既有授权提交对应独立分支，不提交/推送 main。
+- 本轮审计/交接的项目内变化仅复核文档，以及本次 PROJECT_STATUS/SESSION_HANDOFF 的必要接续段；无生产源码或测试结果改写。主工作区此文件是唯一 Checkpoint；分支上的同名文件仅为版本快照。完整历史在下文及原报告，继续保留。
+
 ## 采集收尾两项修复与软件验证完成（2026-11-16）
 
 用户明确“开始”，授权两项 P2 修复及 GUI 排空的最小验证。L2，Codex UNKNOWN/会话 UNKNOWN，主会话、无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`；基线 `ef3edbd2`，源码 `4ea13e155384c00d5f43adfb708e75937f978bde` 已正常单 ref Push 并远程回读一致。
