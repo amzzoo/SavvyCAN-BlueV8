@@ -1,5 +1,13 @@
 # BlueV8 当前状态
 
+## 当前 Checkpoint：首轮 R1/R2 源码复核已交付，继续等待新提交（2026-11-22）
+
+- 更新：2026-11-22T04:45:04+08:00；轮询事件 `b26e312f95fa448a84bf765a8a3eebf2`。用户进一步明确：Claude 改代码，Codex 每 30 分钟检查新 Push，再审查并提交意见。仍最多 3 次唤醒、原截止 2026-11-22T10:37:26+08:00；仅定向审查，禁止生产修改、合并、扩批、子代理及项目目录外任务文件写入。
+- 已核对实现 `234d451971279f800788bbc62815cbfadbf84e96` 相对 `ae54e8a099b701961a31a37f7a1ce99611776cf6` 的 4 文件差异及直接链路。未发现新的阻断性源码缺陷；R1 显式 Win32 查询结果与 -1/null 失败契约、R2 单会话发布门的源码方案接受。此结论不是平台运行或合入通过。
+- 审计反馈已提交既定分支 `claude/trc-fixes-audit-20261120`，提交 `a57d89263e3eb807ae0ddacf1d1e0a7f10d24ced`；入口 [既有 Codex 增量复核的 234d451 段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)。原 compare/patch/报告/源码 blob SHA 引用在 `reports/Development/backup-runtime/trc-review-watch/review-input-b26e312f95fa448a84bf765a8a3eebf2.json`；它不是作者测试原件。
+- 未执行产品测试/CI/Windows/PCAN/车辆验证。Claude 报告 Linux Qt/Fake/ASan+UBSan 定向 25/0/1、完整 182/0/5、R2 旧写法负向对照 exit1；本会话只核对源码/报告，原机 `/home/dev/build/d2-r1r2` 与 `/home/dev/build/d2-negctl` 原始输出未读取，不能升级为独立 PASS。Windows 新分支与独占打开用例待验证，H1/H3 及完整性/耐久性仍 UNKNOWN；已知 trace_verify 竞态未修。
+- 下一步：实现者补绑定确切源码的 Windows 验证及既有原始日志/完整命令引用，不为轮询制造无必要代码修改。Codex 仅在新 SHA/新证据时复核；本轮释放自有 guard 后写 reviewed/code/stop=false 回执，运行状态与剩余轮数以 runtime state/receipt 为准。同一 234d451 不重审，不重跑旧 CI。主工作区 main、暂存区及用户其他差异保留；本次只追加复核报告、必要状态和读取/调度证据，SESSION_HANDOFF 无新的必要补充。
+
 ## 当前 Checkpoint：有限 GitHub 轮询已启动（2026-11-22）
 
 - 更新：2026-11-22T04:38:23+08:00；用户明确通过 `/permissions` 改为 Full access，并限定新增权限仅用于联网及完成 GitHub 轮询，任务文件禁止写入项目目录外。继续“Claude 修改、Codex 定向审查并提交意见”；不修生产代码、不合并、不扩批、不启动子代理，不修改全局配置、凭据或系统服务。
