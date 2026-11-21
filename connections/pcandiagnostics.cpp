@@ -13,6 +13,12 @@
 #include <QUuid>
 #include <chrono>
 #include <limits>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX // keeps std::numeric_limits<qint64>::max() below usable
+#endif
+#include <qt_windows.h>
+#endif
 
 namespace {
 std::atomic<qint64> guiCompleted{-1};
@@ -54,6 +60,9 @@ QJsonObject runtimeEvidence(const PcanHealth::State& s)
     const auto sequence = s.operationSequence.load();
     const auto op = s.operation.load(); const auto started = s.operationStarted.load();
     const bool stable = !(sequence & 1) && sequence == s.operationSequence.load();
+    // Publication gate: piStop stores the read count before the exit, so the count is
+    // read only after a published exit; before that it is -1, never a newer stray value.
+    const int drainExit = s.finalDrainExit.load();
     QJsonObject result{{"operation", stable ? PcanHealth::operationName(op) : "UNKNOWN"},
         {"operation_started_ms", started}, {"operation_fields_stable", stable},
         {"read_overrun_occurrences", qint64(s.overruns.load())},
@@ -64,8 +73,8 @@ QJsonObject runtimeEvidence(const PcanHealth::State& s)
         {"trace_ready_mono_ms", s.traceReadyAt.load()},
         {"capture_stop_requested_mono_ms", s.captureStopRequestedAt.load()},
         {"last_error_hex", QString("%1").arg(s.lastError.load(),8,16,QChar('0'))},
-        {"final_drain_exit", PcanHealth::finalDrainName(s.finalDrainExit.load())},
-        {"final_drain_reads", s.finalDrainReads.load()},
+        {"final_drain_exit", PcanHealth::finalDrainName(drainExit)},
+        {"final_drain_reads", drainExit ? s.finalDrainReads.load() : -1},
         {"event_preservation", "latest sampled text only; intermediate observations not saved"}};
     QMutexLocker lock(&s.textMutex);
     result.insert("latest_event", s.latestEvent); result.insert("last_failure", s.lastFailure);
@@ -217,7 +226,7 @@ QJsonObject PcanDiagnostics::storageObservation() const
         {"storage_query_in_progress", s.storageInProgress.load()},
         {"storage_alert_latched", s.storageAlertLatched.load()},
         {"storage_alert_first_ms", s.storageAlertFirstMs.load()},
-        {"trace_size_fallbacks", qint64(s.traceSizeFallbacks.load())}};
+        {"trace_size_query_failures", qint64(s.traceSizeQueryFailures.load())}};
     QMutexLocker lock(&s.textMutex);
     o.insert("storage_last_alert", s.storageLastAlert);
     return o;
@@ -232,6 +241,33 @@ qint64 PcanDiagnostics::storageNow() const
 bool PcanDiagnostics::storageDue(qint64 now) const
 {
     return mLastStorageRun < 0 || now - mLastStorageRun >= 10000;
+}
+namespace {
+// Size of one Trace volume from a short-lived read handle; bytes < 0 means unknown.
+// Not QFileDevice::size(): on Windows, Qt 6.8.3 returns 0 when the metadata query
+// fails and keeps the error inside the file engine, so a failed query would look like
+// a real empty volume.
+struct VolumeSize { qint64 bytes = -1; QString failure; };
+VolumeSize probeVolumeSize(const QString& path)
+{
+#ifdef Q_OS_WIN
+    // Same access and sharing as QFile::open(ReadOnly); the SDK writer is unaffected.
+    const HANDLE handle = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()),
+        GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return {-1, QStringLiteral("open error %1").arg(GetLastError())};
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool queried = GetFileInformationByHandle(handle, &info) != FALSE;
+    const DWORD error = queried ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(handle);
+    if (!queried) return {-1, QStringLiteral("size error %1").arg(error)};
+    return {qint64((quint64(info.nFileSizeHigh) << 32) | info.nFileSizeLow), QString()};
+#else
+    // Non-Windows builds only run the Fake tests.
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return {-1, QStringLiteral("open error %1").arg(int(file.error()))};
+    return {file.size(), QString()};
+#endif
+}
 }
 void PcanDiagnostics::monitorStorage(qint64 now)
 {
@@ -265,6 +301,7 @@ void PcanDiagnostics::monitorStorage(qint64 now)
     qint64 total = -1;
     quint64 count = 0;
     bool regressed = false;
+    QString sizeFailure;
     const QFileInfo directory(mDirectory);
     if (directory.isDir() && directory.isReadable() &&
         !directory.isSymLink() && !directory.isJunction()) {
@@ -279,19 +316,25 @@ void PcanDiagnostics::monitorStorage(qint64 now)
         for (const auto& entry : dir.entryInfoList(QDir::Files | QDir::NoSymLinks, QDir::Name)) {
             if (!expected.match(entry.fileName()).hasMatch()) continue;
             // Directory enumeration metadata may lag for a volume the SDK still holds
-            // open. Prefer the size from a short-lived read handle (shares read/write
-            // with the writer); if it cannot be opened, fall back to enumeration and
-            // count it so hardware evidence shows which method produced the size.
-            qint64 size = -1;
-            {
-                QFile handle(entry.absoluteFilePath());
-                if (handle.open(QIODevice::ReadOnly)) size = handle.size();
-            }
-            if (size < 0) { size = entry.size(); ++state.traceSizeFallbacks; }
-            if (size < 0 || total > std::numeric_limits<qint64>::max() - size) {
+            // open, so only a handle query counts. A failed query makes the whole cycle
+            // a query failure (count null, total -1, DEC-D2-CLOSE-STORAGE): never a valid
+            // 0 and never a directory-size substitute that could fake a regression.
+            const QString path = entry.absoluteFilePath();
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+            const VolumeSize size = mTraceSizeProbeForTest
+                ? VolumeSize{mTraceSizeProbeForTest(path), QStringLiteral("test hook")} : probeVolumeSize(path);
+#else
+            const VolumeSize size = probeVolumeSize(path);
+#endif
+            if (size.bytes < 0) {
+                ++state.traceSizeQueryFailures;
+                sizeFailure = entry.fileName() + QStringLiteral(": ") + size.failure;
                 files = 3; total = -1; break;
             }
-            total += size;
+            if (total > std::numeric_limits<qint64>::max() - size.bytes) {
+                files = 3; total = -1; break;
+            }
+            total += size.bytes;
             ++count;
         }
         if (total >= 0) {
@@ -340,7 +383,8 @@ void PcanDiagnostics::monitorStorage(qint64 now)
     if (space == 2) warning = QStringLiteral("Trace disk space low (<256 MiB)");
     else if (space == 3) warning = QStringLiteral("Trace disk space query failed");
     if (files == 3) warning += (warning.isEmpty() ? QString() : QStringLiteral("; ")) +
-        QStringLiteral("Trace volume query failed");
+        (sizeFailure.isEmpty() ? QStringLiteral("Trace volume query failed")
+                               : QStringLiteral("Trace volume size query failed (%1)").arg(sizeFailure));
     else if (regressed) warning += (warning.isEmpty() ? QString() : QStringLiteral("; ")) +
         QStringLiteral("Trace files SUSPECT: total bytes or volume count decreased");
     else if (files == 2) warning += (warning.isEmpty() ? QString() : QStringLiteral("; ")) +

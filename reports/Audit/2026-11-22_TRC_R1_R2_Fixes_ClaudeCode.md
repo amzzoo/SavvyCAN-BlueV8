@@ -1,0 +1,55 @@
+# TRC 存盘 R1/R2 最小修复（Claude Code，2026-11-22）
+
+- 执行者：Claude Code（模型 Claude Opus 5.5），会话 ID UNKNOWN，无子代理。级别 L2（采集/持久化证据契约）。
+- 授权：用户 2026-11-22 明确要求"方案讨论最多三轮，之后直接修改代码并 push，由 Codex 继续审计"。本批只做 P2-R1、P2-R2。不含 `trace_verify` 测试稳定化（原审计 P2）、标题行存盘提示（P4）和 Windows CI 必过清单（P5）。
+- 基线：`codex/d2-windows-claude-trc-20261120` @ `ae54e8a099b701961a31a37f7a1ce99611776cf6`（源码同 `fb36ea8`）。方案讨论在 `claude/trc-fixes-audit-20261120`：Codex `257aee6` → Claude `009a611` → Codex `ec19f43`。
+- 本机共享锁：编辑前用 `tools/bluev8_backup.py guard-acquire` 取得，收尾释放。分支上的 PROJECT_STATUS 快照未改：唯一 Checkpoint 由 Codex 在主工作区维护，避免同文件交叉写入。
+
+## 1. 改动
+
+### R1：取大小失败不再被当成有效 0 字节（`connections/pcandiagnostics.cpp/.h`）
+
+- 新增 `probeVolumeSize()`。Windows 下用与 Qt `QFile::open(ReadOnly)` 相同的 `GENERIC_READ`、`FILE_SHARE_READ|FILE_SHARE_WRITE`、`OPEN_EXISTING` 打开，调用 `GetFileInformationByHandle`（即 Qt 原用调用）并检查 BOOL 返回值。打开成功后，无论查询成败都关闭句柄。失败文本包含阶段和 `GetLastError`，如 `open error 32` 或 `size error N`。非 Windows 仍用 QFile，仅 Fake 测试平台使用。
+- 采纳 Codex `ec19f43` 两点：
+  - 取大小失败时，本周期按查询失败处理：`files=3`、总字节 `-1`、分卷数输出 `null`，沿用 DEC-D2-CLOSE-STORAGE 的失败输出契约。不再用目录枚举大小替代，因此不会发布未核实的近似值。
+  - 由于不再有第二种查询，原方案里的"两种查询均失败"用例不再适用，已删除。目录本身不可查询的情况仍由既有 `traceStorageNoGrowthAndQueryFailureLatched` 覆盖。
+- 既有 `files==3` 逻辑负责重置基线并锁存 `StorageQueryFailed`，不判回退或无增长。告警文字为 `Trace volume size query failed (<分卷名>: <阶段> error <码>)`；目录查询失败仍是原文字。
+- 计数字段改名：`traceSizeFallbacks`/`trace_size_fallbacks` → `traceSizeQueryFailures`/`trace_size_query_failures`，语义为"句柄取大小失败次数"。理由：已不再回退，原名会误导；该字段由尚未合入的 fb36ea8 新增，基线契约中没有它。原审计首测清单中的 `trace_size_fallbacks=0` 相应改为 `trace_size_query_failures=0`。
+- 测试钩子 `mTraceSizeProbeForTest` 只在 `BLUEV8_PCAN_TEST_HOOKS` 下存在，正式应用不定义。
+- 兼容影响：合法 0 字节仍是有效观测，可读分卷的行为不变。若真实 SDK 写入时不允许共享读（H1 前提不成立），每个存储周期都会成为"查询失败"并锁存，不再根据目录大小判"无增长/回退"。这是预期的显式失败，须在台架确认 H1。替代方案"回退目录大小并另设未核实位"会改变界面和数据格式，未采用。
+
+### R2：final_drain 两字段成组一致（`connections/pcandiagnostics.cpp/.h`）
+
+- `runtimeEvidence` 先读 `finalDrainExit` 作为发布门：exit 为 0 时 `final_drain_reads` 输出 `-1`（未发布），exit 非 0 才读计数。这与界面摘要 `pcanbasicconnection.cpp:472` 已有的门控一致；health 采样和 session.json 共用此函数。
+- 语义变化：exit=0 时 reads 由可能出现的 0 改为 -1。已核对仅 `finalDrainOutcomeRecorded` 的 exit=1/2 两行比较 reads。
+- 前提：每个会话只在正常 Stop 的最终排空后发布一次（每次 Start 新建 State）。终态一致只保证到正常发布并完成最终元数据收尾，不扩大到崩溃或未完成收尾的路径。
+
+## 2. 测试
+
+环境：Linux、Qt 6.8.3、Fake PCAN、ASan/UBSan。原件在本机 `/home/dev/build/d2-r1r2`，未入库。
+
+| 新增测试 | 覆盖 | Linux 结果 |
+|---|---|---|
+| `traceStorageEmptyVolumeIsValid` | 真实 0 字节分卷：files=1、总字节 0、失败计数 0、无锁存 | PASS |
+| `traceStorageSizeQueryFailureNotRegression` | 钩子模拟句柄取大小失败（代表"打开成功但取大小失败"和"打开失败"两种）：files=3、`-1`/`null`、计数 1、只锁存 QueryFailed、不含 Regression；恢复后不误判 | PASS |
+| `traceStorageLockedVolumeIsQueryFailure` | 仅 Windows：测试以不共享方式独占打开分卷，真实触发 `open error 32`，释放后恢复 | SKIP（Linux），待 Windows 运行 |
+| `finalDrainEvidenceGatedByExit` | 调用真实 `sample()`：reads=11、exit=0 时输出 `not_run`/`-1`；exit=1 时输出 `queue_empty_observed`/11。状态级测试，不是 Qt 多线程并发复现 | PASS |
+
+| 命令 | 结果 |
+|---|---|
+| `cmake -S unit_tests/d2 -B /home/dev/build/d2-r1r2 -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=/opt/Qt/6.8.3/gcc_64 -DPCAN_BASIC_INCLUDE_DIR=/home/dev/pcan-sdk/Include -DBLUEV8_ASAN_UBSAN=ON && make -j2` | exit 0；无新增警告 |
+| 定向运行 16 个函数（新增 4 个 + 全部 trace/storage/final-drain 相关） | exit 0；25 PASS / 0 FAIL / 1 SKIP；无 sanitizer 诊断 |
+| 完整运行 `QT_QPA_PLATFORM=offscreen ./bluev8_d2_fake -o qt-test-full.txt,txt` | exit 0；182 PASS / 0 FAIL / 5 SKIP（187 行 = 原 183 行 + 新增 4 行）；无 sanitizer 诊断 |
+| 反证：把仓库外副本中 `runtimeEvidence` 两行恢复为 fb36ea8 写法，运行 `finalDrainEvidenceGatedByExit`（`/home/dev/build/d2-negctl`） | 按预期失败：exit 1，`final_drain_reads` 实际 11、期望 -1。R1 用例依赖新钩子，无法对旧代码做同样的反证 |
+| 最后两处仅 Windows 的修改（`NOMINMAX` 保护、BOOL 显式比较）后增量重建并重跑定向 16 个函数 | exit 0；25 PASS / 0 FAIL / 1 SKIP；这两处在 Linux 上不参与编译，需 Windows 构建确认 |
+
+- 完整运行触发理由：R2 改动的 `runtime_evidence` 出现在每个健康样本和 session.json 中，R1 改动的是多项测试共用的存储分类。
+- `trace_verify` 本次通过，但它是已知竞态（原审计 P2），本批没有修改，不能据此认为已修复。
+- R1 钩子测试只证明分类逻辑；Win32 分支只能在 Windows 上编译和运行。本机未执行 Windows 构建/CI、原生 SDK 或设备测试。
+- Windows CI：`fork-build.yml` 只在 push 到 `fork-ci` 及两个 `codex/d2-windows-*` 集成分支时运行，或手动触发；推送本分支不会自动触发，本批未触发。
+
+## 3. 未执行或待定
+
+- Windows 构建和 D2 全量运行（合入前提）。
+- 台架确认 H1（共享读）和 H3（路径回读）。
+- `trace_verify` 稳定化、标题行提示、必过清单不在本批。

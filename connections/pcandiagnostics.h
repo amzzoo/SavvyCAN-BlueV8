@@ -47,10 +47,13 @@ struct State {
     enum StorageAlert : int { StorageLowSpace = 1, StorageQueryFailed = 2, StorageNoGrowth = 4, StorageRegression = 8 };
     std::atomic<int> storageAlertLatched{0};
     std::atomic<qint64> storageAlertFirstMs{-1};
-    // Volumes whose size came from directory metadata because an open-handle size query failed.
-    std::atomic<quint64> traceSizeFallbacks{0};
+    // Failed volume handle size queries. Each makes its cycle a query failure; directory
+    // metadata is never substituted for the size.
+    std::atomic<quint64> traceSizeQueryFailures{0};
     // Outcome of the bounded final drain at Stop. 0 not run, 1 empty queue observed,
     // 2 read-call limit reached (unread tail possible, not proven), 3 ended by error/release.
+    // finalDrainExit is the publication gate: published once per session after
+    // finalDrainReads, so read the count only after a non-zero exit.
     std::atomic<int> finalDrainExit{0}, finalDrainReads{-1};
 
     std::atomic<quint64> readSequence{0}, readOK{0}, readEmpty{0}, readErrors{0}, received{0}, dropped{0};
@@ -91,6 +94,7 @@ private:
     friend class PcanTest;
     std::function<void()> mStorageScanHook;
     std::function<qint64()> mStorageClockForTest;
+    std::function<qint64(const QString&)> mTraceSizeProbeForTest; // < 0 simulates a failed size query
 #endif
     QJsonObject sample(qint64 now);
     bool storageDue(qint64 now) const;

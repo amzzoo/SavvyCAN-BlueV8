@@ -1923,7 +1923,7 @@ private slots:
         d.monitorStorage(start);
         QCOMPARE(state->storageFileState.load(),1); QCOMPARE(state->traceBytes.load(),qint64(16));
         QCOMPARE(state->storageAlertLatched.load(),0); QCOMPARE(state->storageAlertFirstMs.load(),qint64(-1));
-        QCOMPARE(state->traceSizeFallbacks.load(),quint64(0)); // readable volumes use the handle size
+        QCOMPARE(state->traceSizeQueryFailures.load(),quint64(0)); // readable volumes: handle size query succeeds
         write("PCAN_USBBUS1_2.trc","ab"); // truncated
         d.monitorStorage(start+10000);
         QCOMPARE(state->storageFileState.load(),2);
@@ -1960,6 +1960,84 @@ private slots:
         QCOMPARE(state->storageFileState.load(),3);
         QCOMPARE(state->storageAlertLatched.load(),
                  int(PcanHealth::State::StorageNoGrowth | PcanHealth::State::StorageQueryFailed));
+    }
+    void traceStorageEmptyVolumeIsValid() {
+        // A successful size query of 0 bytes is a real empty volume, not a failure.
+        QTemporaryDir root; QVERIFY(root.isValid());
+        auto state = std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(root.path(), QJsonObject{{"session_id","storage-fake"},{"trace_filename_prefix","scenario_"}},
+                          state, [] { return 0; }, 8);
+        { QFile f(QDir(root.path()).filePath("PCAN_USBBUS1_1.trc")); QVERIFY(f.open(QIODevice::WriteOnly)); }
+        d.monitorStorage(PcanHealth::nowMs());
+        QCOMPARE(state->storageFileState.load(),1); QCOMPARE(state->traceBytes.load(),qint64(0));
+        QCOMPARE(state->traceVolumes.load(),quint64(1)); QCOMPARE(state->traceSizeQueryFailures.load(),quint64(0));
+        QCOMPARE(state->storageAlertLatched.load(),0);
+    }
+    void traceStorageSizeQueryFailureNotRegression() {
+        // Stands in for an open handle whose size query fails (Qt 6.8.3 QFileDevice::size()
+        // would return 0 there) and for a failed open: either is a query-failed cycle, -1/null.
+        QTemporaryDir root; QVERIFY(root.isValid());
+        auto state = std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(root.path(), QJsonObject{{"session_id","storage-fake"},{"trace_filename_prefix","scenario_"}},
+                          state, [] { return 0; }, 8);
+        const auto write=[&](const QString& name, const QByteArray& data) {
+            QFile f(QDir(root.path()).filePath(name)); QVERIFY(f.open(QIODevice::WriteOnly|QIODevice::Truncate));
+            QCOMPARE(f.write(data),qint64(data.size()));
+        };
+        write("PCAN_USBBUS1_1.trc","0123456789"); write("PCAN_USBBUS1_2.trc","abcdef");
+        const qint64 start=PcanHealth::nowMs();
+        d.monitorStorage(start);
+        QCOMPARE(state->storageFileState.load(),1); QCOMPARE(state->traceBytes.load(),qint64(16));
+        d.mTraceSizeProbeForTest=[](const QString& path) { return path.endsWith("_2.trc") ? qint64(-1) : QFileInfo(path).size(); };
+        d.monitorStorage(start+10000);
+        QCOMPARE(state->storageFileState.load(),3); QCOMPARE(state->traceSizeQueryFailures.load(),quint64(1));
+        QCOMPARE(state->storageAlertLatched.load(),int(PcanHealth::State::StorageQueryFailed)); // no Regression
+        const auto observation=d.storageObservation();
+        QVERIFY(observation["trace_volume_count"].isNull());
+        QCOMPARE(observation["trace_total_bytes"].toInteger(),qint64(-1));
+        QCOMPARE(observation["trace_size_query_failures"].toInteger(),qint64(1));
+        QVERIFY(state->storageLastAlert.contains("size query failed (PCAN_USBBUS1_2.trc: test hook)"));
+        d.mTraceSizeProbeForTest=nullptr; // queries succeed again; the reset baseline reports no regression
+        d.monitorStorage(start+20000);
+        QCOMPARE(state->storageFileState.load(),1); QCOMPARE(state->traceBytes.load(),qint64(16));
+        QCOMPARE(state->storageAlertLatched.load(),int(PcanHealth::State::StorageQueryFailed));
+    }
+    void traceStorageLockedVolumeIsQueryFailure() {
+#ifndef Q_OS_WIN
+        QSKIP("Windows sharing semantics only");
+#else
+        // Real Win32 path: a volume held open without read sharing cannot be measured.
+        QTemporaryDir root; QVERIFY(root.isValid());
+        auto state = std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(root.path(), QJsonObject{{"session_id","storage-fake"},{"trace_filename_prefix","scenario_"}},
+                          state, [] { return 0; }, 8);
+        const QString path=QDir(root.path()).filePath("PCAN_USBBUS1_1.trc");
+        { QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write("0123456789"),qint64(10)); }
+        const HANDLE exclusive=CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()),
+            GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY(exclusive!=INVALID_HANDLE_VALUE);
+        d.monitorStorage(PcanHealth::nowMs());
+        CloseHandle(exclusive);
+        QCOMPARE(state->storageFileState.load(),3); QCOMPARE(state->traceSizeQueryFailures.load(),quint64(1));
+        QVERIFY(state->storageLastAlert.contains("open error 32")); // ERROR_SHARING_VIOLATION
+        d.monitorStorage(PcanHealth::nowMs());
+        QCOMPARE(state->storageFileState.load(),1); QCOMPARE(state->traceBytes.load(),qint64(10));
+#endif
+    }
+    void finalDrainEvidenceGatedByExit() {
+        // State-level replay of the point between piStop's two stores (count, then exit) on the
+        // real Diagnostics sampling code. Not a multi-threaded Qt concurrency reproduction.
+        QTemporaryDir root; QVERIFY(root.isValid());
+        auto state = std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(root.path(), QJsonObject{{"session_id","drain-fake"}}, state, [] { return 0; }, 8);
+        state->finalDrainReads=11; // count stored, exit not yet published
+        auto evidence=d.sample(PcanHealth::nowMs())["runtime_evidence"].toObject();
+        QCOMPARE(evidence["final_drain_exit"].toString(),QString("not_run"));
+        QCOMPARE(evidence["final_drain_reads"].toInt(),-1);
+        state->finalDrainExit=1;
+        evidence=d.sample(PcanHealth::nowMs())["runtime_evidence"].toObject();
+        QCOMPARE(evidence["final_drain_exit"].toString(),QString("queue_empty_observed"));
+        QCOMPARE(evidence["final_drain_reads"].toInt(),11);
     }
     void unsafeFlushReservationCounterexample() {
         // Deterministic replay of the old manager's flush between get()/queue().
