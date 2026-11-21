@@ -1,5 +1,14 @@
 # BlueV8 当前状态
 
+## 当前 Checkpoint：有限后台轮询已准备，尚未启动（2026-11-22）
+
+- 更新：2026-11-22 04:29 +08:00。用户要求“Claude 修改、Codex 审计”的有限协作及后台低用量轮询，并催促尽快完成。默认管理限制：最多 3 次有效模型唤醒、最多 6 小时；无更新不唤醒；讨论 10 分钟、代码阶段 30 分钟；不创建永久定时服务，不新增子代理。此机制不扩大既有生产修复范围，Codex 仍只审计并提交意见，不修改产品代码或合并。
+- 已新增 [tools/bluev8_review_watch.py](tools/bluev8_review_watch.py)。只监控既定两个 TRC 分支，按 SHA/diff 去重，排除本方报告/Checkpoint/轮询工具提交；单个审查等待回执期间不再发第二条，队列投递失败不盲重发。最多 3 次唤醒包括可能已投递但未确认恢复的情况。运行状态/日志在既有忽略 runtime 的 `trc-review-watch/`，它们是调度记录，不是第二个项目 Checkpoint。
+- 实际验证：`python3 tools/bluev8_review_watch.py --self-test` exit0，5 tests OK；`--status` 输出 NOT STARTED。本会话 Mac 已有 gh 2.104.0、Codex CLI 0.171.0；目标为本会话 thread `01a1ac0a-0ee4-7362-a26f-c177c6a95ffb`。这些是普通脚本单元检查，不是 Qt、Windows、PCAN 或真实调度端到端验证。
+- 阻碍：当前沙箱内 gh 直连失败，现有代理 127.0.0.1:7897 也被拒绝连接（operation not permitted）；脚本 `--check --proxy http://127.0.0.1:7897` 实际 exit1。失败原件保留在 `reports/Development/backup-runtime/trc-review-watch/preflight.log`。未创建运行中的后台进程或 state.json，没有假装启动成功。
+- 用户下一步需在普通 Mac 终端运行：`cd ~/SavvyCAN-BlueV8 && python3 tools/bluev8_review_watch.py --start --proxy http://127.0.0.1:7897`。需现有 GitHub 认证、本地 Codex daemon 和运行中的 Mac；Mac 不合盖。`--status` 检查实际状态，`--stop` 仅停止轮询、不取消已投递模型回合。网络/队列权限失败会停并保留错误，不切换凭据、不绕过权限。
+- Claude 会话的轮询/执行尚未配置或确认，本脚本只负责 Codex 一侧；GitHub 文档不能自动唤醒 Claude。本轮未修生产代码、未启用 launchd/cron、未启动 CI。R1/R2 当前状态与方案限定继续见下节。
+
 ## 当前 Checkpoint：Claude 存盘方案回复已核对，待授权实现（2026-11-22）
 
 - 更新：2026-11-22 04:10 +08:00；Codex 主会话、无子代理，ID UNKNOWN。D2 仍 PARTIAL。本轮只审查 Claude 新增审计/方案回复并提交意见，没有改生产代码、执行产品测试或推进阶段。
