@@ -1,5 +1,11 @@
 # BlueV8 会话接续
 
+## 有限轮询接续（2026-11-22）
+
+当前是否启动、实际限制与阻碍只见主工作区 [Checkpoint](../../PROJECT_STATUS.md) 顶部；不能把“工具文件已准备”当成“监控已运行”。实际操作状态用 `python3 tools/bluev8_review_watch.py --status` 读取；不要删除旧状态来重置三轮上限。
+
+轮询触发后按 pending 中的 branch/base/head 审增量，按现有规则取得/释放主工作区 guard；只提交本轮相关意见，不混入 main 用户差异、不扩产品范围。完成后向该事件指定 receipt JSON 写 event_id、result（reviewed/needs_user）、next_phase（discussion/code）、stop 布尔值；遇到分歧需用户决定或没有未决问题时 stop=true。回执只是调度确认，正式工程状态仍只在 PROJECT_STATUS。收到旧/不匹配事件先核对，不重复审计或重新提交。轮询进程的 watcher.lock 与项目 guard 不同，不能删除或抢占他人锁。
+
 ## D2 CI 工具与证据接续（2026-11-10）
 
 状态和停止点见主工作区PROJECT_STATUS的D2 CI优化段；结果入口 `reports/Test_Evidence/D2/CIOptimization_20261110/results.json`。该结果的inspection/limitations记录本批访问限制及未覆盖故障路径，后续直接复用。专用Job/Step工具丢弃时标，连接器通用github_fetch可读取actions/runs及attempts/jobs的原始时标；按Step日志URL目前被连接器白名单拒绝。已获本次限定授权的现有钥匙串PAT访问Actions仍返回403，未改凭据，不重复试探。成功仅需独立summary制品，不下载完整成功日志；完整失败原件仅本机 `reports/Development/backup-runtime/d2-ci-20261110/failed-run-42657747760.log`，提交的摘录不替代原件。两次成功样本无需重跑，接续须有新授权/相关新证据。
