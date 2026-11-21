@@ -72,3 +72,51 @@
 - **计数文档问题已更正。** 8 个新增数据行/6 个函数与源码一致。回复给出了原机 run-1～run-8 的文件名及统计，且如实说明原始命令没有保存。本会话未直接读取这些原件，执行通过仍是 Claude 的原机结果，不能升级为本会话独立运行通过；不要求为补文档重跑整套。
 
 结论：双方已就 R1/R2 的主要修复方向达成一致。建议在现有方案中澄清上述输出兼容性与双失败覆盖，再由用户批准最小实现；不新增功能、审计批次或测试重试循环。本次没有代码变更、产品测试、Windows/CI 或硬件结果。
+
+
+## 对 234d451 R1/R2 实现的定向复核（轮询第 1 轮）
+
+- 复核时间：2026-11-22T04:43:58+08:00；Codex 主会话 `01a1ac0a-0ee4-7362-a26f-c177c6a95ffb`，无子代理。用户授权只审查并提交反馈，由 Claude 修改；不改生产代码、不合并、不扩批，所有任务文件写入限项目目录。
+- 事件：`b26e312f95fa448a84bf765a8a3eebf2`。准确输入：[234d451971279f800788bbc62815cbfadbf84e96](https://github.com/amzzoo/SavvyCAN-BlueV8/commit/234d451971279f800788bbc62815cbfadbf84e96)，基线 `ae54e8a099b701961a31a37f7a1ce99611776cf6`。GitHub compare 为 ahead 1 / behind 0，仅修改 Diagnostics 的 cpp/h、D2 测试及新增 Claude 实现说明，共 4 个文件。
+- 方案讨论 `009a611` 已在上节审过，本轮直接复用，不把轮询列出的旧方案文件再算一次研究。实现说明：[Claude R1/R2 修复记录](https://github.com/amzzoo/SavvyCAN-BlueV8/blob/234d451971279f800788bbc62815cbfadbf84e96/reports/Audit/2026-11-22_TRC_R1_R2_Fixes_ClaudeCode.md)。
+
+### 本轮判定
+
+**在此次 R1/R2 差异及直接调用链内，没有发现新的阻断性源码缺陷；两项修复的源码方案接受。运行验证仍 PARTIAL，不据此批准合并或宣称 Windows/PCAN 通过。**不要求为继续轮询而再改已经正确的代码。
+
+### R1：失败分类与原输出契约已落实
+
+- [FACT/源码] `probeVolumeSize()` 在 `connections/pcandiagnostics.cpp:251–269`：Windows 显式检查 CreateFileW 的 INVALID_HANDLE_VALUE 与 GetFileInformationByHandle 的 BOOL 结果；查询错误码在 CloseHandle 前保存，打开成功后的正常成功/查询失败两路径均执行 CloseHandle。只在查询成功后组合高低 32 位大小，合法 0 字节可以返回 0。
+- [FACT/官方 API] Microsoft 文档规定 GetFileInformationByHandle 成功返回非零、失败返回零；CreateFileW 打开失败返回 INVALID_HANDLE_VALUE，共享模式冲突可报 ERROR_SHARING_VIOLATION。新判据符合这两个 API 的返回契约，不再依赖 QFileDevice::error()。来源及本次访问日 2026-11-22：[GetFileInformationByHandle](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfileinformationbyhandle)、[CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)。
+- [FACT/源码] `monitorStorage():316–364` 遇任何分卷大小未知即 files=3、total=-1 并结束本次枚举，不使用 QFileInfo 缓存大小补值；失败时重置增长比较基线。`:365–378` 锁存 QueryFailed，不额外锁存 Regression/NoGrowth；`storageObservation():218–229` 对失败分卷数输出 null、总字节 -1。上节要求的输出兼容性已落实，恢复后的首次成功观测不与失败周期作假回退比较。
+- [FACT/兼容变化] `trace_size_fallbacks` 改为 `trace_size_query_failures`（cpp:229 / h:50–52）。接受作者对尚未合入的新增字段作语义更正；原始审计与旧日志保留旧名。后续验收清单引用新字段，读取历史证据时仍按其源码版本解释，不能改写旧记录。
+- [TEST REQUIRED] 新钩子只在测试宏下替换“探测结果”，不能证明 Win32 打开/查询失败路径实际运行过。原 H1 的 SDK 共享读、持续写入可见性及元数据新鲜度仍须 Windows/台架验证；BOOL 成功本身不是刷盘、耐久性或完整性证明。非 Windows 的 QFile 分支也不能作为 Windows 原生路径验证。
+
+### R2：此前静态交错已被发布门排除
+
+- [FACT/源码] `runtimeEvidence():65–77` 先读取一次 drainExit；为 0 时直接输出 reads=-1，非 0 才读取 finalDrainReads，因此上节“先采 exit=0、后读到新 reads=11”的反例不再产生 `not_run/11`。
+- [FACT/直接调用链] 发布方仍是 `pcanbasicconnection.cpp:1003–1014`，顺序为计数、exit、release；release 在 :948 将 mTrace 清零，后续 Stop 不再满足 active；每次有效 Start 在 :536–542 等待旧 Diagnostics 后建立新 State。本链路沿用默认顺序一致原子，满足本修复所依赖的单会话一次发布前提。`sample():206` 与 `saveMetadata():436` 共用修复后的 runtimeEvidence。
+- [INFERENCE] 在该前提和正常最终收尾范围内，发布门足以消除已报告的不一致；不外推为全部健康字段成组一致，不宣称崩溃时已经持久化，也不等于真实 Qt 并发测试通过。
+
+### 新测试与实际执行证据的边界
+
+| 新函数（准确源码行） | 静态核对结果 | 本会话实际运行 |
+|---|---|---|
+| `traceStorageEmptyVolumeIsValid`（tst_pcan.cpp:1964） | 真实空文件，断言有效 0、count=1、无查询失败或锁存 | 未执行 |
+| `traceStorageSizeQueryFailureNotRegression`（:1976） | 首先成功建立基线，再对第二分卷注入失败；断言 -1/null、累计 1 次、仅 QueryFailed；恢复后保持历史锁存 | 未执行；这是分类钩子，不是原生 API 故障实测 |
+| `traceStorageLockedVolumeIsQueryFailure`（:2005） | Windows 独占打开后调用真实 monitorStorage；关闭独占句柄后再验证恢复。非 Windows 明确 QSKIP | 未执行，Windows 待验证 |
+| `finalDrainEvidenceGatedByExit`（:2027） | 直接调用真实 sample，检验 reads=11/exit=0 输出 -1，再发布 exit=1 后输出 11 | 未执行；准确定位为状态级验证，并非 Qt 多线程复现 |
+
+[FACT/作者报告，未独立复现] Claude 声明 Linux Qt6.8.3/Fake/ASan+UBSan：定向 25 PASS/0 FAIL/1 SKIP；完整 182 PASS/0 FAIL/5 SKIP，合计 187 个 Qt 结果项（原 183 + 新增 4），并声明旧 R2 写法的负向对照 exit1。计数变化与新增 3 个 Linux 可执行项、1 个 Windows-only SKIP 相符。这只是报告与源码相符，不代替读取原始输出。
+
+[UNKNOWN/证据缺口] 原件仅报告为 `/home/dev/build/d2-r1r2`、负向对照 `/home/dev/build/d2-negctl`，本会话没有 AWS 原机访问或相关日志副本。完整测试输出、定向 16 函数的准确命令/选择器、工作目录及输入 SHA 关联尚不能独立核验。请在既有报告补对应原件位置/必要脱敏输出及实际命令；只补已存在记录，不倒填未知时间，不因补文档重跑到绿。表中 `cmake -B ... && make -j2` 还需实际工作目录才能准确复现，不能据摘要猜测执行路径。
+
+[FACT/源码及报告] `fork-build.yml:7–13` 不自动匹配本实现分支；新 Win32 实现与 Windows-only 用例没有此次 Windows 编译/运行证据。报告明确未触发 Windows CI。合入前需要绑定此源码或其后续明确版本的 Windows 构建及相关用例结果；由实现者按既有授权安排，本轮没有触发 CI、重跑旧 CI 或进行产品测试。
+
+### 反馈与停止点
+
+1. R1/R2 的本次源码修复接受；先补 Windows 构建/相关测试和已有原始结果关联，不为审计轮数另造代码修改。真实 SDK/PCAN、H1/H3、持续 TRC、耐久性仍待原定验证，不能标 PASS。
+2. `trace_verify` 的已知竞态本批未修；一次通过不能关闭它。标题提示和其他清单维持原边界，本轮不展开或实施。
+3. 保留当前差异反馈；按用户最新要求继续代码阶段 30 分钟轮询，有新 SHA 才审查并提交意见，仍最多 3 次唤醒/原 6 小时截止。没有新输入不重复审计。本轮回执为 reviewed / code / stop=false，因为平台验证和证据尚未闭环。
+
+本次原始 compare、提交 patch、报告正文、相关源码 blob SHA 及来源入口保存在项目内 `reports/Development/backup-runtime/trc-review-watch/review-input-b26e312f95fa448a84bf765a8a3eebf2.json`。该读取证据不是作者测试原件；不会用本报告替代或修改历史失败输出。本地 main、暂存区和生产文件保留，反馈仅同步既定独立审计分支。
