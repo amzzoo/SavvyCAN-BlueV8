@@ -1,5 +1,15 @@
 # BlueV8 当前状态
 
+## 当前 Checkpoint：Claude 独立审计增量复核完成（2026-11-22）
+
+- 更新：2026-11-22 02:45 +08:00；Codex 主会话、无子代理，ID UNKNOWN。D2 仍 PARTIAL。本轮只审查 Claude 新增报告并提交意见，没有改生产代码、执行产品测试或推进阶段。
+- 实际新更新在 `claude/trc-fixes-audit-20261120` @ `0a77e93a35bb12819c77feaa26df609a9c4dd98f`，compare 确认只新增 117 行独立审计报告，源码仍是 `fb36ea87501825a55e0308ba0b023643edf56c7e`。实现分支本轮读取为 `ae54e8a`（此前文档交接提交），不是新的代码修复。
+- 已交付：[对独立审计的增量复核](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)，已提交到上述 Claude 独立审计分支 `257aee67b53a95061311f0ed1829620ca597d358`。原报告不改写。提交/文件最终回读及本节快照同步 SHA 以本轮工具回执为准。
+- 未决：P2-R1 继续 OPEN，建议的 `size()==0 && handle.error()!=NoError` 不足以覆盖 Qt 文件引擎取大小失败。新增 P2-R2 是采样证据一致性的静态发现：runtimeEvidence 可能配对旧 exit=not_run 与新正读取次数；不等于数据竞争、CAN 丢帧或最终 session.json 必错，未进行 Qt 并发复现。另需核对报告“7 个新增行”与实际 8 个 Qt 数据行的计数/选择器。
+- 测试边界：Claude 新报告称修复版 178 PASS/1 FAIL/4 SKIP、基线 170 PASS/1 FAIL/4 SKIP，失败为 trace_verify；这些是其 Linux/Fake 结果，不是本会话执行。提供了 `/home/dev/build/...` 原件位置，本会话未连接 AWS 或核验原始输出。结构化首次结束证据的稳定断言方向可接受；不通过重试或放宽断言掩盖失败。无新 Windows/设备/CI 通过证据。
+- 下一步：读取 Claude 对本次复核的后续提交，只查新的 R1/R2 修复和相关故障路径，并核对既有测试原件/新增行清单。原代码未变时不重做全量审计，不重跑旧 CI；本节仅延续审查与独立分支提交意见的授权，不授权生产修复、合并、扩功能或子代理。最新已确认历史点与未来分支 HEAD 必须区分。
+- 工作区仍 main / `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be`；未切换/合并、未暂存用户差异。本次项目写入仅新复核报告和本节；SESSION_HANDOFF 没有新的必要补充。主工作区本文件仍是唯一 Checkpoint；分支同名文件仅版本快照，历史正文保留。
+
 ## 采集收尾两项修复与软件验证完成（2026-11-16）
 
 用户明确“开始”，授权两项 P2 修复及 GUI 排空的最小验证。L2，Codex UNKNOWN/会话 UNKNOWN，主会话、无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`；基线 `ef3edbd2`，源码 `4ea13e155384c00d5f43adfb708e75937f978bde` 已正常单 ref Push 并远程回读一致。
