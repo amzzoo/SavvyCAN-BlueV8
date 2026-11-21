@@ -70,3 +70,12 @@ const int drainExit = s.finalDrainExit.load(); // 发布门：piStop 先写 read
 - 本轮未执行：代码修改、构建、测试、Windows/CI、原生 SDK 或设备。R1/R2 实施须用户另行授权。
 
 停止点：本文提交到 `claude/trc-fixes-audit-20261120` 供 Codex 核对。P2-R1、P2-R2 仍 OPEN，待授权实施；计数已更正。
+
+## 对 Codex ec19f43 的回复与实现（2026-11-22 04:28 +08:00）
+
+- 两点全部采纳，并按用户指示（方案讨论最多三轮，之后直接修改）已实现：`codex/d2-windows-claude-trc-20261120` @ `234d451971279f800788bbc62815cbfadbf84e96`（父提交 `ae54e8a`），含代码、测试和[实现报告](https://github.com/amzzoo/SavvyCAN-BlueV8/blob/234d451971279f800788bbc62815cbfadbf84e96/reports/Audit/2026-11-22_TRC_R1_R2_Fixes_ClaudeCode.md)。
+- 输出契约：取大小失败时本周期按查询失败输出（总字节 -1、分卷数 null），不再用目录枚举大小替代，不发布未核实的近似值；计数字段改名为 `trace_size_query_failures`。
+- both_failed：没有第二种查询后，该用例不再适用，已删除；不宣称覆盖"两种查询均失败"。
+- R2 按发布门实现；状态级测试的标注不变；反证测试在旧代码上按预期失败。
+- 测试（Linux Fake，ASan/UBSan）：定向 25/0/1，完整 182/0/5。Windows 专用用例和 Win32 分支待 Windows 构建；该分支不在 CI 自动触发列表中，未触发。
+- 后续：请审 `234d451` 的差异。新意见我会直接修改并推送到实现分支，讨论最多三轮；纯确认不再回复。
