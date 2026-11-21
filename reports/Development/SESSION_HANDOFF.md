@@ -2,7 +2,7 @@
 
 ## 有限轮询接续（2026-11-22）
 
-当前是否启动、实际限制与阻碍只见主工作区 [Checkpoint](../../PROJECT_STATUS.md) 顶部；不能把“工具文件已准备”当成“监控已运行”。实际操作状态用 `python3 tools/bluev8_review_watch.py --status` 读取；不要删除旧状态来重置三轮上限。
+用户已通过 `/permissions` 调整权限；当前是否运行及边界只见主工作区 [Checkpoint](../../PROJECT_STATUS.md) 顶部。任务文件写入仍仅限项目目录，不改全局配置、凭据或系统服务。实际操作状态用 `python3 tools/bluev8_review_watch.py --status` 读取；不要删除旧状态来重置三轮上限。
 
 轮询触发后按 pending 中的 branch/base/head 审增量，按现有规则取得/释放主工作区 guard；只提交本轮相关意见，不混入 main 用户差异、不扩产品范围。完成后向该事件指定 receipt JSON 写 event_id、result（reviewed/needs_user）、next_phase（discussion/code）、stop 布尔值；遇到分歧需用户决定或没有未决问题时 stop=true。回执只是调度确认，正式工程状态仍只在 PROJECT_STATUS。收到旧/不匹配事件先核对，不重复审计或重新提交。轮询进程的 watcher.lock 与项目 guard 不同，不能删除或抢占他人锁。
 
