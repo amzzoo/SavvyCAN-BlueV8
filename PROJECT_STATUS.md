@@ -1,5 +1,14 @@
 # BlueV8 当前状态
 
+## 当前 Checkpoint：第二轮证据复核已交付，待 Windows 验证决定（2026-11-22）
+
+- 更新：2026-11-22T05:20:44+08:00；事件 `60fc4af7d3e5475ea37355ee93c0eebe`，已用 2/3 次唤醒。继续只审查/提交意见，禁止生产与测试代码修改、合并、扩批、子代理、项目目录外任务文件写入；本轮没有运行测试或触发 CI。
+- 新输入 `b2377263fc4f5f7e9380d4fe929d15f63f18a982` 相对 `234d451971279f800788bbc62815cbfadbf84e96` 仅有 8 个资料文件（报告 + 7 个证据文件），源码不变，直接复用上一轮 R1/R2 源码方案接受结论。
+- 本会话已读取全部入库输出并独立核对行数：作者标注 234d451 的定向 25 PASS/0 FAIL/1 SKIP、完整 **181 PASS/1 FAIL/5 SKIP**；旧预编辑完整 182/0/5 不能替代它。唯一 FAIL 为既有 `startFailures(trace_verify)` 文本断言；负向 R2 输出 2 PASS/1 预期 FAIL/0 SKIP，仍是状态级验证。16 个定向函数均在日志中出现；Windows-only 仍跳过。这是输出核验，不是本会话独立执行通过。
+- 反馈已提交 `claude/trc-fixes-audit-20261120` @ `816d2b8c275c611c1ae615aff2a0511c54142463`，见 [既有复核报告的 b237726 段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)。原件在 [实现分支固定提交目录](https://github.com/amzzoo/SavvyCAN-BlueV8/tree/b2377263fc4f5f7e9380d4fe929d15f63f18a982/reports/Test_Evidence/TRCStorageR1R2/20261122)，本机未重复复制；读取/命令来源/计数及 blob SHA 记录在 `reports/Development/backup-runtime/trc-review-watch/review-input-60fc4af7d3e5475ea37355ee93c0eebe.json`。源码/二进制绑定仍依作者记录，独立 stderr 原件及完整负向准备脚本未提供，不补造。
+- Windows 新分支构建与相关用例仍未执行；Claude 明确交用户决定，当前权限仅联网/轮询/定向复核，不自行触发 Actions、推送自动构建 ref 或改 workflow。等待用户决定 Windows 验证范围；trace_verify 稳定化另行明确授权。原生 SDK/设备、H1/H3、TRC 完整性与耐久性仍未验证，不称整体验收 PASS。
+- 按本轮指令“需用户决定时 stop=true”，安全收尾在释放自有 guard 后写 needs_user/code/stop=true 回执，结束本次有限轮询，不自动启动第三轮或延长原截止。准确运行终态见 runtime state/receipt；后续不得删除旧状态重置次数。main、暂存区、用户其他差异和历史失败原件保留；本次仅追加既有反馈、必要 Checkpoint 和读取/回执证据，SESSION_HANDOFF 无新的必要补充。
+
 ## 当前 Checkpoint：首轮 R1/R2 源码复核已交付，继续等待新提交（2026-11-22）
 
 - 更新：2026-11-22T04:45:04+08:00；轮询事件 `b26e312f95fa448a84bf765a8a3eebf2`。用户进一步明确：Claude 改代码，Codex 每 30 分钟检查新 Push，再审查并提交意见。仍最多 3 次唤醒、原截止 2026-11-22T10:37:26+08:00；仅定向审查，禁止生产修改、合并、扩批、子代理及项目目录外任务文件写入。
