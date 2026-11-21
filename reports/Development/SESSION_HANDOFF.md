@@ -1,5 +1,14 @@
 # BlueV8 会话接续
 
+## Claude TRC 审查接续补充（2026-11-21）
+
+当前阶段、分支/提交、未决 P2-R1 与测试边界只见主工作区 [PROJECT_STATUS 最新 Checkpoint](../../PROJECT_STATUS.md)，此处不复制报告。
+
+- 远程读取/提交已使用本会话可用的 GitHub 连接器；此前原生 Git 直连因 DNS 失败，不为换会话再次普查网络、改凭据或重新搭建 Git。Claude 的新实现可能只在远程分支，本机 main 不代表它；新会话使用现有连接器定位新提交，不能把过时本地 origin 缓存当最新远程状态。
+- 本机 `reports/Audit/` 中两份 Codex 复核文档在 main 工作区是未跟踪副本，但已分别提交到 Checkpoint 指定的独立分支，勿再次当作未交付成果批量提交到 main。Claude 原报告/回应/实现说明可在相应远程分支读取，不假定本机每份原件都存在。
+- 安装环境话题已经结束。用户在 AWS Ubuntu 24.04 x86_64 确认过 `$HOME/Qt/6.8.3/gcc_64`；Claude 测试报告使用 `/opt/Qt/6.8.3/gcc_64`，两者不应擅自视为同一路径或同一套安装。没有直接连接 AWS 终端；需要实际测试时先复用对应主机的已知环境，不在 Mac 执行 Ubuntu 安装脚本、不因路径差异重装。
+- 工具会话内缓存不能替代文档证据。下一轮只读新增 Delta；若写意见，按 AGENTS 重新取得自己的 guard，保存并释放自己的 token，不复用历史已释放锁。不为接续创建第二套 Checkpoint 或补造原始测试日志。
+
 ## D2 CI 工具与证据接续（2026-11-10）
 
 状态和停止点见主工作区PROJECT_STATUS的D2 CI优化段；结果入口 `reports/Test_Evidence/D2/CIOptimization_20261110/results.json`。该结果的inspection/limitations记录本批访问限制及未覆盖故障路径，后续直接复用。专用Job/Step工具丢弃时标，连接器通用github_fetch可读取actions/runs及attempts/jobs的原始时标；按Step日志URL目前被连接器白名单拒绝。已获本次限定授权的现有钥匙串PAT访问Actions仍返回403，未改凭据，不重复试探。成功仅需独立summary制品，不下载完整成功日志；完整失败原件仅本机 `reports/Development/backup-runtime/d2-ci-20261110/failed-run-42657747760.log`，提交的摘录不替代原件。两次成功样本无需重跑，接续须有新授权/相关新证据。
