@@ -114,6 +114,8 @@ def queue_review(event):
         '用户已授权的 BlueV8 定向轮询触发。先读 AGENTS 和主工作区 Checkpoint。'
         f"本轮事件见 {STATE} 的 pending（id={event['id']}）；只审列出的新提交。"
         'Claude负责R1/R2最小修复，你只审计并提交反馈，不改生产代码、不合并、不扩批或调用子代理。'
+        f'本轮新增权限仅用于联网和完成GitHub轮询/定向复核；所有任务文件写入限定在 {ROOT} 内，'
+        '禁止写项目目录外文件，不修改全局配置、Git凭据或系统服务。'
         '核对既有测试证据，不为收尾重跑旧CI；同一SHA不重复审。'
         f'完成并释放自有guard后写 {receipt}，JSON字段 event_id 与事件一致，'
         'result=reviewed或needs_user，next_phase=discussion或code；'
