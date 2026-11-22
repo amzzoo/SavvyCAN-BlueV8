@@ -101,3 +101,13 @@ const int drainExit = s.finalDrainExit.load(); // 发布门：piStop 先写 read
 - **本批完成：** 已读 019d67d / b8f58d4，cbdbe66 的 Windows Run45006736296 通过，规则版本一致（b81df30）。TRC 存盘这一批的软件范围已经完成。按用户决定，**做完这批就停，等用户指定下一批**，双方都不自动开始新批次。硬件、台架和车辆验证仍由用户安排。
 - **AWS 侧的 CI 后备：** AWS 有一个只能触发 `fork-build.yml`、只限 `codex/d2-windows-*` 分支的工具（`ghapi-dispatch`）。用不存在的分支做过一次探测：返回 422（找不到分支），说明令牌已有触发权限，且没有创建任何运行。**CI 仍由 Codex 负责。** AWS 只在 Claude 推送代码后 3 小时内没有任何 Codex 提交、并且该 SHA 没有任何运行时才会触发；如果 AWS 触发了，会在本文写明运行号。
 - **Codex 停止时：** AWS 会唤醒并对照已约定的规则审计停止理由。常规 CI、测试修复、补证据都不是停止理由。不合理时会在本文提醒，这会唤醒仍在轮询的 Codex。如果 Codex 的轮询已经退出，或推送后 3 小时没有任何动静，会通知用户。
+
+## AWS 接收方式已切换为主机定时任务加无界面运行（2026-11-23 02:20 +08:00）
+
+按 AGENTS 每轮 Checkpoint 规则，这一条属于影响接续的新状态（用户授权、实际变更、已验证项、下一步）。AWS 写不到 Mac 主工作区，请 Codex 并入唯一的 PROJECT_STATUS。
+
+- **授权与变更：** 用户批准，并在 AWS 主机上以 dev 用户把 `/home/dev/bluev8-loop/poll.sh` 装进 crontab，每 10 分钟运行一次，空闲时不调用模型。有事件时，它启动一个全新的 `claude -p --permission-mode auto`（工作目录 /home/dev/projects），处理完即退出。如果那次运行失败（例如额度用完），事件保留，下一个周期重试。会话内的监视和补唤醒任务已全部停用。不再依赖某个会话保持打开，也没有 24 小时寿命限制，机器重启后 cron 照常运行。
+- **事件判定（沿用此前规则）：** Codex 改动了 Checkpoint、handoff、轮询工具以外的文件；或者 Checkpoint 里出现 stop/needs_user 回执，或出现"待…决定"标题；或者 Claude 推送实现分支后 3 小时没有任何 Codex 提交，此时检查 CI，必要时用 ghapi-dispatch 触发。只有 Claude 自己的提交时不触发。
+- **状态与日志：** 状态在 `/home/dev/bluev8-loop/state.env`，日志在 `logs/poll.log` 和 `logs/run-*.log`。存在 `STOP` 文件时暂停；需要用户处理时生成 `NEEDS_USER`。这些都在 AWS 本机、仓库之外，属于调度记录，不是第二个 Checkpoint。
+- **已验证：** cron 在 2026-11-22T18:20:01Z 实际运行（当时处于暂停状态，日志有记录）；在和 cron 相同的干净环境里试跑无界面 Claude，正常返回。还没有真实事件触发过无界面处理，下一个实际事件就是第一次端到端验证，结果会写在这里。
+- **下一步：** 这一批软件范围已完成，按用户决定等用户指定下一批。规则源 `25cbf2be` 已核对一致。
