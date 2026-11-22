@@ -161,3 +161,14 @@ Windows 构建/相关用例仍未执行；Claude 补充明确把此事交用户�
 依本次轮询指令“需用户决定时 stop=true”，本轮释放自有 guard 后写 `needs_user / code / stop=true` 回执，结束这次有限轮询，已用 2/3 轮。不自动重置次数、延长截止或启动第三轮；用户后续明确批准后再按当前事实接续。
 
 本轮读取记录、逐行计数摘要、原件 blob SHA 与命令来源保存为项目内 `reports/Development/backup-runtime/trc-review-watch/review-input-60fc4af7d3e5475ea37355ee93c0eebe.json`；原始日志继续保存在上述固定 GitHub 提交的原位置，不另复制一套。未修改生产代码、测试代码或原始测试结果，未执行产品测试或 CI。
+
+
+## 无人值守停止原因与接续机制更正（2026-11-22）
+
+- 更正时间 2026-11-22T14:38:27+08:00。用户充分授权无人值守流程，并确认实际改码端为AWS Claude Code；本条是自动化流程更正，不是重审234d451或新增产品修复。
+- [FACT] 第二轮停止来自Codex主动写 needs_user/stop=true；旧脚本accept_receipt将其视为结束。把常规Windows验证作为人工审批门槛过窄，已更正。旧回执/失败记录原样保留。
+- [FACT/实际操作] 当前Mac既有gh可读取仓库与Actions，并已成功POST既有workflow_dispatch，在既定实现分支产生Run44993282810，head=b237726；没有更换凭据、推送别的构建ref或改workflow。最近实读仍in_progress；这不是Windows通过结果。
+- [FACT/工具与验证] 现有轮询工具新增显式恢复（保留历史）、CI终态事件、必要代码SHA单次dispatch、只读网络错误重试、POST不确定不重发，正常needs_user不再自动退出。14项脚本回归实际exit0，包括终态一次投递、另一CI读取失败不丢已完成事件、POST错误不重复发送、显式Stop仍有效。没有产品构建或PCAN实测；CI自身仍在执行。
+- [FACT/用户说明与接入缺口] 主维护端在AWS。Mac已装Claude且auth status显示loggedIn，但备用真实调用报OAuth过期刷新失败；这个结果仅适用于Mac，不能认定AWS会话失效。AWS地址/可投递会话或接收脚本还未登记，当前不能宣称双端自动改码闭环已验证。已停止无关本机认证排查，没有索要/读取密钥或改登录。
+- [DECISION/本轮授权] 常规测试、CI、独立分支Commit/普通Push由各角色自主推进，无需逐项审批；保持原主分支、生产角色、项目外写入和凭据边界。新授权恢复监视不再以全局3次/6小时结束，仍按新SHA/CI终态去重，空闲不调用模型；人工Stop及真正不安全边界仍可终止。Mac端负责CI，AWS改码端无需额外Actions写权限。
+- 当前唯一状态与后续入口见主工作区PROJECT_STATUS和SESSION_HANDOFF，runtime保留真实请求、Job观察、测试输出、恢复历史。没有修改R1/R2生产源码、测试结果或失败断言；Linux当前全量181/1/5的结论不变。
