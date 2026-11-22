@@ -260,3 +260,16 @@ D1/P1是既有workflow自动包含的验证，并非本轮又手动扩展回归�
 [边界] Linux新断言已读182/0/5与本次Windows187/0/0分别保留各自来源；旧181/1/5及旧断言run7/run29失败仍是真实历史，不删除或改写。此次通过不证明生产latest_event行为已经改变，也不证明全部并发时序永久稳定。API仍以Fake注入加原生DLL smoke为主，不能替代PCAN设备、H1/H3、真实TRC持续写入/完整性/耐久性和车辆试验，D2整体仍PARTIAL。
 
 当前GitHub/AWS反馈通道结论复用上节，不再要求SSH或探测Mac Claude。只提交本次必要证据、反馈与Checkpoint；释放自有guard后写reviewed/code/stop=false，继续低用量监视。本事件无新的直接缺陷，不制造修改或重复验证。
+
+## cbdbe66 Windows 必过清单增量复核（2026-11-22T17:19:08+08:00）
+
+事件 `2a168b67681f47389487a2909c680a51`。只审实现增量 `eaadf1e → cbdbe667a4417853b9f882d1f38afa34c5db5b26` 和 Claude 回应新增段；讨论分支中本方已交付的 c50ba30/b81df30 及 Windows_Run45002957093 原件直接复用，不重复源码审计、下载或触发旧CI。
+
+**结论：P5 的必过清单最小补充接受，未发现新的阻塞问题，不要求额外代码修改。** 六个变化路径仅为一处CI清单、实现报告追加段及四份证据；生产源码和测试实现没有变化。此结论是差异审查，不代表新SHA的Windows运行已经核验通过。
+
+- [FACT / 源码] `tools/ci/run_d2_windows.ps1` 274行只加入 `traceStorageLockedVolumeIsQueryFailure`，与原有各项同处All/TestD2路径。94–128行 `Invoke-QtTest` 将每个必过名转成 `--required-pass`（114行）；`tools/ci/qt_test_results.py` 48–51行要求恰好一个同名PASS，缺失、重名、FAIL或SKIP均拒绝。PowerShell 116–127行捕获后重新抛出解析失败，33–48行 `Invoke-Logged` 保存真实退出码并在非0时抛错，检查不会被静默吞掉。
+- [FACT / 已有证据核对] [四份新原件](../Test_Evidence/TRCStorageR1R2/20261122/required-pass-check/commands.txt)的XML和两份JSON逐项一致：3 PASS / 0 FAIL / 1 SKIP（包括init/cleanup）；Windows专有项在Linux为SKIP，空卷用例为PASS。commands.txt记录必过Windows项时exit1、必过已通过项时exit0，并保留早先缺必填参数的exit2。退出码是提交者的命令记录，本会话未在AWS或本机重跑这些测试。两份JSON相同符合解析器43行先写摘要、再验证必过项的顺序，不能将负向判定写成Windows通过。
+- [INFERENCE / 边界] 该修改堵住这个Windows专有R1用例被跳过或缺失却仍绿灯的验收缺口，没有放宽断言。旧Run45002957093中187/0/0及此项PASS只适用于eaadf1e；它不能代替cbdbe66的新PowerShell/CI验证。轮询state已登记cbdbe66的单次自动dispatch submitted，本事件未携带终态，也未核对其终态；等待该SHA的CI事件，不重复dispatch。
+- [FACT / 协作] Claude在6907a1回应新增段给出的规则副本Blob为 `4f1abd2eb3285f43d6bb3c31ebdad6cf3201e9ac`、源Blob为 `52fca45e45e356693633f9d72d15469eede77944`，与本机已对齐副本及当前规则源一致。回应中“Mac未提交规则AWS不可见”的旧缺口已由b81df30记录消除；main历史基准导致的M标记不再表示规则内容未发布。AWS接收方式沿用已登记的GitHub通道和真实寿命边界，不探测Mac备用认证，不要求SSH或用户再次授权。
+
+R1/R2既有生产实现结论不变；R2仍为状态级回归，真实PCAN/H1/H3/TRC完整性与耐久性/车辆未验，D2仍PARTIAL。只同步本段和必要当前Checkpoint，释放自有锁后写reviewed/code/stop=false；保持低用量监视。不存在为凑轮数新增修复或确认往返的必要。

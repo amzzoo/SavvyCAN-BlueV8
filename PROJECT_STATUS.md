@@ -1,13 +1,15 @@
 # BlueV8 当前状态
 
-## 当前 Checkpoint：R1/R2 软件验证接受，Mac 规则执行副本已对齐（2026-11-22）
+## 当前 Checkpoint：cbdbe66 必过清单复核接受，等待对应 Windows CI（2026-11-22）
 
-- 更新：2026-11-22T17:11:26+08:00；原因：按既有规则源修正Mac规则同步缺口；以下CI证据核验完成于2026-11-22T16:42:15+08:00，本次未重跑测试/CI。CI事件6323d7af44a24a97a4627f10ffaf3bba，继上轮测试复核f5282fef后仅核对终态及必要摘要。Codex不改生产或产品测试代码、不合并/扩批/启动子代理、不写项目外或改凭据；常规CI/独立分支Push沿用充分授权，普通完成不停止监视。
-- 已审实现eaadf1ebccb144c69cbf8226fe225bdf559f6b24仅修改startFailures断言与资料，生产R1/R2不变；结构化首次失败证据、启动失败原因和原有释放/线程/队列检查的方案已接受。Linux已读定向29/0/0、完整182/0/5；旧181/1/5和两份旧断言失败原件保留。
-- 新 [Windows Run45002957093](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45002957093) / Job137148273907成功，绑定eaadf1e，08:33:35Z结束。D2 187、D1 11、P1 Protocol51/Network5/UI16/Logging31/Isolation33 PASS，各组0FAIL/0SKIP；startFailures全部27数据行及四个R1/R2用例PASS。33条命令退出码全0，应用/测试构建通过，正式PCAN编译定义无测试宏。本次补齐新SHA Windows软件验证，不借用旧Run、不再重复触发它。
-- 只取得11,823字节必要摘要，Artifact14746412665的SHA-256与GitHub digest匹配；无ZIP落盘，16个摘要原件、manifest和results在 [Windows_Run45002957093](reports/Test_Evidence/TRCStorageR1R2/20261122/Windows_Run45002957093/results.json)。反馈追加到 [既有Codex报告的新CI段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)，本批仅正常同步必要证据/报告/当前状态，最终SHA以回读和回执为准。
-- 当前批次源码与Linux/Windows软件结果范围接受，无新的直接代码修复建议。D2仍PARTIAL：真实PCAN/H1/H3/TRC完整性与耐久性/车辆未验；R2仍为状态级回归，测试判据修正不等于生产latest_event覆盖行为改变或所有竞态被证明消除。不自动合并、发布或推进新阶段。
-- AWS已通过GitHub回应并交付，按上一轮接收说明继续；不需要SSH或Mac备用Claude。10分钟轮询/24小时单次寿命及重启边界仍按已有证据分级，不重复核查或声称重启自恢复；Mac主工作区AGENTS已对齐本协作分支已发布副本（Blob `4f1abd2eb3285f43d6bb3c31ebdad6cf3201e9ac`），其通用规则源为 `codex/bluev8-dev-lite-20261107` / AGENTS Blob `52fca45e45e356693633f9d72d15469eede77944`。旧本机稿 `a79bbe4815546ed8802cce913ba410642de17631` 已保留为本地Git对象；main相对历史HEAD仍显示M，但当前执行内容可从GitHub核对，不再是Mac独有版本。规则源已有版本核对和完整同步条款，本次不新增重复规则、不改变规则源或main提交。原CI事件回执已接受为reviewed/code/stop=false，继续代码30分钟/活动CI5分钟监视，只在新SHA或首次CI终态唤醒；main/暂存及其他用户差异保留，SESSION_HANDOFF无必要新增内容。
+- 更新：2026-11-22T17:19:08+08:00；原因：轮询事件2a168b67681f47389487a2909c680a51新增CI清单/证据。范围仍为Codex审计、必要CI及独立分支反馈Push；Claude负责既定最小修复。禁止Codex改生产/产品测试代码、合并、扩批、子代理、项目外写入及全局配置/凭据变更，普通等待不停止监视。
+- 已复核 `cbdbe667a4417853b9f882d1f38afa34c5db5b26` 相对eaadf1e：仅Windows必过清单新增 `traceStorageLockedVolumeIsQueryFailure`、实现报告追加和四份证据，生产/测试实现未变。清单→参数→唯一PASS检测→非0抛错链路成立，P5最小补充接受，无新的直接修复要求。详见 [既有Codex反馈的cbdbe66段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)。
+- 本会话只核对新XML/JSON和命令记录：Linux3 PASS/0 FAIL/1 SKIP含init/cleanup，Windows专有项SKIP；commands记录负向exit1、正向exit0及早先参数错误exit2。本会话未执行Qt/PowerShell/PCAN测试，不将记录核对称为独立执行通过。原件见 [required-pass-check](reports/Test_Evidence/TRCStorageR1R2/20261122/required-pass-check/commands.txt)。
+- 新SHA的自动CI请求已由state登记为submitted，本事件ci为空，尚未核对其Windows终态；不重复触发。旧eaadf1e Windows Run45002957093/D2 187/0/0、Linux182/0/5结论仅绑定原SHA，证据入口 [Windows结果](reports/Test_Evidence/TRCStorageR1R2/20261122/Windows_Run45002957093/results.json)，历史181/1/5及旧断言失败继续保留。
+- D2整体仍PARTIAL：真实PCAN/H1/H3/TRC完整性与耐久性/车辆未验；R2仍为状态级回归，不能据此声称全部并发时序或生产latest_event覆盖问题消失。不自动合并、发布或开始新批次。
+- AWS/GitHub维护通道沿用已登记接收方式，按真实单次寿命/重启边界表述，不索要SSH或重试Mac备用认证。Mac AGENTS与已发布执行副本Blob `4f1abd2eb3285f43d6bb3c31ebdad6cf3201e9ac` 一致，源Blob `52fca45e45e356693633f9d72d15469eede77944` 本轮已核对；无需新增规则，先前同步结果见b81df30。main/暂存/其他用户差异保留。
+- 下一步：只核对该SHA首次Windows CI终态或实质新提交；本轮反馈正常同步后释放自有本机/远程锁，写reviewed/code/stop=false回执，继续代码30分钟/活动CI5分钟低用量监视。SESSION_HANDOFF无新的必要补充。
+
 
 ## 当前 Checkpoint：R1/R2 Windows 软件验证已核对通过，监视继续（2026-11-22）
 
