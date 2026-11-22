@@ -1,5 +1,14 @@
 # BlueV8 当前状态
 
+## 当前 Checkpoint：GitHub/CI 无人值守监视已恢复，维护端确认为 AWS（2026-11-22）
+
+- 更新：2026-11-22T14:38:27+08:00；用户已充分授权无人值守流程，随后确认实际维护端是 AWS Claude Code。角色维持 AWS Claude 做既定最小修复，Codex 做审计/自动化工具/必要测试和CI/普通报告Push；不修改生产源码、不合并、不扩功能、不启动Codex子代理，任务文件限项目内，不改全局配置或凭据。
+- 停止原因已证实：Codex 在第二轮写 needs_user/stop=true，旧脚本正常退出；这是常规 Windows 验证被误设为人工门槛，不是仓库拒绝。现有 gh 已成功 POST 触发 [Windows Run44993282810](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/44993282810)，绑定 b2377263fc4f5f7e9380d4fe929d15f63f18a982。最近读取为 in_progress、尚无失败步骤；不称通过，不重复触发同输入。请求和真实Job快照在 runtime/ci-dispatch-b237726.json、ci-44993282810-jobs-observed.json。
+- 已恢复监视：PID 29731，实际 state.status=watching；新授权采用 unattended=true、auto_ci=true、max_wakes=0、expires_at=null，取消此前全局三次/六小时停止条件，保留旧计数（当前 2）与 resume_history/全部回执，没有删证据重置次数。代码间隔30分钟，活动CI每5分钟观察，仅新SHA或首次CI终态唤醒模型；正常等待/完成后留在低用量监视，用户 --stop 仍有效。没有安装常驻系统服务；Mac须保持运行且Codex本地服务可用。
+- 工具 tools/bluev8_review_watch.py 补充显式恢复、CI注册/终态去重、代码新SHA单次dispatch、报告不触发CI、网络读失败重试、POST不确定不盲重发、needs_user不自动停监视。最终14项脚本测试 exit0，原件 runtime/unattended-validation.log；不是Qt、PCAN或双端改码闭环验证。main/暂存及用户其他差异保留。
+- 维护端真实接入缺口：用户已确认 AWS；本机没有登记 BlueV8/SavvyCAN SSH别名，AWS地址/可投递会话/反馈接收脚本入口尚未提供。已询问一次连接元数据，不索要密钥/Token。Mac Claude备用探测失败（auth status显示loggedIn、真实调用报OAuth过期无法刷新）**不代表AWS失效，也不是当前主流程阻碍**；无需为此重登Mac，不再重试/读取凭据。AWS维护端自动唤醒尚未验证，不能声称已打通。
+- 既有R1/R2源码接受结论不变；Linux归档当前全量181/1/5，trace_verify旧失败保留；Windows/硬件结果待真实证据。CI由Mac Codex端负责，因此AWS Claude不需要额外Actions写权限。下一步连接AWS已有维护端或在其项目内配置反馈接收，核对本次CI终态；缺接入时继续GitHub/CI监视，不再因常规事项要求逐项批准。实际状态以runtime原件为准。
+
 ## 当前 Checkpoint：第二轮证据复核已交付，待 Windows 验证决定（2026-11-22）
 
 - 更新：2026-11-22T05:20:44+08:00；事件 `60fc4af7d3e5475ea37355ee93c0eebe`，已用 2/3 次唤醒。继续只审查/提交意见，禁止生产与测试代码修改、合并、扩批、子代理、项目目录外任务文件写入；本轮没有运行测试或触发 CI。
