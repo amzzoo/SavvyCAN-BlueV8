@@ -2,7 +2,7 @@
 
 ## GitHub / CI 无人值守接续（2026-11-22）
 
-唯一当前状态见主工作区 [Checkpoint](../../PROJECT_STATUS.md) 顶部。用户已充分授权常规开发流程自动推进；AWS Claude负责既定最小修复，Codex负责审计和现有分支CI/报告Push。当前实际已恢复的是Mac GitHub/CI/Codex监视；AWS接收/唤醒入口仍需一次接入，不能把Mac备用CLI的登录错误当成AWS故障。
+唯一当前状态见主工作区 [Checkpoint](../../PROJECT_STATUS.md) 顶部。用户已充分授权常规开发流程自动推进；AWS Claude负责既定最小修复，Codex负责审计和现有分支CI/报告Push。Mac GitHub/CI/Codex监视已运行，AWS已通过GitHub回应并交付新提交；不再索要SSH接入。接收器寿命与规则版本的已验证边界只见Checkpoint，不把Mac备用CLI登录错误当AWS故障。
 
 | 类别 | 本轮接续规则 |
 |---|---|
@@ -14,7 +14,7 @@
 
 `python3 tools/bluev8_review_watch.py --status` 看真实状态，`--stop` 停轮询但不取消已投递模型回合。不要在已有进程运行或pending尚未确认时重复启动/投递；安全重启用现有 `--resume` 并保留state/receipts，不能删除状态。当前授权的恢复参数为 `--unattended --auto-ci --hours 0 --max-wakes 0 --maintainer-location aws`，GitHub代理仍只用命令局部参数；没有launchd/cron或全局配置变更。
 
-事件到来按pending的准确branch/base/head或ci.head_sha核对增量；同SHA不重复源码审计，CI终态只核对新证据。按主工作区AGENTS取得/释放自己的guard，正常同步本轮意见，不混入main用户差异。完成并释放guard后向事件指定receipt写event_id、result（reviewed/needs_user）、next_phase（discussion/code）、stop。常规完成/等待均stop=false；stop=true仅用户明确叫停或必须终止的不安全边界。该JSON是调度回执，不是第二个Checkpoint。实际AWS维护端未接入前，不盲调用Mac失败的CLI、不静默改为Codex生产修复。
+事件到来按pending的准确branch/base/head或ci.head_sha核对增量；同SHA不重复源码审计，CI终态只核对新证据。按主工作区AGENTS取得/释放自己的guard，正常同步本轮意见，不混入main用户差异。完成并释放guard后向事件指定receipt写event_id、result（reviewed/needs_user）、next_phase（discussion/code）、stop。常规完成/等待均stop=false；stop=true仅用户明确叫停或必须终止的不安全边界。该JSON是调度回执，不是第二个Checkpoint。维护端沿用AWS/GitHub通道，不盲调用Mac失败的CLI、不静默改为Codex生产修复。
 
 ## D2 CI 工具与证据接续（2026-11-10）
 

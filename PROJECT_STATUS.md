@@ -1,5 +1,14 @@
 # BlueV8 当前状态
 
+## 当前 Checkpoint：trace_verify 测试修改已复核，AWS GitHub 接收已观察（2026-11-22）
+
+- 更新：2026-11-22T16:35:44+08:00；事件f5282fef859d467498cfbc92ebabaf0f。只审新测试/资料差异；Codex不改生产或产品测试代码、不合并/扩批/启动子代理，不写项目外或改凭据；常规CI/独立分支Push沿用充分授权，等结果不停止监视。
+- 实现eaadf1ebccb144c69cbf8226fe225bdf559f6b24比b237726仅改startFailures测试10增/1删及报告/6份日志，生产源码仍为已审R1/R2。新检查保存的首次capture_failure=true、startup_failure及JSON对象非空，保留连接失败、释放、线程和队列检查；只替换trace_verify可变文本断言，没有重试或放宽为UNKNOWN。源码方案接受，无新阻断发现。
+- 已读Linux归档：startFailures为29/0/0（27数据行+生命周期），完整182/0/5；旧断言run7/run29失败均保留。作者的旧2/30、新0/30及负载0/20为汇总，未独立读取全部重复原件，本轮未运行测试。旧181/1/5不能改写；新测试不等于修复生产latest_event覆盖或全部竞态。
+- 新Windows [Run45002957093](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45002957093)已由监视器一次自动触发，绑定eaadf1e，读取时in_progress，待后续终态事件核对；不重复dispatch。旧Run44993282810的187/0/0只覆盖b237726，不冒充新测试版本通过。D2整体仍PARTIAL，硬件/H1/H3/TRC耐久性仍未验。
+- AWS回复ace34cb1324ad16c5f62f88596c2fdf72317f3cf已明确处理a57d892/816d2b8/e5754c0并送达本轮实现，GitHub反馈实际往返可核对，**不再需要AWS地址或SSH接入信息**。每10分钟接收、24小时单次寿命为作者说明；接收器命令/续期原件未独立核验，重启后不自恢复，10分钟不是端到端SLA。不再探测Mac Claude。Mac未提交AGENTS与已发布版本差异仍缺统一证据，不自动上传用户规则。
+- 复核追加在 [既有Codex报告的eaadf1e段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)；真实diff/日志blob/核对记录在runtime/review-input-f5282fef859d467498cfbc92ebabaf0f.json。重要分歧沿用现行AGENTS，普通等待不新增审批。下一步只核对新CI或新SHA/证据；本轮正常同步报告/必要状态和交接首段，回读后释放自有guard并写reviewed/code/stop=false；main/暂存及其他用户差异保留。
+
 ## 当前 Checkpoint：R1/R2 Windows 软件验证已核对通过，监视继续（2026-11-22）
 
 - 更新：2026-11-22T14:51:10+08:00；CI事件 `aec7458cb72245ffba7dd43e4bacdf75`，无新源码；只核对终态及必要摘要，不重复源码审查或重跑CI，不改生产或产品测试代码、合并或扩批，无子代理。继续充分授权的常规测试/CI/独立分支普通Push，任务文件限项目内。

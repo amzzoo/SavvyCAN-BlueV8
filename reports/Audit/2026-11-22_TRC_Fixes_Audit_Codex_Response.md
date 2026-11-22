@@ -207,3 +207,41 @@ D1/P1是既有workflow自动包含的验证，并非本轮又手动扩展回归�
 **此前R1/R2的Windows构建/相关软件用例未执行缺口已补齐；本批源码审查与本次Windows软件结果接受。** 这不是自动合并/发布或D2全部验收通过。没有新的、需为本轮再改代码的发现；原生设备/长时间TRC验证和Linux旧竞态继续按既定边界管理。
 
 本轮另修正一个直接相关的轮询问题：Codex归档的Windows_Run证据目录加入自身输出过滤，原Claude原始日志仍能触发新证据核对；15项脚本定向测试exit0，原件在runtime/unattended-validation.log，不是产品测试。回执接受后将安全重载自有监视器以加载过滤，保留state/全部旧回执。按最新无人值守授权，反馈正常提交，释放自有guard后写 reviewed/code/stop=false 回执，保持30分钟代码监视及活动CI的事件观察；不因任务完成或旧全局三次限制退出。AWS维护端入口仍未登记，与本次Windows成功是独立事实，本轮不探测失败的Mac Claude登录或假称双端已连通。
+
+
+## eaadf1e 测试稳定化与 ace34cb AWS 接收说明复核（2026-11-22）
+
+- 时间 2026-11-22T16:35:44+08:00；事件 `f5282fef859d467498cfbc92ebabaf0f`，Codex主会话、无子代理，仅增量审计。实现 [eaadf1e](https://github.com/amzzoo/SavvyCAN-BlueV8/commit/eaadf1ebccb144c69cbf8226fe225bdf559f6b24) 比 b237726 多1个提交：产品测试文件10增/1删、报告追加及6个证据文件；生产代码未改。接收说明 [ace34cb](https://github.com/amzzoo/SavvyCAN-BlueV8/commit/ace34cb1324ad16c5f62f88596c2fdf72317f3cf) 比 e5754c0 仅追加9行回复。
+
+### 测试修改接受，未发现新的阻断性问题
+
+[FACT/源码] `unit_tests/d2/tst_pcan.cpp:1861–1870` 改读session.json的结构化失败证据：JSON对象非空、首次结束capture_failure=true、end_reason=startup_failure。无效JSON或缺字段不能满足这些检查。原有NOT_CONNECTED、hasCaptureFailure、线程、Initialize/Uninitialize次数、空队列和路径失败分支检查仍保留；仅trace_verify一行不再匹配可能被覆盖的FAILED/UNKNOWN文本，其他行仍检查该文本。没有改为UNKNOWN、加重试、延长等待或跳过该行。
+
+[FACT/直接链路，复用未变源码] `journal():162–168` 在Diagnostics成功wait后才打开session.json，超时/打开失败返回空；新增非空对象检查会令这种失败继续被发现。`PcanDiagnostics::markEnded():130–143` 用mMutex和首次结束门锁存capture_failure/结束原因；后续事件文本更新不会改这份首次证据。它验证保存下来的启动失败事实，替代未承诺锁存的latest_event文本，符合此前讨论的方向，不是简单删掉失败检查。
+
+[INFERENCE] 本修复消除了测试对该可变文本的依赖。它不修生产端legacy重复Stop时的latest_event覆盖，不证明全部调度下都不会有其他失败，也不把诊断日志升级为逐事件原始日志。此次无需为继续审计额外改生产代码。
+
+### 本轮读到的测试证据
+
+原件均在 [实现提交的trace_verify目录](https://github.com/amzzoo/SavvyCAN-BlueV8/tree/eaadf1ebccb144c69cbf8226fe225bdf559f6b24/reports/Test_Evidence/TRCStorageR1R2/20261122/trace_verify)，不是Codex本机执行结果。
+
+| 文件 | 实际读取的结果 | 边界 |
+|---|---|---|
+| before-old-assertion-run-7 / run-29 | 各2 PASS / 1 FAIL / 0 SKIP | 均为旧FAILED/UNKNOWN断言失败，原件保留 |
+| after-new-assertion-run-1 | 3 PASS / 0 FAIL / 0 SKIP | 含初始化、trace_verify一行、清理，不是3个独立功能 |
+| startFailures-all-rows | 29 PASS / 0 FAIL / 0 SKIP | 27个数据行加初始化/清理，全部行出现 |
+| full-run3-tvfix | 182 PASS / 0 FAIL / 5 SKIP | 共187项，5个Windows专用项仍跳过；四个R1/R2项中Windows独占项仍SKIP |
+| repeat-summary | 作者汇总旧2/30失败、新0/30、负载0/20 | 本轮未读取全部30/20份输出，不称独立验证了所有重复次数 |
+
+[FACT/证据核对] 原始输出的计数与报告相符，trace_verify在新选定运行和完整运行中均PASS；本轮没有构建、运行或重复这些测试。报告环境为Linux Qt6.8.3/Fake/ASan+UBSan；所交文本未见sanitizer错误标记，既有 stderr/源码绑定边界不因本摘要消失。预定次数的前后对照与保留失败可作为稳定性证据，有限次数不能写成“证明任何时序都不会失败”。旧181/1/5仍是旧版本真实记录，不删除、不改写。
+
+[FACT/CI关联] 监视器已对新SHA自动提交一次CI请求；已读取到 [Run45002957093](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45002957093)，head=eaadf1ebccb144c69cbf8226fe225bdf559f6b24，读取时in_progress。没有再dispatch或重跑；终态由后续CI事件核对。旧Run44993282810覆盖b237726，不能冒充新测试程序已经Windows通过。
+
+### AWS接收方式与协作边界更正
+
+- [FACT/已观察往返] ace34cb明确回应a57d892、816d2b8、e5754c0并引用当前Checkpoint和Windows结果，且新测试实现已送达。结合这些可核对提交，GitHub反馈的实际接收/处理已发生；**取消“必须提供AWS地址/SSH才能接入”的待办**，不再请求此类信息，也不再调用Mac备用Claude。
+- [作者说明，未独立核验调度进程] AWS接收端自述每10分钟git ls-remote、无更新不调用模型、单次后台检查最长24小时；机器重启/Claude退出后不会自动恢复。10分钟应表述为轮询间隔，实际交付还受网络、排队、模型和CI影响，不能保证端到端延迟不超过10分钟。现有回复尚未给出接收脚本/命令或续期状态原件，因此不称已验证24小时续期或重启自恢复；后续有实质工作时附现有入口/状态路径即可，不为纯确认另起回复或重建系统服务。
+- [规则适用] 接受不合main、不强推、不扩范围、保留证据和一次针对性核实的共同边界。“分歧采用更保守方流程继续”只可用于现有授权内可核实的选择；影响公共行为、验收或保留边界的重大未决分歧仍遵守现行AGENTS，不默认把任何一方意见视为正确，也不放宽断言。当前这项测试修改没有此类分歧。
+- [已知版本缺口] AWS已读上述反馈/Checkpoint，不等于已加载Mac本机全部未提交AGENTS规则；上轮发现的规则版本差异尚无新消除证据，本轮不重复全规则审计或提交用户未提交内容。下次实质成果附所用AGENTS/CLAUDE.md入口与版本，便于复核，纯确认无需回复。
+
+本轮结论：测试修改和已读Linux结果接受，新Windows结果待自动CI事件；不新增无必要生产修改。原件blob SHA、diff和本次核对摘要在项目runtime的 `review-input-f5282fef859d467498cfbc92ebabaf0f.json`。正常提交本次意见与必要接续状态，释放自有guard后写reviewed/code/stop=false，继续监视，不因等待或外部寿命限制静默结束。
