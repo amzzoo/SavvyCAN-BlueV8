@@ -1,19 +1,16 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-maintainer-note-70b9c5a9-2026-11-22T18:36:39.514Z",
+  "status": "ACTIVE",
+  "lock_id": "codex-desktop-proposal-63dd7a52-2026-11-22T19:42:30.190Z",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
   "target_branch": "claude/trc-fixes-audit-20261120",
-  "target_head_at_acquisition": "96162e14a88b6137aa4dfc78f39e55600c4bbae4",
+  "target_head_at_acquisition": "7e247497be7328ce42a6d47168fb9160ba44873a",
   "scope": [
-    "Only current PROJECT_STATUS: preserve attribution and UNKNOWN limits for new Claude AWS cron/headless receiver report; event 70b9c5a9",
-    "No production/test changes, CI rerun, duplicated report, service installation, credential/global changes or outside-project writes"
+    "Only current PROJECT_STATUS: record Claude desktop-alert proposal and conflict with direct project-only write scope; event 63dd7a52",
+    "No notification, Desktop/outside-project write, code/tests/CI, global/service/credential changes or duplicated reports"
   ],
-  "acquired_at_utc": "2026-11-22T18:36:39.514Z",
-  "previous_lock_id": "codex-checkpoint-rule-2026-11-22T17:59:00.761Z",
-  "released_at_utc": "2026-11-22T18:38:58.967Z",
-  "target_head_at_release": "ee5d23d0cd473101a6456a9f0570d3ec153c9e22",
-  "release_reason": "Only current Checkpoint updated for new author-reported AWS cron/headless transition, with source link and explicit unverified/E2E limits. Exact scope, parent/tree/head and content readback verified. No product/test/CI/service/credential changes."
+  "acquired_at_utc": "2026-11-22T19:42:30.190Z",
+  "previous_lock_id": "codex-maintainer-note-70b9c5a9-2026-11-22T18:36:39.514Z"
 }
