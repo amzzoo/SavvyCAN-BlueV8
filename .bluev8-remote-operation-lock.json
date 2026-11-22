@@ -1,31 +1,16 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-checkpoint-rule-2026-11-22T17:59:00.761Z",
+  "status": "ACTIVE",
+  "lock_id": "codex-maintainer-note-70b9c5a9-2026-11-22T18:36:39.514Z",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
-  "target_branch": "codex/bluev8-dev-lite-20261107",
-  "target_branches": [
-    "codex/bluev8-dev-lite-20261107",
-    "claude/trc-fixes-audit-20261120",
-    "codex/d2-windows-claude-trc-20261120"
-  ],
-  "target_head_at_acquisition": "783c507a007bcbf8437a464c23f5099d9ba2b792",
+  "target_branch": "claude/trc-fixes-audit-20261120",
+  "target_head_at_acquisition": "96162e14a88b6137aa4dfc78f39e55600c4bbae4",
   "scope": [
-    "Update existing Checkpoint clause: inspect at every task end, write only meaningful resumption deltas; publish canonical rule then sync existing active execution copies and Mac",
-    "Only AGENTS and necessary current PROJECT_STATUS; no code/tests/CI/tool installation/new Checkpoint/automatic context threshold or monitor retargeting"
+    "Only current PROJECT_STATUS: preserve attribution and UNKNOWN limits for new Claude AWS cron/headless receiver report; event 70b9c5a9",
+    "No production/test changes, CI rerun, duplicated report, service installation, credential/global changes or outside-project writes"
   ],
-  "acquired_at_utc": "2026-11-22T17:59:00.769Z",
-  "previous_lock_id": "codex-startup-rule-2026-11-22T10:11:28.265Z",
-  "released_at_utc": "2026-11-22T18:03:04.456Z",
-  "target_head_at_release": "2ae1f72ab778b8365418e8429182d2be15ce7e29",
-  "synced_heads": {
-    "source": "2ae1f72ab778b8365418e8429182d2be15ce7e29",
-    "audit": "0bc8ce940370f0867d8dba103d164ad2871ea128",
-    "implementation": "e1baad8cab46c3ba3130cf6c07d7119e276e3d59"
-  },
-  "source_rule_blob": "25cbf2be5e1b216e4d6dc8bdfd94bd40d3a147f9",
-  "execution_copy_blob": "1660c716227f4e6275a37923faf9cda3a0acff47",
-  "release_reason": "Existing Checkpoint clause changed to inspect every task end and write meaningful resumption deltas only. Canonical and two coordinated execution branches plus Mac synchronized and verified; current state records fixed monitor target/session migration boundary. No tests/CI/tools/new Checkpoint or automatic 30% rotation."
+  "acquired_at_utc": "2026-11-22T18:36:39.514Z",
+  "previous_lock_id": "codex-checkpoint-rule-2026-11-22T17:59:00.761Z"
 }
