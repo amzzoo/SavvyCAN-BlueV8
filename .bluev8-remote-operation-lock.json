@@ -1,19 +1,16 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-event-2a168b67-875c10b955844214a1956d99e1718485",
+  "status": "ACTIVE",
+  "lock_id": "codex-ci-review-7749f8a2629a405480e5df2c08c68ef0",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
   "target_branch": "claude/trc-fixes-audit-20261120",
-  "target_head_at_acquisition": "b81df30476d33e5710d070f5d94b3f57e18c7f80",
+  "target_head_at_acquisition": "019d67d04e650454a38c666b0c7097d1fb194739",
   "scope": [
-    "Event 2a168b67681f47389487a2909c680a51: review only cbdbe667 CI required-pass delta and new Claude response; append existing Codex review and current Checkpoint",
-    "No production/tests changes, merge, scope expansion, subagents, old CI reruns or credential/global changes"
+    "Event 7749f8a2: only new Run45006736296 compact summary originals/manifest/results and existing review/current Checkpoint; no repeated source audit or CI",
+    "No production or product-test edits, merge, expansion, subagents, credentials/global changes or outside-project writes"
   ],
-  "acquired_at_utc": "2026-11-22T17:19:08+08:00",
-  "previous_lock_id": "codex-rules-sync-8bd5d29daa6d4715b8dd829a68330cff",
-  "released_at_utc": "2026-11-22T09:22:09.615Z",
-  "target_head_at_release": "019d67d04e650454a38c666b0c7097d1fb194739",
-  "release_reason": "Scoped cbdbe667 required-pass review accepted; only existing review and Checkpoint pushed, complete file-tree scope and exact content readback verified. Windows CI already submitted once by watcher; no duplicate dispatch/product edits."
+  "acquired_at_utc": "2026-11-22T09:25:54.246Z",
+  "previous_lock_id": "codex-event-2a168b67-875c10b955844214a1956d99e1718485"
 }
