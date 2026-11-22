@@ -1,28 +1,20 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-fourfixes-bf1cc970-20261115",
+  "status": "ACTIVE",
+  "lock_id": "codex-rules-sync-8bd5d29daa6d4715b8dd829a68330cff",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
-  "target_branch": "codex/d2-windows-integration-20261110",
-  "target_head_at_acquisition": "09de64f98ed4afb850d7dd6312368a4722f8e44a",
-  "scope": [
-    "Only four user-authorized fixes: Signal dirty/revision, empty Undo preservation, completion subscription race, all unacknowledged CSV failures",
-    "Owner Codex UNKNOWN/session UNKNOWN; direct implementations, focused regression tests, existing Windows CI and necessary evidence; no subagents or hardware"
+  "target_branch": "codex/bluev8-dev-lite-20261107",
+  "target_branches": [
+    "codex/bluev8-dev-lite-20261107",
+    "claude/trc-fixes-audit-20261120"
   ],
-  "acquired_at_utc": "2026-11-15 13:47:26 UTC",
-  "previous_lock_id": "codex-close3-d1ec3eb2-20261115",
-  "released_at_utc": "2026-11-15 14:25:57 UTC",
-  "target_head_at_release": "ef3edbd2b26978edcf152b4d98bf146d7b2a00ad",
-  "validated_source_head": "d4f46ac19d2d87541a9957e3d1839da8e2350324",
-  "ci": {
-    "run": 43723161715,
-    "job": 132839300195,
-    "conclusion": "success",
-    "d2": 171,
-    "logging": 31,
-    "isolation": 29
-  },
-  "release_reason": "Four authorized fixes and regression tests completed; necessary evidence pushed, remote SHA verified. Stop after releasing own locks."
+  "target_head_at_acquisition": "b66f823c594c9e52a057053eac5f605b7143a62d",
+  "scope": [
+    "User-authorized common AGENTS rule-source reconciliation and same-task sync to Mac main execution copy and active Claude review branch; necessary current Checkpoint only",
+    "No product code/tests/CI/merge/main commit/credentials/global writes"
+  ],
+  "acquired_at_utc": "2026-11-22T17:09:32+08:00",
+  "previous_lock_id": "codex-fourfixes-bf1cc970-20261115"
 }
