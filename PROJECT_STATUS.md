@@ -2,12 +2,13 @@
 
 ## 当前 Checkpoint：cbdbe66 Windows 必过清单验证通过，等待实质新输入（2026-11-22）
 
-- 更新：2026-11-22T17:25:37+08:00；原因：CI事件7749f8a2629a405480e5df2c08c68ef0的新终态。Codex仅核对该次CI证据和同步反馈；Claude负责既定最小修复。禁止生产/产品测试代码修改、合并、扩批、子代理、项目外写入和全局配置/凭据变更，沿用已授权普通Push，不因常规完成停止监视。
+- 更新：2026-11-22T18:13:01+08:00；原因：用户批准将任务开始前的规则版本核对设为首要规则并同步执行副本；以下CI终态核验时间仍为2026-11-22T17:25:37+08:00，本次未运行产品测试或CI。Codex仅核对该次CI证据和同步反馈；Claude负责既定最小修复。禁止生产/产品测试代码修改、合并、扩批、子代理、项目外写入和全局配置/凭据变更，沿用已授权普通Push，不因常规完成停止监视。
 - 已审实现 `cbdbe667a4417853b9f882d1f38afa34c5db5b26` 的唯一CI清单补充方案沿用019d67d结论，不重复源码审计。[Windows Run45006736296](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45006736296) / Job137159895218成功，绑定此SHA，09:21:56Z完成；应用/测试构建和全部执行步骤成功，通用打包Job跳过。
 - 新摘要逐项重计：D2 **187 PASS/0 FAIL/0 SKIP**；D1 11、P1 Protocol51/Network5/UI16/Logging31/Isolation33 PASS，各组0FAIL/0SKIP。新增必过traceStorageLockedVolumeIsQueryFailure及其余三个R1/R2项PASS，startFailures全部27数据行PASS；33条命令exit0，含summarize-fake-qt；正式SavvyCAN原生PCAN定义不含测试宏。只核对真实CI原件，没有本机产品测试或CI重跑。
 - 只取11,833字节紧凑摘要并核对GitHub SHA-256，无ZIP落盘；16个原件及manifest/results在 [Windows_Run45006736296](reports/Test_Evidence/TRCStorageR1R2/20261122/Windows_Run45006736296/results.json)，反馈见 [既有Codex报告的Run45006736296段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)。旧Run/旧SHA及失败原件保留。
 - 当前R1/R2与CI清单的软件范围接受，无新的直接修复要求。D2整体仍PARTIAL：PCAN设备/H1/H3/TRC完整性及耐久性/车辆未验，R2仍为状态级回归；Fake/DLL软件通过不替代硬件，不证明全部Qt交错或latest_event覆盖行为改变。不自动合并、发布或进新阶段。
-- AWS维护通道沿用已登记GitHub接收与真实寿命边界，不索要SSH、不重试Mac备用认证。规则源Blob `52fca45e45e356693633f9d72d15469eede77944` 与执行副本 `4f1abd2eb3285f43d6bb3c31ebdad6cf3201e9ac` 本轮已核对，Mac内容一致；先前同步入口见b81df30。main/暂存及其他用户差异保留，SESSION_HANDOFF无需新增重复信息。
+- AWS维护通道沿用已登记GitHub接收与真实寿命边界，不索要SSH、不重试Mac备用认证。规则源Blob `3f4b3e7fd228ad4cf0467ac9470cf45bfdf00d28` 与执行副本 `f21133f7b3689103214fcc170b68972aa8fb0304` 本轮已核对，Mac内容一致；先前同步入口见b81df30。main/暂存及其他用户差异保留，SESSION_HANDOFF无需新增重复信息。
+- 新首要入口已在规则源提交 `783c507a007bcbf8437a464c23f5099d9ba2b792`，实施分支同步 `b005c9e50a16cfe74c7a75b7d0af313724a72f52`；Mac和本协作分支采用同一执行内容。每次任务开始先按 [AGENTS首要规则](AGENTS.md) 核对最新源版本，未确认前只做规则核对/同步及安全收尾；通用规则变更同批发布同步。旧的“本机执行版本与远程源分开为准”表述已统一为规则分支维护、各处执行副本。未改变既有锁/凭据/工作流，不新增工具或测试。
 - 下一步：必要证据/反馈普通Push并回读，释放自有本机和远程锁后写reviewed/code/stop=false；继续代码30分钟/活动CI5分钟监视，只处理实质新输入。同SHA不重复源码审计，已终态不再触发CI，缺硬件不是普通软件流程的审批停止点。
 
 
