@@ -1,25 +1,16 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-rules-sync-8bd5d29daa6d4715b8dd829a68330cff",
+  "status": "ACTIVE",
+  "lock_id": "codex-event-2a168b67-875c10b955844214a1956d99e1718485",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
-  "target_branch": "codex/bluev8-dev-lite-20261107",
-  "target_branches": [
-    "codex/bluev8-dev-lite-20261107",
-    "claude/trc-fixes-audit-20261120"
-  ],
-  "target_head_at_acquisition": "b66f823c594c9e52a057053eac5f605b7143a62d",
+  "target_branch": "claude/trc-fixes-audit-20261120",
+  "target_head_at_acquisition": "b81df30476d33e5710d070f5d94b3f57e18c7f80",
   "scope": [
-    "User-authorized common AGENTS rule-source reconciliation and same-task sync to Mac main execution copy and active Claude review branch; necessary current Checkpoint only",
-    "No product code/tests/CI/merge/main commit/credentials/global writes"
+    "Event 2a168b67681f47389487a2909c680a51: review only cbdbe667 CI required-pass delta and new Claude response; append existing Codex review and current Checkpoint",
+    "No production/tests changes, merge, scope expansion, subagents, old CI reruns or credential/global changes"
   ],
-  "acquired_at_utc": "2026-11-22T17:09:32+08:00",
-  "previous_lock_id": "codex-fourfixes-bf1cc970-20261115",
-  "released_at_utc": "2026-11-22T17:12:35+08:00",
-  "target_head_at_release": "b81df30476d33e5710d070f5d94b3f57e18c7f80",
-  "release_reason": "Existing rule-source controls were already sufficient; no redundant rule-source publication. Mac AGENTS aligned byte-for-byte with active Claude branch's published execution copy and recorded rule-source Blob; only necessary status correction committed and remotely verified. No production/test/CI changes.",
-  "rule_source_blob": "52fca45e45e356693633f9d72d15469eede77944",
-  "execution_copy_blob": "4f1abd2eb3285f43d6bb3c31ebdad6cf3201e9ac"
+  "acquired_at_utc": "2026-11-22T17:19:08+08:00",
+  "previous_lock_id": "codex-rules-sync-8bd5d29daa6d4715b8dd829a68330cff"
 }
