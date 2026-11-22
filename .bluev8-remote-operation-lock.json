@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "codex-desktop-proposal-63dd7a52-2026-11-22T19:42:30.190Z",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
@@ -12,5 +12,8 @@
     "No notification, Desktop/outside-project write, code/tests/CI, global/service/credential changes or duplicated reports"
   ],
   "acquired_at_utc": "2026-11-22T19:42:30.190Z",
-  "previous_lock_id": "codex-maintainer-note-70b9c5a9-2026-11-22T18:36:39.514Z"
+  "previous_lock_id": "codex-maintainer-note-70b9c5a9-2026-11-22T18:36:39.514Z",
+  "released_at_utc": "2026-11-22T19:44:59.592Z",
+  "target_head_at_release": "f437b2f5a1cb6d2210572a5e1f7134b2652121cf",
+  "release_reason": "Scoped desktop-alert proposal reviewed; only current Checkpoint records direct project-only write conflict and pending explicit exception. Exact head/parent/tree/content verified. No Desktop writes, notifications, implementation, tests/CI or global changes; existing monitor continues."
 }
