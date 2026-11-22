@@ -61,3 +61,13 @@
 - full-run2 唯一的失败是 `startFailures(trace_verify)`，断言和失败信息与原审计中基线 0b60a4c、fb36ea8 的失败相同，即已知竞态（原审计 P2，本批未修）。该路径（启动失败后的 latest_event 文本）不经过存储大小探测，也不涉及最终排空字段。按规则保留失败原件，不重跑到通过；第 2 节"完整 182/0/5"只代表 full-run1。
 - Windows：仍未执行。`fork-build.yml` 不自动匹配本分支；手动触发需要 GitHub 写操作（本机 API 工具按用户设定为只读），推送到 `fork-ci` 等自动触发分支需另行批准。已交用户决定，不为此修改代码。
 - 本补充没有修改生产代码或测试。
+
+## 5. trace_verify 测试竞态稳定化（2026-11-22 16:05 +08:00）
+
+- 依据：原审计 P2；Codex `257aee6` 第 3 节接受"改查已锁存的结构化首次结束证据"的方向，并要求不改成 UNKNOWN、不删失败断言、不加重试，保留解析成功检查、hasCaptureFailure 和释放断言。用户 2026-11-22 要求建立双方自行决定的流程；此项在当前 TRC 批次内，只改测试，由实现方直接完成。
+- 改动（只改 `unit_tests/d2/tst_pcan.cpp` 的 `startFailures`）：所有 27 行都先检查 session.json 可解析、`first_end_evidence.capture_failure == true`、`end_reason == startup_failure`；除 trace_verify 外仍检查 "FAILED/UNKNOWN" 文本。trace_verify 不再检查文本，原因是第二次 `stop()` 会重新执行 Trace 命名并替换 `latest_event`，最后一次保存的是哪段文本取决于时序。`first_end_evidence` 只在首次结束时写一次，不受影响。生产代码未改。
+- 证据（[trace_verify/](../Test_Evidence/TRCStorageR1R2/20261122/trace_verify/)，Linux Qt 6.8.3 Fake + ASan/UBSan，2 CPU）：
+  - 旧断言（234d451 二进制）单行连跑 30 次失败 2 次，失败信息与原审计相同，失败原件已保留。
+  - 新断言连跑 30 次 0 失败；在两核满负载下连跑 20 次 0 失败。原审计在负载下测得旧断言 8/12 失败。
+  - `startFailures` 全部行 29 PASS / 0 FAIL；完整运行 182 PASS / 0 FAIL / 5 SKIP（5 项均为 Windows 专用）；无 sanitizer 诊断。
+- 边界：这些重复运行证明新断言不再依赖该时序，但不是对竞态根因的修复。生产行为未变：legacy 两次 stop 时 `latest_event` 仍会被第二次命名覆盖，这是原审计的可选生产改进项，不在本批。Windows 需要由 CI 对新 SHA 运行确认。

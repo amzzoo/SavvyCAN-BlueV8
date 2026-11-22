@@ -1858,7 +1858,16 @@ private slots:
         const bool before=fault=="dll" || fault=="occupied" || fault.startsWith("listen_");
         QCOMPARE(api->initializes.load(),before ? 0 : 1);
         QCOMPARE(api->uninitializes.load(),(before || fault=="initialize") ? 0 : 1);
-        QVERIFY(journal(c).contains("FAILED/UNKNOWN")); QVERIFY(c.getQueue().peek()==nullptr);
+        const QByteArray session=journal(c);
+        // first_end_evidence is latched once at the first terminal event. latest_event is not:
+        // for trace_verify the second stop() re-runs Trace naming and replaces it, so which
+        // text the last session.json save carries depends on timing.
+        const QJsonObject saved=QJsonDocument::fromJson(session).object();
+        QVERIFY(!saved.isEmpty());
+        QCOMPARE(saved["first_end_evidence"].toObject()["capture_failure"].toBool(),true);
+        QCOMPARE(saved["end_reason"].toString(),QString("startup_failure"));
+        if (fault!="trace_verify") QVERIFY(session.contains("FAILED/UNKNOWN"));
+        QVERIFY(c.getQueue().peek()==nullptr);
         if (fault.startsWith("trace_location_")) {
             QVERIFY(!api->sets.contains(PCAN_TRACE_SIZE)); // refused before any further Trace setup
             QVERIFY(c.mHealth->lastFailure.contains("Verify Trace location"));
