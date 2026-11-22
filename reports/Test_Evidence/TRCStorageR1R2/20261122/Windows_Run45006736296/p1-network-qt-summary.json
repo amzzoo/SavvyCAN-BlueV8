@@ -1,0 +1,36 @@
+{
+  "source": "p1-network-qt.xml",
+  "scope": "actual QtTest JUnit testcase records, including lifecycle/data rows",
+  "counts": {
+    "PASS": 5,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "cases": [
+    {
+      "name": "initTestCase",
+      "class": "P1Network",
+      "status": "PASS"
+    },
+    {
+      "name": "udpBatch",
+      "class": "P1Network",
+      "status": "PASS"
+    },
+    {
+      "name": "mqttShortMessages",
+      "class": "P1Network",
+      "status": "PASS"
+    },
+    {
+      "name": "mqttValidBoundaries",
+      "class": "P1Network",
+      "status": "PASS"
+    },
+    {
+      "name": "cleanupTestCase",
+      "class": "P1Network",
+      "status": "PASS"
+    }
+  ]
+}

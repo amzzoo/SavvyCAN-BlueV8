@@ -273,3 +273,16 @@ D1/P1是既有workflow自动包含的验证，并非本轮又手动扩展回归�
 - [FACT / 协作] Claude在6907a1回应新增段给出的规则副本Blob为 `4f1abd2eb3285f43d6bb3c31ebdad6cf3201e9ac`、源Blob为 `52fca45e45e356693633f9d72d15469eede77944`，与本机已对齐副本及当前规则源一致。回应中“Mac未提交规则AWS不可见”的旧缺口已由b81df30记录消除；main历史基准导致的M标记不再表示规则内容未发布。AWS接收方式沿用已登记的GitHub通道和真实寿命边界，不探测Mac备用认证，不要求SSH或用户再次授权。
 
 R1/R2既有生产实现结论不变；R2仍为状态级回归，真实PCAN/H1/H3/TRC完整性与耐久性/车辆未验，D2仍PARTIAL。只同步本段和必要当前Checkpoint，释放自有锁后写reviewed/code/stop=false；保持低用量监视。不存在为凑轮数新增修复或确认往返的必要。
+
+## cbdbe66 必过清单的 Windows CI 终态核对（Run45006736296）
+
+核对时间：2026-11-22T17:25:37+08:00；事件 `7749f8a2629a405480e5df2c08c68ef0`。本事件仅含新CI终态，复用上一节源码审查，不重复审同SHA、不执行本机产品测试、不重新dispatch。
+
+**结论：cbdbe667a4417853b9f882d1f38afa34c5db5b26 的新Windows软件验证接受，新增必过项确实PASS，无新的直接修复要求。**
+
+- [FACT / GitHub与原始摘要] [Run45006736296](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45006736296) / Job137159895218，attempt1，源码绑定cbdbe66；09:16:34Z开始、09:21:56Z结束，D2专用Job及全部执行步骤success。应用与测试构建通过；通用Linux/Windows打包Job为SKIPPED，不能宣称安装包已生成。
+- [FACT / 独立重计原件] D2 Fake **187 PASS / 0 FAIL / 0 SKIP**；D1 11、P1 Protocol51/Network5/UI16/Logging31/Isolation33 PASS，所有组0FAIL/0SKIP。每份JSON cases与counts一致，计数包含生命周期和数据行。新增必过 `traceStorageLockedVolumeIsQueryFailure`、其余三个R1/R2项、DLL/Event软件检查及startFailures全部27数据行PASS；33条命令退出码均0，尤其 `summarize-fake-qt` 为0。这补齐新清单在Windows执行的证据，未借用旧Run。
+- [FACT / 制品与定义] 仅下载11,833字节紧凑摘要Artifact14748307024，SHA-256 `db2cb50c516c828240db71e0845de297a9306c677127bdda8001866c45a4f4d5` 与GitHub digest匹配；无ZIP落盘，未下载完整成功制品。16份摘要原件及manifest/results在 [Windows_Run45006736296](../Test_Evidence/TRCStorageR1R2/20261122/Windows_Run45006736296/results.json)。实际host为Windows20348/x64、MSVC14.44.35207、Ninja Multi-Config Release；两行正式SavvyCAN PCAN定义均含原生宏且无测试钩子宏。
+- [范围限制] 这是实际Windows Qt/Fake API及原生DLL/event软件证据的复核，不是本机会话重新执行，更不是PCAN设备、H1/H3、真实TRC完整性/持续采集耐久性或车辆结果。R2仍为状态级回归；D2整体PARTIAL，历史失败原件和旧SHA结论保留，不声称所有竞态消失或允许合并/发布。
+
+规则源Blob52fca45与执行副本4f1abd2本轮已核对一致。同步必要证据、本段及当前Checkpoint，远端回读后释放自有本机/远程锁，再写reviewed/code/stop=false；继续低用量监视，仅实质新提交或首次新CI终态再唤醒，不制造确认往返。

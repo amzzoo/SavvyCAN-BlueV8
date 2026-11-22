@@ -1,0 +1,89 @@
+{
+  "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+  "command_count": 132,
+  "command_span_seconds": 78.398,
+  "groups": [
+    {
+      "kind": "compile",
+      "commands": 118,
+      "work_seconds": 102.79800000000006,
+      "longest_command_seconds": 2.483
+    },
+    {
+      "kind": "generate-or-other",
+      "commands": 1,
+      "work_seconds": 0.282,
+      "longest_command_seconds": 0.282
+    },
+    {
+      "kind": "link",
+      "commands": 5,
+      "work_seconds": 4.426,
+      "longest_command_seconds": 1.389
+    },
+    {
+      "kind": "qt-autogen",
+      "commands": 8,
+      "work_seconds": 26.931,
+      "longest_command_seconds": 21.029
+    }
+  ],
+  "longest_commands": [
+    {
+      "kind": "qt-autogen",
+      "output": "bluev8_p1_core_autogen/timestamp_Release",
+      "started_ms": 14,
+      "finished_ms": 21043,
+      "seconds": 21.029
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_isolation.dir/Release/unit_tests/p1/tst_logging.cpp.obj",
+      "started_ms": 74348,
+      "finished_ms": 76831,
+      "seconds": 2.483
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_logging.dir/Release/unit_tests/p1/tst_logging.cpp.obj",
+      "started_ms": 73395,
+      "finished_ms": 75476,
+      "seconds": 2.081
+    },
+    {
+      "kind": "qt-autogen",
+      "output": "bluev8_p1_isolation_autogen/timestamp_Release",
+      "started_ms": 70452,
+      "finished_ms": 72187,
+      "seconds": 1.735
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/bluev8_p1_core_autogen/mocs_compilation_Release.cpp.obj",
+      "started_ms": 21120,
+      "finished_ms": 22798,
+      "seconds": 1.678
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/re/udsfirmwareuploaderwindow.cpp.obj",
+      "started_ms": 38921,
+      "finished_ms": 40554,
+      "seconds": 1.633
+    },
+    {
+      "kind": "qt-autogen",
+      "output": "bluev8_p1_logging_autogen/timestamp_Release",
+      "started_ms": 69666,
+      "finished_ms": 71170,
+      "seconds": 1.504
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/connections/connectionwindow.cpp.obj",
+      "started_ms": 30626,
+      "finished_ms": 32107,
+      "seconds": 1.481
+    }
+  ]
+}
