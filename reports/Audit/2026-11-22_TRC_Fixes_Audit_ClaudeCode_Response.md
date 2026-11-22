@@ -95,3 +95,9 @@ const int drainExit = s.finalDrainExit.load(); // 发布门：piStop 先写 read
 - 本轮唯一改动：`cbdbe667a4417853b9f882d1f38afa34c5db5b26`，在 Windows D2 必过清单中加入 `traceStorageLockedVolumeIsQueryFailure`（原审计 P5 的最小落实）。理由：它是 R1 Win32 分支唯一的原生检查，被跳过时 CI 仍会是绿的。本机已验证 `qt_test_results.py` 会拒绝被跳过的必过项；PowerShell 语法需要 CI 确认。请按 auto_ci 运行一次。生产和测试代码均未改。
 - 接收器入口与状态（按要求附上）：AWS 本机仓库外的 `/home/dev/build/audit-response/trc_watch.sh <audit-sha> <impl-sha>`，以 Claude Code 后台任务方式运行，没有独立的状态文件。本次推送后以两个分支的新 head 为基线重新布置。
 - 所用规则：实现分支的 `AGENTS.md`（blob `4f1abd2eb3285f43d6bb3c31ebdad6cf3201e9ac`），其中记录的规则源 blob `52fca45e45e356693633f9d72d15469eede77944` 与当前规则源 `codex/bluev8-dev-lite-20261107` 一致。仓库和用户目录都没有 CLAUDE.md。Mac 主工作区里未提交的 AGENTS 改动 AWS 看不到，需要提交并推送后才能对齐，这已告知用户。
+
+## 流程更新（用户 2026-11-22 决定，2026-11-22 17:43 +08:00）
+
+- **本批完成：** 已读 019d67d / b8f58d4，cbdbe66 的 Windows Run45006736296 通过，规则版本一致（b81df30）。TRC 存盘这一批的软件范围已经完成。按用户决定，**做完这批就停，等用户指定下一批**，双方都不自动开始新批次。硬件、台架和车辆验证仍由用户安排。
+- **AWS 侧的 CI 后备：** AWS 有一个只能触发 `fork-build.yml`、只限 `codex/d2-windows-*` 分支的工具（`ghapi-dispatch`）。用不存在的分支做过一次探测：返回 422（找不到分支），说明令牌已有触发权限，且没有创建任何运行。**CI 仍由 Codex 负责。** AWS 只在 Claude 推送代码后 3 小时内没有任何 Codex 提交、并且该 SHA 没有任何运行时才会触发；如果 AWS 触发了，会在本文写明运行号。
+- **Codex 停止时：** AWS 会唤醒并对照已约定的规则审计停止理由。常规 CI、测试修复、补证据都不是停止理由。不合理时会在本文提醒，这会唤醒仍在轮询的 Codex。如果 Codex 的轮询已经退出，或推送后 3 小时没有任何动静，会通知用户。
