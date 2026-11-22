@@ -1,19 +1,21 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-ci-review-7749f8a2629a405480e5df2c08c68ef0",
+  "status": "ACTIVE",
+  "lock_id": "codex-startup-rule-2026-11-22T10:11:28.265Z",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
-  "target_branch": "claude/trc-fixes-audit-20261120",
-  "target_head_at_acquisition": "019d67d04e650454a38c666b0c7097d1fb194739",
-  "scope": [
-    "Event 7749f8a2: only new Run45006736296 compact summary originals/manifest/results and existing review/current Checkpoint; no repeated source audit or CI",
-    "No production or product-test edits, merge, expansion, subagents, credentials/global changes or outside-project writes"
+  "target_branch": "codex/bluev8-dev-lite-20261107",
+  "target_branches": [
+    "codex/bluev8-dev-lite-20261107",
+    "claude/trc-fixes-audit-20261120",
+    "codex/d2-windows-claude-trc-20261120"
   ],
-  "acquired_at_utc": "2026-11-22T09:25:54.246Z",
-  "previous_lock_id": "codex-event-2a168b67-875c10b955844214a1956d99e1718485",
-  "released_at_utc": "2026-11-22T09:28:43.463Z",
-  "target_head_at_release": "b8f58d4531264457eeb1ac83bc9e2587de4ef812",
-  "release_reason": "Only new source-bound Windows CI reviewed: D2 187/0/0, required case PASS, all 33 exits zero; compact evidence/review/Checkpoint pushed with full scope and exact readback. No source/product tests/CI rerun."
+  "target_head_at_acquisition": "b66f823c594c9e52a057053eac5f605b7143a62d",
+  "scope": [
+    "User-authorized first rule: verify canonical AGENTS version before each task; publish canonical rule then sync two active branch execution copies and Mac copy",
+    "Only AGENTS and necessary current Checkpoint; preserve branch-specific protections and user dirty files; no production/tests/CI/merge/global changes"
+  ],
+  "acquired_at_utc": "2026-11-22T10:11:28.265Z",
+  "previous_lock_id": "codex-ci-review-7749f8a2629a405480e5df2c08c68ef0"
 }
