@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "codex-checkpoint-rule-2026-11-22T17:59:00.761Z",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
@@ -17,5 +17,15 @@
     "Only AGENTS and necessary current PROJECT_STATUS; no code/tests/CI/tool installation/new Checkpoint/automatic context threshold or monitor retargeting"
   ],
   "acquired_at_utc": "2026-11-22T17:59:00.769Z",
-  "previous_lock_id": "codex-startup-rule-2026-11-22T10:11:28.265Z"
+  "previous_lock_id": "codex-startup-rule-2026-11-22T10:11:28.265Z",
+  "released_at_utc": "2026-11-22T18:03:04.456Z",
+  "target_head_at_release": "2ae1f72ab778b8365418e8429182d2be15ce7e29",
+  "synced_heads": {
+    "source": "2ae1f72ab778b8365418e8429182d2be15ce7e29",
+    "audit": "0bc8ce940370f0867d8dba103d164ad2871ea128",
+    "implementation": "e1baad8cab46c3ba3130cf6c07d7119e276e3d59"
+  },
+  "source_rule_blob": "25cbf2be5e1b216e4d6dc8bdfd94bd40d3a147f9",
+  "execution_copy_blob": "1660c716227f4e6275a37923faf9cda3a0acff47",
+  "release_reason": "Existing Checkpoint clause changed to inspect every task end and write meaningful resumption deltas only. Canonical and two coordinated execution branches plus Mac synchronized and verified; current state records fixed monitor target/session migration boundary. No tests/CI/tools/new Checkpoint or automatic 30% rotation."
 }
