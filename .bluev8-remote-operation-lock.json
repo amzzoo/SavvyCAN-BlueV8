@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "codex-event-2a168b67-875c10b955844214a1956d99e1718485",
   "owner": "Codex",
   "owner_session_id": "UNKNOWN",
@@ -12,5 +12,8 @@
     "No production/tests changes, merge, scope expansion, subagents, old CI reruns or credential/global changes"
   ],
   "acquired_at_utc": "2026-11-22T17:19:08+08:00",
-  "previous_lock_id": "codex-rules-sync-8bd5d29daa6d4715b8dd829a68330cff"
+  "previous_lock_id": "codex-rules-sync-8bd5d29daa6d4715b8dd829a68330cff",
+  "released_at_utc": "2026-11-22T09:22:09.615Z",
+  "target_head_at_release": "019d67d04e650454a38c666b0c7097d1fb194739",
+  "release_reason": "Scoped cbdbe667 required-pass review accepted; only existing review and Checkpoint pushed, complete file-tree scope and exact content readback verified. Windows CI already submitted once by watcher; no duplicate dispatch/product edits."
 }
