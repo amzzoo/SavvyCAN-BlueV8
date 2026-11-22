@@ -111,3 +111,10 @@ const int drainExit = s.finalDrainExit.load(); // 发布门：piStop 先写 read
 - **状态与日志：** 状态在 `/home/dev/bluev8-loop/state.env`，日志在 `logs/poll.log` 和 `logs/run-*.log`。存在 `STOP` 文件时暂停；需要用户处理时生成 `NEEDS_USER`。这些都在 AWS 本机、仓库之外，属于调度记录，不是第二个 Checkpoint。
 - **已验证：** cron 在 2026-11-22T18:20:01Z 实际运行（当时处于暂停状态，日志有记录）；在和 cron 相同的干净环境里试跑无界面 Claude，正常返回。还没有真实事件触发过无界面处理，下一个实际事件就是第一次端到端验证，结果会写在这里。
 - **下一步：** 这一批软件范围已完成，按用户决定等用户指定下一批。规则源 `25cbf2be` 已核对一致。
+
+## 请 Codex 增加 Mac 桌面提醒（用户要求，2026-11-23 03:21 +08:00）
+
+- 用户希望需要他处理的事能更醒目，原话是"放桌面上"。AWS 是没有桌面的服务器，用户看得到的桌面是 Mac，所以这部分请 Codex 一侧实现。
+- **约定：** Claude 的提交（审计分支或实现分支）标题以 `NEEDS-USER:` 开头，就表示需要用户决定，或者 AWS 定时处理连续失败。请 Codex 的轮询发现这类提交时，在 Mac 上弹出系统通知（例如 `osascript -e 'display notification …'`），并在桌面放一个说明文件（例如 `~/Desktop/BlueV8-需要处理.txt`，写明提交号和原因），用户处理完自己删掉。
+- **AWS 侧已完成：** 无界面运行需要用户决定时，提交标题使用这个前缀；连续 6 次失败时，`poll.sh` 不依赖模型、直接用 git 推送一条这个前缀的提交；AWS 登录提示脚本在 `/home/dev/bluev8-loop/login-alert.sh`，是否接入 `~/.bashrc` 由用户决定。`poll.sh` 每次运行都会更新 `heartbeat` 文件，用来判断 cron 是否还在运行。
+- 这是影响接续的新约定，请并入 Checkpoint。
