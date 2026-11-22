@@ -1,10 +1,20 @@
 # BlueV8 会话接续
 
-## 有限轮询接续（2026-11-22）
+## GitHub / CI 无人值守接续（2026-11-22）
 
-用户已通过 `/permissions` 调整权限；当前是否运行及边界只见主工作区 [Checkpoint](../../PROJECT_STATUS.md) 顶部。任务文件写入仍仅限项目目录，不改全局配置、凭据或系统服务。实际操作状态用 `python3 tools/bluev8_review_watch.py --status` 读取；不要删除旧状态来重置三轮上限。
+唯一当前状态见主工作区 [Checkpoint](../../PROJECT_STATUS.md) 顶部。用户已充分授权常规开发流程自动推进；AWS Claude负责既定最小修复，Codex负责审计和现有分支CI/报告Push。当前实际已恢复的是Mac GitHub/CI/Codex监视；AWS接收/唤醒入口仍需一次接入，不能把Mac备用CLI的登录错误当成AWS故障。
 
-轮询触发后按 pending 中的 branch/base/head 审增量，按现有规则取得/释放主工作区 guard；只提交本轮相关意见，不混入 main 用户差异、不扩产品范围。完成后向该事件指定 receipt JSON 写 event_id、result（reviewed/needs_user）、next_phase（discussion/code）、stop 布尔值；遇到分歧需用户决定或没有未决问题时 stop=true。回执只是调度确认，正式工程状态仍只在 PROJECT_STATUS。收到旧/不匹配事件先核对，不重复审计或重新提交。轮询进程的 watcher.lock 与项目 guard 不同，不能删除或抢占他人锁。
+| 类别 | 本轮接续规则 |
+|---|---|
+| 已授权常规操作 | 项目内相应角色的修改、定向测试、绑定源码的必要CI、独立分支Commit/普通Push无需再问；Codex仍不写生产修复 |
+| CI职责 | Mac控制端触发并观察既有fork-build.yml，AWS Claude无需Actions写权限；同一输入已有终态不重复触发，不循环跑到绿 |
+| 正常等待 | CI运行中、等新提交、补证据时保持监视；不因普通完成或needs_user标签自动退出 |
+| 明确保留边界 | 不合main/Force/改历史/覆盖他人修改，不改全局配置或凭据，不写项目外，不扩功能/阶段或启动Codex子代理 |
+| 真实外部阻碍 | 如实区分缺接入、认证失败、服务拒绝、配额和硬件缺失；不伪造通过或绕过，保留可运行的监视并记录原因 |
+
+`python3 tools/bluev8_review_watch.py --status` 看真实状态，`--stop` 停轮询但不取消已投递模型回合。不要在已有进程运行或pending尚未确认时重复启动/投递；安全重启用现有 `--resume` 并保留state/receipts，不能删除状态。当前授权的恢复参数为 `--unattended --auto-ci --hours 0 --max-wakes 0 --maintainer-location aws`，GitHub代理仍只用命令局部参数；没有launchd/cron或全局配置变更。
+
+事件到来按pending的准确branch/base/head或ci.head_sha核对增量；同SHA不重复源码审计，CI终态只核对新证据。按主工作区AGENTS取得/释放自己的guard，正常同步本轮意见，不混入main用户差异。完成并释放guard后向事件指定receipt写event_id、result（reviewed/needs_user）、next_phase（discussion/code）、stop。常规完成/等待均stop=false；stop=true仅用户明确叫停或必须终止的不安全边界。该JSON是调度回执，不是第二个Checkpoint。实际AWS维护端未接入前，不盲调用Mac失败的CLI、不静默改为Codex生产修复。
 
 ## D2 CI 工具与证据接续（2026-11-10）
 
