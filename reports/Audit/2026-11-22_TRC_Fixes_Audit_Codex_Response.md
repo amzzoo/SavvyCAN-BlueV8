@@ -172,3 +172,38 @@ Windows 构建/相关用例仍未执行；Claude 补充明确把此事交用户�
 - [FACT/用户说明与接入缺口] 主维护端在AWS。Mac已装Claude且auth status显示loggedIn，但备用真实调用报OAuth过期刷新失败；这个结果仅适用于Mac，不能认定AWS会话失效。AWS地址/可投递会话或接收脚本还未登记，当前不能宣称双端自动改码闭环已验证。已停止无关本机认证排查，没有索要/读取密钥或改登录。
 - [DECISION/本轮授权] 常规测试、CI、独立分支Commit/普通Push由各角色自主推进，无需逐项审批；保持原主分支、生产角色、项目外写入和凭据边界。新授权恢复监视不再以全局3次/6小时结束，仍按新SHA/CI终态去重，空闲不调用模型；人工Stop及真正不安全边界仍可终止。Mac端负责CI，AWS改码端无需额外Actions写权限。
 - 当前唯一状态与后续入口见主工作区PROJECT_STATUS和SESSION_HANDOFF，runtime保留真实请求、Job观察、测试输出、恢复历史。没有修改R1/R2生产源码、测试结果或失败断言；Linux当前全量181/1/5的结论不变。
+
+
+## Windows CI 终态核对：Run44993282810（2026-11-22）
+
+- 核对时间 2026-11-22T14:51:10+08:00；轮询事件 `aec7458cb72245ffba7dd43e4bacdf75`，只有CI终态、changes为空。沿用源码审查结论，不重审234d451、不重跑同一CI、不改生产或产品测试代码，无子代理。
+- [FACT/GitHub终态与摘要] [Run44993282810](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/44993282810) / Job137118828994，head=`b2377263fc4f5f7e9380d4fe929d15f63f18a982`，D2 Windows x64 compile and Fake API成功；2026-11-22T06:20:37Z开始、06:43:42Z完成。其源码与已审234d451相同，后继b237726只补资料。其他两个通用打包Job按分支条件SKIP，不冒称本轮生成了安装包。
+- [FACT/实际Windows环境] host.json记录X64、Windows build20348、MSVC工具14.44.35207、Ninja Multi-Config Release。D2 workflow配置Qt6.8.3；compiler-settings.json含C++17。记录的33个命令退出码均为0，包括应用、D2、D1、P1配置/构建和测试。两份正式SavvyCAN的PCAN编译定义均有BLUEV8_NATIVE_PCAN、无BLUEV8_PCAN_TEST_HOOKS；Fake目标具有测试宏。
+
+### 核对的真实软件测试结果
+
+从各Qt摘要的cases重新计数，并与counts核对一致。数字包含Qt生命周期和数据行，不是同名数量的独立函数。
+
+| 组 | PASS | FAIL | SKIP |
+|---|---:|---:|---:|
+| D2 Windows Qt / Fake PCAN及DLL smoke | 187 | 0 | 0 |
+| D1 Qt | 11 | 0 | 0 |
+| P1 Protocol | 51 | 0 | 0 |
+| P1 Network | 5 | 0 | 0 |
+| P1 UI | 16 | 0 | 0 |
+| P1 Logging | 31 | 0 | 0 |
+| P1 CSV-PCAN Isolation | 33 | 0 | 0 |
+
+D1/P1是既有workflow自动包含的验证，并非本轮又手动扩展回归。`traceStorageEmptyVolumeIsValid`、`traceStorageSizeQueryFailureNotRegression`、`traceStorageLockedVolumeIsQueryFailure`、`finalDrainEvidenceGatedByExit`四个新增用例均实际PASS；windowsNativeDllLoader、windowsReceiveEvent也均PASS，没有把Linux SKIP算通过。
+
+[FACT/验证边界] Windows独占打开和合法空文件使用真实Windows文件系统路径；大小查询失败分类仍有测试钩子，不能称GetFileInformationByHandle的每种原生失败都注入过。R2新增用例仍是状态级sample验证，不能升级为受控Qt多线程交错测试。PCAN API整体为Fake注入加原生DLL smoke，不是PCAN设备采集、H1共享读/实际SDK持续写入、H3台架、车辆或TRC耐久性验证。
+
+[FACT/历史失败保留] startFailures(trace_verify)在这次Windows运行PASS，但不能关闭此前Linux全量181/1/5中的已知竞态。没有改断言、删失败、重跑到绿；平台和运行次数不同的结果并存。
+
+### 证据及交付判定
+
+仅下载必要摘要Artifact14743442819，11,841字节；ZIP只在内存处理，没有新增ZIP文件或下载完整成功日志/产品/SDK制品。实际SHA-256 `678979e60fbc772151e3bf0a376d9684b67fe71efb7b903fe39e2133c6c8de89` 与GitHub digest一致。16个摘要原文件按字节保留，manifest列每文件SHA-256；核对结果在 [results.json](../Test_Evidence/TRCStorageR1R2/20261122/Windows_Run44993282810/results.json)，原件清单在 [evidence_manifest.json](../Test_Evidence/TRCStorageR1R2/20261122/Windows_Run44993282810/evidence_manifest.json)。没有改写旧Linux原件。
+
+**此前R1/R2的Windows构建/相关软件用例未执行缺口已补齐；本批源码审查与本次Windows软件结果接受。** 这不是自动合并/发布或D2全部验收通过。没有新的、需为本轮再改代码的发现；原生设备/长时间TRC验证和Linux旧竞态继续按既定边界管理。
+
+本轮另修正一个直接相关的轮询问题：Codex归档的Windows_Run证据目录加入自身输出过滤，原Claude原始日志仍能触发新证据核对；15项脚本定向测试exit0，原件在runtime/unattended-validation.log，不是产品测试。回执接受后将安全重载自有监视器以加载过滤，保留state/全部旧回执。按最新无人值守授权，反馈正常提交，释放自有guard后写 reviewed/code/stop=false 回执，保持30分钟代码监视及活动CI的事件观察；不因任务完成或旧全局三次限制退出。AWS维护端入口仍未登记，与本次Windows成功是独立事实，本轮不探测失败的Mac Claude登录或假称双端已连通。

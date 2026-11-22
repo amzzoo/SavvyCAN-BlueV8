@@ -1,5 +1,15 @@
 # BlueV8 当前状态
 
+## 当前 Checkpoint：R1/R2 Windows 软件验证已核对通过，监视继续（2026-11-22）
+
+- 更新：2026-11-22T14:51:10+08:00；CI事件 `aec7458cb72245ffba7dd43e4bacdf75`，无新源码；只核对终态及必要摘要，不重复源码审查或重跑CI，不改生产或产品测试代码、合并或扩批，无子代理。继续充分授权的常规测试/CI/独立分支普通Push，任务文件限项目内。
+- [Run44993282810](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/44993282810) / Job137118828994成功，绑定b2377263fc4f5f7e9380d4fe929d15f63f18a982（生产同234d451），2026-11-22T06:43:42Z结束。Windows X64/MSVC14.44/Ninja Release，workflow配置Qt6.8.3、C++17；应用及所有被执行的配置/构建/测试共33条退出码均0。
+- 已实际核对摘要case计数：D2 187、D1 11、P1 Protocol51/Network5/UI16/Logging31/Isolation33 PASS，各组均0FAIL/0SKIP。四个新增R1/R2用例含Windows独占文件测试均PASS；正式应用两个PCAN编译定义无测试宏。D1/P1由既有workflow自动包含，通用打包Job跳过，不称安装包产出。
+- 必要摘要Artifact14743442819为11,841字节，SHA-256与GitHub digest匹配；只在内存处理ZIP。16个原始摘要、manifest和results在 [Windows_Run44993282810](reports/Test_Evidence/TRCStorageR1R2/20261122/Windows_Run44993282810/results.json)，未取完整成功日志或SDK/产品制品。反馈追加到 [既有审计报告的本次CI段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)，本批连同必要证据/状态正常同步既定独立审计分支，最终SHA以回读为准。
+- R1/R2源码+本次Windows软件结果接受，之前Windows未执行缺口已补。D2整体仍PARTIAL：Fake/原生DLL smoke不等于PCAN硬件、H1/H3、TRC完整性/耐久性或车辆通过；R2新用例仍为状态级，Linux旧181/1/5及trace_verify竞态保留，不用Windows一次PASS覆盖它。无新生产修复建议，不自动进入下一批。
+- 新发现的工具自触发问题已最小修正：Codex Windows_Run归档不再唤醒重复审计，Claude原始证据仍会触发；15项脚本测试exit0，原件runtime/unattended-validation.log。本轮回执接受后安全Stop/Resume自有监视器加载新逻辑，保留state/回执且不重放此CI事件。
+- 本轮完成后释放自有guard并写reviewed/code/stop=false回执。轮询保留unattended/max_wakes=0/expires_at=null，继续代码30分钟/活动CI5分钟观察，仅新输入唤醒；不重触发此终态。维护端确认为AWS，接入地址/可投递会话或接收脚本仍待一次登记，不为此停止可运行监视或重试Mac备用登录。main、暂存及其他用户差异保留；SESSION_HANDOFF无新的必要补充。
+
 ## 当前 Checkpoint：GitHub/CI 无人值守监视已恢复，维护端确认为 AWS（2026-11-22）
 
 - 更新：2026-11-22T14:38:27+08:00；用户已充分授权无人值守流程，随后确认实际维护端是 AWS Claude Code。角色维持 AWS Claude 做既定最小修复，Codex 做审计/自动化工具/必要测试和CI/普通报告Push；不修改生产源码、不合并、不扩功能、不启动Codex子代理，任务文件限项目内，不改全局配置或凭据。

@@ -55,8 +55,18 @@ def load_json(path):
     return json.loads(path.read_text(encoding='utf-8'))
 
 
+def owned_file(path):
+    # This Windows_Run namespace is written by the Codex CI reviewer. Raw Claude
+    # evidence elsewhere in TRCStorageR1R2 must still wake a new evidence review.
+    parts = path.split('/')
+    return path in OWN_FILES or (
+        len(parts) >= 6 and parts[:3] == ['reports', 'Test_Evidence', 'TRCStorageR1R2']
+        and len(parts[3]) == 8 and parts[3].isdigit()
+        and parts[4].startswith('Windows_Run') and parts[4][len('Windows_Run'):].isdigit())
+
+
 def classify(files):
-    relevant = [f for f in files if f not in OWN_FILES]
+    relevant = [f for f in files if not owned_file(f)]
     if not relevant:
         return None
     return 'discussion' if all(f.endswith('.md') for f in relevant) else 'code'
@@ -121,7 +131,7 @@ def changes(base, head, proxy):
 
 
 def requires_ci(files):
-    return any(f not in OWN_FILES and not f.startswith('reports/') and
+    return any(not owned_file(f) and not f.startswith('reports/') and
                (f.endswith(('.cpp', '.c', '.h', '.hpp', '.ui', '.qrc', '.pro')) or
                 f.endswith('CMakeLists.txt') or f.startswith(('tools/ci/', '.github/workflows/')))
                for f in files)
@@ -324,6 +334,11 @@ def self_test():
         def test_real_update(self):
             self.assertEqual(classify(['reports/Audit/new_ClaudeCode_Response.md']), 'discussion')
             self.assertEqual(classify(['connections/pcandiagnostics.cpp']), 'code')
+        def test_windows_evidence_does_not_wake_itself(self):
+            self.assertIsNone(classify([
+                'reports/Test_Evidence/TRCStorageR1R2/20261122/Windows_Run44993282810/results.json']))
+            self.assertEqual(classify([
+                'reports/Test_Evidence/TRCStorageR1R2/20261122/full-run2-234d451.txt']), 'code')
         def test_three_round_limit(self):
             s = {'rounds': 0}
             for _ in range(3):
