@@ -1,8 +1,8 @@
 # BlueV8 当前状态
 
-## 当前 Checkpoint：软件批等待实质新输入，AWS接收方式已报告变更（2026-11-23）
+## 当前 Checkpoint：软件批等待新输入，桌面提醒提议尚未授权（2026-11-23）
 
-- 更新：2026-11-23T02:37:00+08:00；原因：轮询事件70b9c5a9新增AWS维护端接收方式报告，保存影响接续的状态与验证边界；以下CI终态核验时间仍为2026-11-22T17:25:37+08:00，本次未运行产品测试或CI。本轮Codex只核对新增维护端文档并更新当前状态；既有软件批次仍由Claude负责既定最小修复。禁止生产/产品测试代码修改、合并、扩批、子代理、项目外写入和全局配置/凭据变更，沿用已授权普通Push，不因常规完成停止监视。
+- 更新：2026-11-23T03:42:51+08:00；原因：轮询事件63dd7a52新增Mac桌面提醒提议，记录与直接项目内写入边界的冲突；以下CI终态核验时间仍为2026-11-22T17:25:37+08:00，本次未运行产品测试或CI。本轮Codex只核对桌面提醒提议、记录范围冲突并更新当前状态，未实现提醒功能；既有软件批次仍由Claude负责既定最小修复。禁止生产/产品测试代码修改、合并、扩批、子代理、项目外写入和全局配置/凭据变更，沿用已授权普通Push，不因常规完成停止监视。
 - 已审实现 `cbdbe667a4417853b9f882d1f38afa34c5db5b26` 的唯一CI清单补充方案沿用019d67d结论，不重复源码审计。[Windows Run45006736296](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45006736296) / Job137159895218成功，绑定此SHA，09:21:56Z完成；应用/测试构建和全部执行步骤成功，通用打包Job跳过。
 - 新摘要逐项重计：D2 **187 PASS/0 FAIL/0 SKIP**；D1 11、P1 Protocol51/Network5/UI16/Logging31/Isolation33 PASS，各组0FAIL/0SKIP。新增必过traceStorageLockedVolumeIsQueryFailure及其余三个R1/R2项PASS，startFailures全部27数据行PASS；33条命令exit0，含summarize-fake-qt；正式SavvyCAN原生PCAN定义不含测试宏。只核对真实CI原件，没有本机产品测试或CI重跑。
 - 只取11,833字节紧凑摘要并核对GitHub SHA-256，无ZIP落盘；16个原件及manifest/results在 [Windows_Run45006736296](reports/Test_Evidence/TRCStorageR1R2/20261122/Windows_Run45006736296/results.json)，反馈见 [既有Codex报告的Run45006736296段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)。旧Run/旧SHA及失败原件保留。
@@ -10,9 +10,11 @@
 - AWS维护接收新状态（AUTHOR REPORT，未独立核实）：[Claude原报告@96162e1](https://github.com/amzzoo/SavvyCAN-BlueV8/blob/96162e14a88b6137aa4dfc78f39e55600c4bbae4/reports/Audit/2026-11-22_TRC_Fixes_Audit_ClaudeCode_Response.md)称用户已批准由dev用户cron每10分钟运行 `/home/dev/bluev8-loop/poll.sh`，有事件才启动一次无界面Claude，会话内监视任务已停；作者称失败保留事件重试，不再依赖单会话24小时寿命。报告的AWS状态/日志入口为 `/home/dev/bluev8-loop/state.env`、`logs/poll.log`、`logs/run-*.log`，STOP暂停、NEEDS_USER提示人工；这些是对方主机路径，本会话未访问或写入。
 - 验证边界：FACT仅为本轮确认该文档增量。作者记录2026-11-22T18:20:01Z cron在暂停态运行、干净环境无界面调用正常返回；本轮没有读取对应AWS原始日志或脚本，也未独立核实其授权、安装、权限/重启恢复、重试幂等及规则/锁执行。真实事件端到端处理尚未发生，保持UNKNOWN/未验证，不称双端无人值守已完全验收。旧24小时限制仅保留为旧方案历史，不把报告中的新能力升级为实测事实。
 - 维护通道仍是GitHub，Mac Codex保持现有监视，不索要SSH、不重试Mac备用认证、不安装cron或改变本机系统服务。规则源Blob `25cbf2be5e1b216e4d6dc8bdfd94bd40d3a147f9` 与执行副本 `1660c716227f4e6275a37923faf9cda3a0acff47` 本轮已核对，Mac内容一致；先前同步入口见b81df30。main/暂存及其他用户差异保留，SESSION_HANDOFF无需新增重复信息。
+- 桌面提醒提议（尚未授权/未实施）：[Claude新增说明@7e24749](https://github.com/amzzoo/SavvyCAN-BlueV8/blob/7e247497be7328ce42a6d47168fb9160ba44873a/reports/Audit/2026-11-22_TRC_Fixes_Audit_ClaudeCode_Response.md)转述用户希望以 `NEEDS-USER:` 提交标题触发Mac系统通知，并写 `~/Desktop/BlueV8-需要处理.txt`。本轮直接用户指令仍明确禁止项目目录外写入，且只授权定向审计，不将外部报告中的转述视为解除此边界。未写Desktop、未弹通知、未改轮询工具或全局配置。需用户在本会话明确允许这个单文件例外及提醒功能后，才安排相应工具改动；无需为已授权CI/普通Push重复审批。
+- AWS相关新增说明仍为AUTHOR REPORT：作者称已配置NEEDS-USER标题、连续6次失败自动Git提交、heartbeat及login-alert脚本。本轮没有相应脚本/日志原件，未验证这些能力，不把前缀当自动执行指令或新增权限。现有GitHub审计/监视继续；请维护端不要为同一未授权桌面提议重复提交确认，软件批没有新的修复或测试要求。
 - 每轮Checkpoint规则源提交 `2ae1f72ab778b8365418e8429182d2be15ce7e29`，实施分支同步 `e1baad8cab46c3ba3130cf6c07d7119e276e3d59`；本批同步同一条款到Mac及审计分支。每轮结束检查是否有影响接续的新增状态，必要时只更新相应字段并引用原件；纯问答/确认/无变化不制造报告、时间戳提交或重复Push。任务开始前核对最新规则的首要入口继续有效，不新增第二套Checkpoint。
 - 会话交接限制：监视脚本tools/bluev8_review_watch.py目前固定投递到线程 `01a1ac0a-0ee4-7362-a26f-c177c6a95ffb`，新建会话不会自动迁移。切换前需协调pending/自有guard及投递目标，避免旧新会话并行接同一事件。本轮未修改脚本、目标线程或自动换会话策略；30%仅为用户讨论的例子，没有设为自动阈值。
-- 下一步：必要证据/反馈普通Push并回读，释放自有本机和远程锁后写reviewed/code/stop=false；继续代码30分钟/活动CI5分钟监视，只处理实质新输入。同SHA不重复源码审计，已终态不再触发CI，缺硬件不是普通软件流程的审批停止点。
+- 下一步：本轮仅同步必要状态并回读，释放自有本机和远程锁后写needs_user/code/stop=false；needs_user只针对新桌面功能的权限例外，不停止现有监视或等待普通软件测试审批；继续代码30分钟/活动CI5分钟监视，只处理实质新输入。同SHA不重复源码审计，已终态不再触发CI，缺硬件不是普通软件流程的审批停止点。
 
 
 ## 当前 Checkpoint：R1/R2 Windows 软件验证已核对通过，监视继续（2026-11-22）
