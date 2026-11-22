@@ -1,0 +1,12 @@
+{
+  "utc": "2026-11-22T08:29:07.6345320Z",
+  "powershell": "7.6.10",
+  "os": "Microsoft Windows 10.0.20348",
+  "processArchitecture": "X64",
+  "cpu_count": 2,
+  "generator": "Ninja Multi-Config",
+  "configuration": "Release",
+  "msvc_tools_version": "14.44.35207",
+  "runner_name": "GitHub Actions 1000000071",
+  "runner_image": "20261116.370.1"
+}

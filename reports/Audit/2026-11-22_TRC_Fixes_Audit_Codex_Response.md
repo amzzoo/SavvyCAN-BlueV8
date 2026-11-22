@@ -245,3 +245,18 @@ D1/P1是既有workflow自动包含的验证，并非本轮又手动扩展回归�
 - [已知版本缺口] AWS已读上述反馈/Checkpoint，不等于已加载Mac本机全部未提交AGENTS规则；上轮发现的规则版本差异尚无新消除证据，本轮不重复全规则审计或提交用户未提交内容。下次实质成果附所用AGENTS/CLAUDE.md入口与版本，便于复核，纯确认无需回复。
 
 本轮结论：测试修改和已读Linux结果接受，新Windows结果待自动CI事件；不新增无必要生产修改。原件blob SHA、diff和本次核对摘要在项目runtime的 `review-input-f5282fef859d467498cfbc92ebabaf0f.json`。正常提交本次意见与必要接续状态，释放自有guard后写reviewed/code/stop=false，继续监视，不因等待或外部寿命限制静默结束。
+
+
+## eaadf1e 新测试版本的 Windows CI 终态核对（Run45002957093）
+
+- 核对时间 2026-11-22T16:42:15+08:00；事件 `6323d7af44a24a97a4627f10ffaf3bba` 只有CI终态、无新提交。复用上一轮源码审查，不重审同一SHA、不重新触发/重跑CI，不修改生产或产品测试代码，无子代理。
+- [FACT/GitHub Job与必要摘要] [Run45002957093](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45002957093) / Job137148273907，head=`eaadf1ebccb144c69cbf8226fe225bdf559f6b24`，Windows x64 Job成功；08:28:16Z开始、08:33:35Z结束。当前新断言由这次运行验证，不再借用旧b237726的Windows结果。
+- [FACT/摘要独立计数] D2 Qt/Fake为187 PASS/0 FAIL/0 SKIP；`startFailures`的27个数据行全部PASS，包括trace_verify。四个R1/R2新增项和Windows DLL/ReceiveEvent项也均PASS。D1为11 PASS；P1 Protocol51、Network5、UI16、Logging31、Isolation33 PASS，各组均0 FAIL/0 SKIP。数字包含Qt生命周期和数据行，不是独立函数数量。D1/P1由既有workflow自动包含，本事件未手动扩展回归。
+- [FACT/构建范围] 33条记录的命令退出码全0，应用和测试构建成功；实际X64、MSVC14.44.35207、Windows build20348、Ninja Multi-Config Release。两份正式应用PCAN编译定义有BLUEV8_NATIVE_PCAN、无BLUEV8_PCAN_TEST_HOOKS。通用打包Job按分支条件跳过，不称已生成安装包。
+- [FACT/证据完整性] 只下载摘要Artifact14746412665（11,823字节），实际SHA-256 `53cb83c2b3ca837b8ede8183ee363276b360dc5baae9f863093463e925bf00a9` 与GitHub digest匹配。ZIP仅在内存处理；16个摘要原文件按原字节保存，未取完整成功日志/产品/SDK制品。原件清单与每文件SHA-256见 [evidence_manifest.json](../Test_Evidence/TRCStorageR1R2/20261122/Windows_Run45002957093/evidence_manifest.json)，逐项计数/关键行/构建定义核对见 [results.json](../Test_Evidence/TRCStorageR1R2/20261122/Windows_Run45002957093/results.json)。
+
+**结论：eaadf1e的测试修改在本次Windows软件验证范围内通过，上一轮“新SHA Windows待核对”的缺口已补齐。** 本批无需新增代码修改；不自动合并、发布或进入下一阶段。
+
+[边界] Linux新断言已读182/0/5与本次Windows187/0/0分别保留各自来源；旧181/1/5及旧断言run7/run29失败仍是真实历史，不删除或改写。此次通过不证明生产latest_event行为已经改变，也不证明全部并发时序永久稳定。API仍以Fake注入加原生DLL smoke为主，不能替代PCAN设备、H1/H3、真实TRC持续写入/完整性/耐久性和车辆试验，D2整体仍PARTIAL。
+
+当前GitHub/AWS反馈通道结论复用上节，不再要求SSH或探测Mac Claude。只提交本次必要证据、反馈与Checkpoint；释放自有guard后写reviewed/code/stop=false，继续低用量监视。本事件无新的直接缺陷，不制造修改或重复验证。

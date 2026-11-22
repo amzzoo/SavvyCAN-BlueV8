@@ -1,0 +1,101 @@
+{
+  "event_id": "6323d7af44a24a97a4627f10ffaf3bba",
+  "reviewed_at": "2026-11-22T16:40:48+08:00",
+  "run_id": 45002957093,
+  "job_id": 137148273907,
+  "source_commit": "eaadf1ebccb144c69cbf8226fe225bdf559f6b24",
+  "execution_origin": "GitHub Actions Windows x64; not a local macOS test run",
+  "job_conclusion_observed": "success",
+  "summary_counts_recounted": {
+    "d1-qt-summary.json": {
+      "counts": {
+        "PASS": 11,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 11
+    },
+    "fake-qt-summary.json": {
+      "counts": {
+        "PASS": 187,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 187
+    },
+    "p1-isolation-qt-summary.json": {
+      "counts": {
+        "PASS": 33,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 33
+    },
+    "p1-logging-qt-summary.json": {
+      "counts": {
+        "PASS": 31,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 31
+    },
+    "p1-network-qt-summary.json": {
+      "counts": {
+        "PASS": 5,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 5
+    },
+    "p1-protocol-qt-summary.json": {
+      "counts": {
+        "PASS": 51,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 51
+    },
+    "p1-ui-qt-summary.json": {
+      "counts": {
+        "PASS": 16,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 16
+    }
+  },
+  "critical_cases": {
+    "startFailures(trace_verify)": "PASS",
+    "traceStorageEmptyVolumeIsValid": "PASS",
+    "traceStorageSizeQueryFailureNotRegression": "PASS",
+    "traceStorageLockedVolumeIsQueryFailure": "PASS",
+    "finalDrainEvidenceGatedByExit": "PASS",
+    "windowsNativeDllLoader": "PASS",
+    "windowsReceiveEvent": "PASS"
+  },
+  "startFailures_data_rows_passed": 27,
+  "exit_records_checked": 33,
+  "all_recorded_exits_zero": true,
+  "production_pcan_compile_units_checked": 2,
+  "production_test_hooks_absent": true,
+  "artifact_manifest": "evidence_manifest.json",
+  "host": {
+    "utc": "2026-11-22T08:29:07.6345320Z",
+    "powershell": "7.6.10",
+    "os": "Microsoft Windows 10.0.20348",
+    "processArchitecture": "X64",
+    "cpu_count": 2,
+    "generator": "Ninja Multi-Config",
+    "configuration": "Release",
+    "msvc_tools_version": "14.44.35207",
+    "runner_name": "GitHub Actions 1000000071",
+    "runner_image": "20261116.370.1"
+  },
+  "limits": [
+    "Software result for this exact test commit only",
+    "No PCAN hardware/vehicle, native SDK continuous TRC or durability acceptance",
+    "R2 added regression remains state-level rather than controlled Qt multi-thread interleaving",
+    "Old failed Linux runs remain historical evidence; no production latest_event behavior change",
+    "No source changes or CI rerun in this event; compact summary only"
+  ]
+}

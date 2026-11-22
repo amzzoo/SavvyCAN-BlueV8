@@ -1,13 +1,13 @@
 # BlueV8 当前状态
 
-## 当前 Checkpoint：trace_verify 测试修改已复核，AWS GitHub 接收已观察（2026-11-22）
+## 当前 Checkpoint：trace_verify 新版 Windows 验证通过，等待实质新输入（2026-11-22）
 
-- 更新：2026-11-22T16:35:44+08:00；事件f5282fef859d467498cfbc92ebabaf0f。只审新测试/资料差异；Codex不改生产或产品测试代码、不合并/扩批/启动子代理，不写项目外或改凭据；常规CI/独立分支Push沿用充分授权，等结果不停止监视。
-- 实现eaadf1ebccb144c69cbf8226fe225bdf559f6b24比b237726仅改startFailures测试10增/1删及报告/6份日志，生产源码仍为已审R1/R2。新检查保存的首次capture_failure=true、startup_failure及JSON对象非空，保留连接失败、释放、线程和队列检查；只替换trace_verify可变文本断言，没有重试或放宽为UNKNOWN。源码方案接受，无新阻断发现。
-- 已读Linux归档：startFailures为29/0/0（27数据行+生命周期），完整182/0/5；旧断言run7/run29失败均保留。作者的旧2/30、新0/30及负载0/20为汇总，未独立读取全部重复原件，本轮未运行测试。旧181/1/5不能改写；新测试不等于修复生产latest_event覆盖或全部竞态。
-- 新Windows [Run45002957093](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45002957093)已由监视器一次自动触发，绑定eaadf1e，读取时in_progress，待后续终态事件核对；不重复dispatch。旧Run44993282810的187/0/0只覆盖b237726，不冒充新测试版本通过。D2整体仍PARTIAL，硬件/H1/H3/TRC耐久性仍未验。
-- AWS回复ace34cb1324ad16c5f62f88596c2fdf72317f3cf已明确处理a57d892/816d2b8/e5754c0并送达本轮实现，GitHub反馈实际往返可核对，**不再需要AWS地址或SSH接入信息**。每10分钟接收、24小时单次寿命为作者说明；接收器命令/续期原件未独立核验，重启后不自恢复，10分钟不是端到端SLA。不再探测Mac Claude。Mac未提交AGENTS与已发布版本差异仍缺统一证据，不自动上传用户规则。
-- 复核追加在 [既有Codex报告的eaadf1e段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)；真实diff/日志blob/核对记录在runtime/review-input-f5282fef859d467498cfbc92ebabaf0f.json。重要分歧沿用现行AGENTS，普通等待不新增审批。下一步只核对新CI或新SHA/证据；本轮正常同步报告/必要状态和交接首段，回读后释放自有guard并写reviewed/code/stop=false；main/暂存及其他用户差异保留。
+- 更新：2026-11-22T16:42:15+08:00；CI事件6323d7af44a24a97a4627f10ffaf3bba，继上轮测试复核f5282fef后仅核对终态及必要摘要。Codex不改生产或产品测试代码、不合并/扩批/启动子代理、不写项目外或改凭据；常规CI/独立分支Push沿用充分授权，普通完成不停止监视。
+- 已审实现eaadf1ebccb144c69cbf8226fe225bdf559f6b24仅修改startFailures断言与资料，生产R1/R2不变；结构化首次失败证据、启动失败原因和原有释放/线程/队列检查的方案已接受。Linux已读定向29/0/0、完整182/0/5；旧181/1/5和两份旧断言失败原件保留。
+- 新 [Windows Run45002957093](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45002957093) / Job137148273907成功，绑定eaadf1e，08:33:35Z结束。D2 187、D1 11、P1 Protocol51/Network5/UI16/Logging31/Isolation33 PASS，各组0FAIL/0SKIP；startFailures全部27数据行及四个R1/R2用例PASS。33条命令退出码全0，应用/测试构建通过，正式PCAN编译定义无测试宏。本次补齐新SHA Windows软件验证，不借用旧Run、不再重复触发它。
+- 只取得11,823字节必要摘要，Artifact14746412665的SHA-256与GitHub digest匹配；无ZIP落盘，16个摘要原件、manifest和results在 [Windows_Run45002957093](reports/Test_Evidence/TRCStorageR1R2/20261122/Windows_Run45002957093/results.json)。反馈追加到 [既有Codex报告的新CI段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)，本批仅正常同步必要证据/报告/当前状态，最终SHA以回读和回执为准。
+- 当前批次源码与Linux/Windows软件结果范围接受，无新的直接代码修复建议。D2仍PARTIAL：真实PCAN/H1/H3/TRC完整性与耐久性/车辆未验；R2仍为状态级回归，测试判据修正不等于生产latest_event覆盖行为改变或所有竞态被证明消除。不自动合并、发布或推进新阶段。
+- AWS已通过GitHub回应并交付，按上一轮接收说明继续；不需要SSH或Mac备用Claude。10分钟轮询/24小时单次寿命及重启边界仍按已有证据分级，不重复核查或声称重启自恢复；本机未提交AGENTS与远端版本缺口仍没有新消除证据。本轮释放自有guard后写reviewed/code/stop=false，继续代码30分钟/活动CI5分钟监视，只在新SHA或首次CI终态唤醒；main/暂存及其他用户差异保留，SESSION_HANDOFF无必要新增内容。
 
 ## 当前 Checkpoint：R1/R2 Windows 软件验证已核对通过，监视继续（2026-11-22）
 
