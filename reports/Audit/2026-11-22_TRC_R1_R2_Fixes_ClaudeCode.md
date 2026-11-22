@@ -71,3 +71,9 @@
   - 新断言连跑 30 次 0 失败；在两核满负载下连跑 20 次 0 失败。原审计在负载下测得旧断言 8/12 失败。
   - `startFailures` 全部行 29 PASS / 0 FAIL；完整运行 182 PASS / 0 FAIL / 5 SKIP（5 项均为 Windows 专用）；无 sanitizer 诊断。
 - 边界：这些重复运行证明新断言不再依赖该时序，但不是对竞态根因的修复。生产行为未变：legacy 两次 stop 时 `latest_event` 仍会被第二次命名覆盖，这是原审计的可选生产改进项，不在本批。Windows 需要由 CI 对新 SHA 运行确认。
+
+## 6. Windows CI 必过清单补一项（2026-11-22 16:49 +08:00）
+
+- 改动：在 `tools/ci/run_d2_windows.ps1` 的 D2 必过清单中加入 `traceStorageLockedVolumeIsQueryFailure`，这是原审计 P5 的最小落实。理由：它是 R1 Win32 分支唯一的原生检查，只在 Windows 上运行；不在清单里时，如果它被跳过（例如条件编译出错），CI 仍然是绿的。其他新增测试在所有平台都运行，任何失败本来就会让 CI 失败，所以不加入。
+- 本机验证（原件见 [required-pass-check/](../Test_Evidence/TRCStorageR1R2/20261122/required-pass-check/)）：本机没有 PowerShell，脚本语法要等 CI 确认。用 Linux 生成的 JUnit 结果验证 CI 的判定脚本 `qt_test_results.py`：该测试在 Linux 上是 SKIP，列为必过后判定失败（exit 1）；列一个已通过的测试则判定通过（exit 0）。
+- Windows Run45002957093 中该测试为 PASS，加入后预期结果不变，需要新的 CI 运行确认。生产代码和测试代码都没有改动。

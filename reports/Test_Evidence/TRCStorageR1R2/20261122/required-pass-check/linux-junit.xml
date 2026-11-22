@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="PcanTest" timestamp="2026&#x002D;11&#x002D;22T08:48:33" hostname="ip&#x002D;172&#x002D;31&#x002D;46&#x002D;227" tests="4" failures="0" errors="0" skipped="1" time="0.006">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by GCC 10.3.1 20210422 (Red Hat 10.3.1&#x002D;1))"/>
+  </properties>
+  <testcase name="initTestCase" classname="PcanTest" time="0.001"/>
+  <testcase name="traceStorageLockedVolumeIsQueryFailure" classname="PcanTest" time="0.000">
+    <skipped message="Windows sharing semantics only"/>
+  </testcase>
+  <testcase name="traceStorageEmptyVolumeIsValid" classname="PcanTest" time="0.002">
+    <system-out>
+      <![CDATA[Failed to parse line from /proc/self/mountinfo:
+493 490 0:50 / /proc ro,nosuid,nodev,relatime - proc  rw]]>
+    </system-out>
+  </testcase>
+  <testcase name="cleanupTestCase" classname="PcanTest" time="0.000"/>
+</testsuite>

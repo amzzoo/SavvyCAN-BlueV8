@@ -1,0 +1,5 @@
+cwd /home/dev/build/d2-r1r2 (Linux Qt 6.8.3 Fake, binary from eaadf1e)
+QT_QPA_PLATFORM=offscreen ./bluev8_d2_fake traceStorageLockedVolumeIsQueryFailure traceStorageEmptyVolumeIsValid -o req-check.xml,junitxml   -> exit 0 (Windows-only test SKIPs on Linux)
+python3 -I tools/ci/qt_test_results.py req-check.xml --quiet --json-output req-skip.json --required-pass traceStorageLockedVolumeIsQueryFailure   -> exit 1: "Required QtTest case did not uniquely PASS"
+python3 -I tools/ci/qt_test_results.py req-check.xml --quiet --json-output req-pass.json --required-pass traceStorageEmptyVolumeIsValid   -> exit 0
+(an earlier attempt without --json-output exited 2 with an argparse usage error; it says nothing about the check)

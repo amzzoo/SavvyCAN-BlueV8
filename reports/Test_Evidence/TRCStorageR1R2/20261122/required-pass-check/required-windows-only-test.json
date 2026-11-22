@@ -1,0 +1,31 @@
+{
+  "source": "req-check.xml",
+  "scope": "actual QtTest JUnit testcase records, including lifecycle/data rows",
+  "counts": {
+    "PASS": 3,
+    "FAIL": 0,
+    "SKIP": 1
+  },
+  "cases": [
+    {
+      "name": "initTestCase",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "traceStorageLockedVolumeIsQueryFailure",
+      "class": "PcanTest",
+      "status": "SKIP"
+    },
+    {
+      "name": "traceStorageEmptyVolumeIsValid",
+      "class": "PcanTest",
+      "status": "PASS"
+    },
+    {
+      "name": "cleanupTestCase",
+      "class": "PcanTest",
+      "status": "PASS"
+    }
+  ]
+}

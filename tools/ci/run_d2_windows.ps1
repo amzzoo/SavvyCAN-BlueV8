@@ -271,7 +271,8 @@ try {
         'guiBlockedReaderBackpressure(1s)','guiBlockedReaderBackpressure(5s)',
         'traceStorageBarrier(Stop)','traceStorageBarrier(fatal-drain)','traceStorageFinalMetadata(normal)',
         'traceStorageFinalMetadata(query-failure)','traceStorageStopDuringQuery','traceStorageSlowQueryCooldown',
-        'traceStorageEmptyVolumeDoesNotProveGrowth','traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
+        'traceStorageEmptyVolumeDoesNotProveGrowth','traceStorageLockedVolumeIsQueryFailure',
+        'traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)') }
