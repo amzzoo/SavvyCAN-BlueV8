@@ -1911,12 +1911,33 @@ private slots:
         worker(c,[&] { c.mMonitor->stop(); api->data(frames); c.stop(); });
         QCOMPARE(QString(PcanHealth::finalDrainName(c.mHealth->finalDrainExit.load())),exit);
         QCOMPARE(c.mHealth->finalDrainReads.load(),reads);
+        QCOMPARE(c.hasCaptureFailure(),exit=="read_call_limit_reached");
         QVERIFY(c.captureControlState().health.contains(exit=="read_call_limit_reached" ? "尾部可能未读入Trace" : "观察到空队列"));
         QVERIFY(c.mDiagnostics->wait(2000));
         const auto evidence=QJsonDocument::fromJson(contents(QDir(c.sessionDirectory()).filePath("session.json")))
             .object()["runtime_evidence"].toObject();
         QCOMPARE(evidence["final_drain_exit"].toString(),exit);
         QCOMPARE(evidence["final_drain_reads"].toInt(),reads);
+    }
+    void storageSuspectInCaptureState() {
+        // A latched storage advisory must reach the capture snapshot so the GUI never
+        // keeps showing an unqualified "Trace Ready" while raw storage is suspect.
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start();
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED); QVERIFY(!c.captureControlState().storageSuspect);
+        c.mHealth->storageAlertLatched=int(PcanHealth::State::StorageNoGrowth);
+        QVERIFY(c.captureControlState().storageSuspect);
+        c.stop();
+    }
+    void finalDrainLimitEmitsError() {
+        // The final-drain loss verdict is also emitted on CANConnection::error for the GUI.
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,6002); c.start();
+        QStringList errors; QMutex mutex;
+        QObject::connect(&c,&CANConnection::error,[&](const QString& m) { QMutexLocker l(&mutex); errors<<m; });
+        worker(c,[&] { c.mMonitor->stop(); api->data(5000); c.stop(); });
+        QMutexLocker l(&mutex);
+        QVERIFY(std::any_of(errors.cbegin(),errors.cend(),[](const QString& m) { return m.contains("read-call limit"); }));
     }
     void traceStorageRegressionLatched() {
         QTemporaryDir root; QVERIFY(root.isValid());
@@ -2152,7 +2173,10 @@ private slots:
         int pending=-1, drained=-1;
         worker(c,[&] { api->data(5000); const int before=api->reads; c.stop(); drained=api->reads-before; pending=int(api->records.size()); });
         QCOMPARE(drained,4096); QCOMPARE(pending,904); QCOMPARE(api->uninitializes.load(),1);
-        QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED); QVERIFY(!c.hasCaptureFailure());
+        // Unread frames that arrived before Stop are a possible loss: never a clean stop.
+        QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED); QVERIFY(c.hasCaptureFailure());
+        QVERIFY(c.captureControlState().failed);
+        QVERIFY(c.captureControlState().health.contains("unread tail before Stop possible"));
         const auto log=journal(c); QVERIFY(log.contains("startup and post-Stop tail excluded"));
         QVERIFY(log.contains("completeness=UNKNOWN"));
     }

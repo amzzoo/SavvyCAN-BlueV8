@@ -50,6 +50,7 @@ public:
     struct CaptureControlState {
         bool supported = false, active = false, failed = false;
         bool traceReady = false; // fresh confirmed Trace ON; never a file-integrity verdict
+        bool storageSuspect = false; // latched storage advisory this session; suspicion, not proof of loss
         bool releaseUnknown = false, stopPending = false, stopInFlight = false;
         bool startInFlight = false, startSucceeded = false, retirementInFlight = false;
         bool deviceReleased = true, diagnosticsComplete = true, namingComplete = true;

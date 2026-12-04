@@ -26,6 +26,7 @@
 #include <QInputDialog>
 #include <QTimer>
 #include <QPointer>
+#include <QMutex>
 #include <QLineEdit>
 #include <QUrl>
 #include <memory>
@@ -40,11 +41,37 @@ QString MainWindow::loadedFileName = "";
 MainWindow *MainWindow::selfRef = nullptr;
 
 namespace {
+// Latest backend error text for the capture connection. Written directly from the
+// emitting (Reader/Diagnostics) thread: a mutex-guarded overwrite only, so an error
+// storm never queues GUI events and a stalled GUI never blocks the emitter.
+struct CaptureErrorSlot {
+    QMutex mutex;
+    QString text;
+    quint64 count = 0;
+};
 struct CaptureUiState {
     QPointer<CANConnection> owner;
     bool busy = false;
     QString error;
+    QPointer<CANConnection> errorSource;
+    QMetaObject::Connection errorLink;
+    std::shared_ptr<CaptureErrorSlot> backend = std::make_shared<CaptureErrorSlot>();
 };
+void bindCaptureErrors(CaptureUiState& state, CANConnection* connection)
+{
+    if (state.errorSource == connection && (state.errorLink || !connection)) return;
+    QObject::disconnect(state.errorLink);
+    state.errorLink = {};
+    state.errorSource = connection;
+    // A fresh slot per source: a late write from a previous source cannot reach it.
+    state.backend = std::make_shared<CaptureErrorSlot>();
+    if (!connection) return;
+    state.errorLink = QObject::connect(connection, &CANConnection::error,
+        [slot = state.backend](const QString& message) {
+            QMutexLocker lock(&slot->mutex);
+            slot->text = message; ++slot->count;
+        });
+}
 CANConnection* captureConnection(int& count)
 {
     CANConnection* selected = nullptr; count = 0;
@@ -57,6 +84,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
 {
     int count = 0; auto* connection = captureConnection(count);
     if (state.owner != connection) { state.owner = connection; state.error.clear(); }
+    bindCaptureErrors(state, connection);
     bool otherConnections = false;
     for (auto* candidate : CANConManager::getInstance()->getConnections())
         if (candidate->getType() != CANCon::PCAN_BASIC) { otherConnections = true; break; }
@@ -90,6 +118,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     QString status = starting ? QObject::tr("启动中，尚未记录") :
                      stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? QObject::tr("采集异常") :
                      (info.startCompleted && !info.startSucceeded) ? QObject::tr("启动失败，可检查诊断记录后重试") :
+                     (info.active && info.storageSuspect) ? QObject::tr("采集运行中；存盘可疑（原因见下方），记录可靠性未确认") :
                      info.traceReady ? QObject::tr("Trace Ready，已启用记录；完整性未验证") :
                      info.active ? QObject::tr("采集运行中；Trace 状态 UNKNOWN/过期") :
                      info.traceClosure == CANConnection::TraceClosure::ConfirmedOff ? QObject::tr("停止完成；当前未记录") :
@@ -112,6 +141,11 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     status += QObject::tr("；设备释放%1；Trace关闭：%2").arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认")).arg(traceClose);
     if (info.retirementReady) status += QObject::tr("；连接已退役");
     status += QObject::tr("；记录区间从 Trace Ready 至 Stop 请求；启动前和停止尾部不保证，两次会话之间不记录");
+    {
+        QMutexLocker lock(&state.backend->mutex);
+        if (state.backend->count) status += QObject::tr("\n最近后端错误（本会话共 %1 条）：%2")
+            .arg(state.backend->count).arg(state.backend->text);
+    }
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
     ui->lblTraceCaptureStatus->setText(status);
@@ -155,6 +189,11 @@ MainWindow::MainWindow(QWidget *parent) :
             captureUi->error = tr("请输入采集场景"); refreshCaptureControls(ui, *captureUi); return;
         }
         captureUi->busy = true; captureUi->error.clear();
+        bindCaptureErrors(*captureUi, connection);
+        if (!stopping) { // a new session starts with no backend errors; Stop keeps them visible
+            QMutexLocker lock(&captureUi->backend->mutex);
+            captureUi->backend->text.clear(); captureUi->backend->count = 0;
+        }
         ui->btnTraceCapture->setEnabled(false); ui->cbCaptureScenario->setEnabled(false);
         ui->lblTraceCaptureStatus->setText(stopping ? tr("停止中") : tr("开始中"));
         // The GUI owns queue consumption; discard only old published display

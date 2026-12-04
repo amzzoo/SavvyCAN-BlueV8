@@ -115,6 +115,7 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
         const auto traceSequence = health->traceSequence.load();
         const auto checked = health->traceChecked.load();
         const bool on = health->traceActive.load() && health->traceStatus.load() == PCAN_ERROR_OK;
+        info.storageSuspect = health->storageAlertLatched.load() != 0;
         info.traceReady = info.active && !info.failed && !info.startInFlight && !info.stopInFlight &&
             info.traceClosure == TraceClosure::Active && checked >= 0 && now - checked <= 1500 && on &&
             !(traceSequence & 1) && traceSequence == health->traceSequence.load();
@@ -1010,6 +1011,17 @@ void PCANBasicConnection::piStop()
         mHealth->finalDrainExit = mLastDrainExit;
         event(QString("final drain: %1; CAN_Read calls=%2")
               .arg(PcanHealth::finalDrainName(mLastDrainExit)).arg(mLastDrainReads));
+        if (mLastDrainExit == 2) {
+            // The bound stays (a Stop must finish), but frames that arrived before the
+            // Stop request may remain unread and therefore absent from Trace. That is a
+            // possible loss inside the requested interval: never present it as a clean stop.
+            const QString message = QString("final drain reached read-call limit (%1 CAN_Read calls); "
+                                            "unread tail before Stop possible").arg(mLastDrainReads);
+            mFailure = true; mHealth->captureFailure = true;
+            { QMutexLocker lock(&mHealth->textMutex); mHealth->lastFailure = message; }
+            event(message + "; capture completeness FAILED/UNKNOWN");
+            emit error(message + "; completeness FAILED/UNKNOWN");
+        }
     }
     release("normal_stop");
 }
