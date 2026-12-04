@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "claude-pcan-audit-fixes-2026-12-04T22:20:29.206Z",
   "owner": "Claude Code (Windows desktop)",
   "owner_session_id": "UNKNOWN",
@@ -12,5 +12,8 @@
     "Dispatch Fork Build workflow on that branch for D2 Windows validation; no other branch, main, rules or credentials touched"
   ],
   "acquired_at_utc": "2026-12-04T22:20:29.206Z",
-  "previous_lock_id": "codex-desktop-proposal-63dd7a52-2026-11-22T19:42:30.190Z"
+  "previous_lock_id": "codex-desktop-proposal-63dd7a52-2026-11-22T19:42:30.190Z",
+  "released_at_utc": "2026-12-04T22:21:32.089Z",
+  "target_head_at_release": "fdf525dcd1f827b350e19fd93e6267a1301ea218",
+  "release_reason": "New branch pushed with single commit fdf525d (4 files) and read back; Fork Build dispatched as run 47437324120 (result pending, not verified). No other branch, main, rules or credentials touched."
 }
