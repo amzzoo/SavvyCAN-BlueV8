@@ -1,19 +1,16 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-desktop-proposal-63dd7a52-2026-11-22T19:42:30.190Z",
-  "owner": "Codex",
+  "status": "ACTIVE",
+  "lock_id": "claude-pcan-audit-fixes-2026-12-04T22:20:29.206Z",
+  "owner": "Claude Code (Windows desktop)",
   "owner_session_id": "UNKNOWN",
-  "target_branch": "claude/trc-fixes-audit-20261120",
-  "target_head_at_acquisition": "7e247497be7328ce42a6d47168fb9160ba44873a",
+  "target_branch": "codex/d2-windows-claude-audit-fixes-20261205",
+  "target_head_at_acquisition": null,
   "scope": [
-    "Only current PROJECT_STATUS: record Claude desktop-alert proposal and conflict with direct project-only write scope; event 63dd7a52",
-    "No notification, Desktop/outside-project write, code/tests/CI, global/service/credential changes or duplicated reports"
+    "Create new branch codex/d2-windows-claude-audit-fixes-20261205 from e1baad8 with one commit fdf525d (4 files: connections/canconnection.h, connections/pcanbasicconnection.cpp, mainwindow.cpp, unit_tests/d2/tst_pcan.cpp)",
+    "Dispatch Fork Build workflow on that branch for D2 Windows validation; no other branch, main, rules or credentials touched"
   ],
-  "acquired_at_utc": "2026-11-22T19:42:30.190Z",
-  "previous_lock_id": "codex-maintainer-note-70b9c5a9-2026-11-22T18:36:39.514Z",
-  "released_at_utc": "2026-11-22T19:44:59.592Z",
-  "target_head_at_release": "f437b2f5a1cb6d2210572a5e1f7134b2652121cf",
-  "release_reason": "Scoped desktop-alert proposal reviewed; only current Checkpoint records direct project-only write conflict and pending explicit exception. Exact head/parent/tree/content verified. No Desktop writes, notifications, implementation, tests/CI or global changes; existing monitor continues."
+  "acquired_at_utc": "2026-12-04T22:20:29.206Z",
+  "previous_lock_id": "codex-desktop-proposal-63dd7a52-2026-11-22T19:42:30.190Z"
 }
