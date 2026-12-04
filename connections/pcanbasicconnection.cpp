@@ -116,9 +116,10 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
         const auto checked = health->traceChecked.load();
         const bool on = health->traceActive.load() && health->traceStatus.load() == PCAN_ERROR_OK;
         info.storageSuspect = health->storageAlertLatched.load() != 0;
-        info.traceReady = info.active && !info.failed && !info.startInFlight && !info.stopInFlight &&
+        info.traceOn = info.active && !info.startInFlight && !info.stopInFlight &&
             info.traceClosure == TraceClosure::Active && checked >= 0 && now - checked <= 1500 && on &&
             !(traceSequence & 1) && traceSequence == health->traceSequence.load();
+        info.traceReady = info.traceOn && !info.failed;
         const auto before = health->operationSequence.load();
         const auto op = health->operation.load(); const auto started = health->operationStarted.load();
         if (!(before & 1) && before == health->operationSequence.load()) {

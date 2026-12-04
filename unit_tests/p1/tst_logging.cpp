@@ -701,6 +701,40 @@ private slots:
         QVERIFY(!api->wrongThread.load());
         window->ui->cbCaptureScenario->setCurrentIndex(0);
     }
+    void captureNonFatalFailureHeadline() {
+        // A latched non-fatal failure keeps recording; the first status line must say so, and must
+        // switch back to an abnormal, not-recording headline once the session has stopped.
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("nonfatal"), api);
+        auto *manager = CANConManager::getInstance(); manager->add(&capture);
+        auto cleanup = qScopeGuard([&] {
+            QVERIFY(QTest::qWaitFor([&] { const auto s=capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; },4000));
+            manager->remove(&capture); capture.prepareForDestruction();
+        });
+        auto worker = [&](const std::function<void()>& f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
+        auto headline = [&] { return window->ui->lblTraceCaptureStatus->text().section(QLatin1Char('\n'), 0, 0); };
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
+        QVERIFY(capture.captureControlState().active);
+        QVERIFY(worker([&] { api->data(2); }));
+        QTRY_VERIFY(headline().startsWith("Trace Ready"));
+        QVERIFY(worker([&] { FakeApi::Record r; r.result = PCAN_ERROR_QOVERRUN; api->records.push_back(r); api->data(1); }));
+        QTRY_VERIFY(capture.hasCaptureFailure());
+        QVERIFY(capture.captureControlState().active);
+        QVERIFY(!capture.captureControlState().traceReady);
+        QTRY_VERIFY(headline().startsWith(QStringLiteral("采集继续中，出现过异常")));
+        QVERIFY(headline().contains(QStringLiteral("完整性未确认")));
+        QVERIFY(headline().contains(QStringLiteral("仍为 ON")));
+        QVERIFY(!headline().contains(QStringLiteral("存盘可疑")));
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY(!capture.captureControlState().stopInFlight);
+        QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
+        QTRY_VERIFY(headline().startsWith(QStringLiteral("采集异常；当前未记录")));
+        QVERIFY(!api->wrongThread.load());
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+    }
     void captureCloseCancellation_data() {
         QTest::addColumn<bool>("dbc");
         QTest::newRow("DBC-No") << true;

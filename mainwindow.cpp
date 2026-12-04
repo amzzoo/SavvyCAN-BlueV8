@@ -115,8 +115,17 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     ui->btnTraceCapture->setText(starting ? QObject::tr("启动中") :
         info.stopInFlight ? QObject::tr("停止中") : stopping ? QObject::tr("重试停止") :
         info.active ? QObject::tr("停止采集") : QObject::tr("开始采集"));
+    // A latched non-fatal failure (error frame, bus warning, overrun) does not stop the capture:
+    // the headline must say whether Trace is still confirmed ON, so a valid capture is not abandoned.
+    QString failed;
+    if (info.failed) {
+        failed = info.traceOn ? QObject::tr("采集继续中，出现过异常") :
+                 info.active ? QObject::tr("采集异常；Trace 状态 UNKNOWN/过期") : QObject::tr("采集异常；当前未记录");
+        if (info.storageSuspect) failed += QObject::tr("；存盘可疑");
+        failed += QObject::tr("（原因见下方）；完整性未确认");
+    }
     QString status = starting ? QObject::tr("启动中，尚未记录") :
-                     stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? QObject::tr("采集异常") :
+                     stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? failed :
                      (info.startCompleted && !info.startSucceeded) ? QObject::tr("启动失败，可检查诊断记录后重试") :
                      (info.active && info.storageSuspect) ? QObject::tr("采集运行中；存盘可疑（原因见下方），记录可靠性未确认") :
                      info.traceReady ? QObject::tr("Trace Ready，已启用记录；完整性未验证") :
