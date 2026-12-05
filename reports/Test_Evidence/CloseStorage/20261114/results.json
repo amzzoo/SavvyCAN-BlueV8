@@ -1,0 +1,193 @@
+{
+  "date": "2026-11-14",
+  "owner": "Codex",
+  "session": "UNKNOWN",
+  "subagents": false,
+  "branch": "codex/d2-windows-integration-20261110",
+  "base_commit": "21a34d885edc463ef9b2fb8f61aec40db86fddd8",
+  "production_fix_commit": "3542f774d9d730af1b672d44dc33d5f809908396",
+  "ready_source_commit": "484083ea46d1502cd218995949b326d7b64e2e6f",
+  "scope": [
+    "DBC/CSV preflight before asynchronous PCAN retirement; cancellation retains active connection",
+    "Storage admission and in-flight barrier before trace scan/rename; last completed observation in final metadata",
+    "Monotonic storage cooldown from query completion; empty volume not accepted as write progress",
+    "Test hooks excluded from formal application; PCAN settings remain asynchronous",
+    "Trace Ready and first accepted Stop timestamps; PCAN Start/Stop UI; other backends retain display pause"
+  ],
+  "local": {
+    "platform": "macOS x86_64; real Qt 6.8.3; Fake PCAN; ASan/UBSan; leak detection disabled",
+    "close_storage": {
+      "passed": 28,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0,
+      "raw": [
+        "d2-focused-final.txt",
+        "d2-focused-final.xml",
+        "d2-focused-final-console.log"
+      ]
+    },
+    "ready": {
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0,
+      "raw": [
+        "ready-d2.txt",
+        "ready-d2.xml",
+        "ready-d2-console.log"
+      ]
+    },
+    "overlap": "Counts include init/cleanup and overlapping targeted cases; do not sum as unique tests",
+    "p1": "Two local broad GUI recompilations interrupted by this session; wrapper exit 130, child exit UNKNOWN. Windows is the required GUI validation platform.",
+    "commands": "commands.jsonl",
+    "coverage_assertions": {
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0,
+      "raw": [
+        "ready-coverage.txt",
+        "ready-coverage.xml",
+        "ready-coverage-console.log"
+      ]
+    }
+  },
+  "windows": {
+    "run": 43606097284,
+    "job": 132480944623,
+    "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43606097284",
+    "head_sha": "2a573c45b301acd266abf5ab0fea7f2354e50a59",
+    "status": "SUCCESS",
+    "app_build": {
+      "exit": 0,
+      "seconds": 66.3482836
+    },
+    "d2": {
+      "passed": 170,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    "isolation": {
+      "passed": 22,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    "logging": {
+      "passed": 23,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0
+    },
+    "actual_compile_definitions": {
+      "SavvyCAN": {
+        "BLUEV8_NATIVE_PCAN": true,
+        "BLUEV8_PCAN_TEST_HOOKS": false
+      },
+      "bluev8_d2_fake": {
+        "BLUEV8_NATIVE_PCAN": true,
+        "BLUEV8_PCAN_TEST_HOOKS": true
+      },
+      "bluev8_p1_core": {
+        "BLUEV8_NATIVE_PCAN": true,
+        "BLUEV8_PCAN_TEST_HOOKS": true
+      },
+      "source_units_per_target": 2
+    },
+    "summary_artifact": {
+      "id": 14117639298,
+      "bytes": 8336,
+      "sha256": "9d5c14d5be3626dfa712f18cc353f998192265c69ffb71414b4e4a1bc04ea233"
+    },
+    "raw": "windows-final/",
+    "full_success_artifact_downloaded": false
+  },
+  "prior_failures": [
+    {
+      "run": 43588792251,
+      "head": "3542f774d9d730af1b672d44dc33d5f809908396",
+      "result": "Application build passed; compile-definition checker found zero Windows-path matches. Test programs not run."
+    },
+    {
+      "run": 43589261838,
+      "head": "ee88bca47323c4ee89d268c35e2e181e3c2a1f04",
+      "result": "Same checker failure; corrected by normalizing Windows path separators in 9068d51024ae4a7867e8aae78debc0bea6d9faf4."
+    },
+    {
+      "run": 43589649145,
+      "head": "9068d51024ae4a7867e8aae78debc0bea6d9faf4",
+      "result": "D2 168 PASS/1 FAIL: numeric HANDLE reuse invalidated test assumption. 5151a50 uses duplicated event identity, not numeric-handle invalidity; full app and macro checker passed.",
+      "raw": "windows-v3/"
+    },
+    {
+      "run": 43590588233,
+      "head": "5151a50da2ee8daedf12bb547a349078861d0366",
+      "result": "D2 169 PASS and logging 23 PASS. P1 fixture crashed from using new DBC file count as zero-based index; fixed in fd8ca65.",
+      "raw": "windows-v4/"
+    },
+    {
+      "run": 43601909630,
+      "head": "fd8ca6519ca6da7cba4f73dc27eec48823039b5e",
+      "result": "D2 169 PASS, logging 23 PASS, isolation 21 PASS/1 FAIL: direct QMessageBox done(Yes) did not click Yes; changed to actual button click in 484083e.",
+      "raw": "windows-v5/p1-job-failure-excerpt.txt"
+    },
+    {
+      "run": 43604060251,
+      "head": "484083ea46d1502cd218995949b326d7b64e2e6f",
+      "result": "Formal app and P1 22/Logging23 passed. D2 168 PASS/2 FAIL: two pre-existing coverage-text assertions still expected old phrases after coverage contract update. Only assertions updated; behavioral assertions and integrity UNKNOWN retained.",
+      "raw": "windows-v6/",
+      "artifact_sha256": "0944eb777f884be11cdeae005d2799366667be31d6a68d9de8e4dac171e0777e"
+    },
+    {
+      "run": 43605439517,
+      "head": "4b952ff23563c43e754c3e0d67a1f695f3fd8fe7",
+      "result": "Formal app, D2 170 and logging23 passed. Isolation 21 PASS/1 FAIL: mixed-connection test polled a tooltip also present in PCAN-only state, then asserted enabled before existing 250ms UI refresh. Corrected to wait for the enabled state; no production change or timeout relaxation.",
+      "raw": "windows-v7/",
+      "artifact_sha256": "9f7e0b16c61cddc7191376f91c8742827a6a2d8fc451ade58f6d0eabb9473668"
+    }
+  ],
+  "local_retained_originals": {
+    "directory": "reports/Development/backup-runtime/close-storage-20261114/",
+    "files": [
+      "windows-v1-job-decoded.log",
+      "windows-v2-job-decoded.log",
+      "windows-v3-job-decoded.log",
+      "windows-v4-job-decoded.log",
+      "windows-v5-job-decoded.log",
+      "windows-v1-failure.zip",
+      "windows-v3-failure.zip",
+      "windows-v4-failure.zip",
+      "windows-v6-failure.zip",
+      "windows-v7-failure.zip"
+    ],
+    "note": "Ignored local runtime originals retained; compact relevant test evidence is committed, no SDK or binaries uploaded."
+  },
+  "boundaries": [
+    "No native PCAN device, vehicle, native TRC continuous writing, 100MB segmentation, full-disk, parser/content-completeness or end-to-end integrity test performed.",
+    "Fake test TRC files are filesystem fixtures, not native trace output.",
+    "Ready is fresh confirmed Trace ON, not durability or completeness. Startup and post-Stop tail excluded; completeness remains UNKNOWN.",
+    "Permanently blocked native SDK calls cannot be interrupted safely; no forced thread/object destruction.",
+    "Status/Error raw intermediate events are not individually journalled; error aggregation is not implemented."
+  ],
+  "final_test_commit": "2a573c45b301acd266abf5ab0fea7f2354e50a59",
+  "source_and_config_files": [
+    ".github/workflows/fork-build.yml",
+    "CMakeLists.txt",
+    "connections/canconnection.cpp",
+    "connections/canconnection.h",
+    "connections/connectionwindow.cpp",
+    "connections/pcanbasicconnection.cpp",
+    "connections/pcanbasicconnection.h",
+    "connections/pcandiagnostics.cpp",
+    "connections/pcandiagnostics.h",
+    "mainwindow.cpp",
+    "mainwindow.h",
+    "tools/ci/run_d2_windows.ps1",
+    "unit_tests/d2/CMakeLists.txt",
+    "unit_tests/d2/tst_pcan.cpp",
+    "unit_tests/p1/tst_logging.cpp"
+  ],
+  "delivery": "Validated source/test commit is 2a573c45b301acd266abf5ab0fea7f2354e50a59. The later delivery commit only records evidence and the checkpoint; no further source changes or retesting."
+}

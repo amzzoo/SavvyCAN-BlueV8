@@ -1,0 +1,88 @@
+********* Start testing of PcanTest *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 10.3.1 20210422 (Red Hat 10.3.1-1)), ubuntu 24.04
+PASS   : PcanTest::initTestCase()
+QDEBUG : PcanTest::startFailures(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(dll) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(dll)
+QDEBUG : PcanTest::startFailures(occupied) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(occupied) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(occupied)
+QDEBUG : PcanTest::startFailures(listen_set) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(listen_set) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(listen_set)
+QDEBUG : PcanTest::startFailures(listen_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(listen_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(listen_get)
+QDEBUG : PcanTest::startFailures(listen_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(listen_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(listen_mismatch)
+QDEBUG : PcanTest::startFailures(post_listen) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(post_listen) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(post_listen)
+QDEBUG : PcanTest::startFailures(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(initialize) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(initialize)
+QDEBUG : PcanTest::startFailures(initialize_caution) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(initialize_caution) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(initialize_caution)
+QDEBUG : PcanTest::startFailures(receive_set) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(receive_set) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(receive_set)
+QDEBUG : PcanTest::startFailures(receive_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(receive_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(receive_get)
+QDEBUG : PcanTest::startFailures(receive_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(receive_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(receive_mismatch)
+QDEBUG : PcanTest::startFailures(rtr_set) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(rtr_set) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(rtr_set)
+QDEBUG : PcanTest::startFailures(rtr_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(rtr_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(rtr_get)
+QDEBUG : PcanTest::startFailures(rtr_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(rtr_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(rtr_mismatch)
+QDEBUG : PcanTest::startFailures(error_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(error_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(error_get)
+QDEBUG : PcanTest::startFailures(error_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(error_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(error_mismatch)
+QDEBUG : PcanTest::startFailures(status_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(status_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(status_get)
+QDEBUG : PcanTest::startFailures(status_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(status_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(status_mismatch)
+QDEBUG : PcanTest::startFailures(error_frames) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(error_frames) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(error_frames)
+QDEBUG : PcanTest::startFailures(status_frames) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(status_frames) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(status_frames)
+QDEBUG : PcanTest::startFailures(trace_location) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_location) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_location)
+QDEBUG : PcanTest::startFailures(trace_location_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_location_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_location_get)
+QDEBUG : PcanTest::startFailures(trace_location_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_location_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_location_mismatch)
+QDEBUG : PcanTest::startFailures(trace_size) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_size) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_size)
+QDEBUG : PcanTest::startFailures(trace_configure) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_configure) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_configure)
+QDEBUG : PcanTest::startFailures(trace_enable) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_enable) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::startFailures(trace_enable) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::startFailures(trace_enable)
+QDEBUG : PcanTest::startFailures(trace_verify) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_verify) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_verify)
+PASS   : PcanTest::cleanupTestCase()
+Totals: 29 passed, 0 failed, 0 skipped, 0 blacklisted, 264ms
+********* Finished testing of PcanTest *********

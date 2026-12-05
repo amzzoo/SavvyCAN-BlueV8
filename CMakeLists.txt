@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(SavvyCAN VERSION 1.0 LANGUAGES C CXX)
 
-set(QT_MIN_VERSION 6.4)
+set(QT_MIN_VERSION 6.7) # CANConnection uses the bool return of QObject::moveToThread
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,10 +13,16 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 
 option(USE_DBUS "Enable DBus support" OFF)
 option(BUILD_TESTS "Build test target" OFF)
+option(BLUEV8_P1_TESTS "Build focused P1 regression tests using the production application sources" OFF)
+option(BLUEV8_P1_SANITIZERS "Instrument P1 regression tests with ASan/UBSan" OFF)
 option(USE_SANITIZER "Enable sanitizers for Debug builds" OFF)
 option(USE_LIBUSB "pico-flexray (FlexRay over USB) support, if libusb-1.0 is found" ON)
 
-find_package(Qt6 ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS Core Gui PrintSupport SerialBus SerialPort Widgets Help Network OpenGL Qml)
+set(SAVVYCAN_QT_COMPONENTS Core Gui PrintSupport SerialBus SerialPort Widgets Network OpenGL Qml)
+if(NOT BLUEV8_P1_TESTS)
+    list(APPEND SAVVYCAN_QT_COMPONENTS Help)
+endif()
+find_package(Qt6 ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS ${SAVVYCAN_QT_COMPONENTS})
 find_package(OpenGL REQUIRED)
 
 if(Qt6_VERSION VERSION_LESS ${QT_MIN_VERSION})
@@ -109,7 +115,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     jsedit.cpp jsedit.h
     main.cpp
     mainsettingsdialog.cpp mainsettingsdialog.h
-    mainwindow.cpp mainwindow.h
+    mainwindow.cpp mainwindow.h captureerrorslot.h
     motorcontrollerconfigwindow.cpp motorcontrollerconfigwindow.h
     mqtt/qmqtt.h
     mqtt/qmqtt_client.cpp mqtt/qmqtt_client.h mqtt/qmqtt_client_p.cpp mqtt/qmqtt_client_p.h
@@ -197,12 +203,15 @@ target_link_libraries(SavvyCAN PRIVATE
     Qt6::SerialBus
     Qt6::SerialPort
     Qt6::Widgets
-    Qt6::Help
     Qt6::Network
     Qt6::OpenGL
     Qt6::Qml # for QJSEngine
     OpenGL::GL
 )
+
+if(NOT BLUEV8_P1_TESTS)
+    target_link_libraries(SavvyCAN PRIVATE Qt6::Help)
+endif()
 
 if(USE_DBUS AND UNIX AND NOT APPLE)
     target_link_libraries(SavvyCAN PRIVATE Qt6::DBus)
@@ -232,6 +241,25 @@ if(USE_LIBUSB)
     else()
         message(STATUS "libusb-1.0 not found: pico-flexray support disabled")
     endif()
+endif()
+
+option(BLUEV8_NATIVE_PCAN "Build the Windows x64 native PCAN-Basic passive backend" ${WIN32})
+set(PCAN_BASIC_INCLUDE_DIR "" CACHE PATH "Directory containing the official PEAK PCANBasic.h")
+if(BLUEV8_NATIVE_PCAN)
+    if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+        message(FATAL_ERROR "Native PCAN-Basic requires Windows x64")
+    endif()
+    if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x64)$")
+        message(FATAL_ERROR "Native PCAN-Basic currently supports x64 only")
+    endif()
+    if(NOT EXISTS "${PCAN_BASIC_INCLUDE_DIR}/PCANBasic.h")
+        message(FATAL_ERROR "Set PCAN_BASIC_INCLUDE_DIR to the official SDK Include directory")
+    endif()
+    target_sources(SavvyCAN PRIVATE connections/pcanbasicconnection.cpp connections/pcanbasicconnection.h connections/pcandiagnostics.cpp connections/pcandiagnostics.h)
+    target_include_directories(SavvyCAN PRIVATE "${PCAN_BASIC_INCLUDE_DIR}")
+    target_compile_definitions(SavvyCAN PRIVATE BLUEV8_NATIVE_PCAN)
+    # QLibrary resolves the six native entry points at runtime: no import library required.
+    # Place the separately licensed official x64 PCANBasic.dll beside SavvyCAN.exe.
 endif()
 
 if(WIN32)
@@ -286,4 +314,78 @@ if(BUILD_TESTS)
     install(TARGETS SavvyCAN_tests
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     )
+endif()
+
+if(BLUEV8_P1_TESTS)
+    find_package(Qt6 ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS Test)
+    # Reuse the application source/dependency lists; no copied production methods
+    # or substitute Qt objects. This opt-in target does not change the app build.
+    get_target_property(P1_SOURCES SavvyCAN SOURCES)
+    list(REMOVE_ITEM P1_SOURCES main.cpp icons/SavvyIcon.rc)
+    # Same production implementation; fault injection exists only in this test TU.
+    list(REMOVE_ITEM P1_SOURCES framefileio.cpp)
+    list(APPEND P1_SOURCES unit_tests/p1/logging_io.cpp)
+    add_library(bluev8_p1_core STATIC ${P1_SOURCES})
+    get_target_property(P1_INCLUDES SavvyCAN INCLUDE_DIRECTORIES)
+    get_target_property(P1_DEFINITIONS SavvyCAN COMPILE_DEFINITIONS)
+    get_target_property(P1_LIBRARIES SavvyCAN LINK_LIBRARIES)
+    target_include_directories(bluev8_p1_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${P1_INCLUDES})
+    target_compile_definitions(bluev8_p1_core PUBLIC ${P1_DEFINITIONS})
+    if(BLUEV8_NATIVE_PCAN)
+        target_compile_definitions(bluev8_p1_core PUBLIC BLUEV8_PCAN_TEST_HOOKS)
+    endif()
+    target_link_libraries(bluev8_p1_core PUBLIC ${P1_LIBRARIES})
+    if(BLUEV8_P1_SANITIZERS)
+        if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+            message(FATAL_ERROR "P1 ASan/UBSan requires Clang or GCC")
+        endif()
+        target_compile_options(bluev8_p1_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(bluev8_p1_core PUBLIC -fsanitize=address,undefined)
+    endif()
+    enable_testing()
+    foreach(P1_CASE protocol network ui logging)
+        add_executable(bluev8_p1_${P1_CASE} unit_tests/p1/tst_${P1_CASE}.cpp)
+        target_link_libraries(bluev8_p1_${P1_CASE} PRIVATE bluev8_p1_core Qt6::Test)
+        set(P1_ARGUMENTS)
+        if(P1_CASE STREQUAL "logging")
+            # Focus on affected fault/state paths; reuse the recorded short-load run.
+            set(P1_ARGUMENTS headerFailures nthRowFailure emptyAndSingleBatch displayCapacityBoundaries
+                repeatedStopIsIdempotent menuStartStopAndModeSwitch cancelLogCreation
+                flushFailureStopsGui finalFlushFailureRejectsClose successfulRoundTripAndNewSessionCounts
+                signalBitfieldDirtyRevision signalEmptyUndoPreservesDirty multipleCSVFailuresAcknowledgement)
+        endif()
+        add_test(NAME bluev8_p1_${P1_CASE} COMMAND bluev8_p1_${P1_CASE} ${P1_ARGUMENTS}
+            -o "${P1_CASE}-qt.txt,txt" -o "${P1_CASE}-qt.xml,junitxml")
+        set_tests_properties(bluev8_p1_${P1_CASE} PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+    endforeach()
+    option(BLUEV8_PCAN_ISOLATION_TESTS "Test CSV failures with the production PCAN reader and injected SDK API" OFF)
+    if(BLUEV8_PCAN_ISOLATION_TESTS)
+        if(NOT EXISTS "${PCAN_BASIC_INCLUDE_DIR}/PCANBasic.h")
+            message(FATAL_ERROR "Isolation test requires the existing official PCANBasic.h")
+        endif()
+        add_executable(bluev8_p1_isolation unit_tests/p1/tst_logging.cpp)
+        target_link_libraries(bluev8_p1_isolation PRIVATE bluev8_p1_core Qt6::Test)
+        target_include_directories(bluev8_p1_isolation PRIVATE "${PCAN_BASIC_INCLUDE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/unit_tests/d2")
+        target_compile_definitions(bluev8_p1_isolation PRIVATE BLUEV8_PCAN_ISOLATION_TESTS BLUEV8_PCAN_TEST_HOOKS)
+        if(NOT BLUEV8_NATIVE_PCAN)
+            # Mac software-only target. Do not enable the native factory/application backend.
+            target_sources(bluev8_p1_isolation PRIVATE connections/pcanbasicconnection.cpp connections/pcandiagnostics.cpp)
+            target_compile_definitions(bluev8_p1_isolation PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_FAKE)
+        endif()
+        add_test(NAME bluev8_p1_isolation COMMAND bluev8_p1_isolation captureControlsStartStopAndScenario captureNonFatalFailureHeadline captureErrorSlotNeverBlocksEmitter captureControlFailures captureAsyncStopBlockedSdk captureExitUsesAsyncRetirement captureExitFailureRetainsOwner captureExitWithIncompleteTraceFiles captureStopDuringContinuousInput captureCloseCancellation captureCloseRevalidatesDBC captureCloseReopenedCSV captureCloseCSVFailureAcknowledgement captureCloseCompletionRace captureClosePreflightRunsOnce captureSettingsRemainResponsive captureRemovalRestoresDisplayToggle csvFailureKeepsPcanCapture
+            -o "isolation-qt.txt,txt" -o "isolation-qt.xml,junitxml")
+        set_tests_properties(bluev8_p1_isolation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+    endif()
+    option(BLUEV8_PCAN_SOAK_TESTS "Build the opt-in macOS 20-minute software soak executable" OFF)
+    if(BLUEV8_PCAN_SOAK_TESTS)
+        if(NOT APPLE OR NOT EXISTS "${PCAN_BASIC_INCLUDE_DIR}/PCANBasic.h")
+            message(FATAL_ERROR "This soak executable requires macOS and the existing official PCAN SDK header")
+        endif()
+        add_executable(bluev8_p1_soak unit_tests/p1/tst_soak.cpp connections/pcanbasicconnection.cpp connections/pcandiagnostics.cpp)
+        target_link_libraries(bluev8_p1_soak PRIVATE bluev8_p1_core Qt6::Test)
+        target_include_directories(bluev8_p1_soak PRIVATE "${PCAN_BASIC_INCLUDE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/unit_tests/d2")
+        target_compile_definitions(bluev8_p1_soak PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_FAKE)
+        # Explicit opt-in executable only; ordinary CI/CTest does not start a long run.
+    endif()
 endif()

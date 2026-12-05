@@ -1,6 +1,9 @@
 #include "canconnectionmodel.h"
 #include "connections/canconnection.h"
 #include "connections/canconmanager.h"
+#ifdef BLUEV8_NATIVE_PCAN
+#include "connections/pcanbasicconnection.h"
+#endif
 
 CANConnectionModel::CANConnectionModel(QObject *parent)
     : QAbstractTableModel(parent)
@@ -99,6 +102,7 @@ QVariant CANConnectionModel::data(const QModelIndex &index, int role) const
                         case CANCon::CANSERVER: return "CANserver";
                         case CANCon::CANLOGSERVER: return "CanLogServer";
                         case CANCon::PICOFLEXRAY: return "pico-flexray";
+                        case CANCon::PCAN_BASIC: return "PCAN-Basic passive";
                         default: {}
                     }
                 else qDebug() << "Tried to show connection type but connection was nullptr";
@@ -111,12 +115,26 @@ QVariant CANConnectionModel::data(const QModelIndex &index, int role) const
                 return conn_p->getDriver();
                 break;
             case Column::Speed:
+#ifdef BLUEV8_NATIVE_PCAN
+                if (conn_p->getType() == CANCon::PCAN_BASIC)
+                    return static_cast<PCANBasicConnection*>(conn_p)->requestedBitrate();
+#endif
                 return Bus.getSpeed();
                 break;
             case Column::NumBuses:
                 return conn_p->getNumBuses();
                 break;
             case Column::Status:
+#ifdef BLUEV8_NATIVE_PCAN
+                if (conn_p->getType() == CANCon::PCAN_BASIC) {
+                    const auto* pcan = static_cast<PCANBasicConnection*>(conn_p);
+                    return QString("%1; completeness %2; display dropped %3")
+                        .arg(conn_p->getStatus() == CANCon::CONNECTED ? "Connected" : "Not Connected")
+                        .arg(pcan->hasCaptureFailure() ? "FAILED/UNKNOWN" : "UNKNOWN")
+                        .arg(pcan->displayDroppedFrames()) +
+                        (pcan->resourceReleaseUnknown() ? "; release UNKNOWN; Reset blocked; Remove/Reset retries release" : "");
+                }
+#endif
                  return (conn_p->getStatus()==CANCon::CONNECTED) ? "Connected" : "Not Connected";                                
         }
     }

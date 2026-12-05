@@ -45,6 +45,7 @@ private slots:
     void currentTabChanged(int newIdx);
     void consoleEnableChanged(bool checked);
     void handleRemoveConn();
+    void captureControlFinished(quint64 request);
     void handleNewConn();
     void handleResetConn();
     void handleClearDebugText();
@@ -57,6 +58,7 @@ private slots:
     void readPendingDatagrams();
 
 private:
+    friend class PcanTest; // Focused real-window/Fake-API lifecycle regression.
     Ui::ConnectionWindow *ui;    
     QSettings *settings;
     CANConnectionModel *connModel;
@@ -64,11 +66,19 @@ private:
     QUdpSocket *rxBroadcastKayak;
     QVector<QString> remoteDeviceIPGVRET;
     QVector<QString> remoteDeviceKayak;
+    bool mConnectionSaveBlocked = false;
+    struct PendingAction { quint64 request; bool reset; bool wasActive; QString scenario; };
+    struct ResetState { bool wasActive; QString scenario; };
+    QHash<CANConnection*, PendingAction> mPendingCaptureActions;
+    QHash<CANConnection*, ResetState> mPendingResetStates;
+    bool prepareCaptureAction(CANConnection*, bool reset);
+    void resetConnection(CANConnection*, bool restoreCapture, const QString& scenario);
 
-    CANConnection* create(CANCon::type pTye, QString pPortName, QString pDriver, int pSerialSpeed, int pBusSpeed, bool pCanFd, int pDataRate, bool pListenOnly = false, bool pActive = true);
+    CANConnection* create(CANCon::type pTye, QString pPortName, QString pDriver, int pSerialSpeed, int pBusSpeed, bool pCanFd, int pDataRate, bool pListenOnly = false, bool pActive = true, bool autoStart = true);
     void populateBusDetails(int offset);
     void loadConnections();
     void saveConnections();
+    void blockConnectionSave();
     void showEvent(QShowEvent *);
     void closeEvent(QCloseEvent *event);
     bool eventFilter(QObject *obj, QEvent *event);

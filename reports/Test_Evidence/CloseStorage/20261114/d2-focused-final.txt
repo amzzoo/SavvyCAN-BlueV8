@@ -1,0 +1,91 @@
+********* Start testing of PcanTest *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+PASS   : PcanTest::initTestCase()
+QDEBUG : PcanTest::traceStorageBarrier(Stop) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceStorageBarrier(Stop) CANConnection::setStatus =  0
+PASS   : PcanTest::traceStorageBarrier(Stop)
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceStorageBarrier(fatal-drain) CANConnection::setStatus =  0
+PASS   : PcanTest::traceStorageBarrier(fatal-drain)
+PASS   : PcanTest::traceStorageFinalMetadata(normal)
+PASS   : PcanTest::traceStorageFinalMetadata(query-failure)
+PASS   : PcanTest::traceStorageStopDuringQuery()
+PASS   : PcanTest::traceStorageSlowQueryCooldown()
+PASS   : PcanTest::traceStorageEmptyVolumeDoesNotProveGrowth()
+PASS   : PcanTest::traceStorageMonitorObservations()
+QDEBUG : PcanTest::traceFinalization(no-data) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(no-data) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(no-data)
+QDEBUG : PcanTest::traceFinalization(normal) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(normal) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(normal)
+QDEBUG : PcanTest::traceFinalization(missing) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(missing) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(missing)
+QDEBUG : PcanTest::traceFinalization(empty) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(empty) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(empty)
+QDEBUG : PcanTest::traceFinalization(mismatch) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(mismatch)
+QDEBUG : PcanTest::traceFinalization(collision) CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceFinalization(collision) CANConnection::setStatus =  0
+PASS   : PcanTest::traceFinalization(collision)
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  0
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  0
+PASS   : PcanTest::stopTraceConfirmation(none-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  0
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  0
+PASS   : PcanTest::stopTraceConfirmation(none-queued)
+QDEBUG : PcanTest::stopTraceConfirmation(set-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(set-sync) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(set-sync) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(set-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(set-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(set-queued) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(set-queued) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(set-queued)
+QDEBUG : PcanTest::stopTraceConfirmation(get-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(get-sync) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(get-sync) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(get-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(get-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(get-queued) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(get-queued) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(get-queued)
+QDEBUG : PcanTest::stopTraceConfirmation(on-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(on-sync) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(on-sync) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(on-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(on-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(on-queued) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(on-queued) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(on-queued)
+QDEBUG : PcanTest::traceRetryWhileReleaseUnknown() CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceRetryWhileReleaseUnknown() CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceRetryWhileReleaseUnknown() CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceRetryWhileReleaseUnknown() CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceRetryWhileReleaseUnknown() CANConnection::setStatus =  0
+PASS   : PcanTest::traceRetryWhileReleaseUnknown()
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::asyncStopSlowDiagnostics() CANConnection::setStatus =  0
+PASS   : PcanTest::asyncStopSlowDiagnostics()
+QDEBUG : PcanTest::fatalReleaseBeforeDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::fatalReleaseBeforeDiagnostics() CANConnection::setStatus =  1
+QDEBUG : PcanTest::fatalReleaseBeforeDiagnostics() CANConnection::setStatus =  0
+QDEBUG : PcanTest::fatalReleaseBeforeDiagnostics() CANConnection::setStatus =  0
+PASS   : PcanTest::fatalReleaseBeforeDiagnostics()
+QDEBUG : PcanTest::displaySuspendKeepsReceiver() CANConnection::setStatus =  1
+QDEBUG : PcanTest::displaySuspendKeepsReceiver() CANConnection::setStatus =  1
+QDEBUG : PcanTest::displaySuspendKeepsReceiver() CANConnection::setStatus =  0
+PASS   : PcanTest::displaySuspendKeepsReceiver()
+PASS   : PcanTest::cleanupTestCase()
+Totals: 28 passed, 0 failed, 0 skipped, 0 blacklisted, 3357ms
+********* Finished testing of PcanTest *********

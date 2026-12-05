@@ -1,0 +1,37 @@
+{
+  "baseline": "abed8a39b04972319c0bc2dc466cca6d516c69b2",
+  "branch": "codex/p1-fixes-20261109",
+  "scope": "Six P1 fixes, real Qt 6.8.3 on macOS x86_64, AppleClang 14, ASan+UBSan; no device/broker/vehicle operation",
+  "result": "PASS within targeted software scope",
+  "protocol": {
+    "pass": 28,
+    "fail": 0,
+    "skip": 0,
+    "source": "ctest-v1.log"
+  },
+  "network": {
+    "pass": 5,
+    "fail": 0,
+    "skip": 0,
+    "source": "ctest-v1.log"
+  },
+  "ui": {
+    "pass": 8,
+    "fail": 0,
+    "skip": 0,
+    "source": "ctest-ui-v2.log"
+  },
+  "aggregate": "41 Qt PASS includes lifecycle/data rows; 35 functional/data rows. Protocol/network V1 + UI V2, not one clean 3-target run.",
+  "review": "Independent reviewer found no new production blocker; main session executed tests (separate tester spawn failed at thread limit).",
+  "failures_retained": {
+    "configure.log": "Existing Qt lacks unused QtHelp; P1-only configuration omits it, default app requirements unchanged.",
+    "build.log": "qMax int/qulonglong type mismatch fixed with bounded integer conversion.",
+    "ctest-v1.log": "UI 7 PASS/1 FAIL: no hardware buses with All selected emits no frames; fixture selects From File, assertions retained; production unchanged for rerun."
+  },
+  "limits": [
+    "Windows and hardware not run",
+    "Network receive tests retire idle worker: data handling only, not startup/lifecycle acceptance",
+    "Existing backend constructor cross-thread QObject warnings retained in logs",
+    "No TSan run; thread ownership checked structurally and with deterministic worker/GUI tests"
+  ]
+}

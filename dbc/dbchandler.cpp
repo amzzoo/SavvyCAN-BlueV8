@@ -321,6 +321,7 @@ DBCFile& DBCFile::operator=(const DBCFile& cpy)
 {
     if (this != &cpy) // protect against invalid self-assignment
     {
+        ++mDirtyRevision;
         messageHandler = cpy.messageHandler;
         fileName = cpy.fileName;
         filePath = cpy.filePath;
@@ -591,6 +592,7 @@ void DBCFile::findAttributesByType(DBC_ATTRIBUTE_TYPE typ, QList<DBC_ATTRIBUTE> 
 void DBCFile::setDirtyFlag()
 {
     isDirty = true;
+    ++mDirtyRevision;
 }
 
 //BE CAREFUL HERE. Do not clear the dirty flag unless you're absolutely sure nothing has changed.

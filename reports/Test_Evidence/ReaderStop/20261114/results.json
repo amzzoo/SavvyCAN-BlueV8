@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "recorded_at_utc": "2026-11-14T09:20:07.622608+00:00",
+  "scope": "L2: recover existing PCAN Reset/retirement and directly related asynchronous lifecycle tests; no added product features",
+  "executor": "Codex",
+  "session_id": "UNKNOWN",
+  "baseline": "cef6cff30a993689bfbe396afe5b8c8c0f35cad7",
+  "source_commit": "65b062d572f49797737e28f54486ba9cf237348f",
+  "source_blobs": {
+    "connections/connectionwindow.cpp": "8231b5bd43111ebc85e4f36c53cd9f500c9bd6cf",
+    "unit_tests/d2/tst_pcan.cpp": "00be51196f7c301afa5f5b36b667092ffba9ef94",
+    "unit_tests/p1/tst_logging.cpp": "4f273ac7737d06fc14e50c5d29bee1f60be398aa",
+    "tools/ci/run_d2_windows.ps1": "5a7425f2207aa60bb5e0e56c92f268cf82ddb0f1"
+  },
+  "findings": [
+    {
+      "problem": "Explicit model refresh clears selection, so Reset was not requested by the fixture",
+      "resolution": "Reselect the intended row before Reset; preserve old-object and lifecycle assertions"
+    },
+    {
+      "problem": "QTRY cleanup stops waiting once a test is resolved as failed; a completion may delete the owner",
+      "resolution": "Use qWaitFor in cleanup and check QPointer after event processing; retain the original 4000ms limits"
+    },
+    {
+      "problem": "Idle Reset fixture passed false for the bus-active argument instead of the autoStart argument",
+      "resolution": "Keep the passive bus configuration active and explicitly disable autoStart"
+    },
+    {
+      "problem": "Reset consumed pre-retirement intent before the replacement factory succeeded",
+      "resolution": "Retain original active/scenario state until successful replacement; then remove the old key before deletion; avoid inferring restart intent from an already-retired connection"
+    },
+    {
+      "problem": "GUI tests treated asynchronous Start acceptance as readiness and reused a connection after requesting automatic exit",
+      "resolution": "Await actual Start completion; keep Stop/restart and automatic exit scenarios separate; cover both Read and Uninitialize in the existing exit test; keep SDK-hook captures alive through cleanup"
+    },
+    {
+      "problem": "The two static QEventLoopLocker test objects outlived main's stack QApplication",
+      "resolution": "Use scoped local lockers; preserve normal process exit as a required gate, regardless of passing Qt rows"
+    }
+  ],
+  "local_validation": {
+    "platform": "macOS; actual Qt 6.8.3; Fake PCAN; ASan+UBSan; not Windows/native driver/device evidence",
+    "reset_baseline": {
+      "exit": 1,
+      "qt_pass": 2,
+      "qt_fail": 1,
+      "evidence": "reset-baseline.xml"
+    },
+    "fixtures_corrected_before_production_fix": {
+      "exit": 1,
+      "qt_pass": 157,
+      "qt_fail": 1,
+      "qt_skip": 4,
+      "evidence": "d2-v1.xml",
+      "remaining_failure": "guiReleaseRetry(reset-factory-unavailable)"
+    },
+    "d2_final": {
+      "exit": 0,
+      "qt_pass": 158,
+      "qt_fail": 0,
+      "qt_skip": 4,
+      "evidence": "d2-final.xml",
+      "sanitizer_diagnostic": false,
+      "tested_d2_sources_match_final_commit": true
+    },
+    "gui_isolation_local": {
+      "status": "INTERRUPTED",
+      "exit": -2,
+      "reason": "Owned build stopped after public-header changes triggered a broad GUI rebuild; existing Windows CI will validate the GUI target",
+      "log": "isolation-baseline-build.log"
+    }
+  },
+  "windows": {
+    "status": "SUCCESS",
+    "source_commit": "65b062d572f49797737e28f54486ba9cf237348f",
+    "run_id": 43581333668,
+    "job_id": 132406493472,
+    "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43581333668",
+    "counts": {
+      "PASS": 284,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "pass_by_target": {
+      "d2": 162,
+      "d1": 11,
+      "protocol": 51,
+      "network": 5,
+      "ui": 16,
+      "logging": 23,
+      "isolation": 16
+    },
+    "process_exit": "SUCCESS; CTest passed, including isolation process exit",
+    "started_utc": "2026-11-14T09:36:11Z",
+    "completed_utc": "2026-11-14T09:41:39Z",
+    "job_seconds": 328,
+    "cache": {
+      "hit": 242,
+      "miss": 5,
+      "rate_percent": 97.98
+    },
+    "app_build_seconds": 71.59,
+    "p1_build_seconds": 86.93,
+    "evidence_source": "Decoded GitHub job log; no success artifact download"
+  },
+  "commands": "commands.jsonl",
+  "boundaries": [
+    "No change to the final 4096-read drain limit or UNKNOWN tail completeness",
+    "No SDK, dependency, receiver architecture, main branch or unrelated user changes",
+    "No hardware/native Trace write-durability proof"
+  ],
+  "windows_previous": {
+    "run_id": 43579958325,
+    "source_commit": "69005f24af9152837071c4cdca8ed3627b05c492",
+    "job_id": 132402357869,
+    "status": "FAILURE",
+    "d2": {
+      "PASS": 162,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "other_counts": {
+      "d1": 11,
+      "protocol": 51,
+      "network": 5,
+      "ui": 16,
+      "logging": 23
+    },
+    "isolation": {
+      "PASS": 9,
+      "FAIL": 7,
+      "SKIP": 0
+    },
+    "failure_resolution": "Wait for the existing GUI timer to refresh controls after worker completion, align the startup-failure label assertion with the current UI, and await retry Start completion; explicitly require both exit data rows",
+    "decoded_original_local": "../lifecycle-recovery-20261114/windows-v1-job-decoded.log",
+    "cache": {
+      "hit": 237,
+      "miss": 10,
+      "rate_percent": 95.95
+    },
+    "job_seconds": 351
+  },
+  "windows_second": {
+    "run_id": 43580643289,
+    "source_commit": "57a694608040d3cb167a3941779f4d750f63bc60",
+    "job_id": 132404442743,
+    "status": "FAILURE",
+    "qt_counts": {
+      "PASS": 284,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "process_failure": "CTest isolation SegFault 0xc0000005 after all rows passed; QCoreApplicationPrivate::deref -> QEventLoopLocker::~QEventLoopLocker -> execute_onexit_table",
+    "resolution": "Replace the two static test lockers with scoped local objects that are destroyed before main destroys QApplication",
+    "decoded_original_local": "../lifecycle-recovery-20261114/windows-v2-job-decoded.log",
+    "cache": {
+      "hit": 241,
+      "miss": 6,
+      "rate_percent": 97.57
+    },
+    "job_seconds": 327
+  },
+  "completed_at_utc": "2026-11-14T09:43:36.545315+00:00",
+  "diff_check": {
+    "command": "git diff --check",
+    "exit": 0
+  }
+}

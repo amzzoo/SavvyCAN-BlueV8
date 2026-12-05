@@ -1,0 +1,1351 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="PcanTest" timestamp="2026&#x002D;11&#x002D;14T14:27:10" hostname="runnervm9zap3" tests="170" failures="2" errors="0" skipped="0" time="42.308">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;llp64 shared (dynamic) release build; by MSVC 2022)"/>
+  </properties>
+  <testcase name="initTestCase" classname="PcanTest" time="0.015"/>
+  <testcase name="diagnosticsProcessLockAndRecovery" classname="PcanTest" time="1.160"/>
+  <testcase name="diagnosticsRecoveryCompatibility" classname="PcanTest" time="0.066"/>
+  <testcase name="diagnosticsRecoverySkipsLinks" classname="PcanTest" time="0.061">
+    <system-err>
+      <![CDATA[QTemporaryDir: Unable to remove "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\IsolatedPcanQtTest-nQpYwY" most likely due to the presence of read-only files.]]>
+    </system-err>
+  </testcase>
+  <testcase name="diagnosticsEndReason(normal)" classname="PcanTest" time="0.026">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsEndReason(startup)" classname="PcanTest" time="0.024">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsEndReason(capture)" classname="PcanTest" time="0.088">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsEndReason(release)" classname="PcanTest" time="0.030">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsEndReason(diagnostic&#x002D;unavailable)" classname="PcanTest" time="0.027">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="stopTraceConfirmation(none&#x002D;sync)" classname="PcanTest" time="0.054">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="stopTraceConfirmation(none&#x002D;queued)" classname="PcanTest" time="0.126">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="stopTraceConfirmation(set&#x002D;sync)" classname="PcanTest" time="0.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(set&#x002D;queued)" classname="PcanTest" time="0.071">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(get&#x002D;sync)" classname="PcanTest" time="0.026">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(get&#x002D;queued)" classname="PcanTest" time="0.083">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(on&#x002D;sync)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(on&#x002D;queued)" classname="PcanTest" time="0.081">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="traceRetryWhileReleaseUnknown" classname="PcanTest" time="0.181">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiLifecycleSlowDiagnostics" classname="PcanTest" time="2.163">
+    <system-out>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[QFontDatabase: Cannot find font directory D:/a/SavvyCAN-BlueV8/Qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiLifecycleBlocked(remove&#x002D;read)" classname="PcanTest" time="0.239">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiLifecycleBlocked(remove&#x002D;uninit)" classname="PcanTest" time="0.241">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiLifecycleBlocked(reset&#x002D;read)" classname="PcanTest" time="0.251">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiLifecycleBlocked(reset&#x002D;uninit)" classname="PcanTest" time="0.255">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiLifecycleBlocked(destructor&#x002D;read)" classname="PcanTest" time="0.260">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN shutdown pending/unconfirmed; retaining connection owner without GUI wait]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiLifecycleBlocked(destructor&#x002D;uninit)" classname="PcanTest" time="0.261">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN shutdown pending/unconfirmed; retaining connection owner without GUI wait]]>
+    </system-err>
+  </testcase>
+  <testcase name="startCaptureAsyncLifecycle" classname="PcanTest" time="0.315">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiActionsRejectedDuringAsyncStart" classname="PcanTest" time="0.086">
+    <system-out>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="stopQueueDispatchFailureRestoresState" classname="PcanTest" time="0.070">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceUnknownSafeShutdown" classname="PcanTest" time="0.081">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsFinalTrace(off)" classname="PcanTest" time="0.026">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsFinalTrace(still&#x002D;on)" classname="PcanTest" time="0.030">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="diagnosticsFinalTrace(get&#x002D;failure)" classname="PcanTest" time="0.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="diagnosticsFinalTrace(close&#x002D;failure)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="traceStorageMonitorObservations" classname="PcanTest" time="0.007"/>
+  <testcase name="traceReadySnapshotAndRecordingInterval" classname="PcanTest" time="0.107">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceStorageBarrier(Stop)" classname="PcanTest" time="0.123">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceStorageBarrier(fatal&#x002D;drain)" classname="PcanTest" time="0.124">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceStorageFinalMetadata(normal)" classname="PcanTest" time="0.028"/>
+  <testcase name="traceStorageFinalMetadata(query&#x002D;failure)" classname="PcanTest" time="0.025"/>
+  <testcase name="traceStorageStopDuringQuery" classname="PcanTest" time="0.052"/>
+  <testcase name="traceStorageSlowQueryCooldown" classname="PcanTest" time="0.001"/>
+  <testcase name="traceStorageEmptyVolumeDoesNotProveGrowth" classname="PcanTest" time="0.004"/>
+  <testcase name="diagnosticsAdditionalMetrics" classname="PcanTest" time="2.035">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsBlockedRead" classname="PcanTest" time="1.053">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsPressureErrorsAndHeartbeat" classname="PcanTest" time="3.057">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsRingAndSamplingGap" classname="PcanTest" time="0.178"/>
+  <testcase name="traceFinalization(no&#x002D;data)" classname="PcanTest" time="0.031">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceFinalization(normal)" classname="PcanTest" time="0.034">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceFinalization(missing)" classname="PcanTest" time="0.030">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceFinalization(empty)" classname="PcanTest" time="0.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceFinalization(mismatch)" classname="PcanTest" time="0.031">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceFinalization(collision)" classname="PcanTest" time="0.034">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsDiskFailure(open&#x002D;failure)" classname="PcanTest" time="0.290">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsDiskFailure(short&#x002D;write)" classname="PcanTest" time="0.286">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsSlowDiskAndSafeExit" classname="PcanTest" time="4.392">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="asyncStopSlowDiagnostics" classname="PcanTest" time="2.139">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="asyncStopBlocksOwnershipActions" classname="PcanTest" time="0.147">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="fatalReleaseBeforeDiagnostics" classname="PcanTest" time="0.033">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsStartupTimeoutAndStartGate" classname="PcanTest" time="4.301">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="diagnosticsMetadataFailure" classname="PcanTest" time="0.061"/>
+  <testcase name="diagnosticsSlowWriteGap" classname="PcanTest" time="2.276"/>
+  <testcase name="diagnosticsSessionIsolation" classname="PcanTest" time="2.111">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiCreationAndReset(dll)" classname="PcanTest" time="0.099">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiCreationAndReset(initialize)" classname="PcanTest" time="0.099">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiCreationAndReset(trace)" classname="PcanTest" time="0.112">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiCreationAndReset(none)" classname="PcanTest" time="0.151">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiResetPreservesIdleAndActive(idle&#x002D;reset&#x002D;stays&#x002D;idle)" classname="PcanTest" time="0.080">
+    <system-out>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiResetPreservesIdleAndActive(active&#x002D;reset&#x002D;restores&#x002D;scenario)" classname="PcanTest" time="0.105">
+    <system-out>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiResetBlockedOnUncertainRelease" classname="PcanTest" time="0.139">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiRemoveQueuedContinuation" classname="PcanTest" time="0.090">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiReleaseRetry(remove)" classname="PcanTest" time="0.192">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiReleaseRetry(reset)" classname="PcanTest" time="0.203">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiReleaseRetry(reset&#x002D;factory&#x002D;unavailable)" classname="PcanTest" time="0.269">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="windowShutdownRetainsUnknownOwner" classname="PcanTest" time="0.107">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="stopStartWithStaleContinuation" classname="PcanTest" time="0.061">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="monitorCallbackRelease(device&#x002D;status)" classname="PcanTest" time="0.281">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="monitorCallbackRelease(trace&#x002D;inactive)" classname="PcanTest" time="0.277">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="receiveEventFatalRead" classname="PcanTest" time="0.071">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[original_receive_handle_number_reused true]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiSaveRestoreFailedPcanKeepsRequestedBitrate(dll)" classname="PcanTest" time="0.154">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiSaveRestoreFailedPcanKeepsRequestedBitrate(initialize)" classname="PcanTest" time="0.139">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiSaveRestoreFailedPcanKeepsRequestedBitrate(trace)" classname="PcanTest" time="0.130">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiLoadSkipsUnavailableBackend(backend&#x002D;unavailable)" classname="PcanTest" time="0.050">
+    <system-out>
+      <![CDATA[Show connectionwindow]]>
+      <![CDATA[Show connectionwindow]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiLoadSkipsUnavailableBackend(unsupported&#x002D;pcan&#x002D;fd)" classname="PcanTest" time="0.049">
+    <system-out>
+      <![CDATA[Show connectionwindow]]>
+      <![CDATA[Show connectionwindow]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiMalformedSavedArraysPreserved(portNames)" classname="PcanTest" time="0.044">
+    <system-out>
+      <![CDATA[portNames.count() 1]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiMalformedSavedArraysPreserved(driverNames)" classname="PcanTest" time="0.047">
+    <system-out>
+      <![CDATA[portNames.count() 2]]>
+      <![CDATA[devTypes.count() 2]]>
+      <![CDATA[devTypes.count() 2]]>
+      <![CDATA[isCanFds.count() 2]]>
+      <![CDATA[DataRates.count() 2]]>
+      <![CDATA[serialSpeeds.count() 2]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiMalformedSavedArraysPreserved(devTypes)" classname="PcanTest" time="0.047">
+    <system-out>
+      <![CDATA[devTypes.count() 1]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiMalformedSavedArraysPreserved(serialSpeeds)" classname="PcanTest" time="0.047">
+    <system-out>
+      <![CDATA[serialSpeeds.count() 1]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiMalformedSavedArraysPreserved(busSpeeds)" classname="PcanTest" time="0.048">
+    <system-out>
+      <![CDATA[devTypes.count() 1]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiMalformedSavedArraysPreserved(CanFds)" classname="PcanTest" time="0.048">
+    <system-out>
+      <![CDATA[isCanFds.count() 1]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiMalformedSavedArraysPreserved(DataRates)" classname="PcanTest" time="0.047">
+    <system-out>
+      <![CDATA[DataRates.count() 1]]>
+    </system-out>
+    <system-err>
+      <![CDATA[This plugin does not support propagateSizeHints()]]>
+    </system-err>
+  </testcase>
+  <testcase name="guiNormalRestoreStillSaves(complete)" classname="PcanTest" time="0.047">
+    <system-out>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiNormalRestoreStillSaves(optional&#x002D;missing)" classname="PcanTest" time="0.045">
+    <system-out>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiNormalRestoreStillSaves(optional&#x002D;short)" classname="PcanTest" time="0.049">
+    <system-out>
+      <![CDATA[remove connection at index:  0]]>
+      <![CDATA[remove connection at index:  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiNormalRestoreStillSaves(empty)" classname="PcanTest" time="0.046"/>
+  <testcase name="startFailures(dll)" classname="PcanTest" time="0.030">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(occupied)" classname="PcanTest" time="0.026">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(listen_set)" classname="PcanTest" time="0.026">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(listen_get)" classname="PcanTest" time="0.032">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(listen_mismatch)" classname="PcanTest" time="0.031">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(post_listen)" classname="PcanTest" time="0.030">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(initialize)" classname="PcanTest" time="0.027">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(initialize_caution)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(receive_set)" classname="PcanTest" time="0.031">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(receive_get)" classname="PcanTest" time="0.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(receive_mismatch)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(rtr_set)" classname="PcanTest" time="0.034">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(rtr_get)" classname="PcanTest" time="0.033">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(rtr_mismatch)" classname="PcanTest" time="0.030">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(error_get)" classname="PcanTest" time="0.026">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(error_mismatch)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(status_get)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(status_mismatch)" classname="PcanTest" time="0.026">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(error_frames)" classname="PcanTest" time="0.031">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(status_frames)" classname="PcanTest" time="0.027">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(trace_location)" classname="PcanTest" time="0.025">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(trace_size)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(trace_configure)" classname="PcanTest" time="0.026">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startFailures(trace_enable)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="startFailures(trace_verify)" classname="PcanTest" time="0.027">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="unsafeFlushReservationCounterexample" classname="PcanTest" time="0.000">
+    <system-out>
+      <![CDATA[COUNTEREXAMPLE old flush publishes the wrong slot while producer holds a reservation]]>
+    </system-out>
+  </testcase>
+  <testcase name="resetTimeBasisDuringPcanReservation" classname="PcanTest" time="0.027">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="creationAndStartupState(dll)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="creationAndStartupState(initialize)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="creationAndStartupState(trace)" classname="PcanTest" time="0.027">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="creationAndStartupState(directory)" classname="PcanTest" time="0.002">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="creationAndStartupState(none)" classname="PcanTest" time="0.030">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="receiveConfigurationFromDisabledState" classname="PcanTest" time="0.032">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="preTraceArrivalRemainsUnknown" classname="PcanTest" time="0.027">
+    <failure type="fail" message="&apos;log.contains(&quot;initial pre&#x002D;Trace interval not covered&quot;)&apos; returned FALSE. ()"/>
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="boundedStopLeavesTailUnknown" classname="PcanTest" time="0.033">
+    <failure type="fail" message="&apos;log.contains(&quot;unread tail/arrivals at stop not guaranteed&quot;)&apos; returned FALSE. ()"/>
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="releaseFaults(trace_disable)" classname="PcanTest" time="0.030">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="releaseFaults(trace_readback)" classname="PcanTest" time="0.033">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="releaseFaults(uninitialize)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="releaseFaults(unregister_event)" classname="PcanTest" time="0.030">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="journalWriteFailures(startup)" classname="PcanTest" time="0.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="journalWriteFailures(display_drop)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="journalWriteFailures(stop)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="receiveAndBackpressure" classname="PcanTest" time="0.290">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiBlockedReaderBackpressure(1s)" classname="PcanTest" time="1.030">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiBlockedReaderBackpressure(5s)" classname="PcanTest" time="5.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="receiveAcrossSecondBoundary" classname="PcanTest" time="0.031">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="visibleIntegrityAndDrops" classname="PcanTest" time="0.291">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="traceConfigurationAndIndependentSessions" classname="PcanTest" time="0.057">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="transmitRejectedBeforeEcho" classname="PcanTest" time="0.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="errors(controller_overrun)" classname="PcanTest" time="0.032">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="errors(driver_overrun)" classname="PcanTest" time="0.033">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="errors(combined_overrun_empty)" classname="PcanTest" time="0.031">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="errors(busoff)" classname="PcanTest" time="0.034">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="errors(disconnect)" classname="PcanTest" time="0.032">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="healthFramesAndRemote" classname="PcanTest" time="0.032">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="watchdogTraceFailure" classname="PcanTest" time="0.278">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="watchdogDisconnect" classname="PcanTest" time="0.329">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="displaySuspendKeepsReceiver" classname="PcanTest" time="0.339">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="settingsRejectionJournalFailureKeepsCapture(read&#x002D;only)" classname="PcanTest" time="0.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[D2_SETTINGS_JOURNAL_DIAGNOSTIC capture_failure=0 connected=1 trace_status=1 uninitializes=0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="settingsRejectionJournalFailureKeepsCapture(closed)" classname="PcanTest" time="0.028">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[D2_SETTINGS_JOURNAL_DIAGNOSTIC capture_failure=0 connected=1 trace_status=1 uninitializes=0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="immutablePassiveSettings" classname="PcanTest" time="0.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="invalidChannelAndBitrate" classname="PcanTest" time="0.059">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="sessionDirectoryFailure" classname="PcanTest" time="0.002">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="failedReleaseIsRecorded" classname="PcanTest" time="0.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="journalFailureKeepsCapture" classname="PcanTest" time="0.029">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="destructorReleasesWithoutExplicitStop" classname="PcanTest" time="0.027">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="trc11Records" classname="PcanTest" time="0.001"/>
+  <testcase name="trc11AcrossSecondBoundary" classname="PcanTest" time="0.001"/>
+  <testcase name="trc11Malformed(truncated)" classname="PcanTest" time="0.001"/>
+  <testcase name="trc11Malformed(bad_dlc)" classname="PcanTest" time="0.001"/>
+  <testcase name="trc11Malformed(bad_byte)" classname="PcanTest" time="0.001"/>
+  <testcase name="trc11Malformed(bad_time)" classname="PcanTest" time="0.001"/>
+  <testcase name="trc11Malformed(not_can_id)" classname="PcanTest" time="0.001"/>
+  <testcase name="windowsNativeDllLoader" classname="PcanTest" time="0.003"/>
+  <testcase name="windowsReceiveEvent" classname="PcanTest" time="0.112">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="cleanupTestCase" classname="PcanTest" time="0.000"/>
+</testsuite>

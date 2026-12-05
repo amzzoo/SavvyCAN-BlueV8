@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QHash>
 #include <QThread>
+#include <QSharedPointer>
 #include <QDebug>
 #include "can_structs.h"
 #include "connections/canconmanager.h"
@@ -55,7 +56,7 @@ public slots:
     void stopPlayback();
     void pausePlayback();
 
-    void setSequenceObject(SequenceItem *item);
+    void setSequenceObject(QSharedPointer<SequenceItem> item);
     void setUseOriginalTiming(bool state);
     void setForceCanFD(bool fd, bool brs);
     void setSendingBus(int bus);
@@ -72,9 +73,9 @@ private slots:
 
 private:
      QList<CommFrame> sendingBuffer;
-     SequenceItem *currentSeqItem;
+     QSharedPointer<SequenceItem> currentSeqItem;
      int currentPosition;
-     QTimer *playbackTimer;
+     QTimer *playbackTimer = nullptr;
      QElapsedTimer playbackElapsed;
      quint64 playbackLastTimeStamp;
      int playbackInterval;

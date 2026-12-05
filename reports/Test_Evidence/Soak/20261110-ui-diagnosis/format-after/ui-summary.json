@@ -1,0 +1,91 @@
+{
+  "source": "qt-ui.xml",
+  "scope": "actual QtTest JUnit testcase records, including lifecycle/data rows",
+  "counts": {
+    "PASS": 16,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "cases": [
+    {
+      "name": "initTestCase",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "frameCellFormatting(hex-8)",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "frameCellFormatting(hex-wrap)",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "frameCellFormatting(decimal-wrap)",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "frameCellFormatting(empty)",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "frameCellFormatting(rtr)",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "frameCellFormatting(error)",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "frameCellFormatting(fd-64)",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "frameFormattingCost",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "senderSnapshotIsolation",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "senderEditsRunBetweenTimerCallbacks",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "senderShutdownJoinsWorker",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "playbackRetainsSequenceAcrossListGrowthAndRemoval",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "playbackWindowAppendSelectRemoveAndDestroy",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "playbackWindowEditsAndDestructionWhileTimerActive",
+      "class": "TestP1UI",
+      "status": "PASS"
+    },
+    {
+      "name": "cleanupTestCase",
+      "class": "TestP1UI",
+      "status": "PASS"
+    }
+  ]
+}

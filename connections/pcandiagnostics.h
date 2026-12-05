@@ -1,0 +1,140 @@
+// BlueV8 D2-DIAG-01; Codex-assisted. No PCAN API or CAN payload access.
+#ifndef PCANDIAGNOSTICS_H
+#define PCANDIAGNOSTICS_H
+#include <QThread>
+#include <QLockFile>
+#include <QFileInfo>
+#include <QJsonObject>
+#include <QIODevice>
+#include <QMutex>
+#include <QWaitCondition>
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <deque>
+
+namespace PcanHealth {
+qint64 nowMs(); // process-wide steady clock, shared with the GUI
+void guiTickCompleted();
+struct TraceOperation {
+    std::atomic<bool> attempted{false}, completed{false}, valueValid{false};
+    std::atomic<quint32> result{0}, value{0};
+    std::atomic<qint64> startedMs{-1}, monoMs{-1};
+};
+enum class Operation { Idle, Read, TraceCheck, StatusCheck, TraceOff, EventUnregister, Uninitialize, Naming, JournalClose, Diagnostics };
+const char* operationName(Operation);
+const char* finalDrainName(int exit);
+struct State {
+    std::atomic<quint64> operationSequence{0}, traceSequence{0};
+    std::atomic<Operation> operation{Operation::Idle};
+    std::atomic<qint64> operationStarted{-1};
+    std::atomic<quint64> overruns{0}, queueOverruns{0}, rawHealthNotSaved{0}, sampledEvents{0};
+    std::atomic<bool> displayWasSuspended{false}, traceFilesAbandoned{false};
+    std::atomic<quint64> finalRevision{0}; // published after a terminal/retry observation
+    std::atomic<qint64> traceReadyAt{-1}, captureStopRequestedAt{-1};
+    mutable QMutex textMutex;
+    QString latestEvent, lastFailure; // bounded latest observations, never a journal/queue
+    // Independent filesystem observations. Advisory only; never a Trace integrity verdict.
+    std::atomic<int> storageSpaceState{0}, storageFileState{0}; // 0 unknown, 1 ok/observed, 2 low/suspect, 3 query failed
+    std::atomic<qint64> storageChecked{-1}, storageBytesAvailable{-1}, traceBytes{-1}, traceLastGrowth{-1};
+    std::atomic<quint64> traceVolumes{0};
+    std::atomic<bool> storageInProgress{false};
+    QString storageLastAlert; // guarded by textMutex; retained if health.jsonl becomes unwritable
+    // Sticky storage advisory history: bits are only ever added, never cleared, so a
+    // transient episode stays machine-readable after later observations recover.
+    // Distinct from captureFailure (acquisition failed) and incomplete (diagnostic
+    // evidence gap); a set bit is suspicion, not proof of lost frames.
+    enum StorageAlert : int { StorageLowSpace = 1, StorageQueryFailed = 2, StorageNoGrowth = 4, StorageRegression = 8 };
+    std::atomic<int> storageAlertLatched{0};
+    std::atomic<qint64> storageAlertFirstMs{-1};
+    // Failed volume handle size queries. Each makes its cycle a query failure; directory
+    // metadata is never substituted for the size.
+    std::atomic<quint64> traceSizeQueryFailures{0};
+    // Outcome of the bounded final drain at Stop. 0 not run, 1 empty queue observed,
+    // 2 read-call limit reached (unread tail possible, not proven), 3 ended by error/release.
+    // finalDrainExit is the publication gate: published once per session after
+    // finalDrainReads, so read the count only after a non-zero exit.
+    std::atomic<int> finalDrainExit{0}, finalDrainReads{-1};
+
+    std::atomic<quint64> readSequence{0}, readOK{0}, readEmpty{0}, readErrors{0}, received{0}, dropped{0};
+    std::atomic<qint64> readStart{-1}, readComplete{-1}, maxReadMs{0}, readerProgress{-1}, traceChecked{-1};
+    std::atomic<quint32> lastReadError{0}, lastError{0}, traceStatus{0};
+    std::atomic<bool> readInProgress{false}, readerActive{false}, traceActive{false}, captureFailure{false};
+    std::atomic<bool> incomplete{false}, startupTimedOut{false}, releaseUnknown{false};
+    std::atomic<quint64> writeErrors{0};
+    std::atomic<quint64> dataFrames{0}, statusFrames{0}, errorFrames{0}, rtrFrames{0}, errorSequence{0};
+    std::atomic<qint64> lastReadOK{-1}, lastErrorAt{-1}, maxDrainMs{0};
+    TraceOperation traceBeforeClose, traceClose, traceAfterClose;
+};
+}
+
+class PcanDiagnostics final : public QThread
+{
+    Q_OBJECT
+public:
+    enum class Startup { Waiting, Ready, Failed };
+    using SinkFactory = std::function<std::unique_ptr<QIODevice>(const QString&)>;
+    PcanDiagnostics(QString directory, QJsonObject metadata, std::shared_ptr<PcanHealth::State> state,
+                    std::function<int()> depth, int capacity, SinkFactory sink = {});
+    ~PcanDiagnostics() override; // owner must stop/join before destroying
+    void requestStop();
+    bool refreshFinalState(); // after join only; reuses this thread for a metadata-only update
+    bool quiesceStorage(unsigned long timeoutMs); // closes admission; caller is the released-device Worker
+    Startup waitUntilReady(unsigned long timeoutMs);
+    void markEnded(const QString& reason, const QString& utc = {}, qint64 monoMs = -1); // first actual terminal event, independent of disk latency
+signals:
+    void diagnosticError(const QString& message);
+public:
+    QList<QJsonObject> history() const;
+    std::shared_ptr<PcanHealth::State> state() const { return mState; }
+protected:
+    void run() override;
+private:
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+    friend class PcanTest;
+    std::function<void()> mStorageScanHook;
+    std::function<qint64()> mStorageClockForTest;
+    std::function<qint64(const QString&)> mTraceSizeProbeForTest; // < 0 simulates a failed size query
+#endif
+    QJsonObject sample(qint64 now);
+    bool storageDue(qint64 now) const;
+    qint64 storageNow() const;
+    QJsonObject storageObservation() const;
+    void monitorStorage(qint64 now); // same diagnostics thread; no Reader or GUI filesystem I/O
+    void retain(const QJsonObject& snapshot);
+    void writeFailure(const QString& reason);
+    bool saveMetadata(bool finished);
+    bool stopped() const;
+    bool recoverSession(const QFileInfo& directory);
+    QJsonObject finalTrace() const;
+    QString mDirectory;
+    QJsonObject mMetadata;
+    const std::shared_ptr<PcanHealth::State> mState;
+    const std::function<int()> mDepth;
+    const int mCapacity;
+    const SinkFactory mSinkFactory;
+    mutable QMutex mMutex;
+    QWaitCondition mWake, mReadyWake;
+    mutable QMutex mStorageMutex;
+    QWaitCondition mStorageIdle;
+    bool mStorageEnabled = true, mStorageInFlight = false;
+    bool mStop = false;
+    Startup mStartup = Startup::Waiting;
+    QString mEndedUtc, mEndReason;
+    QJsonObject mFirstEndEvidence;
+    bool mRefreshOnly = false;
+    std::atomic<quint64> mFinalAttemptedRevision{0};
+    qint64 mEndedMono = -1;
+    int mQueueObservedPeak = 0;
+    quint64 mRecovered = 0;
+    qint64 mStopRequestedAt = -1;
+    quint64 mTailMissed = 0;
+    std::deque<QJsonObject> mHistory;
+    quint64 mSequence = 0, mMissed = 0;
+    qint64 mLastSample = -1, mLastWriteMs = 0, mMaxWriteMs = 0;
+    QString mLastWriteError;
+    qint64 mLastStorageRun = -1, mPreviousTraceBytes = -1;
+    quint64 mPreviousReceived = 0, mPreviousVolumes = 0;
+    int mNoGrowthCycles = 0, mPreviousSpaceState = 0, mPreviousFileState = 0;
+};
+#endif

@@ -45,6 +45,22 @@ public:
         mWIdx.storeRelease(0);
     }
 
+    // Consumer only, with no outstanding peek(). Discard the published snapshot
+    // without changing the producer's write index or its reserved get() slot.
+    // A record published after this snapshot remains available to the consumer.
+    void discardPending() {
+        mRIdx.storeRelease(mWIdx.loadAcquire());
+    }
+
+    // Read-only telemetry; independently sampled indices are not a consistent snapshot.
+    // Capacity/storage must remain fixed while any observer is running.
+    int approximateDepth() const {
+        if (mSize < 2) return 0;
+        const int read = mRIdx.loadAcquire(), write = mWIdx.loadAcquire();
+        return (write - read + mSize) % mSize;
+    }
+    int capacity() const { return mSize > 1 ? mSize - 1 : 0; }
+
     T* get() {
         if(!mArray || mSize < 2 || IS_FULL())
             return nullptr;

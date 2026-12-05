@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="PcanTest" timestamp="2026&#x002D;11&#x002D;14T17:08:22" hostname="yudeMacBook&#x002D;Air.local" tests="3" failures="1" errors="0" skipped="0" time="2.194">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang&#x002D;1500.3.9.4))"/>
+  </properties>
+  <testcase name="initTestCase" classname="PcanTest" time="0.012">
+    <system-out>
+      <![CDATA[Signal: QApplication(7ff7b228ffe0) organizationNameChanged ()]]>
+      <![CDATA[Signal: QApplication(7ff7b228ffe0) applicationNameChanged ()]]>
+      <![CDATA[    Signal: QApplication(7ff7b228ffe0) applicationDisplayNameChanged ()]]>
+      <![CDATA[Signal: QTemporaryFile(7ff7b228e5c0) aboutToClose ()]]>
+      <![CDATA[Signal: QSaveFile(7ff7b228e640) aboutToClose ()]]>
+    </system-out>
+  </testcase>
+  <testcase name="guiCreationAndReset(dll)" classname="PcanTest" time="2.162">
+    <failure type="fail" message="&apos;old.isNull()&apos; returned FALSE. ()"/>
+    <system-out>
+      <![CDATA[Signal: ConnectionWindow(ConnectionWindow 7ff7b228c860) objectNameChanged (QString(ConnectionWindow))]]>
+      <![CDATA[Signal: QHBoxLayout(horizontalLayout_2 603000017bf0) objectNameChanged (QString(horizontalLayout_2))]]>
+      <![CDATA[Signal: QGridLayout(gridLayout 603000017ce0) objectNameChanged (QString(gridLayout))]]>
+      <![CDATA[Signal: QPushButton(btnDisconnect 604000020c10) objectNameChanged (QString(btnDisconnect))]]>
+      <![CDATA[Signal: QPushButton(btnResetConn 604000020cd0) objectNameChanged (QString(btnResetConn))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_viewport 604000020dd0) objectNameChanged (QString(qt_scrollarea_viewport))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_hcontainer 606000028ee0) objectNameChanged (QString(qt_scrollarea_hcontainer))]]>
+      <![CDATA[Signal: QScrollBar(604000020e50) rangeChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_vcontainer 606000029420) objectNameChanged (QString(qt_scrollarea_vcontainer))]]>
+      <![CDATA[Signal: QScrollBar(604000021210) rangeChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QAbstractScrollAreaFilter(qt_abstractscrollarea_filter 603000018f40) objectNameChanged (QString(qt_abstractscrollarea_filter))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_viewport 604000021490) objectNameChanged (QString(qt_scrollarea_viewport))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_hcontainer 6060000299c0) objectNameChanged (QString(qt_scrollarea_hcontainer))]]>
+      <![CDATA[Signal: QScrollBar(604000021510) rangeChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_vcontainer 606000029d80) objectNameChanged (QString(qt_scrollarea_vcontainer))]]>
+      <![CDATA[Signal: QScrollBar(604000021710) rangeChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QAbstractScrollAreaFilter(qt_abstractscrollarea_filter 603000019ed0) objectNameChanged (QString(qt_abstractscrollarea_filter))]]>
+      <![CDATA[Signal: QHeaderView(604000021450) sectionCountChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_viewport 60400017bb10) objectNameChanged (QString(qt_scrollarea_viewport))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_hcontainer 606000134120) objectNameChanged (QString(qt_scrollarea_hcontainer))]]>
+      <![CDATA[Signal: QScrollBar(60400017bb90) rangeChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_vcontainer 6060001344e0) objectNameChanged (QString(qt_scrollarea_vcontainer))]]>
+      <![CDATA[Signal: QScrollBar(60400017bd90) rangeChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QAbstractScrollAreaFilter(qt_abstractscrollarea_filter 6030000b6680) objectNameChanged (QString(qt_abstractscrollarea_filter))]]>
+      <![CDATA[Signal: QHeaderView(60400017bad0) sectionCountChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QTableView(tableConnections 604000020d90) objectNameChanged (QString(tableConnections))]]>
+      <![CDATA[Signal: QGroupBox(groupBus 60400017c0d0) objectNameChanged (QString(groupBus))]]>
+      <![CDATA[Signal: QVBoxLayout(qhBox20 6030000b6f20) objectNameChanged (QString(qhBox20))]]>
+      <![CDATA[Signal: QFormLayout(formLayout_2 6030000b7040) objectNameChanged (QString(formLayout_2))]]>
+      <![CDATA[Signal: QLabel(label_10 60400017c4d0) objectNameChanged (QString(label_10))]]>
+      <![CDATA[Signal: QComboBox(cbBusSpeed 60400017c6d0) objectNameChanged (QString(cbBusSpeed))]]>
+      <![CDATA[Signal: QLabel(label_11 60400017c850) objectNameChanged (QString(label_11))]]>
+      <![CDATA[Signal: QCheckBox(ckListenOnly 60400017ca50) objectNameChanged (QString(ckListenOnly))]]>
+      <![CDATA[Signal: QLabel(label_14 60400017cb50) objectNameChanged (QString(label_14))]]>
+      <![CDATA[Signal: QCheckBox(ckEnable 60400017cd50) objectNameChanged (QString(ckEnable))]]>
+      <![CDATA[Signal: QPushButton(btnSaveBus 60400017cf50) objectNameChanged (QString(btnSaveBus))]]>
+      <![CDATA[Signal: QCheckBox(canFDEnable 60400017d050) objectNameChanged (QString(canFDEnable))]]>
+      <![CDATA[Signal: QLabel(canFDEnable_label 60400017d150) objectNameChanged (QString(canFDEnable_label))]]>
+      <![CDATA[Signal: QComboBox(cbDataRate 60400017d210) objectNameChanged (QString(cbDataRate))]]>
+      <![CDATA[Signal: QLabel(dataRate_label 60400017d350) objectNameChanged (QString(dataRate_label))]]>
+      <![CDATA[Signal: QToolButton(ScrollLeftButton 60400017d4d0) objectNameChanged (QString(ScrollLeftButton))]]>
+      <![CDATA[Signal: QToolButton(ScrollRightButton 60400017d590) objectNameChanged (QString(ScrollRightButton))]]>
+      <![CDATA[Signal: QTabBar(tabBuses 60400017d450) objectNameChanged (QString(tabBuses))]]>
+      <![CDATA[Signal: QPushButton(btnMoveDown 60400017d9d0) objectNameChanged (QString(btnMoveDown))]]>
+      <![CDATA[Signal: QFileDevice(7ff7b2287620) aboutToClose ()]]>
+      <![CDATA[Signal: QFileDevice(7ff7b2287620) aboutToClose ()]]>
+      <![CDATA[Signal: QFileDevice(7ff7b2287620) aboutToClose ()]]>
+      <![CDATA[Signal: QLabel(label_4 60400017e610) objectNameChanged (QString(label_4))]]>
+      <![CDATA[Signal: QPushButton(btnNewConnection 60400017e790) objectNameChanged (QString(btnNewConnection))]]>
+      <![CDATA[Signal: QPushButton(btnMoveUp 60400017e810) objectNameChanged (QString(btnMoveUp))]]>
+      <![CDATA[Signal: QVBoxLayout(verticalLayout 6030000bad60) objectNameChanged (QString(verticalLayout))]]>
+      <![CDATA[Signal: QCheckBox(ckEnableConsole 60400017ea90) objectNameChanged (QString(ckEnableConsole))]]>
+      <![CDATA[Signal: QLabel(label 60400017eb50) objectNameChanged (QString(label))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_viewport 60400017ed10) objectNameChanged (QString(qt_scrollarea_viewport))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_hcontainer 606000139640) objectNameChanged (QString(qt_scrollarea_hcontainer))]]>
+      <![CDATA[Signal: QScrollBar(60400017ed90) rangeChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_vcontainer 606000139a00) objectNameChanged (QString(qt_scrollarea_vcontainer))]]>
+      <![CDATA[Signal: QScrollBar(60400017ef90) rangeChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QAbstractScrollAreaFilter(qt_abstractscrollarea_filter 6030000bbea0) objectNameChanged (QString(qt_abstractscrollarea_filter))]]>
+      <![CDATA[Signal: QTextDocument(60200006d0f0) modificationChanged (bool(true))]]>
+      <![CDATA[Signal: QTextDocument(60200006d0f0) contentsChanged ()]]>
+      <![CDATA[Signal: QTextDocument(60200006d0f0) blockCountChanged (int(1))]]>
+      <![CDATA[Signal: QTextDocument(60200006d0f0) documentLayoutChanged ()]]>
+      <![CDATA[Signal: QTextDocument(60200006d0f0) contentsChange (int(0), int(0), int(1))]]>
+      <![CDATA[Signal: QTextDocumentLayout(60200006d210) documentSizeChanged (QSizeF())]]>
+      <![CDATA[Signal: QTextDocumentLayout(60200006d210) update (QRectF())]]>
+      <![CDATA[Signal: QWidgetTextControl(6030000bbf60) textChanged ()]]>
+      <![CDATA[Signal: QWidgetTextControl(6030000bbf60) visibilityRequest (QRectF())]]>
+      <![CDATA[Signal: QWidgetTextControl(6030000bbf60) microFocusChanged ()]]>
+      <![CDATA[Signal: QWidgetTextControl(6030000bbf60) cursorPositionChanged ()]]>
+      <![CDATA[Signal: QWidgetTextControl(6030000bbf60) updateRequest (QRectF())]]>
+      <![CDATA[Signal: QTextBrowser(textConsole 60400017ecd0) objectNameChanged (QString(textConsole))]]>
+      <![CDATA[Signal: QLabel(label_3 60400017f910) objectNameChanged (QString(label_3))]]>
+      <![CDATA[Signal: QLineEdit(lineSend 60400017fa90) objectNameChanged (QString(lineSend))]]>
+      <![CDATA[Signal: QHBoxLayout(horizontalLayout_9 6030000bd970) objectNameChanged (QString(horizontalLayout_9))]]>
+      <![CDATA[Signal: QPushButton(btnSendHex 60400017ff10) objectNameChanged (QString(btnSendHex))]]>
+      <![CDATA[Signal: QPushButton(btnSendText 6040001800d0) objectNameChanged (QString(btnSendText))]]>
+      <![CDATA[Signal: QPushButton(btnClearDebug 604000180290) objectNameChanged (QString(btnClearDebug))]]>
+      <![CDATA[Signal: ConnectionWindow(ConnectionWindow 7ff7b228c860) windowTitleChanged (QString(Connection Settings))]]>
+      <![CDATA[Signal: QHeaderView(604000021450) sectionCountChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QHeaderView(604000021450) sectionCountChanged (int(0), int(0))]]>
+      <![CDATA[Signal: QHeaderView(60400017bad0) sectionCountChanged (int(0), int(6))]]>
+      <![CDATA[    Signal: QHeaderView(604000021450) sectionCountChanged (int(0), int(0))]]>
+      <![CDATA[    Signal: QScrollBar(604000020e50) rangeChanged (int(0), int(5))]]>
+      <![CDATA[Signal: QHeaderView(60400017bad0) sectionResized (int(2), int(100), int(130))]]>
+      <![CDATA[Signal: QHeaderView(60400017bad0) sectionResized (int(4), int(100), int(70))]]>
+      <![CDATA[Signal: QHeaderView(60400017bad0) sectionResized (int(5), int(100), int(200))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsAboutToBeInserted (QModelIndex(), int(0), int(0))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsInserted (QModelIndex(), int(0), int(0))]]>
+      <![CDATA[    Signal: QWidget(qt_scrollarea_viewport 604000182790) objectNameChanged (QString(qt_scrollarea_viewport))]]>
+      <![CDATA[    Signal: QWidget(qt_scrollarea_hcontainer 60600013dfc0) objectNameChanged (QString(qt_scrollarea_hcontainer))]]>
+      <![CDATA[    Signal: QScrollBar(604000182810) rangeChanged (int(0), int(0))]]>
+      <![CDATA[    Signal: QWidget(qt_scrollarea_vcontainer 60600013e320) objectNameChanged (QString(qt_scrollarea_vcontainer))]]>
+      <![CDATA[    Signal: QScrollBar(604000182a10) rangeChanged (int(0), int(0))]]>
+      <![CDATA[    Signal: QAbstractScrollAreaFilter(qt_abstractscrollarea_filter 6030000c2e60) objectNameChanged (QString(qt_abstractscrollarea_filter))]]>
+      <![CDATA[    Signal: QAction(60200006ea50) changed ()]]>
+      <![CDATA[    Signal: QItemSelectionModel(60200006e9d0) selectionChanged (, )]]>
+      <![CDATA[    Signal: QItemSelectionModel(60200006e9d0) currentChanged (QModelIndex(), QModelIndex())]]>
+      <![CDATA[        Signal: QComboBox(cbBusSpeed 60400017c6d0) highlighted (int(0))]]>
+      <![CDATA[        Signal: QComboBox(cbBusSpeed 60400017c6d0) textHighlighted (QString(33333))]]>
+      <![CDATA[    Signal: QItemSelectionModel(60200006e9d0) currentRowChanged (QModelIndex(), QModelIndex())]]>
+      <![CDATA[    Signal: QItemSelectionModel(60200006e9d0) currentColumnChanged (QModelIndex(), QModelIndex())]]>
+      <![CDATA[    Signal: QComboBox(cbBusSpeed 60400017c6d0) currentIndexChanged (int(0))]]>
+      <![CDATA[    Signal: QComboBox(cbBusSpeed 60400017c6d0) currentTextChanged (QString(33333))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsAboutToBeInserted (QModelIndex(), int(1), int(1))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsInserted (QModelIndex(), int(1), int(1))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsAboutToBeInserted (QModelIndex(), int(2), int(2))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsInserted (QModelIndex(), int(2), int(2))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsAboutToBeInserted (QModelIndex(), int(3), int(3))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsInserted (QModelIndex(), int(3), int(3))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsAboutToBeInserted (QModelIndex(), int(4), int(4))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsInserted (QModelIndex(), int(4), int(4))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsAboutToBeInserted (QModelIndex(), int(5), int(5))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsInserted (QModelIndex(), int(5), int(5))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsAboutToBeInserted (QModelIndex(), int(6), int(6))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsInserted (QModelIndex(), int(6), int(6))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsAboutToBeInserted (QModelIndex(), int(7), int(7))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006baf0) rowsInserted (QModelIndex(), int(7), int(7))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006c030) rowsAboutToBeInserted (QModelIndex(), int(0), int(0))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006c030) rowsInserted (QModelIndex(), int(0), int(0))]]>
+      <![CDATA[    Signal: QWidget(qt_scrollarea_viewport 604000183350) objectNameChanged (QString(qt_scrollarea_viewport))]]>
+      <![CDATA[    Signal: QWidget(qt_scrollarea_hcontainer 606000140f60) objectNameChanged (QString(qt_scrollarea_hcontainer))]]>
+      <![CDATA[    Signal: QScrollBar(6040001833d0) rangeChanged (int(0), int(0))]]>
+      <![CDATA[    Signal: QWidget(qt_scrollarea_vcontainer 6060001412c0) objectNameChanged (QString(qt_scrollarea_vcontainer))]]>
+      <![CDATA[    Signal: QScrollBar(6040001835d0) rangeChanged (int(0), int(0))]]>
+      <![CDATA[    Signal: QAbstractScrollAreaFilter(qt_abstractscrollarea_filter 6030000c7930) objectNameChanged (QString(qt_abstractscrollarea_filter))]]>
+      <![CDATA[    Signal: QAction(60200006f7d0) changed ()]]>
+      <![CDATA[    Signal: QItemSelectionModel(60200006f750) selectionChanged (, )]]>
+      <![CDATA[    Signal: QItemSelectionModel(60200006f750) currentChanged (QModelIndex(), QModelIndex())]]>
+      <![CDATA[        Signal: QComboBox(cbDataRate 60400017d210) highlighted (int(0))]]>
+      <![CDATA[        Signal: QComboBox(cbDataRate 60400017d210) textHighlighted (QString(1000000))]]>
+      <![CDATA[    Signal: QItemSelectionModel(60200006f750) currentRowChanged (QModelIndex(), QModelIndex())]]>
+      <![CDATA[    Signal: QItemSelectionModel(60200006f750) currentColumnChanged (QModelIndex(), QModelIndex())]]>
+      <![CDATA[    Signal: QComboBox(cbDataRate 60400017d210) currentIndexChanged (int(0))]]>
+      <![CDATA[    Signal: QComboBox(cbDataRate 60400017d210) currentTextChanged (QString(1000000))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006c030) rowsAboutToBeInserted (QModelIndex(), int(1), int(1))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006c030) rowsInserted (QModelIndex(), int(1), int(1))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006c030) rowsAboutToBeInserted (QModelIndex(), int(2), int(2))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006c030) rowsInserted (QModelIndex(), int(2), int(2))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006c030) rowsAboutToBeInserted (QModelIndex(), int(3), int(3))]]>
+      <![CDATA[Signal: QStandardItemModel(60200006c030) rowsInserted (QModelIndex(), int(3), int(3))]]>
+      <![CDATA[Signal: QUdpSocket(60200006fc50) stateChanged ()]]>
+      <![CDATA[Signal: QUdpSocket(60200006fed0) stateChanged ()]]>
+      <![CDATA[Signal: QUdpSocket(60200006fc50) stateChanged ()]]>
+      <![CDATA[Signal: QUdpSocket(60200006fc50) stateChanged ()]]>
+      <![CDATA[Signal: QUdpSocket(60200006fc50) readChannelFinished ()]]>
+      <![CDATA[Signal: QUdpSocket(60200006fc50) disconnected ()]]>
+      <![CDATA[Signal: QUdpSocket(60200006fed0) stateChanged ()]]>
+      <![CDATA[Signal: QUdpSocket(60200006fed0) stateChanged ()]]>
+      <![CDATA[Signal: QUdpSocket(60200006fed0) readChannelFinished ()]]>
+      <![CDATA[Signal: QUdpSocket(60200006fed0) disconnected ()]]>
+      <![CDATA[Signal: QThread(602000070150) started ()]]>
+      <![CDATA[Signal: QEventDispatcherUNIX(602000071010) awake ()]]>
+      <![CDATA[Signal: QEventDispatcherUNIX(602000071010) aboutToBlock ()]]>
+      <![CDATA[Signal: QEventDispatcherUNIX(602000071010) awake ()]]>
+      <![CDATA[Signal: PcanDiagnostics(614000050840) started ()]]>
+      <![CDATA[Signal: QSaveFile(700002c6f030) aboutToClose ()]]>
+      <![CDATA[Signal: PCANBasicConnection(6160000d1a80) error (QString(injected DLL unavailable (PCAN 0x00000200); completeness FAILED/UNKNOWN))]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[Signal: PCANBasicConnection(6160000d1a80) status (CANConStatus())]]>
+      <![CDATA[Signal: QFile(6160000d1c28) aboutToClose ()]]>
+      <![CDATA[Signal: QEventDispatcherUNIX(602000071010) aboutToBlock ()]]>
+      <![CDATA[Signal: CANConnectionModel(60200006ddd0) modelAboutToBeReset ()]]>
+      <![CDATA[Signal: CANConnectionModel(60200006ddd0) modelReset ()]]>
+      <![CDATA[    Signal: QHeaderView(604000021450) sectionCountChanged (int(0), int(1))]]>
+      <![CDATA[Signal: QItemSelectionModel(60200006e290) currentChanged (QModelIndex(), QModelIndex())]]>
+      <![CDATA[Signal: QItemSelectionModel(60200006e290) currentRowChanged (QModelIndex(), QModelIndex())]]>
+      <![CDATA[Signal: QFile(6020000720f0) aboutToClose ()]]>
+      <![CDATA[    Signal: QTabBar(tabBuses 60400017d450) currentChanged (int(0))]]>
+      <![CDATA[Signal: QSaveFile(700002c6f030) aboutToClose ()]]>
+      <![CDATA[Signal: PcanDiagnostics(614000050840) finished ()]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Could not retrieve bus settings!]]>
+      <![CDATA[Signal: QItemSelectionModel(60200006e290) currentColumnChanged (QModelIndex(), QModelIndex())]]>
+      <![CDATA[Signal: QItemSelectionModel(60200006e290) selectionChanged (, )]]>
+      <![CDATA[Signal: CANConnectionModel(60200006ddd0) modelAboutToBeReset ()]]>
+      <![CDATA[Signal: CANConnectionModel(60200006ddd0) modelReset ()]]>
+      <![CDATA[Signal: QUnixEventDispatcherQPA(6020000095b0) awake ()]]>
+      <![CDATA[ConnectionWindow::connectionStatus(CANConStatus pStatus)]]>
+      <![CDATA[Signal: CANConnectionModel(60200006ddd0) modelAboutToBeReset ()]]>
+      <![CDATA[Signal: CANConnectionModel(60200006ddd0) modelReset ()]]>
+      <![CDATA[Signal: QTimer(610000051a68) timeout ()]]>
+      <![CDATA[    Slot: CANConManager(610000051a40) refreshCanList()]]>
+      <![CDATA[Signal: QEventDispatcherUNIX(602000071010) awake ()]]>
+      <![CDATA[Signal: QUnixEventDispatcherQPA(6020000095b0) awake ()]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[Signal: PCANBasicConnection(6160000d1a80) status (CANConStatus())]]>
+      <![CDATA[Signal: QThread(602000070150) finished ()]]>
+      <![CDATA[Signal: QFileDevice(7ff7b228a860) aboutToClose ()]]>
+      <![CDATA[Signal: QSaveFile(7ff7b228a8e0) aboutToClose ()]]>
+      <![CDATA[Signal: QWidget(ConnectionWindow 7ff7b228c860) destroyed ((QObject*)7ff7b228c860)]]>
+      <![CDATA[Signal: QWidget(btnDisconnect 604000020c10) destroyed ((QObject*)604000020c10)]]>
+      <![CDATA[Signal: QWidget(btnResetConn 604000020cd0) destroyed ((QObject*)604000020cd0)]]>
+      <![CDATA[Signal: QWidget(604000021210) destroyed ((QObject*)604000021210)]]>
+      <![CDATA[Signal: QWidget(604000021510) destroyed ((QObject*)604000021510)]]>
+      <![CDATA[Signal: QWidget(604000021710) destroyed ((QObject*)604000021710)]]>
+      <![CDATA[Signal: QWidget(60400017bb90) destroyed ((QObject*)60400017bb90)]]>
+      <![CDATA[Signal: QWidget(60400017bd90) destroyed ((QObject*)60400017bd90)]]>
+      <![CDATA[Signal: QWidget(604000020e50) destroyed ((QObject*)604000020e50)]]>
+      <![CDATA[Signal: QWidget(groupBus 60400017c0d0) destroyed ((QObject*)60400017c0d0)]]>
+      <![CDATA[Signal: QWidget(label_10 60400017c4d0) destroyed ((QObject*)60400017c4d0)]]>
+      <![CDATA[Signal: QWidget(604000182810) destroyed ((QObject*)604000182810)]]>
+      <![CDATA[Signal: QWidget(604000182a10) destroyed ((QObject*)604000182a10)]]>
+      <![CDATA[Signal: QWidget(cbBusSpeed 60400017c6d0) destroyed ((QObject*)60400017c6d0)]]>
+      <![CDATA[Signal: QWidget(label_11 60400017c850) destroyed ((QObject*)60400017c850)]]>
+      <![CDATA[Signal: QWidget(ckListenOnly 60400017ca50) destroyed ((QObject*)60400017ca50)]]>
+      <![CDATA[Signal: QWidget(label_14 60400017cb50) destroyed ((QObject*)60400017cb50)]]>
+      <![CDATA[Signal: QWidget(ckEnable 60400017cd50) destroyed ((QObject*)60400017cd50)]]>
+      <![CDATA[Signal: QWidget(btnSaveBus 60400017cf50) destroyed ((QObject*)60400017cf50)]]>
+      <![CDATA[Signal: QWidget(canFDEnable 60400017d050) destroyed ((QObject*)60400017d050)]]>
+      <![CDATA[Signal: QWidget(canFDEnable_label 60400017d150) destroyed ((QObject*)60400017d150)]]>
+      <![CDATA[Signal: QWidget(6040001833d0) destroyed ((QObject*)6040001833d0)]]>
+      <![CDATA[Signal: QWidget(6040001835d0) destroyed ((QObject*)6040001835d0)]]>
+      <![CDATA[Signal: QWidget(cbDataRate 60400017d210) destroyed ((QObject*)60400017d210)]]>
+      <![CDATA[Signal: QWidget(dataRate_label 60400017d350) destroyed ((QObject*)60400017d350)]]>
+      <![CDATA[Signal: QWidget(tabBuses 60400017d450) destroyed ((QObject*)60400017d450)]]>
+      <![CDATA[Signal: QWidget(ScrollLeftButton 60400017d4d0) destroyed ((QObject*)60400017d4d0)]]>
+      <![CDATA[Signal: QWidget(ScrollRightButton 60400017d590) destroyed ((QObject*)60400017d590)]]>
+      <![CDATA[Signal: QWidget(label_4 60400017e610) destroyed ((QObject*)60400017e610)]]>
+      <![CDATA[Signal: QWidget(btnNewConnection 60400017e790) destroyed ((QObject*)60400017e790)]]>
+      <![CDATA[Signal: QWidget(ckEnableConsole 60400017ea90) destroyed ((QObject*)60400017ea90)]]>
+      <![CDATA[Signal: QWidget(label 60400017eb50) destroyed ((QObject*)60400017eb50)]]>
+      <![CDATA[Signal: QWidget(textConsole 60400017ecd0) destroyed ((QObject*)60400017ecd0)]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_viewport 60400017ed10) destroyed ((QObject*)60400017ed10)]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_hcontainer 606000139640) destroyed ((QObject*)606000139640)]]>
+      <![CDATA[Signal: QWidget(60400017ed90) destroyed ((QObject*)60400017ed90)]]>
+      <![CDATA[Signal: QWidget(qt_scrollarea_vcontainer 606000139a00) destroyed ((QObject*)606000139a00)]]>
+      <![CDATA[Signal: QWidget(60400017ef90) destroyed ((QObject*)60400017ef90)]]>
+      <![CDATA[Signal: QWidget(label_3 60400017f910) destroyed ((QObject*)60400017f910)]]>
+      <![CDATA[Signal: QWidget(lineSend 60400017fa90) destroyed ((QObject*)60400017fa90)]]>
+      <![CDATA[Signal: QWidget(btnSendHex 60400017ff10) destroyed ((QObject*)60400017ff10)]]>
+      <![CDATA[Signal: QWidget(btnSendText 6040001800d0) destroyed ((QObject*)6040001800d0)]]>
+      <![CDATA[Signal: QWidget(btnClearDebug 604000180290) destroyed ((QObject*)604000180290)]]>
+    </system-out>
+    <system-err>
+      <![CDATA[qt.qpa.fonts: Populating font family aliases took 448 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. ]]>
+      <![CDATA[PCAN shutdown pending/unconfirmed; retaining connection owner without GUI wait]]>
+    </system-err>
+  </testcase>
+  <testcase name="cleanupTestCase" classname="PcanTest" time="0.000"/>
+</testsuite>

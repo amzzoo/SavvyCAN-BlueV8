@@ -1,0 +1,139 @@
+{
+  "recorded_at": "2026-11-11T08:50:48.370045+00:00",
+  "baseline": "0018289aae6ebff751492aca38b0f318f50aa70c",
+  "owner": "Codex UNKNOWN",
+  "session": "UNKNOWN",
+  "level": "L2",
+  "scope": "Approved Trace OFF/Stop/Start gate and GUI Remove/Reset/destructor/exit asynchronous retirement only",
+  "mac": {
+    "d2": {
+      "PASS": 143,
+      "FAIL": 0,
+      "SKIP": 4
+    },
+    "gui": {
+      "PASS": 14,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "logging": {
+      "PASS": 23,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "environment": "Existing real Qt6.8.3/macOS x86_64/ASan+UBSan, Fake PCAN; no native CAN hardware",
+    "sanitizer_diagnostics": "none in final runs"
+  },
+  "commands": [
+    {
+      "command": "cmake --build ../build-d2 --parallel 2",
+      "exit": 0,
+      "log": "../stop-gates-d2-build-v4.log"
+    },
+    {
+      "command": "QT_QPA_PLATFORM=offscreen LC_ALL=en_US.UTF-8 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir ../build-d2 --output-on-failure",
+      "exit": 0,
+      "log": "../stop-gates-d2-full-v2-console.txt"
+    },
+    {
+      "command": "cmake --build ../build --target bluev8_p1_isolation --parallel 2",
+      "exit": 0,
+      "log": "../stop-gates-p1-build-v2.log"
+    },
+    {
+      "command": "QT_QPA_PLATFORM=offscreen LC_ALL=en_US.UTF-8 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir ../build -R ^bluev8_p1_isolation$ --output-on-failure",
+      "exit": 0,
+      "log": "../stop-gates-p1-v2-console.txt"
+    },
+    {
+      "command": "ctest --test-dir ../build -R ^bluev8_p1_(logging|isolation)$ --output-on-failure",
+      "exit": 8,
+      "note": "Logging23 PASS; GUI old trace-enable restart expectation failed, retained before correction"
+    }
+  ],
+  "failures_retained": [
+    "fixture-failure.txt: test cleanup accessed row zero after asynchronous removal; exit134",
+    "../stop-gates-d2-full-v1.txt and .xml, ../stop-gates-d2-full-v1-console.txt: old no-snapshot assertion and old immediate-removal fixture loop, CTest90s timeout; originals local ignored runtime",
+    "gui-old-contract-failure.txt: old trace-enable failure restart expectation; now assert UNKNOWN, pending Stop and rejected Start"
+  ],
+  "windows": {
+    "status": "PASS",
+    "source": "e0069cf66566f67bc3b1560b46afaa10af45fee5",
+    "run": 42987559870,
+    "job": 130412280358,
+    "full_application": "PASS",
+    "qt_counts": {
+      "d1-qt-summary.json": {
+        "PASS": 11,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "fake-qt-summary.json": {
+        "PASS": 147,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-isolation-qt-summary.json": {
+        "PASS": 14,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-logging-qt-summary.json": {
+        "PASS": 23,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-network-qt-summary.json": {
+        "PASS": 5,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-protocol-qt-summary.json": {
+        "PASS": 51,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "p1-ui-qt-summary.json": {
+        "PASS": 16,
+        "FAIL": 0,
+        "SKIP": 0
+      }
+    },
+    "total": {
+      "PASS": 267,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "count_scope": "Qt JUnit lifecycle/data rows included",
+    "summary_artifact": 13841326100,
+    "summary_bytes": 10440,
+    "summary_sha256": "ce54c43cb30f49f9c80c73128d903bd31a856f16f044ec6f541bcc1f9e63d1e4",
+    "full_success_artifact_not_downloaded": 13840592641
+  },
+  "limits": [
+    "4096 final drain unchanged; unread tail completeness UNKNOWN",
+    "No hardware or real TRC generation/verification",
+    "Trace OFF unconfirmed after successful device release retains UNKNOWN/ON, rejects restart and GUI retirement; no reinitialize or force close to manufacture confirmation",
+    "Normal Stop keeps existing worker; retirement hands object to GUI and quits existing worker, with no GUI SDK/diagnostic wait",
+    "Legacy synchronous prepare/stop kept for controlled callers/tests; production GUI does not use them for cleanup"
+  ],
+  "ci_performance": {
+    "cpu_count": 2,
+    "job_start_utc": "2026-11-11T08:30:24Z",
+    "job_end_utc": "2026-11-11T08:45:30Z",
+    "job_seconds": 906,
+    "cache_hits": 135,
+    "cache_misses": 112,
+    "hit_percent": 54.66,
+    "cache_read_errors": 0,
+    "cache_write_errors": 0,
+    "build_seconds": {
+      "application": 335.6310025,
+      "D2": 53.4199496,
+      "D1": 16.8656179,
+      "P1": 355.6966287
+    },
+    "qt_prepare_step_seconds": 32,
+    "source": "windows-summary/exits.jsonl, host.json, sccache-stats-json.log and GitHub job step timestamps"
+  }
+}

@@ -1,0 +1,211 @@
+{
+  "run_id": 42753449532,
+  "job_id": 129622206716,
+  "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42753449532/job/129622206716",
+  "source_commit": "871c8d9593326365e235c5757b76c8608aa80ffa",
+  "repo_visibility": "private",
+  "result": "success",
+  "started_utc": "2026-11-10T04:04:13Z",
+  "completed_utc": "2026-11-10T04:07:22Z",
+  "job_seconds": 189.0,
+  "queue_from_workflow_created_seconds": 3.0,
+  "public_baseline_job_id": 129620435628,
+  "public_baseline_seconds": 156.0,
+  "job_difference_seconds": 33.0,
+  "job_increase_percent": 21.153846153846146,
+  "steps": {
+    "Set up job": 5.0,
+    "Clone": 7.0,
+    "Prepare Python for Qt tools": 0.0,
+    "Prepare Qt Libraries": 37.0,
+    "Initialize MSVC x64": 6.0,
+    "Set up pinned sccache": 2.0,
+    "Prepare pinned official PCAN SDK": 3.0,
+    "Prepare Windows validation and compiler cache": 3.0,
+    "Build complete application": 70.0,
+    "Build D2 and D1 test programs": 17.0,
+    "Run D2 Qt Fake and native DLL smoke tests": 28.0,
+    "Run D1 Qt tests": 1.0,
+    "Record binary hashes": 0.0,
+    "Report compiler cache statistics": 1.0,
+    "Preserve Windows validation logs": 1.0,
+    "Preserve compact validation summary": 2.0,
+    "Post Set up pinned sccache": 0.0,
+    "Post Prepare Qt Libraries": 0.0,
+    "Post Prepare Python for Qt tools": 0.0,
+    "Post Clone": 2.0,
+    "Complete job": 0.0
+  },
+  "command_seconds": {
+    "source-commit": 0.0334628,
+    "qt-version": 0.0279245,
+    "cmake-version": 0.5944214,
+    "ctest-version": 0.4837405,
+    "ninja-version": 0.1058939,
+    "python-version": 0.0078033,
+    "sccache-version": 0.0343163,
+    "sccache-start": 0.718078,
+    "sccache-zero-stats": 0.0504732,
+    "configure-app": 11.2353286,
+    "build-app": 58.5468119,
+    "configure-fake": 2.2755058,
+    "build-fake": 9.5896552,
+    "configure-d1": 2.3169676,
+    "build-d1": 2.5013975,
+    "test-fake": 27.5351879,
+    "summarize-fake-qt": 0.066573,
+    "test-d1": 0.266402,
+    "summarize-d1-qt": 0.0641201,
+    "sccache-stats-json": 0.0228348,
+    "sccache-stats": 0.0135728
+  },
+  "tests": {
+    "fake": {
+      "PASS": 128,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "d1": {
+      "PASS": 11,
+      "FAIL": 0,
+      "SKIP": 0
+    }
+  },
+  "runner": {
+    "utc": "2026-11-10T04:05:14.7523751Z",
+    "powershell": "7.6.9",
+    "os": "Microsoft Windows 10.0.20348",
+    "processArchitecture": "X64",
+    "cpu_count": 2,
+    "generator": "Ninja Multi-Config",
+    "configuration": "Release",
+    "msvc_tools_version": "14.44.35207",
+    "runner_name": "GitHub Actions 1000000016",
+    "runner_image": "20261101.353.1"
+  },
+  "same_compiler_settings_as_public": true,
+  "cache": {
+    "requests": 129,
+    "hits": 126,
+    "misses": 3,
+    "non_cacheable": 0,
+    "write_errors": 1,
+    "read_errors": 0,
+    "compile_fails": 0
+  },
+  "qt_details": {
+    "public": {
+      "Install Python dependencies": 13.512126,
+      "Check and restore cache": 8.937394,
+      "hit_to_download_complete_seconds": 3.631067,
+      "download_complete_to_restored_seconds": 4.909058
+    },
+    "private": {
+      "Install Python dependencies": 16.177148,
+      "Check and restore cache": 17.144149,
+      "hit_to_download_complete_seconds": 5.1354,
+      "download_complete_to_restored_seconds": 11.600189
+    }
+  },
+  "ninja_timings": {
+    "app": {
+      "command_count": 115,
+      "command_span_seconds": 58.49,
+      "groups": [
+        {
+          "kind": "compile",
+          "commands": 109,
+          "work_seconds": 79.71500000000002,
+          "longest_command_seconds": 3.3
+        },
+        {
+          "kind": "generate-or-other",
+          "commands": 2,
+          "work_seconds": 0.218,
+          "longest_command_seconds": 0.118
+        },
+        {
+          "kind": "link",
+          "commands": 1,
+          "work_seconds": 0.824,
+          "longest_command_seconds": 0.824
+        },
+        {
+          "kind": "qt-autogen",
+          "commands": 3,
+          "work_seconds": 17.684,
+          "longest_command_seconds": 17.573
+        }
+      ]
+    },
+    "fake": {
+      "command_count": 16,
+      "command_span_seconds": 9.536,
+      "groups": [
+        {
+          "kind": "compile",
+          "commands": 14,
+          "work_seconds": 14.163,
+          "longest_command_seconds": 5.442
+        },
+        {
+          "kind": "link",
+          "commands": 1,
+          "work_seconds": 0.156,
+          "longest_command_seconds": 0.156
+        },
+        {
+          "kind": "qt-autogen",
+          "commands": 1,
+          "work_seconds": 2.1,
+          "longest_command_seconds": 2.1
+        }
+      ]
+    },
+    "d1": {
+      "command_count": 8,
+      "command_span_seconds": 2.454,
+      "groups": [
+        {
+          "kind": "compile",
+          "commands": 6,
+          "work_seconds": 2.9200000000000004,
+          "longest_command_seconds": 0.616
+        },
+        {
+          "kind": "link",
+          "commands": 1,
+          "work_seconds": 0.08,
+          "longest_command_seconds": 0.08
+        },
+        {
+          "kind": "qt-autogen",
+          "commands": 1,
+          "work_seconds": 0.839,
+          "longest_command_seconds": 0.839
+        }
+      ]
+    }
+  },
+  "artifact": {
+    "id": 13734751238,
+    "name": "BlueV8-D2-summary-871c8d9593326365e235c5757b76c8608aa80ffa-1",
+    "size_in_bytes": 6410,
+    "url": "https://api.github.com/repos/amzzoo/SavvyCAN-BlueV8/actions/artifacts/13734751238",
+    "archive_download_url": "https://api.github.com/repos/amzzoo/SavvyCAN-BlueV8/actions/artifacts/13734751238/zip",
+    "expired": false,
+    "created_at": "2026-11-10T04:07:17Z",
+    "expires_at": "2027-02-08T04:04:10Z",
+    "updated_at": "2026-11-10T04:07:17Z",
+    "digest": "sha256:52fb8024ff19bad82948e0f98bfdd125ffe4823d849382c70be91b017a7ca2ee",
+    "workflow_run": {
+      "id": 42753449532,
+      "repository_id": 1447717314,
+      "head_repository_id": 1447717314,
+      "head_branch": "codex/d2-windows-validation-20261107",
+      "head_sha": "871c8d9593326365e235c5757b76c8608aa80ffa"
+    }
+  },
+  "runtime": "reports/Development/backup-runtime/d2-ci-20261110/private-qt-python-repeat",
+  "scope": "One user-requested private warm run, unchanged config/product/tests and existing caches. Actual CPU 2 versus public 4; same runner image, MSVC, compiler settings and cache hit counts. Single observation includes download and host variation; not an isolated CPU experiment. Full job logs read only to diagnose user question about Qt setup; originals retained in runtime. Download-complete-to-restored is a timestamp interval including extraction/restore overhead, not a decompressor profiler. Existing one nonfatal sccache write error retained."
+}

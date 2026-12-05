@@ -1,0 +1,89 @@
+{
+  "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+  "command_count": 120,
+  "command_span_seconds": 269.431,
+  "groups": [
+    {
+      "kind": "compile",
+      "commands": 112,
+      "work_seconds": 489.77000000000004,
+      "longest_command_seconds": 25.588
+    },
+    {
+      "kind": "generate-or-other",
+      "commands": 1,
+      "work_seconds": 0.599,
+      "longest_command_seconds": 0.599
+    },
+    {
+      "kind": "link",
+      "commands": 2,
+      "work_seconds": 1.2730000000000001,
+      "longest_command_seconds": 0.766
+    },
+    {
+      "kind": "qt-autogen",
+      "commands": 5,
+      "work_seconds": 22.123,
+      "longest_command_seconds": 18.956
+    }
+  ],
+  "longest_commands": [
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/bluev8_p1_core_autogen/mocs_compilation_Release.cpp.obj",
+      "started_ms": 19035,
+      "finished_ms": 44623,
+      "seconds": 25.588
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/mainwindow.cpp.obj",
+      "started_ms": 136263,
+      "finished_ms": 156360,
+      "seconds": 20.097
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_isolation.dir/Release/unit_tests/p1/tst_logging.cpp.obj",
+      "started_ms": 249337,
+      "finished_ms": 268935,
+      "seconds": 19.598
+    },
+    {
+      "kind": "qt-autogen",
+      "output": "bluev8_p1_core_autogen/timestamp_Release",
+      "started_ms": 12,
+      "finished_ms": 18968,
+      "seconds": 18.956
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/motorcontrollerconfigwindow.cpp.obj",
+      "started_ms": 141354,
+      "finished_ms": 155956,
+      "seconds": 14.602
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/framesenderwindow.cpp.obj",
+      "started_ms": 126873,
+      "finished_ms": 141354,
+      "seconds": 14.481
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/connections/connectionwindow.cpp.obj",
+      "started_ms": 76059,
+      "finished_ms": 90367,
+      "seconds": 14.308
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_p1_core.dir/Release/re/fuzzingwindow.cpp.obj",
+      "started_ms": 173369,
+      "finished_ms": 187491,
+      "seconds": 14.122
+    }
+  ]
+}

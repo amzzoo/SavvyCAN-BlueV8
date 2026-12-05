@@ -1,0 +1,10 @@
+********* Start testing of PcanTest *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 10.3.1 20210422 (Red Hat 10.3.1-1)), ubuntu 24.04
+PASS   : PcanTest::initTestCase()
+QDEBUG : PcanTest::startFailures(trace_verify) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_verify) CANConnection::setStatus =  0
+FAIL!  : PcanTest::startFailures(trace_verify) 'journal(c).contains("FAILED/UNKNOWN")' returned FALSE. ()
+   Loc: [/home/dev/projects/SavvyCAN-BlueV8/unit_tests/d2/tst_pcan.cpp(1861)]
+PASS   : PcanTest::cleanupTestCase()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 18ms
+********* Finished testing of PcanTest *********

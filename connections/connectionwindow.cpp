@@ -1,6 +1,7 @@
 #include <QCanBus>
 #include <QNetworkDatagram>
 #include <QThread>
+#include <QMessageBox>
 
 #include "connectionwindow.h"
 #include "mainwindow.h"
@@ -8,6 +9,9 @@
 #include "ui_connectionwindow.h"
 #include "connections/canconfactory.h"
 #include "connections/canconmanager.h"
+#ifdef BLUEV8_NATIVE_PCAN
+#include "connections/pcanbasicconnection.h"
+#endif
 #include "canbus.h"
 #include <QSettings>
 #include <connections/newconnectiondialog.h>
@@ -156,15 +160,25 @@ void ConnectionWindow::readPendingDatagrams()
 ConnectionWindow::~ConnectionWindow()
 {
     QList<CANConnection*>& conns = CANConManager::getInstance()->getConnections();
-    CANConnection* conn_p;
 
-    /* save configuration */
+    // Submit PCAN teardown before any settings disk access. Configuration reads
+    // below use the immutable snapshot and cannot queue behind a blocked SDK call.
+    const auto closing = conns;
+    for (auto* connection : closing) {
+        const auto capture = connection->captureControlState();
+        if (capture.supported && !capture.retirementReady && !capture.stopInFlight)
+            connection->requestCaptureRetirement();
+    }
     saveConnections();
 
-    /* delete connections */
-    while(!conns.isEmpty())
-    {
-        conn_p = conns.takeFirst();
+    /* delete only connections whose Worker has handed ownership back */
+    for (CANConnection* conn_p : closing) {
+        const auto capture = conn_p->captureControlState();
+        if (capture.supported && !capture.retirementReady) {
+            qWarning() << "PCAN shutdown pending/unconfirmed; retaining connection owner without GUI wait";
+            continue;
+        }
+        CANConManager::getInstance()->remove(conn_p);
         conn_p->stop();
         delete conn_p;
     }
@@ -289,7 +303,7 @@ void ConnectionWindow::handleNewConn()
             newActive = cfg.value("Main/LastSerialBusActive", true).toBool();
         }
 
-        conn = create(newType, newPort, newDriver, newSerialSpeed, newBusSpeed, newCanFd, newDataRate, newListenOnly, newActive);
+        conn = create(newType, newPort, newDriver, newSerialSpeed, newBusSpeed, newCanFd, newDataRate, newListenOnly, newActive, newType != CANCon::PCAN_BASIC);
         if (conn)
         {
             connModel->add(conn);
@@ -297,6 +311,49 @@ void ConnectionWindow::handleNewConn()
         }
     }
     delete thisDialog;
+}
+
+// Only a completed Worker handoff authorizes deletion/replacement. A failed
+// request drops the UI intent and requires a new explicit action; no SDK retry loop.
+bool ConnectionWindow::prepareCaptureAction(CANConnection* connection, bool reset)
+{
+    const auto capture = connection->captureControlState();
+    if (!capture.supported || capture.retirementReady) return true;
+    if (capture.startInFlight) {
+        getDebugText(tr("Start is in progress; retain this connection and retry Remove/Reset after Start completes."));
+        return false;
+    }
+    if (capture.stopInFlight || mPendingCaptureActions.contains(connection)) {
+        getDebugText(tr("Stop is in progress; retain this connection until the worker returns."));
+        return false;
+    }
+    const auto saved = mPendingResetStates.value(connection, ResetState{capture.active, capture.scenario});
+    connect(connection, &CANConnection::captureControlFinished,
+            this, &ConnectionWindow::captureControlFinished, Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
+    mPendingCaptureActions.insert(connection, {capture.stopRequest + 1, reset, saved.wasActive, saved.scenario});
+    if (!connection->requestCaptureRetirement()) mPendingCaptureActions.remove(connection);
+    return false;
+}
+void ConnectionWindow::captureControlFinished(quint64 request)
+{
+    auto* connection = qobject_cast<CANConnection*>(sender());
+    const auto it = mPendingCaptureActions.find(connection);
+    if (it == mPendingCaptureActions.end() || it->request != request) return;
+    const auto action = it.value(); mPendingCaptureActions.erase(it);
+    if (action.reset && !mPendingResetStates.contains(connection))
+        mPendingResetStates.insert(connection, {action.wasActive, action.scenario});
+    const auto capture = connection->captureControlState();
+    if (!capture.retirementReady) {
+        getDebugText(tr("Stop/Trace close remains unconfirmed; owner retained. Retry Stop, Remove or Reset explicitly."));
+        return;
+    }
+    const int row = CANConManager::getInstance()->getConnections().indexOf(connection);
+    if (row < 0) return;
+    ui->tableConnections->selectRow(row);
+    if (action.reset) {
+        const auto saved = mPendingResetStates.value(connection);
+        resetConnection(connection, saved.wasActive, saved.scenario);
+    } else handleRemoveConn();
 }
 
 void ConnectionWindow::handleRemoveConn()
@@ -308,6 +365,8 @@ void ConnectionWindow::handleRemoveConn()
 
     CANConnection* conn_p = connModel->getAtIdx(selIdx);
     if(!conn_p) return;
+    mPendingResetStates.remove(conn_p);
+    if (!prepareCaptureAction(conn_p, false)) return;
 
     /* remove connection from model & manager */
     connModel->remove(conn_p);
@@ -322,52 +381,63 @@ void ConnectionWindow::handleRemoveConn()
 
 void ConnectionWindow::handleResetConn()
 {
-    QString port, driver;
-    CANCon::type type;
-    int serSpeed, busSpeed, dataRate;
-    bool canFd;
+    const int selIdx = ui->tableConnections->selectionModel()->currentIndex().row();
+    if (selIdx < 0) return;
+    auto* connection = connModel->getAtIdx(selIdx);
+    if (!connection) return;
+    const auto capture = connection->captureControlState();
+    if (capture.startInFlight) {
+        getDebugText(tr("Start is in progress; retry Reset after Start completes."));
+        return;
+    }
+    if (!mPendingResetStates.contains(connection))
+        mPendingResetStates.insert(connection, {capture.active, capture.scenario});
+    if (!prepareCaptureAction(connection, true)) return;
+    const auto saved = mPendingResetStates.value(connection);
+    resetConnection(connection, saved.wasActive, saved.scenario);
+}
 
-    int selIdx = ui->tableConnections->selectionModel()->currentIndex().row();
-    if (selIdx <0) return;
+void ConnectionWindow::resetConnection(CANConnection* conn_p, bool restoreCapture, const QString& scenario)
+{
+    if (!conn_p) return;
+    const int selIdx = CANConManager::getInstance()->getConnections().indexOf(conn_p);
+    if (selIdx < 0) return;
 
-    qDebug() << "remove connection at index: " << selIdx;
-
-    CANConnection* conn_p = connModel->getAtIdx(selIdx);
-    if(!conn_p) return;
-
-    type = conn_p->getType();
-    port = conn_p->getPort();
-    driver = conn_p->getDriver();
-    serSpeed = conn_p->getSerialSpeed();
-    // For multi-bus devices this grabs bus 0; better than zeroing it out.
-    bool listenOnly = false;
-    bool active = true;
+    const auto capture = conn_p->captureControlState();
+    const auto type = conn_p->getType();
+    const QString port = conn_p->getPort();
+    const QString driver = conn_p->getDriver();
+    const int serSpeed = conn_p->getSerialSpeed();
+    int busSpeed = 0, dataRate = 0;
+    bool canFd = false, listenOnly = false, active = true;
     CANBus bus;
-    if (conn_p->getBusSettings(0, bus))
-    {
+    if (conn_p->getBusSettings(0, bus)) {
         busSpeed = bus.getSpeed();
         canFd = bus.isCanFD();
         dataRate = bus.getDataRate();
         listenOnly = bus.isListenOnly();
         active = bus.isActive();
-    }
-    else
-    {
-        busSpeed = 0;
-        dataRate = 0;
-        canFd = false;
+    } else {
+#ifdef BLUEV8_NATIVE_PCAN
+        // A failed initialization has no configured bus. Preserve the PCAN
+        // request for Reset, without treating object creation as readiness.
+        if (type == CANCon::PCAN_BASIC) {
+            busSpeed = static_cast<PCANBasicConnection*>(conn_p)->requestedBitrate();
+            listenOnly = true;
+            active = true;
+        }
+#endif
     }
 
-
-    /* stop and delete connection */
     conn_p->stop();
-
-    conn_p = nullptr;
-
-    conn_p = create(type, port, driver, serSpeed, busSpeed, canFd, dataRate, listenOnly, active);
-    if (conn_p) {
-        connModel->replace(selIdx, conn_p);
-    }
+    auto* replacement = create(type, port, driver, serSpeed, busSpeed, canFd, dataRate,
+                               listenOnly, active, !capture.supported);
+    if (!replacement) return;
+    // Keep the original capture intent if the factory is temporarily unavailable.
+    mPendingResetStates.remove(conn_p);
+    connModel->replace(selIdx, replacement);
+    if (capture.supported && restoreCapture && !replacement->startCapture(scenario))
+        getDebugText(tr("Reset completed but the previous PCAN capture could not be queued; connection remains idle."));
 }
 
 /* status */
@@ -387,7 +457,7 @@ void ConnectionWindow::setSuspendAll(bool pSuspend)
     QList<CANConnection*>& conns = CANConManager::getInstance()->getConnections();
 
     foreach(CANConnection* conn_p, conns)
-        conn_p->suspend(pSuspend);
+        if (conn_p->getType() != CANCon::PCAN_BASIC) conn_p->suspend(pSuspend);
 
     connModel->refresh();
 }
@@ -570,7 +640,7 @@ void ConnectionWindow::handleSendText() {
     emit sendDebugData(bytes);
 }
 
-CANConnection* ConnectionWindow::create(CANCon::type pTye, QString pPortName, QString pDriver, int pSerialSpeed, int pBusSpeed, bool pCanFd, int pDataRate, bool pListenOnly, bool pActive)
+CANConnection* ConnectionWindow::create(CANCon::type pTye, QString pPortName, QString pDriver, int pSerialSpeed, int pBusSpeed, bool pCanFd, int pDataRate, bool pListenOnly, bool pActive, bool autoStart)
 {
     CANConnection* conn_p = nullptr;
 
@@ -586,7 +656,7 @@ CANConnection* ConnectionWindow::create(CANCon::type pTye, QString pPortName, QS
             connect(conn_p, &CANConnection::debugOutput, this, &ConnectionWindow::getDebugText, Qt::UniqueConnection);
         }
         /*TODO add return value and checks */
-        conn_p->start();
+        if (autoStart) conn_p->start();
     }
     return conn_p;
 }
@@ -708,12 +778,20 @@ void ConnectionWindow::loadConnections()
     while (actives.count() < driverNames.count())
         actives.append(1);
 
-    if (err)
+    if (err) {
+        blockConnectionSave();
         return;
+    }
 
     for(int i = 0 ; i < portNames.count() ; i++)
     {
-        CANConnection* conn_p = create((CANCon::type)devTypes[i], portNames[i], driverNames[i], serialSpeeds[i], busSpeeds[i], isCanFds[i] ? true : false, DataRates[i], listenOnlys[i] ? true : false, actives[i] ? true : false);
+        CANConnection* conn_p = create((CANCon::type)devTypes[i], portNames[i], driverNames[i], serialSpeeds[i], busSpeeds[i], isCanFds[i] ? true : false, DataRates[i], listenOnlys[i] ? true : false, actives[i] ? true : false, devTypes[i] != CANCon::PCAN_BASIC);
+        if (!conn_p) {
+            qWarning() << "Cannot restore saved connection: backend unavailable or configuration unsupported; type="
+                       << devTypes[i] << "port=" << portNames[i];
+            blockConnectionSave();
+            continue;
+        }
         /* add connection to model */
         connModel->add(conn_p);
     }
@@ -723,8 +801,26 @@ void ConnectionWindow::loadConnections()
     }
 }
 
+void ConnectionWindow::blockConnectionSave()
+{
+    // An incomplete runtime list must never replace the original saved list.
+    // Keep this protection for the lifetime of the window, including later edits.
+    if (mConnectionSaveBlocked) return;
+    mConnectionSaveBlocked = true;
+    const QString warning = tr("Some saved connections could not be restored. The original connection configuration has been preserved. Connection list changes in this session will not be saved automatically.");
+    ui->label_4->setText(warning);
+    ui->label_4->setWordWrap(true);
+    auto* message = new QMessageBox(QMessageBox::Warning, tr("Connection configuration preserved"),
+                                   warning, QMessageBox::Ok, this);
+    message->setObjectName("connectionRestoreWarning");
+    message->setAttribute(Qt::WA_DeleteOnClose);
+    message->open();
+}
+
 void ConnectionWindow::saveConnections()
 {
+    if (mConnectionSaveBlocked) return;
+
     QList<CANConnection*>& conns = CANConManager::getInstance()->getConnections();
 
     QSettings settings;
@@ -747,7 +843,7 @@ void ConnectionWindow::saveConnections()
         CANBus bus;
 
         /* Always append to every array so all arrays stay the same length.
-           If the bus is not yet configured (device not connected), store zeros/defaults. */
+           Unconfigured buses keep defaults, except for PCAN's immutable bitrate request. */
         if (conn_p->getBusSettings(0, bus)) {
             busSpeeds.append(bus.getSpeed());
             CanFds.append(bus.isCanFD() ? 1 : 0);
@@ -755,7 +851,12 @@ void ConnectionWindow::saveConnections()
             ListenOnlys.append(bus.isListenOnly() ? 1 : 0);
             Actives.append(bus.isActive() ? 1 : 0);
         } else {
-            busSpeeds.append(0);
+            int busSpeed = 0;
+#ifdef BLUEV8_NATIVE_PCAN
+            if (conn_p->getType() == CANCon::PCAN_BASIC)
+                busSpeed = static_cast<PCANBasicConnection*>(conn_p)->requestedBitrate();
+#endif
+            busSpeeds.append(busSpeed);
             CanFds.append(0);
             DataRates.append(0);
             ListenOnlys.append(0);

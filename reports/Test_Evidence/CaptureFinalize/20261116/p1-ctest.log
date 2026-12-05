@@ -1,0 +1,9 @@
+Test project /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build
+    Start 4: bluev8_p1_logging
+1/2 Test #4: bluev8_p1_logging ................   Passed    6.51 sec
+    Start 5: bluev8_p1_isolation
+2/2 Test #5: bluev8_p1_isolation ..............   Passed   23.39 sec
+
+100% tests passed out of 2
+
+Total Test time (real) =  29.94 sec

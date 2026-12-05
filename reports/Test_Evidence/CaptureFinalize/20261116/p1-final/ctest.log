@@ -1,0 +1,15 @@
+Test project /Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build
+    Start 5: bluev8_p1_isolation
+sh: /bin/ps: Operation not permitted
+1/1 Test #5: bluev8_p1_isolation ..............***Timeout  60.12 sec
+2026-11-16 19:45:53.207 bluev8_p1_isolation[36171:951153] XType: com.apple.fonts is not accessible.
+2026-11-16 19:45:53.208 bluev8_p1_isolation[36171:951153] XType: XTFontStaticRegistry is enabled.
+
+
+0% tests passed, 1 tests failed out of 1
+
+Total Test time (real) =  60.14 sec
+
+The following tests FAILED:
+	  5 - bluev8_p1_isolation (Timeout)
+Errors while running CTest

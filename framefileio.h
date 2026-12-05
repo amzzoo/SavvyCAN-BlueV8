@@ -127,10 +127,16 @@ public:
     static bool closeContinuousNative();
     static bool writeContinuousNative(const QVector<CommFrame>*, int);
     static bool flushContinuousNative();
+    static QString continuousLogError() { return continuousError; }
     //the file continuous logging writes to (or last wrote to)
     static QString continuousFileName() { return continuousFile.fileName(); }
 
 private:
+    friend class TestP1Logging;
+    static bool beginContinuousNative(const QString &filename);
+    static bool writeContinuousBytes(QIODevice &device, const QByteArray &bytes);
+    static bool failContinuousNative(const QString &error);
+    static QString continuousError;
     static QFile continuousFile;
 };
 

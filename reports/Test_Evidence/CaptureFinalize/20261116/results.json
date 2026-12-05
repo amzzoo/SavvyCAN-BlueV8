@@ -1,0 +1,132 @@
+{
+  "date": "2026-11-16",
+  "risk": "L2",
+  "owner": "Codex UNKNOWN",
+  "session": "UNKNOWN",
+  "subagents": false,
+  "branch": "codex/d2-windows-integration-20261110",
+  "base_commit": "ef3edbd2b26978edcf152b4d98bf146d7b2a00ad",
+  "scope": [
+    "Explicit default-No shutdown acknowledgement after device release when Trace files cannot be finalized; preserve files/failure, do not permit a new capture.",
+    "Refresh stale final metadata on the existing Diagnostics thread after join; retain first terminal evidence and original end time/reason.",
+    "Minimal finite 10k/s Fake input with actual MainWindow/Manager/Stop; no Manager algorithm change."
+  ],
+  "local": {
+    "platform": "macOS real Qt6.8.3 / ASan+UBSan; Fake PCAN, no hardware",
+    "d2": {
+      "PASS": 26,
+      "FAIL": 0,
+      "SKIP": 1,
+      "skipped": "Windows-only releaseFaults(unregister_event)"
+    },
+    "logging": {
+      "PASS": 31,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "isolation": {
+      "PASS": 33,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "new_required_rows": 8,
+    "sanitizer_diagnostics": 0,
+    "stop_probe": {
+      "fake_fps": 10000,
+      "input_limit_ms": 2000,
+      "scheduled_click_ms": 1000,
+      "timer_delay_ms": 10,
+      "stop_accepted_delay_ms": 11,
+      "received": 10190,
+      "result": "PASS for this finite software source; no general bounded-latency or native Trace claim"
+    },
+    "raw": [
+      "d2-focused.txt",
+      "d2-focused.xml",
+      "logging-qt.txt",
+      "logging-qt.xml",
+      "p1-verified/"
+    ],
+    "commands": "commands.jsonl"
+  },
+  "prior_attempts": [
+    {
+      "raw": [
+        "p1-ctest.log",
+        "isolation-qt.txt",
+        "isolation-qt.xml"
+      ],
+      "result": "Legacy selected GUI tests passed 31/29; new isolation methods were not yet registered. Not acceptance of new methods."
+    },
+    {
+      "raw": "p1-final/",
+      "exit": 8,
+      "result": "Registered isolation suite: three new dialog-identification failures, then original 60s timeout; raw Qt XML incomplete. Production confirmation did appear."
+    },
+    {
+      "raw": [
+        "p1-diagnostic.txt",
+        "p1-diagnostic.xml",
+        "p1-diagnostic.log"
+      ],
+      "exit": 1,
+      "counts": {
+        "PASS": 2,
+        "FAIL": 1,
+        "SKIP": 0
+      },
+      "diagnosis": "macOS offscreen QMessageBox windowTitle is empty; full expected question text and namingPending=true/deviceReleased=true observed. Only test identification changed to body text; real button clicks, assertions and timeout retained."
+    }
+  ],
+  "windows": {
+    "status": "SUCCESS",
+    "run": 43862323150,
+    "job": 133282015341,
+    "head_sha": "4ea13e155384c00d5f43adfb708e75937f978bde",
+    "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43862323150",
+    "app_build_exit": 0,
+    "test_program_build_exit": 0,
+    "test_process_exits": 0,
+    "d2": {
+      "PASS": 175,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "logging": {
+      "PASS": 31,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "isolation": {
+      "PASS": 33,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "new_required_rows": 8,
+    "production_test_macros": "SavvyCAN has BLUEV8_NATIVE_PCAN, no BLUEV8_PCAN_TEST_HOOKS; both PCAN compile units checked by CI",
+    "summary_artifact": {
+      "id": 14224273943,
+      "bytes": 8718,
+      "sha256": "320f117fae34b9a79021d93bf7b3dbac17b0f8ca359dc102b5b54038bb11e880"
+    },
+    "raw": "windows/",
+    "full_success_artifact_downloaded": false
+  },
+  "boundaries": [
+    "No new dependencies/SDK, capture architecture, CSV/DBC feature change or new acquisition thread.",
+    "Fake minimum input did not reproduce GUI Stop starvation; Manager not changed.",
+    "Native PCAN/TRC sustained writing, rollover, disk-full, disconnect, content completeness and durability remain unverified."
+  ],
+  "delivery": "Source 4ea13e1 pushed and remotely matched; Windows validation successful. Following commit changes only final evidence/checkpoint and uses skip ci; no repeated CI.",
+  "source_commit": "4ea13e155384c00d5f43adfb708e75937f978bde",
+  "git_sync": {
+    "source_push": "success; single ref; remote SHA matched",
+    "transport": "existing credentials; transient HTTP/1.1 and existing local proxy; direct HTTP2/HTTP1 failed before proxy success",
+    "credentials_or_proxy_configuration_changed": false,
+    "failures_before_success": [
+      "Default sandbox could not read existing credentials; elevated direct HTTPS returned HTTP2 framing error.",
+      "Direct HTTP1.1 Push returned empty reply; remote remained original baseline.",
+      "Using existing local proxy and credentials succeeded; no proxy/credential configuration changed."
+    ]
+  }
+}

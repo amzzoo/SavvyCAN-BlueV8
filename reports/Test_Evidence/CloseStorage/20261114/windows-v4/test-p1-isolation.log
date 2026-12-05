@@ -1,0 +1,30 @@
+Internal ctest changing into directory: D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/p1
+Test project D:/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/build/d2-windows/p1
+    Start 5: bluev8_p1_isolation
+1/1 Test #5: bluev8_p1_isolation ..............***Exception: SegFault 12.79 sec
+A crash occurred in D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\build\d2-windows\p1\Release\bluev8_p1_isolation.exe.
+While testing captureCloseCancellation
+Function time: 53ms Total time: 12590ms
+
+Exception address: 0x00007FF7B8FFFCA0
+Exception code   : 0xc0000005
+
+Stack:
+#  1: QTest::CrashHandler::WindowsFaultHandler::windowsFaultHandler() - 0x00007FFC48AEE500
+#  2: UnhandledExceptionFilter() - 0x00007FFC6EC20650
+#  3: memset() - 0x00007FFC71387080
+#  4: _C_specific_handler() - 0x00007FFC7136F120
+#  5: _chkstk() - 0x00007FFC713851A0
+#  6: RtlVirtualUnwind2() - 0x00007FFC713115E0
+#  7: KiUserExceptionDispatcher() - 0x00007FFC713842A0
+#  8: Unable to obtain symbol
+
+
+
+0% tests passed, 1 tests failed out of 1
+
+Total Test time (real) =  12.80 sec
+
+The following tests FAILED:
+	  5 - bluev8_p1_isolation (SEGFAULT)
+Errors while running CTest

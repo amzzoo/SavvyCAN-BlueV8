@@ -1,3 +1,7 @@
+#include <QScopeGuard>
+#ifdef BLUEV8_NATIVE_PCAN
+#include "connections/pcandiagnostics.h"
+#endif
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "can_structs.h"
@@ -21,6 +25,12 @@
 #include <QClipboard>
 #include <QInputDialog>
 #include <QTimer>
+#include <QPointer>
+#include <QMutex>
+#include "captureerrorslot.h"
+#include <QLineEdit>
+#include <QUrl>
+#include <memory>
 /*
 Some notes on things I'd like to put into the program but haven't put on github (yet)
 
@@ -30,6 +40,128 @@ allow scripts to load DBC files in support of the script - maybe the graphing sy
 
 QString MainWindow::loadedFileName = "";
 MainWindow *MainWindow::selfRef = nullptr;
+
+namespace {
+struct CaptureUiState {
+    QPointer<CANConnection> owner;
+    bool busy = false;
+    QString error;
+    QPointer<CANConnection> errorSource;
+    QMetaObject::Connection errorLink;
+    // Written directly from the emitting thread (see CaptureErrorSlot): an error storm
+    // never queues GUI events and a stalled GUI never blocks the emitter.
+    std::shared_ptr<CaptureErrorSlot> backend = std::make_shared<CaptureErrorSlot>();
+    quint64 errorBase = 0; // backend->count when the current session was started
+};
+void bindCaptureErrors(CaptureUiState& state, CANConnection* connection)
+{
+    if (state.errorSource == connection && (state.errorLink || !connection)) return;
+    QObject::disconnect(state.errorLink);
+    state.errorLink = {};
+    state.errorSource = connection;
+    // A fresh slot per source: a late write from a previous source cannot reach it.
+    state.backend = std::make_shared<CaptureErrorSlot>();
+    state.errorBase = 0;
+    if (!connection) return;
+    state.errorLink = QObject::connect(connection, &CANConnection::error,
+        [slot = state.backend](const QString& message) { slot->record(message); });
+}
+CANConnection* captureConnection(int& count)
+{
+    CANConnection* selected = nullptr; count = 0;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        if (connection->captureControlState().supported) { selected = connection; ++count; }
+    }
+    return count == 1 ? selected : nullptr;
+}
+void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
+{
+    int count = 0; auto* connection = captureConnection(count);
+    if (state.owner != connection) { state.owner = connection; state.error.clear(); }
+    bindCaptureErrors(state, connection);
+    bool otherConnections = false;
+    for (auto* candidate : CANConManager::getInstance()->getConnections())
+        if (candidate->getType() != CANCon::PCAN_BASIC) { otherConnections = true; break; }
+    const bool displayControl = count == 0 || otherConnections;
+    ui->btnCaptureToggle->setVisible(displayControl);
+    ui->btnCaptureToggle->setEnabled(displayControl);
+    ui->btnCaptureToggle->setToolTip(count ? QObject::tr("仅暂停其他连接的显示；PCAN 请使用开始/停止采集") : QString());
+    ui->btnTraceCapture->setEnabled(connection != nullptr);
+    if (!connection) {
+        ui->cbCaptureScenario->setEnabled(count == 0);
+        ui->btnTraceCapture->setText(QObject::tr("开始采集"));
+        ui->lblTraceCaptureStatus->setText(count ? QObject::tr("请仅保留一个 PCAN 连接") : QObject::tr("请先配置 PCAN 连接"));
+        ui->lblTraceCaptureDirectory->clear(); return;
+    }
+    const auto info = connection->captureControlState();
+    const bool starting = info.startInFlight;
+    const bool stopping = !info.retirementReady && (info.releaseUnknown || info.stopPending);
+    QString traceClose;
+    switch (info.traceClosure) {
+    case CANConnection::TraceClosure::NotStarted: traceClose = QObject::tr("未启用"); break;
+    case CANConnection::TraceClosure::Active: traceClose = QObject::tr("仍为 ON"); break;
+    case CANConnection::TraceClosure::ConfirmedOff: traceClose = QObject::tr("OFF 已确认"); break;
+    default: traceClose = QStringLiteral("UNKNOWN"); break;
+    }
+    ui->btnTraceCapture->setEnabled(!info.stopInFlight && !starting && !state.busy && !info.retirementReady);
+    ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
+    if (info.active || stopping || starting) ui->cbCaptureScenario->setCurrentText(info.scenario);
+    ui->btnTraceCapture->setText(starting ? QObject::tr("启动中") :
+        info.stopInFlight ? QObject::tr("停止中") : stopping ? QObject::tr("重试停止") :
+        info.active ? QObject::tr("停止采集") : QObject::tr("开始采集"));
+    // A latched non-fatal failure (error frame, bus warning, overrun) does not stop the capture:
+    // the headline must say whether Trace is still confirmed ON, so a valid capture is not abandoned.
+    QString failed;
+    if (info.failed) {
+        failed = info.traceOn ? QObject::tr("采集继续中，出现过异常") :
+                 info.active ? QObject::tr("采集异常；Trace 状态 UNKNOWN/过期") : QObject::tr("采集异常；当前未记录");
+        if (info.storageSuspect) failed += QObject::tr("；存盘可疑");
+        failed += QObject::tr("（原因见下方）；完整性未确认");
+    }
+    QString status = starting ? QObject::tr("启动中，尚未记录") :
+                     stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? failed :
+                     (info.startCompleted && !info.startSucceeded) ? QObject::tr("启动失败，可检查诊断记录后重试") :
+                     (info.active && info.storageSuspect) ? QObject::tr("采集运行中；存盘可疑（原因见下方），记录可靠性未确认") :
+                     info.traceReady ? QObject::tr("Trace Ready，已启用记录；完整性未验证") :
+                     info.active ? QObject::tr("采集运行中；Trace 状态 UNKNOWN/过期") :
+                     info.traceClosure == CANConnection::TraceClosure::ConfirmedOff ? QObject::tr("停止完成；当前未记录") :
+                     QObject::tr("未采集，尚未记录");
+    if (starting) status = QObject::tr("启动中，尚未记录 #%1 / %2ms；%3 %4ms")
+        .arg(info.startRequest).arg(info.startAgeMs).arg(info.operation).arg(info.operationAgeMs);
+    if (info.stopInFlight) {
+        status = QObject::tr("停止中 #%1 / %2ms；%3 %4ms；设备释放%5 / 诊断收尾%6 / 命名%7")
+            .arg(info.stopRequest).arg(info.stopAgeMs)
+            .arg(info.operation)
+            .arg(info.operationAgeMs).arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认"))
+            .arg(info.diagnosticsComplete ? QObject::tr("完成") : QObject::tr("未完成"))
+            .arg(info.namingComplete && info.deviceReleased ? QObject::tr("完成") : QObject::tr("未完成"));
+        if (info.stopAgeMs > 2000) status += QObject::tr("；疑似超时，停止尚未确认");
+    } else if (!state.error.isEmpty()) status = state.error;
+    if (stopping && !info.stopInFlight) status += QObject::tr("；设备释放%1 / 诊断收尾%2 / 命名%3")
+        .arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认"))
+        .arg(info.diagnosticsComplete ? QObject::tr("完成") : QObject::tr("未完成"))
+        .arg(info.namingComplete ? QObject::tr("完成") : QObject::tr("未完成"));
+    status += QObject::tr("；设备释放%1；Trace关闭：%2").arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认")).arg(traceClose);
+    if (info.retirementReady) status += QObject::tr("；连接已退役");
+    status += QObject::tr("；记录区间从 Trace Ready 至 Stop 请求；启动前和停止尾部不保证，两次会话之间不记录");
+    {
+        const auto e = state.backend->snapshot(); // copy under the lock, format outside it
+        const quint64 total = e.count - state.errorBase;
+        if (total) {
+            status += QObject::tr("\n后端错误（本会话共 %1 条）").arg(total);
+            if (e.textIndex > state.errorBase)
+                status += QObject::tr("；第 %1 条：%2").arg(e.textIndex - state.errorBase).arg(e.text);
+        }
+    }
+    if (!info.health.isEmpty()) status += '\n' + info.health;
+
+    ui->lblTraceCaptureStatus->setText(status);
+    ui->lblTraceCaptureDirectory->setText(info.directory.isEmpty() ? QString() :
+        QObject::tr("保存位置：<a href=\"%1\">打开采集文件夹</a>")
+            .arg(QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped()));
+    ui->lblTraceCaptureDirectory->setToolTip(info.directory);
+}
+}
 
 MainWindow *MainWindow::getReference()
 {
@@ -41,6 +173,42 @@ MainWindow::MainWindow(QWidget *parent) :
     ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
+    // Health/Stop progress must remain readable at the normal window width.
+    ui->verticalLayout->removeWidget(ui->lblTraceCaptureStatus);
+    ui->verticalLayout_2->insertWidget(0, ui->lblTraceCaptureStatus);
+    QSizePolicy captureStatusPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    captureStatusPolicy.setHeightForWidth(true);
+    ui->lblTraceCaptureStatus->setSizePolicy(captureStatusPolicy);
+    ui->lblTraceCaptureStatus->setTextFormat(Qt::PlainText);
+    ui->cbCaptureScenario->lineEdit()->setMaxLength(80);
+    auto captureUi = std::make_shared<CaptureUiState>();
+    connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi); });
+    connect(ui->btnTraceCapture, &QPushButton::clicked, this, [this, captureUi] {
+        if (captureUi->busy) return;
+        int count = 0; auto* connection = captureConnection(count);
+        if (!connection) { refreshCaptureControls(ui, *captureUi); return; }
+        if (captureUi->owner != connection) { captureUi->owner = connection; captureUi->error.clear(); }
+        const auto info = connection->captureControlState();
+        if (info.stopInFlight || info.startInFlight) return;
+        const bool stopping = info.active || info.releaseUnknown || info.stopPending;
+        const QString scenario = ui->cbCaptureScenario->currentText().simplified();
+        if (!stopping && scenario.isEmpty()) {
+            captureUi->error = tr("请输入采集场景"); refreshCaptureControls(ui, *captureUi); return;
+        }
+        captureUi->busy = true; captureUi->error.clear();
+        bindCaptureErrors(*captureUi, connection);
+        // A new session starts with no backend errors; Stop keeps them visible. The GUI never
+        // writes the slot: it only moves its own baseline.
+        if (!stopping) captureUi->errorBase = captureUi->backend->count.load();
+        ui->btnTraceCapture->setEnabled(false); ui->cbCaptureScenario->setEnabled(false);
+        ui->lblTraceCaptureStatus->setText(stopping ? tr("停止中") : tr("开始中"));
+        // The GUI owns queue consumption; discard only old published display
+        // records before starting a new session, never the producer's index.
+        if (!stopping) connection->getQueue().discardPending();
+        const bool ok = stopping ? connection->requestCaptureStop() : connection->startCapture(scenario);
+        if (!ok) captureUi->error = stopping ? tr("停止未完成，请重试停止") : tr("启动失败，请检查连接状态");
+        captureUi->busy = false; refreshCaptureControls(ui, *captureUi);
+    });
 #if QT_VERSION < QT_VERSION_CHECK( 6, 0, 0 )
     qRegisterMetaTypeStreamOperators<QVector<QString>>();
     qRegisterMetaTypeStreamOperators<QVector<int>>();
@@ -297,6 +465,7 @@ MainWindow::MainWindow(QWidget *parent) :
     updateLogNotesPanel();
 
     connect(&updateTimer, &QTimer::timeout, this, &MainWindow::tickGUIUpdate);
+    connect(&updateTimer, &QTimer::timeout, this, &MainWindow::checkPendingCaptureClose);
     updateTimer.setInterval(250);
     updateTimer.start();
 
@@ -364,8 +533,17 @@ MainWindow::MainWindow(QWidget *parent) :
 
 MainWindow::~MainWindow()
 {
+    // Child removal/destruction can deliver events after the Ui helper is freed.
+    removeEventFilter(this);
+    ui->listFilters->removeEventFilter(this);
+    ui->listBusFilters->removeEventFilter(this);
+    ui->listDirFilters->removeEventFilter(this);
+    ui->listLengthFilters->removeEventFilter(this);
     updateTimer.stop();
-    frameSender->stopSending();
+    if (continuousLogging && !FrameFileIO::closeContinuousNative())
+        qWarning() << "Continuous log finalization failed:" << FrameFileIO::continuousLogError();
+    frameSender->finalize();
+    delete frameSender;
     killEmAll(); //Ride the lightning
     delete ui;
     delete model;
@@ -426,34 +604,170 @@ void MainWindow::killWindow(QDialog *win)
 
 void MainWindow::exitApp()
 {
-    this->close();
-    QApplication::quit(); //forces the whole application to terminate when the main window is closed
+    this->close(); // closeEvent finalizes logging and can reject the close on failure
 }
 
 
 //the close event can be trapped and ignored so put unsaved warnings in here so the user can abort the program closing if they forgot to save things.
-void MainWindow::closeEvent(QCloseEvent *event)
+void MainWindow::checkPendingCaptureClose()
 {
-    QMessageBox::StandardButton confirmDialog;
-
-    for (int i = 0; i < dbcHandler->getFileCount(); i++)
-    {
-        DBCFile *file = dbcHandler->getFileByIdx(i);
-        if (file->getDirtyFlag())
-        {
-            confirmDialog = QMessageBox::question(this, "Unsaved DBC", "DBC File:\n" + file->getFilename() + "\nAppears to have unsaved changes\nReally close without saving?", QMessageBox::Yes|QMessageBox::No);
-            if (confirmDialog != QMessageBox::Yes)
-            {
-                event->ignore();
-                return;
+    if (!mClosePending || mCloseTracePromptInProgress) return;
+    bool waiting = false;
+    QStringList failures;
+    const auto failure = [](CANConnection* connection, const CANConnection::CaptureControlState& s) {
+        return QObject::tr("%1: device release %2; diagnostics %3; Trace naming %4; operation %5\n%6")
+            .arg(connection->getPort())
+            .arg(s.deviceReleased ? QObject::tr("confirmed") : QObject::tr("UNKNOWN"))
+            .arg(s.diagnosticsComplete ? QObject::tr("complete") : QObject::tr("pending"))
+            .arg(s.namingComplete ? QObject::tr("complete") : QObject::tr("unconfirmed"))
+            .arg(s.operation, s.health);
+    };
+    QList<QPointer<CANConnection>> connections;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) connections.append(connection);
+    for (const auto& guarded : connections) {
+        if (!guarded) continue; // modal risk confirmation may remove a connection
+        auto* connection = guarded.data();
+        // Subscribe before observing in-flight state. A Worker can complete
+        // during the snapshot; queued delivery also prevents synchronous
+        // completion from reentering this close transaction.
+        const auto delivery = Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection);
+        connect(connection, &CANConnection::captureStartFinished,
+                this, &MainWindow::checkPendingCaptureClose, delivery);
+        connect(connection, &CANConnection::captureControlFinished,
+                this, &MainWindow::checkPendingCaptureClose, delivery);
+        const auto info = connection->captureControlState();
+        if (!info.supported || info.retirementReady) continue;
+        if (info.startInFlight) {
+            waiting = true;
+            continue;
+        }
+        if (info.stopInFlight) {
+            if (info.retirementInFlight && !mCloseRetirementRequests.contains(connection)) {
+                mCloseRetirementRequests.append(connection);
+                connect(connection, &QObject::destroyed, this, [this, connection] {
+                    mCloseRetirementRequests.removeAll(connection);
+                });
             }
+            waiting = true;
+            continue;
+        }
+        if (mCloseRetirementRequests.contains(connection)) {
+            if (info.deviceReleased && info.namingPending && !mCloseAcknowledgedTraceFiles.contains(connection)) {
+                QPointer<CANConnection> retained(connection);
+                mCloseTracePromptInProgress = true;
+                const auto answer = QMessageBox::question(this, tr("Trace files incomplete"),
+                    tr("The PCAN device has been released, but Trace files could not be finalized. "
+                       "The recording remains failed or unverified. Existing files will be retained.\n%1\n"
+                       "Exit with incomplete Trace files?").arg(info.directory),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+                mCloseTracePromptInProgress = false;
+                if (answer != QMessageBox::Yes) {
+                    mClosePending = false; mClosePrepared = false;
+                    mCloseRetirementRequests.clear();
+                    return;
+                }
+                if (!retained) continue;
+                mCloseAcknowledgedTraceFiles.append(retained);
+                if (retained->requestCaptureShutdownWithFileFailure()) { waiting = true; continue; }
+            }
+            failures.append(failure(connection, info));
+            continue;
+        }
+        if (connection->requestCaptureShutdown()) {
+            mCloseRetirementRequests.append(connection);
+            connect(connection, &QObject::destroyed, this, [this, connection] {
+                mCloseRetirementRequests.removeAll(connection);
+            });
+            waiting = true;
+        } else {
+            const auto after = connection->captureControlState();
+            if (after.retirementReady) continue;
+            if (after.startInFlight || after.stopInFlight) waiting = true;
+            else failures.append(failure(connection, after));
         }
     }
+    if (waiting) return;
+    if (!failures.isEmpty()) {
+        mClosePending = false;
+        mClosePrepared = false;
+        mCloseRetirementRequests.clear();
+        QMessageBox::warning(this, tr("PCAN shutdown incomplete"),
+            tr("PCAN shutdown is not confirmed. The connection owner is retained. Resolve the reported error and close again.\n\n") + failures.join("\n\n"));
+        return;
+    }
+    mClosePending = false;
+    mCloseRetirementRequests.clear();
+    QTimer::singleShot(0, this, [this] { close(); });
+}
 
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    // A modal confirmation can process another close event. Only one preflight
+    // or asynchronous retirement transaction may run at a time.
+    if (mClosePreflightInProgress || mClosePending) { event->ignore(); return; }
+    mClosePreflightInProgress = true;
+    auto preflightFinished = qScopeGuard([this] { mClosePreflightInProgress = false; });
+    if (!mClosePrepared) {
+        mCloseConfirmedDBC.clear();
+        mCloseAcknowledgedTraceFiles.clear();
+    }
+    const auto confirmed = [this](DBCFile* file) {
+        for (const auto& approval : mCloseConfirmedDBC)
+            if (approval.file == file && approval.revision == file->getDirtyRevision()) return true;
+        return false;
+    };
+    const auto cancel = [&] { mClosePrepared = false; event->ignore(); };
+    // Revalidate on the final close too. An unchanged approval survives the
+    // asynchronous wait; edits to an already dirty DBC require a new decision.
+    for (int i = 0; i < dbcHandler->getFileCount(); ++i) {
+        QPointer<DBCFile> file = dbcHandler->getFileByIdx(i);
+        if (file->getDirtyFlag() && !confirmed(file)) {
+            const auto revision = file->getDirtyRevision();
+            if (QMessageBox::question(this, "Unsaved DBC", "DBC File:\n" + file->getFilename() +
+                "\nAppears to have unsaved changes\nReally close without saving?",
+                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) { cancel(); return; }
+            mCloseConfirmedDBC.append({file, revision});
+        }
+    }
+    // A later CSV open can clear FrameFileIO's error. Preserve the failure
+    // until an explicit exit decision; ask before closing any new active CSV.
+    if (!mFailedCSVs.isEmpty()) {
+        const auto failures = mFailedCSVs;
+        QStringList details;
+        for (const auto& failure : failures)
+            details.append(failure.filename + '\n' + failure.error);
+        if (QMessageBox::question(this, tr("CSV log incomplete"),
+            tr("CSV logs failed and may be incomplete.\n%1\nClose anyway?").arg(details.join("\n\n")),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) { cancel(); return; }
+        const auto lastShown = failures.last().id;
+        mFailedCSVs.removeIf([lastShown](const FailedCSV& failure) { return failure.id <= lastShown; });
+    }
+    // Modal questions can process edits or DBC-list changes. Never use an
+    // approval for a revision that changed while another question was open.
+    for (int i = 0; i < dbcHandler->getFileCount(); ++i) {
+        auto* file = dbcHandler->getFileByIdx(i);
+        if (file->getDirtyFlag() && !confirmed(file)) { cancel(); return; }
+    }
+    if (!mFailedCSVs.isEmpty()) { cancel(); return; }
+    // Revalidate the live CSV on the final close too. A failed close vetoes
+    // this attempt; a later attempt acknowledges risk without repeating I/O.
+    if (continuousLogging && !stopContinuousLog()) { cancel(); return; }
+    mClosePrepared = true;
+
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        const auto info = connection->captureControlState();
+        if (info.supported && !info.retirementReady) {
+            mClosePending = true;
+            event->ignore();
+            checkPendingCaptureClose();
+            return;
+        }
+    }
+    mCloseRetirementRequests.clear();
     removeEventFilter(this);
     writeSettings();
-    exitApp();
     event->accept();
+    QApplication::quit();
 }
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)
@@ -720,16 +1034,16 @@ void MainWindow::onSearchFilterChanged(const QString &text)
 void MainWindow::processSenderCellChange(int line, int col)
 {
     qDebug() << "processSenderCellChange";
-    FrameSendData *tempData;
+    FrameSendData record;
+    FrameSendData *tempData = &record;
+    FrameSenderObject::RecordField field;
     QStringList tokens;
     int tempVal;
 
     int numBuses = CANConManager::getInstance()->getNumBuses();
     QByteArray arr;
 
-    tempData = frameSender->getSendRecordRef(line);
-
-    if (!tempData)
+    if (!frameSender->getSendRecord(line, record))
     {
         qDebug() << "Need to set up a new entry in senders";
         FrameSendData dat;
@@ -738,18 +1052,15 @@ void MainWindow::processSenderCellChange(int line, int col)
         dat.setFrameCount(0);
         dat.setBus(0);
         frameSender->addSendRecord(dat);
-        tempData = frameSender->getSendRecordRef(line);
+        if (!frameSender->getSendRecord(line, record)) return;
     }
 
-    if (!tempData)
-    {
-        qDebug() << "No data to modify in processSenderCellChange. This is a bug!";
-        return;
-    }
+    if (col < SIMP_COL::SC_COL_EN || col > SIMP_COL::SC_COL_INTERVAL) return;
 
     switch (col)
     {
     case SIMP_COL::SC_COL_EN: //Enable check box
+        field = FrameSenderObject::RecordField::Enabled;
         if (ui->tableSimpleSender->item(line, 0)->checkState() == Qt::Checked)
         {
             tempData->enabled = true;
@@ -758,6 +1069,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         qDebug() << "Setting enabled to " << tempData->enabled;
         break;
     case SIMP_COL::SC_COL_BUS: //Bus designation
+        field = FrameSenderObject::RecordField::Bus;
         tempVal = Utility::ParseStringToNum(ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_BUS)->text());
         if (tempVal < -1) tempVal = -1;
         if (tempVal >= numBuses) tempVal = numBuses - 1;
@@ -765,6 +1077,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         qDebug() << "Setting bus to " << tempVal;
         break;
     case SIMP_COL::SC_COL_ID: //ID field
+        field = FrameSenderObject::RecordField::Identifier;
         tempVal = Utility::ParseStringToNum(ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_ID)->text());
         if (tempVal < 0) tempVal = 0;
         if (tempVal > 0x7FFFFFFF) tempVal = 0x7FFFFFFF;
@@ -778,6 +1091,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         qDebug() << "setting ID to " << tempVal;
         break;
     case SIMP_COL::SC_COL_EXT:
+        field = FrameSenderObject::RecordField::Extended;
         if (ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_EXT)->checkState() == Qt::Checked) {
             tempData->setExtendedFrameFormat(true);
         } else {
@@ -785,6 +1099,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         }
         break;
     case SIMP_COL::SC_COL_REM:
+        field = FrameSenderObject::RecordField::Remote;
         if (ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_REM)->checkState() == Qt::Checked) {
             tempData->setFrameType(CommFrame::RemoteRequestFrame);
         } else {
@@ -792,6 +1107,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         }
         break;
     case SIMP_COL::SC_COL_DATA: //Data bytes
+        field = FrameSenderObject::RecordField::Payload;
         //for (int i = 0; i < 8; i++) tempData->payload().data()[i] = 0;
 
 #if QT_VERSION >= QT_VERSION_CHECK( 5, 14, 0 )
@@ -808,6 +1124,7 @@ void MainWindow::processSenderCellChange(int line, int col)
         tempData->setPayload(arr);
         break;
     case SIMP_COL::SC_COL_INTERVAL: //interval in ms
+        field = FrameSenderObject::RecordField::Triggers;
 
         QString trigger = ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_INTERVAL)->text().toUpper();
 
@@ -836,6 +1153,7 @@ void MainWindow::processSenderCellChange(int line, int col)
 
         break;
     }
+    frameSender->setSendRecordField(line, record, field);
 }
 
 void MainWindow::createSenderRow()
@@ -1353,7 +1671,7 @@ void MainWindow::logReceivedFrame(CANConnection* conn, QVector<CommFrame> frames
 
     if (!continuousLoggingUseFilter)
     {
-        FrameFileIO::writeContinuousNative(&frames, 0);
+        if (!FrameFileIO::writeContinuousNative(&frames, 0)) { continuousLogFailed(); return; }
         //for the continuous log's notes
         for (const CommFrame &frame : frames)
         {
@@ -1371,8 +1689,8 @@ void MainWindow::logReceivedFrame(CANConnection* conn, QVector<CommFrame> frames
             if (model->passesFrameFilters(f))
                 filtered.append(f);
         }
-        if (!filtered.isEmpty())
-            FrameFileIO::writeContinuousNative(&filtered, 0);
+        if (!filtered.isEmpty() && !FrameFileIO::writeContinuousNative(&filtered, 0))
+            continuousLogFailed();
     }
 }
 
@@ -1422,24 +1740,26 @@ void MainWindow::tickGUIUpdate()
             if (continuousLogFlushCounter > 8)
             {
                 continuousLogFlushCounter = 0;
-                FrameFileIO::flushContinuousNative();
+                if (!FrameFileIO::flushContinuousNative()) continuousLogFailed();
             }
         }
 
         //refresh the count for all the frame senders
-        FrameSendData *tempData;
+        FrameSendData record;
         int numRows = ui->tableSimpleSender->rowCount();
         for (int i = 0; i < numRows; i++)
         {
-            tempData = frameSender->getSendRecordRef(i);
-            if (tempData)
+            if (frameSender->getSendRecord(i, record))
             {
-                ui->tableSimpleSender->item(i, SIMP_COL::SC_COL_COUNT)->setText(QString::number( tempData->count ));
+                ui->tableSimpleSender->item(i, SIMP_COL::SC_COL_COUNT)->setText(QString::number( record.count ));
             }
         }
 
         rxFrames = 0;
     //}
+#ifdef BLUEV8_NATIVE_PCAN
+    PcanHealth::guiTickCompleted();
+#endif
 }
 
 void MainWindow::gotFrames(int framesSinceLastUpdate)
@@ -1871,7 +2191,12 @@ bool MainWindow::markerTime(qint64 &timeUs) const
     };
     //the frame list selects single cells, so the clicked frame is the current index's row (selectedRows() is empty)
     const QModelIndex current = ui->canFramesView->currentIndex();
-    const bool capturing = anyBusConnected() && allowCapture;
+    bool capturing = anyBusConnected() && allowCapture;
+    if (!capturing)
+        for (auto* connection : CANConManager::getInstance()->getConnections())
+            if (connection->getType() == CANCon::PCAN_BASIC && connection->getStatus() == CANCon::CONNECTED) {
+                capturing = true; break;
+            }
     if (!capturing && current.isValid() && ui->canFramesView->selectionModel()->isSelected(current)
         && current.row() < frames->count())
         timeUs = timeOf(frames->at(current.row()));
@@ -2100,67 +2425,82 @@ void MainWindow::editLogNotes()
     updateLogNotesPanel();
 }
 
+void MainWindow::continuousLogFailed()
+{
+    continuousLogging = false;
+    FrameFileIO::closeContinuousNative(); // already closed: returns without another flush
+    mFailedCSVs.append({++mCSVFailureRevision, FrameFileIO::continuousFileName(), FrameFileIO::continuousLogError()});
+    ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
+    ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));
+    ui->lblContMsg->setText(tr("LOG FAILED - incomplete"));
+    ui->lblContMsg->setToolTip(FrameFileIO::continuousLogError());
+    auto *warning = new QMessageBox(QMessageBox::Warning, tr("Continuous Logging"),
+        tr("Logging stopped. The file may be incomplete.\n%1\n%2")
+            .arg(FrameFileIO::continuousFileName(), FrameFileIO::continuousLogError()),
+        QMessageBox::Ok, this);
+    warning->setAttribute(Qt::WA_DeleteOnClose);
+    warning->setModal(false);
+    warning->show();
+}
+
+bool MainWindow::stopContinuousLog()
+{
+    // Stop is idempotent: preserve a previous failure without repeating I/O or
+    // opening another warning; an already successful Stop remains successful.
+    if (!continuousLogging) return FrameFileIO::continuousLogError().isEmpty();
+    continuousLogging = false;
+    ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
+    ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));
+    if (!FrameFileIO::closeContinuousNative()) { continuousLogFailed(); return false; }
+    ui->lblContMsg->clear();
+    ui->lblContMsg->setToolTip({});
+    return true;
+}
+
+void MainWindow::startContinuousLog(bool filtered)
+{
+    continuousLoggingUseFilter = filtered;
+    continuousLogging = true;
+    continuousLogFlushCounter = 0;
+    continuousFrameCount = 0;
+    continuousFirstUs = continuousLastUs = 0;
+    ui->lblContMsg->setText(tr("LOGGING"));
+    ui->lblContMsg->setToolTip({});
+    (filtered ? ui->actionSave_Continuous_Filtered_Logfile : ui->actionSave_Continuous_Logfile)
+        ->setText(filtered ? tr("Cease Continuous Logging (Filtered)") : tr("Cease Continuous Logging"));
+}
+
 void MainWindow::handleContinousLogging()
 {
-    // If already doing unfiltered logging, stop it
-    if (continuousLogging && !continuousLoggingUseFilter)
-    {
-        continuousLogging = false;
-        ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
-        ui->lblContMsg->setText("");
-        FrameFileIO::closeContinuousNative();
-        finishContinuousLogNotes();
-        return;
-    }
-
-    // If filtered logging is running, stop it before switching
     if (continuousLogging)
     {
-        FrameFileIO::closeContinuousNative();
-        finishContinuousLogNotes();
-        continuousLogging = false;
-        ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));
-        ui->lblContMsg->setText("");
+        const bool wasUnfiltered = !continuousLoggingUseFilter;
+        if (!stopContinuousLog()) return;
+        if (wasUnfiltered) { finishContinuousLogNotes(); return; }
     }
-
-    // Start unfiltered logging — open file first; if cancelled, do nothing
     if (!FrameFileIO::openContinuousNative())
+    {
+        if (!FrameFileIO::continuousLogError().isEmpty()) continuousLogFailed();
         return;
-
-    continuousLoggingUseFilter = false;
-    continuousLogging = true;
-    ui->actionSave_Continuous_Logfile->setText(tr("Cease Continuous Logging"));
+    }
+    startContinuousLog(false);
     if (LogNotesDialog::askOnCapture()) askCaptureNotes();
 }
 
 void MainWindow::handleContinousLoggingFiltered()
 {
-    // If already doing filtered logging, stop it
-    if (continuousLogging && continuousLoggingUseFilter)
-    {
-        continuousLogging = false;
-        ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Start Continuous Logging (Filtered)"));
-        ui->lblContMsg->setText("");
-        FrameFileIO::closeContinuousNative();
-        return;
-    }
-
-    // If unfiltered logging is running, stop it before switching
     if (continuousLogging)
     {
-        FrameFileIO::closeContinuousNative();
-        continuousLogging = false;
-        ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
-        ui->lblContMsg->setText("");
+        const bool wasFiltered = continuousLoggingUseFilter;
+        if (!stopContinuousLog()) return;
+        if (wasFiltered) return;
     }
-
-    // Start filtered logging — open file first; if cancelled, do nothing
     if (!FrameFileIO::openContinuousNative())
+    {
+        if (!FrameFileIO::continuousLogError().isEmpty()) continuousLogFailed();
         return;
-
-    continuousLoggingUseFilter = true;
-    continuousLogging = true;
-    ui->actionSave_Continuous_Filtered_Logfile->setText(tr("Cease Continuous Logging (Filtered)"));
+    }
+    startContinuousLog(true);
 }
 
 //Continuous logging stopped: the notes go at the end of the log it wrote, after asking for what was seen
@@ -2535,11 +2875,17 @@ Data Bytes: 88 10 00 13 BB 00 06 00
 
 void MainWindow::toggleCapture()
 {
+    bool pcan = false, other = false;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        if (connection->getType() == CANCon::PCAN_BASIC) pcan = true;
+        else other = true;
+    }
+    if (pcan && !other) return; // PCAN sessions use Start/Stop, including programmatic button activation.
     allowCapture = !allowCapture;
     if (allowCapture)
-        ui->btnCaptureToggle->setText("Suspend Capturing");
+        ui->btnCaptureToggle->setText(tr("暂停显示"));
     else
-        ui->btnCaptureToggle->setText("Restart Capturing");
+        ui->btnCaptureToggle->setText(tr("恢复显示"));
 
     emit suspendCapturing(!allowCapture);
 }

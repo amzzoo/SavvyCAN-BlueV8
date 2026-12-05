@@ -1,0 +1,16 @@
+{
+  "command": [
+    "/usr/bin/caffeinate",
+    "-i",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/build/bluev8_p1_soak",
+    "sustainedPcanUiWithoutCsv",
+    "-o",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/reports/Test_Evidence/Soak/20261110-ui-only/qt-ui-only.txt,txt",
+    "-o",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/reports/Test_Evidence/Soak/20261110-ui-only/qt-ui-only.xml,junitxml"
+  ],
+  "started_utc": "2026-11-10T11:05:06.856621+00:00",
+  "completed_utc": "2026-11-10T11:08:10.010895+00:00",
+  "wall_seconds": 183.154274,
+  "exit": 0
+}

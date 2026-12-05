@@ -8,13 +8,37 @@
 #include <QSettings>
 #include <iostream>
 #include <memory>
+#include <cmath>
+#include <limits>
 #include "pcaplite.h"
 
 #include "utility.h"
 #include "blfhandler.h"
 #include "lognotes.h"
 
+#ifdef BLUEV8_LOGGING_TEST_IO
+#include "unit_tests/p1/logging_faults.h"
+namespace P1LoggingFaults {
+namespace {
+int writes = 0, flushes = 0, badWrite = 0, badFlush = 0;
+qint64 writeResult = -1;
+}
+void reset() { writes = flushes = badWrite = badFlush = 0; writeResult = -1; }
+void failWrite(int call, qint64 result) { badWrite = call; writeResult = result; }
+void failFlush(int call) { badFlush = call; }
+int writeCalls() { return writes; }
+int flushCalls() { return flushes; }
+qint64 write(QIODevice &device, const QByteArray &bytes) {
+    if (++writes != badWrite) return device.write(bytes);
+    if (writeResult <= 0) return writeResult;
+    return device.write(bytes.left(writeResult));
+}
+bool flushFails() { return ++flushes == badFlush; }
+}
+#endif
+
 QFile FrameFileIO::continuousFile;
+QString FrameFileIO::continuousError;
 
 struct TeslaAPCANRecord
 {
@@ -1499,46 +1523,52 @@ bool FrameFileIO::loadPCANFile(QString filename, QVector<CommFrame>* frames)
             QList<QByteArray> tokens = line.split(' ');
             if (fileVersion == 11)
             {
-                if (tokens.length() > 4)
-                {
-                    thisFrame.setTimeStamp(CommFrame::TimeStamp(0, (uint64_t)(tokens[1].toDouble() * 1000.0)));
-                    thisFrame.setFrameId(tokens[3].toUInt(nullptr, 16));
-                    if (thisFrame.frameId() < 0x1FFFFFFF)
-                    {
-                        int numBytes = tokens[4].toInt();
-                        if (tokens.value(5) != "R" && tokens.length() - 5 < numBytes) numBytes = qMax(0, (int)tokens.length() - 5);
-                        QByteArray bytes(numBytes, 0);
-                        thisFrame.setReceived(true);
-                        thisFrame.setBus(0);
-                        if ((thisFrame.frameId() > 0x10000000) || (tokens[3].length() >= 8))
-                        {
-                            thisFrame.setExtendedFrameFormat(true);
-                        }
-                        else
-                        {
-                            thisFrame.setExtendedFrameFormat(false);
-                        }
-
-                        if (tokens.value(5) == "R") // might be empty!
-                        {
-                            thisFrame.setFrameType(CommFrame::RemoteRequestFrame);
-                        }
-                        else
-                        {
-                            thisFrame.setFrameType(CommFrame::CANDataFrame);
-                            for (int d = 0; d < numBytes; d++)
-                            {
-                                if (tokens[d + 5] != "")
-                                {
-                                    bytes[d] = static_cast<char>(tokens[d + 5].toInt(nullptr, 16));
-                                }
-                                else bytes[d] = 0;
-                            }
-                        }
-                        thisFrame.setPayload(bytes);
-                        frames->append(thisFrame);
-                    }
+                // PEAK TRC 1.1: Rx/Tx, Warng and Error share the six leading columns.
+                // RTR is a literal marker, with DLC retained and no data bytes.
+                if (tokens.size() < 5) { foundErrors = true; continue; }
+                const auto type = tokens[2].toUpper();
+                const bool warning = type == "WARNG";
+                const bool error = type == "ERROR";
+                const bool health = warning || error;
+                if (!health && type != "RX" && type != "TX") { foundErrors = true; continue; }
+                bool timeOK = false, idOK = false, dlcOK = false;
+                const double ms = tokens[1].toDouble(&timeOK);
+                const quint32 id = tokens[3].toUInt(&idOK,16);
+                const int dlc = tokens[4].toInt(&dlcOK);
+                const bool rtr = tokens.value(5) == "RTR" || tokens.value(5) == "R";
+                if (!timeOK || !std::isfinite(ms) || ms < 0 || ms >= double((std::numeric_limits<qint64>::max)())/1000.0 ||
+                    !idOK || !dlcOK || dlc < 0 || dlc > 8 || (!health && id > 0x1fffffffU) ||
+                    (health && (rtr || dlc != 4)) || (!rtr && tokens.size() < 5+dlc)) {
+                    foundErrors = true; continue;
                 }
+                QByteArray bytes(dlc,0);
+                bool valid = true;
+                if (!rtr) for (int d=0; d<dlc; ++d) {
+                    bool ok = false;
+                    const auto value = tokens[d+5].toUInt(&ok,16);
+                    if (!ok || value > 255) { valid = false; break; }
+                    bytes[d] = char(value);
+                }
+                if (!valid) { foundErrors = true; continue; }
+                // Preserve health record type AND the original ID/code as an opaque prefix;
+                // CommFrame has no PCAN status record kind and cannot hold FFFFFFFF as a CAN ID.
+                CommFrame frame(health ? CommFrame::ErrorFrame : rtr ? CommFrame::RemoteRequestFrame : CommFrame::CANDataFrame);
+                if (health) {
+                    frame.setError(CommFrame::UnknownError);
+                    QByteArray raw;
+                    // Both health kinds carry four data bytes in TRC 1.1. The four-byte
+                    // original code/ID prefix keeps the opaque record within CommFrame's
+                    // eight-byte Classic payload limit (FFFFFFFF denotes Warng).
+                    for (int shift=24; shift>=0; shift-=8) raw.append(char(id >> shift));
+                    frame.setPayload(raw + bytes);
+                } else {
+                    frame.setFrameId(id);
+                    frame.setExtendedFrameFormat(tokens[3].size() == 8 || id > 0x7ffU);
+                    frame.setPayload(bytes);
+                }
+                frame.setTimeStamp(CommFrame::TimeStamp(0, qint64(std::llround(ms*1000.0))));
+                frame.setReceived(type != "TX"); frame.setBus(0);
+                frames->append(frame);
             }
             // Version 1.3
             //;   Message   Time    Bus  Type   ID    Reserved
@@ -2456,63 +2486,85 @@ bool FrameFileIO::saveNativeCSVFile(QString filename, const QVector<CommFrame>* 
 
 bool FrameFileIO::openContinuousNative()
 {
+    continuousError.clear(); // cancellation is distinct from a failed open
     QFileDialog dialog(qApp->activeWindow());
     QSettings settings;
-
-    QStringList filters;
-    filters.append(QString(tr("GVRET Logs (*.csv *.CSV)")));
-
     dialog.setDirectory(settings.value("FileIO/LoadSaveDirectory", dialog.directory().path()).toString());
     dialog.setFileMode(QFileDialog::AnyFile);
-    dialog.setNameFilters(filters);
+    dialog.setNameFilters({tr("GVRET Logs (*.csv *.CSV)")});
     dialog.setViewMode(QFileDialog::Detail);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
+    if (dialog.exec() != QDialog::Accepted) return false;
+    if (!beginContinuousNative(dialog.selectedFiles().first())) return false;
+    settings.setValue("FileIO/LoadSaveDirectory", dialog.directory().path());
+    return true;
+}
 
-    if (dialog.exec() == QDialog::Accepted)
-    {
-        QString filename = dialog.selectedFiles()[0];
-        continuousFile.setFileName(filename);
-
-        if (!continuousFile.open(QIODevice::WriteOnly | QIODevice::Text))
-        {
-            return false;
-        }
-        continuousFile.write("Time Stamp,ID,Extended,Dir,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8");
-        continuousFile.write("\n");
-        settings.setValue("FileIO/LoadSaveDirectory", dialog.directory().path());
-        return true;
-    }
+bool FrameFileIO::failContinuousNative(const QString &error)
+{
+    // Keep the first failure even if close/flush subsequently fails as well.
+    if (continuousError.isEmpty()) continuousError = error;
     return false;
 }
 
-bool FrameFileIO::closeContinuousNative()
+bool FrameFileIO::writeContinuousBytes(QIODevice &device, const QByteArray &bytes)
 {
-    if (continuousFile.isOpen())
+    if (!continuousError.isEmpty()) return false;
+#ifdef BLUEV8_LOGGING_TEST_IO
+    const qint64 written = P1LoggingFaults::write(device, bytes);
+#else
+    const qint64 written = device.write(bytes);
+#endif
+    if (written != bytes.size())
+        return failContinuousNative(tr("Log write failed (%1 of %2 bytes): %3")
+                                    .arg(written).arg(bytes.size()).arg(device.errorString()));
+    return true;
+}
+
+bool FrameFileIO::beginContinuousNative(const QString &filename)
+{
+    if (continuousFile.isOpen()) return failContinuousNative(tr("A log is already open."));
+    continuousError.clear();
+    continuousFile.setFileName(filename);
+    if (!continuousFile.open(QIODevice::WriteOnly | QIODevice::Text))
+        return failContinuousNative(continuousFile.errorString());
+    if (!writeContinuousBytes(continuousFile,
+            "Time Stamp,ID,Extended,Dir,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8\n")
+        || !flushContinuousNative())
     {
         continuousFile.close();
-        return true;
-    }
-    return false;
-}
-
-bool FrameFileIO::writeContinuousNative(const QVector<CommFrame>* frames, int beginningFrame)
-{
-    if (!continuousFile.isOpen()) return false;
-    qDebug() << "Bgn: " << beginningFrame << "  Count: " << frames->count();
-    for (int c = beginningFrame; c < frames->count(); c++)
-    {
-        continuousFile.write(nativeCSVRow(frames->at(c)));
+        return false;
     }
     return true;
 }
 
+bool FrameFileIO::closeContinuousNative()
+{
+    if (!continuousFile.isOpen()) return false;
+    const bool flushed = flushContinuousNative();
+    continuousFile.close();
+    if (continuousFile.error() != QFileDevice::NoError)
+        return failContinuousNative(continuousFile.errorString());
+    return flushed;
+}
+
+bool FrameFileIO::writeContinuousNative(const QVector<CommFrame>* frames, int beginningFrame)
+{
+    if (!continuousFile.isOpen()) return failContinuousNative(tr("The log file is closed."));
+    for (int c = beginningFrame; c < frames->count(); c++)
+        if (!writeContinuousBytes(continuousFile, nativeCSVRow(frames->at(c)))) return false;
+    return continuousError.isEmpty();
+}
+
 bool FrameFileIO::flushContinuousNative()
 {
-    if (continuousFile.isOpen())
-    {
-        return continuousFile.flush();
-    }
-    return false;
+    if (!continuousError.isEmpty()) return false;
+    if (!continuousFile.isOpen()) return failContinuousNative(tr("The log file is closed."));
+#ifdef BLUEV8_LOGGING_TEST_IO
+    if (P1LoggingFaults::flushFails()) return failContinuousNative(tr("Injected flush failure."));
+#endif
+    if (!continuousFile.flush()) return failContinuousNative(continuousFile.errorString());
+    return true;
 }
 
 

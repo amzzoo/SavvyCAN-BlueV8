@@ -43,6 +43,42 @@ protected:
 
 public:
 
+    // Optional session control. Other backends retain their existing behavior.
+    // Snapshots must be safe on the GUI thread; control methods serialize with
+    // the backend worker. Trace file completeness is not implied by active.
+    enum class TraceClosure { NotStarted, Active, ConfirmedOff, Unknown };
+    struct CaptureControlState {
+        bool supported = false, active = false, failed = false;
+        bool traceReady = false; // fresh confirmed Trace ON; never a file-integrity verdict
+        bool traceOn = false; // as traceReady but ignoring a latched failure: "still recording", not "reliable"
+        bool storageSuspect = false; // latched storage advisory this session; suspicion, not proof of loss
+        bool releaseUnknown = false, stopPending = false, stopInFlight = false;
+        bool startInFlight = false, startSucceeded = false, retirementInFlight = false;
+        bool deviceReleased = true, diagnosticsComplete = true, namingComplete = true;
+        bool namingPending = false;
+        quint64 stopRequest = 0, stopCompleted = 0, startRequest = 0, startCompleted = 0;
+        qint64 stopAgeMs = -1, startAgeMs = -1, operationAgeMs = -1;
+        QString operation, health;
+        TraceClosure traceClosure = TraceClosure::NotStarted;
+        bool retirementReady = false, busConfigured = false;
+        CANBus busSettings;
+        QString scenario, directory;
+        quint64 displayDropped = 0;
+    };
+    virtual CaptureControlState captureControlState() const { return {}; }
+    // True means the asynchronous Start request was accepted; captureStartFinished reports its outcome.
+    virtual bool startCapture(const QString&) { return false; }
+    // Legacy synchronous control for non-GUI callers.
+    virtual bool stopCapture() { return false; }
+    // True means accepted only. Completion is reported by the snapshot IDs.
+    virtual bool requestCaptureStop() { return false; }
+    virtual bool requestCaptureRetirement() { return false; }
+    // Shutdown may retire a released device while preserving an unconfirmed Trace state.
+    // This never claims Trace OFF and never authorizes another capture session.
+    virtual bool requestCaptureShutdown() { return requestCaptureRetirement(); }
+    // Explicit user acknowledgement for shutdown only; device release is still required.
+    virtual bool requestCaptureShutdownWithFileFailure() { return false; }
+
     /**
      * @brief CANConnection destructor
      */
@@ -90,7 +126,7 @@ public:
      * @brief getStatus
      * @return the @ref CANCon::status of the device (either connected or not)
      */
-    CANCon::status getStatus();
+    CANCon::status getStatus() const;
 
     /**
      * @brief setConsoleOutput
@@ -100,6 +136,8 @@ public:
 
 
 signals:
+    void captureStartFinished(quint64 request);
+    void captureControlFinished(quint64 request);
     /*not implemented yet */
     void error(const QString &);
     void deviceInfo(int, int); //First param = driver version (or version of whatever you want), second param a status byte
@@ -277,6 +315,13 @@ protected:
 
 protected:
     bool useSystemTime;
+
+    // Final destruction only: the subclass must first stop all event sources.
+    // Hand affinity back to the calling owner, then join and dispose the worker.
+    // Normal stop() deliberately leaves the worker available for start().
+    bool finishWorkerForDestruction();
+    // Worker-only final handoff. No GUI wait/join; finished deletes the QThread later.
+    bool handoffWorkerForDestruction(QThread* owner);
 
     /**************************************************************/
     /***********     protected interface to implement       *******/

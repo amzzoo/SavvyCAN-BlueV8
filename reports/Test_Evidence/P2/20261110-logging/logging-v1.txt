@@ -1,0 +1,96 @@
+********* Start testing of TestP1Logging *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+QWARN  : TestP1Logging::initTestCase() qt.qpa.fonts: Populating font family aliases took 145 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. 
+QDEBUG : TestP1Logging::initTestCase() 64 bit OS detected. Requesting a large preallocation
+QDEBUG : TestP1Logging::initTestCase() Settings file:  "/private/var/folders/q8/wrllp5js0ql_n_wk2tgw4bqr0000gn/T/bluev8_p1_logging-hKSWhb/BlueV8-Logging-Isolated/Logging-Regression.ini"
+QDEBUG : TestP1Logging::initTestCase() Previously loaded DBC file count:  0
+QINFO  : TestP1Logging::initTestCase() "en"
+QDEBUG : TestP1Logging::initTestCase() 64 bit OS detected. Requesting a large preallocation
+QDEBUG : TestP1Logging::initTestCase() Sending mass refresh
+QDEBUG : TestP1Logging::initTestCase() updateFilterList called on MainWindow
+QDEBUG : TestP1Logging::initTestCase() updateFilterList called on MainWindow
+QDEBUG : TestP1Logging::initTestCase() Sending mass refresh
+QDEBUG : TestP1Logging::initTestCase() normal row height =  19
+QDEBUG : TestP1Logging::initTestCase() updateFilterList called on MainWindow
+PASS   : TestP1Logging::initTestCase()
+PASS   : TestP1Logging::shortWriteLatchesFirstError(negative)
+PASS   : TestP1Logging::shortWriteLatchesFirstError(zero)
+PASS   : TestP1Logging::shortWriteLatchesFirstError(partial)
+QWARN  : TestP1Logging::openFailureAndRecovery() This plugin does not support propagateSizeHints()
+PASS   : TestP1Logging::openFailureAndRecovery()
+QDEBUG : TestP1Logging::writeFailureStopsGui(unfiltered) Sending mass refresh
+QWARN  : TestP1Logging::writeFailureStopsGui(unfiltered) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::writeFailureStopsGui(unfiltered) updateFilterList called on MainWindow
+QDEBUG : TestP1Logging::writeFailureStopsGui(unfiltered) New frames in sender window
+QDEBUG : TestP1Logging::writeFailureStopsGui(unfiltered) Sending mass refresh
+PASS   : TestP1Logging::writeFailureStopsGui(unfiltered)
+QDEBUG : TestP1Logging::writeFailureStopsGui(filtered) Sending mass refresh
+QWARN  : TestP1Logging::writeFailureStopsGui(filtered) This plugin does not support propagateSizeHints()
+QDEBUG : TestP1Logging::writeFailureStopsGui(filtered) New frames in sender window
+PASS   : TestP1Logging::writeFailureStopsGui(filtered)
+QWARN  : TestP1Logging::flushFailureStopsGui(periodic) This plugin does not support propagateSizeHints()
+PASS   : TestP1Logging::flushFailureStopsGui(periodic)
+QWARN  : TestP1Logging::flushFailureStopsGui(stop) This plugin does not support propagateSizeHints()
+PASS   : TestP1Logging::flushFailureStopsGui(stop)
+QWARN  : TestP1Logging::finalFlushFailureRejectsClose() This plugin does not support propagateSizeHints()
+PASS   : TestP1Logging::finalFlushFailureRejectsClose()
+PASS   : TestP1Logging::successfulRoundTripAndNewSessionCounts()
+QDEBUG : TestP1Logging::filteredLoggingRetainsOnlySelectedFrames() Sending mass refresh
+QDEBUG : TestP1Logging::filteredLoggingRetainsOnlySelectedFrames() Sending mass refresh
+QDEBUG : TestP1Logging::filteredLoggingRetainsOnlySelectedFrames() Sending mass refresh
+PASS   : TestP1Logging::filteredLoggingRetainsOnlySelectedFrames()
+QDEBUG : TestP1Logging::largeDisplayBatchRespectsConfiguredLimit() updateFilterList called on MainWindow
+QINFO  : TestP1Logging::largeDisplayBatchRespectsConfiguredLimit() large_display_batch incoming 22000 retained 22000
+FAIL!  : TestP1Logging::largeDisplayBatchRespectsConfiguredLimit() 'retained->size() <= 20000' returned FALSE. ()
+   Loc: [/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/unit_tests/p1/tst_logging.cpp(206)]
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() CANConnection::setStatus =  1
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() updateFilterList called on MainWindow
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() Sending mass refresh
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() Frames count:  26000  of  26214  capacity, removing first  1310  frames
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() Frames removed, new count:  24690
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() filteredFrames count:  26000  of  26214  capacity, removing first  1310  frames
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() filteredFrames removed, new count:  24690
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QDEBUG : TestP1Logging::sustainedInputThroughMainWindow() New frames in sender window
+QINFO  : TestP1Logging::sustainedInputThroughMainWindow() sustained_input elapsed_ms 10026 produced 100000 received 100000 drops 0 heartbeat_max_ms 169 beats 371 retained_frames 120690
+FAIL!  : TestP1Logging::sustainedInputThroughMainWindow() 'window->model->getListReference()->size() <= 20000' returned FALSE. ()
+   Loc: [/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/worktree/unit_tests/p1/tst_logging.cpp(254)]

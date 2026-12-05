@@ -1,65 +1,459 @@
 # BlueV8 当前状态
 
+## 当前 Checkpoint：Claude TRC 修复交叉审查待接续（2026-11-21）
+
+- 更新：2026-11-21 21:29 +08:00；原因是用户询问保存 Checkpoint 后换新会话继续 Claude 交互审计。负责人 Codex 主会话，ID UNKNOWN，无子代理。D2 仍 PARTIAL；本会话只审查和提交意见，不修生产代码、不合并、不自动进入下一批。
+- 版本映射：主工作区仍为 `main` / `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be`，保留原有未提交管理文件/其他用户差异，暂存区为空；它不是 Claude 新实现的源码工作区。Claude 新实现远程分支为 `codex/d2-windows-claude-trc-20261120`，本轮已审源码 `fb36ea87501825a55e0308ba0b023643edf56c7e`，基线 `0b60a4c8c264c998e70d0afffe5e726d08c66c22`；未切换或合并到本地 main。
+- 已交付：前次文档交叉核对在 `claude/trc-storage-audit-20261120`，最后已确认 `423a6eccfb6c998b83f7e6290610a62a45049f2b`；新代码复核已提交到实现分支 `4426fdcfadf1a962a4e20e0b730070543c9450fb`，当次远程分支 SHA/报告全文回读一致。新报告见 [TRC 修复复核](reports/Audit/2026-11-21_TRC_Storage_Fixes_Codex_Review.md)；旧论证见 [初次与增量复核](reports/Audit/2026-11-20_TRC_Storage_Audit_Codex_Review.md)。这些 SHA 是已确认历史点，不声称之后没有新提交。
+- 未决 P2-R1：截至 `fb36ea8`，大小探测只用 `size < 0` 判断失败，但 Qt 6.8.3 Windows nativeSize 的元数据失败可能返回 0；可误记零字节/回退，漏计 fallback/查询失败。源码、Qt 官方版本链接、修复和定向验证建议均在新报告；不是本轮 Windows 实测结果。Claude 此后是否修复，尚未读取/核验。
+- 测试：本轮未运行产品构建、回归、CI、Windows 或 PCAN/车辆测试；实际完成的是源码/官方源码核对、文档检查与远程提交回读。Claude 报称 Linux Qt/Fake/ASan+UBSan 最终 179 PASS/0 FAIL/4 SKIP，另有初版 8 FAIL 和基线/修改后各 9/20 的子集失败；原始输出尚未在该审查提交中提供，本会话未独立验证，不能冒称 PASS。此前 Windows 结果只适用于其旧源码。
+- 下一步：新会话先读本节和 SESSION_HANDOFF 最新段，再查上述实现分支自 `fb36ea8`/`4426fdc` 之后的新增提交/Claude 回应；只复核 P2-R1 的新修复与直接故障路径，并定位已存在的测试原件。没有新代码/证据就不重做旧审计；本段不授权重跑整套测试、改生产代码、合并、扩功能或自动调用子代理。审查意见可按既有授权提交对应独立分支，不提交/推送 main。
+- 本轮审计/交接的项目内变化仅复核文档，以及本次 PROJECT_STATUS/SESSION_HANDOFF 的必要接续段；无生产源码或测试结果改写。主工作区此文件是唯一 Checkpoint；分支上的同名文件仅为版本快照。完整历史在下文及原报告，继续保留。
+
+## 采集收尾两项修复与软件验证完成（2026-11-16）
+
+用户明确“开始”，授权两项 P2 修复及 GUI 排空的最小验证。L2，Codex UNKNOWN/会话 UNKNOWN，主会话、无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`；基线 `ef3edbd2`，源码 `4ea13e155384c00d5f43adfb708e75937f978bde` 已正常单 ref Push 并远程回读一致。
+
+TRC 不可恢复时仅在设备已释放后默认 No 明确询问，Yes 仍须 Diagnostics 完成才允许退出退役；原文件、失败和普通 Start/Stop/Reset 安全门保留。释放重试通过现有 Diagnostics 的 metadata-only 收尾刷新最终证据，保留首次 Trace/释放故障及首次结束时刻/原因；不增加采集线程，不在 Reader/GUI 同步写盘。决定见 DEC-D2-CAPTURE-FINALIZE。
+
+本机 Qt6.8.3/Fake/ASan+UBSan：D2 定向26 PASS/0 FAIL/1 Windows 专用 SKIP；Logging31、Isolation33 PASS，均0 FAIL/0 SKIP，无 sanitizer 诊断。10k/s、最多2秒的有界 Fake/真实 MainWindow/Manager 探针，预定1秒 Stop，请求晚11ms接受、已接收10190；未复现 GUI 饥饿，不修改 Manager、不宣称普遍有界。初次 GUI 入口未选中新方法；注册后3项标题识别失败及原60秒超时原件保留。单例确认 macOS offscreen 标题为空，改按提示正文识别并实际点击 No/Yes 后整组通过，未放宽断言/期限。
+
+Windows [Run43862323150](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43862323150) / Job133282015341 SUCCESS，绑定上述源码：正式应用和测试程序构建 exit0；D2 Fake175、Logging31、Isolation33 PASS，均0 FAIL/0 SKIP，8个新增必过数据行逐项通过。SavvyCAN 两个 PCAN 编译单元有 BLUEV8_NATIVE_PCAN、无 BLUEV8_PCAN_TEST_HOOKS。仅下载并校验8,718字节必要摘要，完整成功制品未下载。结果、实际命令及失败原件：功能工作区 `reports/Test_Evidence/CaptureFinalize/20261116/results.json`。
+
+本批修复与软件验证完成；仅同步本段和最终证据、远程回读并释放自有 guard `81ecd540d40244b4b4fbd8007997ad75` 后停止，不扩硬件/长压/架构。原生 Git 直连传输失败后使用既有代理的临时参数完成 Push，未改凭据或代理配置。SESSION_HANDOFF 无额外必要信息。D2 仍 PARTIAL，原生 PCAN/TRC 持续写盘、分卷、故障传播、完整性和耐久性仍未验；main、用户差异和旧原件保留。
+
+## DBC Dirty、异步关闭订阅与全部 CSV 失败确认修复完成（2026-11-15）
+
+用户本轮仅授权四项，L2，Codex UNKNOWN/会话 UNKNOWN，主会话、无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`，基线 `09de64f`；生产修复 `58de44f5ae44d4e0c473266d526b1381f2dcdc61`、最终验证输入 `d4f46ac19d2d87541a9957e3d1839da8e2350324` 均已普通单 ref Push 并回读一致。
+
+Signal 位图点击按最终实际变化标记 Dirty 并递增 Revision；空 Undo 保持全文件 Dirty/Revision。关闭先连接 Start/Control 完成信号再读状态，使用 Unique＋Queued；信号量回归固定并发完成时序并关闭周期检查，覆盖 Start/Stop/Retirement。CSV 保存全部未确认文件/错误和唯一编号，No 全留，Yes 仅确认展示快照，确认期间新增或同名新失败继续保留并否决本次退出。
+
+本机真实 Qt6.8.3/Fake/ASan+UBSan：相关 Logging 31、Isolation 29 PASS，均 0 FAIL/0 SKIP，无 sanitizer 诊断。Windows [Run43723161715](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43723161715) / Job132839300195 SUCCESS，绑定最终验证输入：正式应用及测试程序构建 exit0；D2 Fake171、Logging31、Isolation29 PASS，均 0 FAIL/0 SKIP，11 个新增数据行逐项通过。仅取得并校验 8,545 字节必要成功摘要。
+
+首个 Windows Run43721618965 在旧 CSV/PCAN 隔离行堆损坏，原件保留；仅修正测试 cleanup，使 queued Sender 缓存读完成后再清空借用的模型向量，未改生产 Sender/断言/阈值，精确崩溃栈仍未知。本机诊断子集另有旧即时 tooltip 断言失败，单独记录，最终相关两组完整通过；不以当前通过覆盖失败历史。决定见 DEC-D2-FOUR-FIXES，必要命令/结果/原件见功能工作区 `reports/Test_Evidence/FourFixes/20261115/results.json`。
+
+四项实现与软件验证完成；收尾只同步本段和必要证据，回读最终 SHA 并释放自有本机/远程操作锁后停止。D2 整体仍 PARTIAL，Fake 不替代原生 PCAN/TRC；不进入下一批。SESSION_HANDOFF 无额外必要接续信息。main、其他用户差异和旧备份保留。
+
+## 异步退出复核、CSV 失败确认与 Stop 请求诊断完成（2026-11-15）
+
+用户授权合并两会话建议为三项，L2，Codex UNKNOWN/会话 UNKNOWN，主会话，无子代理。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`，基线 `86fea6a66d4cdf655268104e63441e0193893a2f`。三项均已核实可达并修复，源码 `682520ab4cbe382fd54f2bb3558c388ea9330cc0` 已普通单 ref Push 并回读一致；本段之后仅同步必要结果，不改源码或重复验证。
+
+1. 最终关闭重新核对当前 DBC 编辑版本与 CSV。QPointer＋编辑版本保存明确批准，无新修改不重复确认；已 dirty 文件再修改、新文件和模态事件处理后均不能沿用旧批准。选择 No 保留数据库、新 CSV 和连接对象；已完成的 PCAN 退役不自动回滚/重建。
+2. Stop 成功投递后调用者立即发布既有线程安全健康状态；Worker 在收尾前也发布同一时间，CAS 保留首个请求。失败投递不发布，生命周期状态按原路径回滚。现有独立 Diagnostics 已实测在 Reader Read 阻塞期间将该时间写入 health.jsonl，不增加 Reader 同步 I/O。
+3. 首次最终 CSV Flush 失败否决退出。文件/错误及失败版本在 MainWindow 保留，后续打开 CSV 清全局错误也不能抹去；再次关闭默认 No，必须明确 Yes，且风险确认先于关闭新 CSV。失败文件通过原公开接口幂等处理，不重复 Flush/关闭。
+
+本机真实 Qt6.8.3/Fake/ASan+UBSan：D2 定向 6、GUI 定向 10 PASS，均 0 FAIL/0 SKIP，无 sanitizer 诊断；GUI 包含新增修改/CSV 重开/风险 No/Yes 及既有关闭正常、取消与异步失败。首次新增 isOpen 检查误用私有 continuousFile 导致本机编译 exit2、Windows 应用构建 exit2/Step exit1；已仅恢复使用公开 closeContinuousNative（文件关闭时直接返回、无重复 I/O），原始失败保留。没有跳过用例或放宽阈值。
+
+Windows [Run43620902207](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43620902207) / Job132526128213 SUCCESS，绑定上述源码：x64 正式应用及 D2/P1 构建 exit0；D2 Fake 171、P1 Isolation 26、Logging 23 PASS，均 0 FAIL/0 SKIP，测试进程 exit0。实际 Ninja 定义逐目标两份 PCAN 单元：正式 SavvyCAN 有 BLUEV8_NATIVE_PCAN、无 BLUEV8_PCAN_TEST_HOOKS，Fake/必要 P1 静态库有测试宏。只取得并校验 8,455 字节必要摘要，完整成功制品未下载。命令、Qt 原件、失败和当前结果入口：功能工作区 `reports/Test_Evidence/CloseRecheck/20261115/results.json`；完整首次 Windows 失败日志在其注明的本机忽略 runtime。决定见 DEC-D2-CLOSE-RECHECK。
+
+本批实现与软件验证完成，仅正常同步本条/必要证据、回读远程并释放两把自有锁后停止；不进入排空策略、逐条错误日志、硬件、长压或架构任务。Diagnostics 仍约一秒采样，突发终止/磁盘阻塞不能保证时间戳已持久化；Fake 不替代真实 PCAN/TRC 验收。SESSION_HANDOFF 无额外未记录事项。本会话 guard d1ec3eb276d1481f9984cb6d7552cec0、远程锁 codex-close3-d1ec3eb2-20261115，释放状态以实际锁记录为准，不抢占。
+
+## 关闭事务、存储收尾与 Ready 契约完成（2026-11-14）
+
+L2，Codex UNKNOWN、会话 UNKNOWN，主会话，无子代理。用户批准继续修改，并采纳 Kimi 审计中适用的 Ready/Start-Stop 建议。沿用 `codex/d2-windows-integration-20261110` / `reports/Development/backup-runtime/p1-fixes-20261109/worktree`，本批基线 `21a34d8`；关闭/存储实现 `3542f77`、Ready/Start-Stop 实现 `484083e`，最终测试源码 `2a573c45b301acd266abf5ab0fea7f2354e50a59` 已普通单 ref Push 并回读一致。
+
+DBC/CSV 全部前置检查成功后才异步退役，取消后原采集继续；重复关闭不重复确认/关闭 CSV。Trace 命名前关闭存储监控准入并在 Worker 有界等待在途扫描，保留最后完成的真实观测和时间，查询失败不写零结果；10 秒间隔从完成时计算，空分卷不作为可靠写入证据。正式应用隔离测试宏，PCAN GUI 设置按值排队。决定见 DEC-D2-CLOSE-STORAGE。
+
+Ready 要求新鲜的 Trace ON 成功回读，session.json/健康采样保留 Ready 和首个已接受 Stop 请求时刻；启动阶段和 Stop 后尾部不在承诺区间，两次 Start 是独立会话，完整性仍 UNKNOWN。PCAN 界面仅 Start/Stop，混合连接保留其他后端的暂停显示。不增加线程、Writer、接收队列或异常聚合。见 DEC-D2-READY-WINDOW。
+
+Windows [Run43606097284](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43606097284) / Job132480944623 SUCCESS，绑定上述最终源码：x64 正式应用、D2/P1 构建均 exit0；完整 D2 Fake 170、P1 Isolation 22、相关 Logging 23 PASS，均 0 FAIL/0 SKIP，测试进程 exit0。实际 Ninja 定义核对每目标两份 PCAN 编译单元：正式 SavvyCAN 有 BLUEV8_NATIVE_PCAN、无 BLUEV8_PCAN_TEST_HOOKS，Fake 与必要 P1 静态库有测试宏。仅下载并校验 8,336 字节必要摘要，完整成功制品未下载。
+
+Mac 真实 Qt6.8.3/Fake/ASan+UBSan：原关闭/存储定向 28 PASS、新增及相关定向 14 PASS、文案与边界修正定向 5 PASS，均 0 FAIL/0 SKIP，无 sanitizer 诊断；有重叠及初始化/清理行，不相加。Mac P1 两次广泛重编由本会话中止，wrapper exit130、子进程终态 UNKNOWN，不冒称本机 GUI 通过。Windows 过程中的 checker 路径、HANDLE 数值复用、DBC 索引、确认框按钮及 UI 刷新/旧文案测试失败和修正均保留，未跳过用例或放宽阈值。必要命令/结果入口：功能工作区 `reports/Test_Evidence/CloseStorage/20261114/results.json`、`commands.jsonl`；完整失败原件位于其忽略的 `reports/Development/backup-runtime/close-storage-20261114/`。
+
+本批实现与软件验证完成，仅正常同步本条和必要证据、回读远程并释放本会话共享 guard/远程操作锁后停止，不扩功能/研究/回归。锁原始记录为准，本会话 guard d53780833ef940d7916560147c0fcdc8、远程 lock_id codex-ready-d5378083-20261114；不抢占他人锁。SESSION_HANDOFF 无额外未记录事项。真实 PCAN/官方 TRC 持续写盘、100MB 分卷、满盘及内容完整性仍未执行；SDK 永久阻塞不能安全强杀，Status/Error 中间原文非逐条持久化；Fake 不能替代原生验收。
+
+## 远端生命周期接续修复完成（2026-11-14）
+
+用户确认浏览器 ChatGPT 已停止并交由 Codex 接手；L2，主会话、会话 UNKNOWN，无子代理。原功能工作区已从 d4ebc63 安全快进至浏览器提交 cef6cff，继续沿用 `codex/d2-windows-integration-20261110`；本批源码提交 69005f2、57a6946、65b062d572f49797737e28f54486ba9cf237348f 均已普通单 ref Push。main 和其他用户差异保留。
+
+业务修复仅保留 Reset 的原采集状态/场景，直到替换连接创建成功；工厂暂不可用时显式重试仍恢复原意图，避免用退役后的 active=false 推断原状态，空闲连接仍保持空闲，无接口改动。修正测试模型刷新后丢失选中行、禁用自动启动的参数位置、失败清理提前退出及 QPointer 生命周期；主窗口用例等待异步 Start 与现有控件刷新，分别验证 Stop/重启与 Read/Uninitialize 阻塞退出。两处静态 QEventLoopLocker 改为局部对象，消除 QApplication 销毁后的析构崩溃；CI 必须通过两个退出数据行。最终 4096 条排空和完整性 UNKNOWN 边界不变，无功能扩展。
+
+本机真实 Qt6.8.3/Fake/ASan+UBSan：D2 158 PASS、0 FAIL、4 Windows 专用 SKIP，无 sanitizer 诊断。Windows [Run43581333668](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43581333668) / Job132406493472 SUCCESS：完整应用及全部测试程序构建通过，D2 162、D1 11、协议51、网络5、UI16、日志23、隔离16，共284 PASS / 0 FAIL / 0 SKIP，测试进程正常退出。Job 5分28秒；缓存242命中/5未命中，97.98%；应用编译71.59秒、P1编译86.93秒。
+
+失败原件保留：本机初始 Reset 失败、夹具修正后剩余1项真实 Reset 失败，以及 Windows 首轮 GUI 7项失败、次轮284行已通过但进程退出 SegFault 的原始栈。Mac GUI 大范围重编由本会话中止（exit -2），该入口改用上述 Windows CI 验证，不冒称本机已运行。必要结果见功能工作区 `reports/Test_Evidence/ReaderStop/20261114/results.json`；完整解码失败 Job 日志保留在其注明的本机忽略 runtime，成功制品未下载。无硬件/原生 TRC 写盘验收，完整性仍 UNKNOWN。
+
+接手前本地锁已不存在；旧远程 ACTIVE 经用户确认原写入者停止后人工交接。本批验证已完成，收尾仅正常同步本次结果/Checkpoint、远程回读并释放本地共享锁与远程操作锁后停止，不进入下一批；SESSION_HANDOFF 无额外必要接续信息。
+
+## Trace 低频存储监控与 Windows CI 完成（2026-11-13）
+
+D2 分支 `codex/d2-windows-integration-20261110` 新增低频、只读存储观测：诊断线程约每 10 秒检查目标卷可用空间及本会话 PCAN TRC 分卷数量/累计字节；接收持续增长而文件连续 3 个有效周期无增长时标记 `SUSPECT`；查询失败单独标记，不伪装为零增长。仅在 Trace 已确认启用后启动观测；不增加线程、不在 Reader/GUI 执行文件系统 I/O、不将预警作为停止采集条件。最近告警保留在内存健康状态，诊断日志写入失败时仍可读取。
+
+代码 Commit：`d13e2721e86d135ef48c943dbef85d3d47d05a20`；最小修正 Commit：`cb9a48d9863651dbed4e53d4c024c33e62716a71`（只将存储监控启动门控为 Trace active）。README 同步说明 Status/Error 原始文本不是逐条持久化日志。
+
+Windows Actions [Run 43419448727（Attempt 2）](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43419448727) SUCCESS。Windows Server 2022 x64、Qt 6.8.3、MSVC 14.44.35207、Release；完整应用、D2/D1/P1 测试程序构建成功。Qt JUnit：D2 156、D1 11、P1 Protocol 51、Network 5、UI 16、Logging 23、PCAN Isolation 14，合计 **276 PASS / 0 FAIL / 0 SKIP**。新增 `traceStorageMonitorObservations`、既有 `startFailures(trace_verify)`、`guiLifecycleBlocked(destructor-uninit)` 均 PASS；`windowsNativeDllLoader` 必需用例 PASS。首轮曾出现一次 GUI 生命周期 250ms 阈值失败；未放宽阈值或改该用例，同一提交重跑后通过。
+
+PCAN Basic SDK 5.1.0.1194：x64 DLL PE machine 与签名检查通过；构建产物哈希及原始 Qt/JUnit、编译和缓存摘要保存在 Actions artifacts（validation Artifact 14033607456，summary Artifact 14034560578）。
+
+**边界：**本轮仍是 Windows/Qt/Fake PCAN 软件证据。DLL 检查/加载不等于真实 PCAN 设备验证；Fake 创建的测试文件不等于官方驱动生成的真实 `.trc`。真实设备连续写盘、分卷、耐久性与完整性仍 UNKNOWN，需独立硬件验收，不据本轮宣称存盘可靠性已获证明。
+
+## GUI主线程阻塞期间 PCAN Reader 推进验证（2026-11-12）
+
+基于 304481d2cb5391a76c2641577a923c10adef1424，仅新增测试与 CI 必需用例：`unit_tests/d2/tst_pcan.cpp`、`tools/ci/run_d2_windows.ps1`；无生产代码改动。Commit `304481d2cb5391a76c2641577a923c10adef1424` 已 Push，远程回读一致。
+
+Windows Actions [Run 43200030889](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43200030889) / Job 131120726916 SUCCESS。Windows Server 2022 x64、Qt 6.8.3、MSVC 14.44.35207、Release、2 vCPU；完整应用构建通过。实际 Qt JUnit：D2 149 PASS/0 FAIL/0 SKIP，其中新增 `guiBlockedReaderBackpressure(1s)`（1.024s）和 `(5s)`（5.028s）均 PASS；D1 11 PASS；P1 protocol 51、network 5、UI 16、logging 23、isolation 14，合计 269 PASS/0 FAIL/0 SKIP。详细原始产物：Artifact 13935332001，75,695 bytes，SHA-256 `72bffcbcc87cad5fe726faa4d00e88b6ed106c4d013624cd0a6f207d6571186e`。
+
+新增用例在 GUI 主线程阻塞 1s/5s 时检查 Fake `CAN_Read` 继续推进、显示队列填满及丢弃计数、GUI 恢复后队列排空、接收/丢弃/交付计数守恒、交付序号连续及 SDK 调用线程归属。**这是 Windows/Qt/Fake PCAN 软件证据，不是硬件验收**：未连接 PCAN 设备，Fake 不生成真实 `.trc`；官方 Trace 持续写盘、分卷及文件耐久性仍 UNKNOWN。Mac ASan/UBSan 本轮未执行（当前会话无 macOS 执行主机）；Windows 原生目标 CI 已通过，不为补充平台重复扩建 CI。D2 真实设备与 Trace 写盘验收仍是独立缺口。
+
+## Trace OFF 确认与 GUI 生命周期漏洞修复完成（2026-11-11）
+
+用户同意只补前次审查的第2/3项真实漏洞；L2，Codex UNKNOWN、会话 UNKNOWN，无子代理。沿用功能分支 codex/d2-windows-integration-20261110 / P1 既有工作区，起点0018289，源码 e0069cf66566f67bc3b1560b46afaa10af45fee5 已普通单 ref Push 并远程回读一致。设备释放与 Trace OFF 确认分开：OFF 设置/回读失败或仍 ON 时不报 Stop 完成、不允许新 Start/退役；已释放但无法再确认时保留 UNKNOWN，不重初始化或强制释放来伪造恢复。
+
+Remove/Reset/正常退出改走原 Worker 的异步收尾和退役交接，finished 后才删除/替换；ConnectionWindow 直接析构保留未完成对象，GUI 配置读取使用不可变快照，不调用同步 prepare/SDK/诊断等待。失败仅允许显式串行重试。独立请求代号、250ms 状态刷新、最终4096条排空与尾部完整性 UNKNOWN 边界保持。
+
+Mac 真实 Qt6.8.3/ASan+UBSan/Fake：D2 143 PASS/0 FAIL/4 Windows 专用 SKIP，GUI14、日志23 PASS，最终无 sanitizer 诊断。旧配置读取/重启/立即移除断言及清理夹具已按新契约适配，首轮断言、SIGABRT与90秒超时原件保留。Windows Run42987559870 / Job130412280358 SUCCESS：完整应用及D2 147/D1 11/协议51/网络5/UI16/日志23/隔离14，共267 Qt行 PASS、0 FAIL/SKIP。
+
+本轮2核Job15分06秒；缓存135命中/112未命中，54.66%，读写错误0。纯应用编译335.63秒、P1编译355.70秒。已校验10,440字节小摘要，完整成功制品未下载。证据与实际命令见功能工作区 reports/Test_Evidence/ReaderStop/20261111/gates/results.json。无硬件/原生TRC写盘验收，完整性仍UNKNOWN。本批实现与验证完成，仅同步本次结果、远程回读和释放自有guard后停止，不扩功能/研究/压力测试；SESSION_HANDOFF无额外接续信息。
+
+## Reader P0＋必要状态＋异步 Stop 完成；Mac/Windows 验证通过（2026-11-11）
+
+用户本次要求接续顶部已批准未完实现；L2，负责人 Codex UNKNOWN、会话 UNKNOWN，主会话，无子代理。沿用 codex/d2-windows-integration-20261110 和 reports/Development/backup-runtime/p1-fixes-20261109/worktree；起点 f854cac，最终源码 26ba6ac4f6f944cbee7a032b0817e1dfde225061 已普通单 ref Push 并远程回读一致。main、其他任务差异、原始失败保留。
+
+P0 已解除运行期 event 的同步磁盘写入/flush：复用现有 Diagnostics 采样最新事件/最后故障，events.txt 仅启动前记录。Status/Error 原始文本未逐条保存，未保存计数与诊断不完整明确报告；原始显示帧、分类、错误码/时间、captureFailure 和 fatal/可继续接收策略保留。显示丢弃与诊断故障不再触发停采；移除按日志是否打开提前结束非致命错误批次的残留条件。Stop/fatal 的有界排空、Trace OFF/回读、事件注销和 Uninitialize 先于磁盘收尾，无新接收线程、Writer/队列或 CSV。
+
+P1 沿用主界面 250ms 更新，显示累计接收、Reader 进度/完成年龄、Trace/过期、Read 错误、OVERRUN/QOVERRUN 出现次数、最后错误、异常/停滞和独立显示丢弃。空闲不以 lastReadOK 判停滞；GUI 仅读取生命周期安全快照，有效性/更新中状态单列。状态移至窗口上方，实际截图已核对完整显示。
+
+异步 Stop 用请求/完成代号和在途状态区分接受与完成，按值提交原 Worker。GUI 显示排队/实际操作与耗时，分别报告设备释放、诊断收尾和命名；超时不冒称完成。在途拒绝重复 Stop、Start、Remove/Reset 和关闭；收尾待重试时也禁止退役/替换原对象，显式 Stop 串行重试后才解除。原同步 stopCapture 保留非 GUI 兼容入口；不杀线程、不跨线程强制释放、不并发 PCAN API。
+
+本机真实 Qt6.8.3/macOS x86_64/ASan+UBSan、Fake API：最终完整 D2 127 PASS/0 FAIL/4 Windows 专用 SKIP，GUI 采集控制/隔离 13 PASS/0 FAIL/SKIP；受影响日志定向 23 PASS，无 sanitizer 诊断。Reader 非致命错误后的日志状态分支和未完成 Stop 的退役问题均有失败/修复证据。GUI 首轮 4 个旧日志文本断言按获批契约更新，失败原件保留。Windows 前两轮 42968300587/42969073738 因元数据读取夹具的日志断言失败并 90 秒超时；改为诊断线程结束后读取，未放宽断言或期限。Windows 文件共享与提交竞争的具体机制为推断，未直接插桩。
+
+最终 Windows Run42970479887 / Job130357553633 SUCCESS：完整应用构建通过，D2 131 / D1 11 / 协议 51 / 网络 5 / UI 16 / 日志 23 / 隔离 13 PASS，合计 250 个 Qt 行（含生命周期/数据行），0 FAIL/0 SKIP。新增阻塞/异步停止/所有权、原生 DLL/ReceiveEvent 必需行均 PASS。仅取得并校验 10,286 字节摘要，SHA256 fcd1a8695980c8e94961d8f1b85be857ed50bfb137138deb210af84a76f96d33；完整成功制品 13832748439 未下载。
+
+证据/实际命令：功能工作区 reports/Test_Evidence/ReaderStop/20261111/results.json、Qt 失败/复测原件、windows-summary/ 和截图；两轮失败的解码 Job 日志及失败 ZIP 留本机忽略 runtime，必要失败 Qt/CTest 原件已同步。**本批已批准实现与软件验证完成；无硬件 P2 未执行，未生成/核对原生 TRC，官方 Trace 写盘完整性仍 UNKNOWN。** SDK 阻塞只能观测和等待，不保证解除或持续写盘。仅正常同步本次结果/Checkpoint、远程回读和释放自有共享锁后停止，不进入下一批。SESSION_HANDOFF 无额外未记录信息，不重复补写。
+
+## 已批准 Reader P0＋必要状态＋异步 Stop；先 Checkpoint 暂停执行（2026-11-11）
+
+用户已在审阅以下范围及补充后明确“ok 开始”，随后立即要求“等等，上下文不够了，先checkpoint”。**新批次尚未写生产代码、修改测试或启动任何构建/测试/CI；上条开始确认后没有工具调用或未完成操作。本次只保存接续信息、正常同步并安全收尾，当前不继续实现。已批准范围保留，后续用户要求接续时直接从P0开始。** 负责人Codex UNKNOWN、会话UNKNOWN，L2，主会话；没有子代理授权。
+
+接续基线与复用：功能分支`codex/d2-windows-integration-20261110`，工作区`reports/Development/backup-runtime/p1-fixes-20261109/worktree`；批前HEAD `4ae3b7d47e0858fe1ba43921e9c7b46ce1327e6e`，已有帧表局部源码`a5ccb3b`。前批Windows Run42880450940/Job130055003143已SUCCESS、Qt245PASS/0FAIL/SKIP，原始小摘要在该工作区`reports/Test_Evidence/Soak/20261110-ui-diagnosis/`，直接复用，不重查/重跑。Mac既有CMake/Qt6.8.3/SDK和build目录继续复用，入口见同目录commands.jsonl。主工作区main的其他未提交内容保留，不合main。
+
+已批准目标：只解决PCAN持续接收和官方Trace记录可靠性。GUI可不显示报文，只保留必要状态；不再优化帧表，不重构接收架构，不增加接收线程、定时器、队列、CSV或自定义Trace Writer，不并发调用PCAN API。
+
+- **P0先做：解除Reader对非必要同步磁盘I/O的依赖。** `connections/pcanbasicconnection.cpp`的`accept()`中Status/Error原始文本、`fail()`、首次显示丢帧、`piSuspend()`不得再同步`event()/write()/flush()`。保留原始接收、分类、接收/错误/显示丢弃计数、错误码和时间、captureFailure锁存及通知；显示队列满只计显示丢弃，不因日志失败影响Reader或停止Trace。保留既有fatal与可继续接收的错误策略，不把异常变成正常。
+- `piStop()/release()`优先完成既有最终有界排空、Trace OFF/回读、事件注销、Uninitialize及所有权判定，日志不能挡在SDK操作前。还须检查遗漏入口：Trace启用后的`event("Trace active…")`、运行时拒绝配置的日志、`retryResourceRelease()`重试前日志。仅删flush或把同步写放到Reader函数尾部都不能宣称解除Stop等待。
+- 日志与结束事实优先复用已有Diagnostics/原子状态，不新建Writer或队列；诊断写入不完整必须报告，不能默默丢掉故障事实。原始Status/Error明细与计数不是一回事，不能删文本后声称仍逐条完整保留；采样或未保存范围须明示。已有`journalWriteFailures`等旧用例包含“显示丢弃写日志失败导致停止”的旧契约，需按获批新契约做针对性更新，保留旧失败，不能放宽断言冒充通过。
+- **P1仅必要状态：** 复用`PcanHealth::State`原子指标与主界面现有250ms更新，显示累计接收、Reader进度、Trace状态及检查年龄、Read错误/OVERRUN/QOVERRUN/最后错误、采集异常/停滞/超时及独立显示丢弃。空闲总线用`readerProgress/readComplete`，不用`lastReadOK`误报停滞。GUI读取生命周期安全的快照，不调PCAN API；原子逐字段不保证跨字段一致，沿用有效性标记。现State无独立OVERRUN/QOVERRUN累计，必要时最小新增原子计数；次数不是精确丢帧数。Trace需有UNKNOWN/过期，ON不等于文件完整。
+- **异步Stop：** 请求提交后GUI立即返回并显示停止中；请求已接受与释放已完成必须分开，不能沿用旧bool成功语义。现有`stopCapture()` lambda捕获`&released`，不能原样改QueuedConnection；异步数据须按值/安全生命周期传递。请求/完成带会话或代号，避免旧结果影响新采集。SDK操作开始前发布操作名和开始时间，区分“Stop排队中、Worker仍在Read”与实际停止阶段，GUI用现有更新计算时长。
+- Stop在途禁止重复请求、Start及会破坏所有权的Remove/Reset/关闭销毁；Worker返回释放失败后才允许显式串行重试。超时只显示疑似卡点，保持停止未确认；不杀线程、不跨线程强制Uninitialize、不伪装释放。整个调用链不能又在GUI执行同步Stop/诊断wait/join；保留原Worker和SDK顺序及原对象。设备释放、诊断收尾、Trace文件命名未完成须分别表达；既有安全门未满足前不开始下一会话。
+- **P2受设备限制：** 用户明确无硬件，本次不自动执行原生试验。Reader线程里的SDK Read/Get/Set/Uninitialize若阻塞，同线程监测和排队Stop均可能无法推进；独立Diagnostics只可观测停滞，不能解除阻塞或证明文件持续写盘。未来条件齐全仅一次Windows x64原生SDK/驱动＋已知输入序列/独立被动参考的最小验证：实际TRC所有分卷解析核对数量/顺序/缺口，检查Stop、OFF、关闭和重新导入。文件大小/mtime仅预警，完整性仍UNKNOWN。
+
+最小验证入口：`unit_tests/d2/tst_pcan.cpp`、`unit_tests/p1/tst_logging.cpp`及已有Fake注入。复用`receiveAndBackpressure`、`displaySuspendKeepsReceiver`、`diagnosticsBlockedRead`等已有效证据，只补受修改影响的短时故障：日志不可写/慢时Reader仍前进；fatal/Stop的关键SDK操作不等待日志；Fake Read或Uninitialize阻塞时GUI仍响应、操作/耗时可见、拒绝重复/新会话且不报释放成功；解除模拟阻塞后按序完成，失败返回后可显式重试。按实际差异做相关增量构建与必要Windows验证，不追加UI压力矩阵或重跑已过的长时间Fake试验。
+
+当前停止点：**只完成本段Checkpoint的Commit/普通单ref Push、远程SHA回读并释放本会话guard后停止。没有新批次代码、未提交源码、后台测试或在途SDK调用需要接管。** SESSION_HANDOFF无额外未记录信息，不机械重复写入。
+
+## 显示丢帧定位与帧表格式化修复：Mac/Windows定向验证通过（2026-11-11）
+
+用户明确接续排查、必要改码与验证；负责人Codex UNKNOWN、会话UNKNOWN，L2，主会话完成，无子代理。功能分支codex/d2-windows-integration-20261110，批前HEAD df3270f；只改帧表字节格式化、定向测试和必要证据，不改Reader/Trace/队列/负载/SDK。
+复用已完成10分钟与60秒诊断。有效60秒原件复现120帧显示丢弃：约11.127–11.540秒GUI更新占住主线程，内含378ms viewport Paint；11.539秒首次显示丢弃，期间Reader仍以约250ms间隔读取。模型追加峰值58ms、GUI刷新函数13ms，故障机制是长绘制阻止GUI消费显示队列；这轮Mac/Fake没有Windows接收事件，不据此宣称原生唤醒故障。
+补验确认慢viewport属于canFramesView；原事件约360ms非CPU时间尚未完整归因。内存观测轮无pageins且零显示丢弃，不能据单轮成功证明故障消失。一次原生采样工具干扰时序，导致补采轮心跳超2秒失败；Qt原失败、启动器误选辅助PID的异常及原始sample均保留，排除其对应用延迟的归因。
+局部修复减少hex/ASCII逐字节临时QString分配，保持换行/大小写/十进制/RTR/Error/64B输出。固定20,000轮格式化269.9→42.4ms，单次下降84.27%，不等同整体UI提速。Mac真实Qt6.8.3/ASan+UBSan：UI16、日志32 PASS；修改后60秒/600,000帧全部交付UI、显示丢弃0、心跳188ms、排空221ms、Stop/释放60ms，Qt3PASS且无sanitizer诊断。
+**未证明所有显示丢弃已消除，也未生成原生.trc；官方Trace写盘完整性仍UNKNOWN。** 既有未修复前零丢弃轮也完整保留，不能用本次零丢弃独占归因优化。
+证据：功能工作区reports/Test_Evidence/Soak/20261110-ui-diagnosis/results.json（含原始诊断、采样失败、修改前后格式和定向测试）；源码a5ccb3b已普通Push并远程回读一致；Windows Run42880450940 / Job130055003143 SUCCESS：完整应用构建及Qt245PASS（含生命周期/数据行）、0FAIL/SKIP，新格式8行逐项PASS。仅下载校验10,182字节summary，SHA256 4579f0bc5f8b207b2e4766f230973821b447fd7ff95915bdd4cbece937f1be21，完整成功制品未下载。后续仅本批结果正常同步、远程回读和自有guard释放后停止，不扩压力矩阵或硬件操作。
+
+## 10分钟软件验证完成：官方 Trace 写盘仍未验证（2026-11-10）
+
+用户明确没有硬件、本批使用软件测试；负责人Codex UNKNOWN、会话UNKNOWN，主会话，L2。仅扩展既有Mac可选用例至600秒及必要证据，不改生产代码、Fake API、队列容量、SDK或Windows CI输入。
+沿用功能分支codex/d2-windows-integration-20261110、实现d255534（批前HEAD 0a9e044）；真实Qt6.8.3/macOS ASan+UBSan，Fake输入10,000帧/秒、8B、CSV始终关闭。
+600.010秒共6,000,000次成功Read、Read错误0；向UI交付5,696,652帧＋显示丢弃303,348帧，顺序核对无未说明缺口，终态队列空。
+第5分钟通过UI暂停显示约30秒，Reader继续读取297,494帧、Fake Trace保持ON；该段显示丢弃单列，其他显示丢弃5,854帧。显示丢弃不作Trace丢帧结论。
+输入封口后排空52ms，Stop/释放51ms；心跳峰值623ms，显示保留19,652帧（上限20,000），队列采样峰值3,999（默认4,000槽）。
+RSS分钟采样峰值520.84MiB、最终483.79MiB，3分钟后拟合-2.23MiB/min，满足本批既定门槛；单轮结果不证明无泄漏。Qt3PASS（1功能＋生命周期）、0FAIL/SKIP，无ASan/UBSan诊断；首次用例编译访问protected方法失败原件保留，改用UI状态和丢帧计数后编译通过，产品测试只运行一次。
+复用11项有效短时故障用例，不靠压崩、不重跑CI。目录拒绝/注入API错误/重名夹具只覆盖软件行为，SDK真实写失败及部分Trace文件保留仍未验证。
+**本批没有创建CSV或原生.trc；Fake只验证Trace控制状态，不能据软件PASS声称官方Trace持续可靠存盘，采集完整性仍UNKNOWN。**
+证据：功能工作区reports/Test_Evidence/Soak/20261110-10min-software/results.json、metrics/Qt原件/session/events及reused-faults.json；完整原始health留在同结果注明的本机runtime目录。Qt默认消息上限被既有重复debug触发，独立分钟指标与终态文件完整保留，不据消息截断推断无错误。
+本批软件验证完成，仅正常Commit/Push本批差异、远程回读及释放自有guard后停止；不扩负载矩阵、原生/硬件操作或压力轮次。
+
+## 原生 Trace 最小补验：环境核对后未执行（2026-11-10）
+
+本次用户授权只补一个最小原生验证批次；负责人Codex UNKNOWN、会话UNKNOWN、主会话完成。按L2采集/持久化验收边界核对，本批仅记录环境与未执行结果，不改生产代码。
+本机macOS12.7.6/x86_64，USB登记未匹配PCAN/PEAK名称；本会话没有已确认可调用的Windows＋原生PCAN驱动/SDK/设备＋现成被动台架输入，其他地点设备/远端台架是否可用为UNKNOWN。
+**原生Trace生成、分卷、停止关闭、场景命名及原生文件导入五项均NOT_EXECUTED；完整性仍UNKNOWN。** 原功能软件结果复用且原件不改，Fake/文件夹具不证明SDK文件完整性；本批无Fake/压力/CI重跑，无实车或主动发送。
+功能基线仍为codex/d2-windows-integration-20261110的1e15f3b（源码d255534）；证据为功能工作区的`reports/Test_Evidence/CaptureControl/20261110/native-trace-followup.json`。下一步仅在上述环境就绪后，按既有100MB分卷观察一次分卷、停止/释放、场景命名及逐卷导入；无独立输入对照不得据UI计数或导入成功声称完整。
+测速分支本机HEAD为16fdf904（交接f57c975之后仅文档提交），保留现状，其旧业务源码0e01817不作功能基线。官方Trace仍为主记录，普通CSV保持关闭；不扩压力矩阵、重构或性能CI。
+本批在未执行边界停止，仅同步本次记录并释放自有共享锁；无可继续的硬件测试进程。核对记录时间：2026-11-10T22:11:15+08:00。
+
+## 主界面采集控制与场景标签完成（2026-11-10）
+
+用户批准主界面开始/停止PCAN接收与Trace、显示暂停改名、可编辑场景框（默认巡航，含怠速/加速/减速），
+并补充场景附在Trace文件名；Mac只提供实际Qt/Fake测试截图，不扩独立Mac发行/打包。
+负责人Codex UNKNOWN，当前会话，L2，无子代理；沿用集成分支与P1 worktree，基线2d88902，源码d255534已Push。
+PCAN新建/恢复配置等待显式开始；其他后端兼容。复用start/stop、被动拒发与释放UNKNOWN保护，无新Writer/线程或CSV功能。
+场景1–80字符，采集中固定，保存在session.json；SDK不支持自定义basename，确认Trace OFF且设备释放后加timestamp_场景_前缀。
+非法文件名字符替换下划线，不覆盖；重名失败保留原件并要求重试停止，不能开始新会话；原始分卷号/内容保留。
+Mac真实Qt6.8.3/ASan+UBSan首轮9PASS/2FAIL，发现新连接首次操作错误文字被刷新清空；修正后控制/故障/CSV隔离
+11PASS/0FAIL/0SKIP，现有UI8PASS/0FAIL/0SKIP，无sanitizer诊断。文件命名使用显式软件夹具，不冒充原生Trace。
+Windows Run42817094855 / Job129832823107 SUCCESS：完整应用及D2 128/D1 11/协议51/网络5/UI8/日志23/隔离11
+PASS，合计237行（含生命周期/数据行）、0FAIL/0SKIP；新增五个采集控制必需行、原生DLL/事件/queue必需行均PASS。
+实际2CPU，Job789秒/workflow792秒；应用构建296.68秒、P1构建321.02秒；缓存138命中/109未命中/0错误。
+Qt准备步骤26秒，未隔离纯解压。此轮混合缓存，不能用作全冷缓存2/4核基准；用户询问性能对比方法，尚未启动新测速。
+证据：worktree reports/Test_Evidence/CaptureControl/20261110/results.json、原始Mac失败/复测、截图及Windows小摘要。
+只下载校验10,146字节summary（SHA256 30c6b6bf5599e67dc7072a8ad1d8990900061de3b8f09a9b5376384dd804cb86），
+全量成功制品13764643943仍在GitHub，未重复下载。真实设备/Trace生成、关闭及完整性仍未验收；不重跑压力/无关研究。
+本批代码及必要验证完成；后继仅结果/文档同步[skip ci]、远程回读和释放自有guard后停止，不自动进入2/4核测速。
+
+## 关闭CSV的接收与UI定向验证完成（2026-11-10）
+
+用户明确普通CSV不属于当前使用/验收目标，并批准开始下一步。负责人Codex UNKNOWN，当前会话，L2，无子代理。
+沿用codex/d2-windows-integration-20261110与P1既有worktree，基线68a1bf5；仅增加可选Mac soak中的独立用例、
+直接README及必要结果，不改生产代码、原CSV用例/失败证据或Windows构建输入。旧CSV场景不是当前主记录验收目标。
+真实Qt6.8.3/macOS ASan+UBSan、Fake PCAN，10k帧/秒、8B、180秒，默认4000槽队列/20000显示上限：
+1,800,000帧全部按序交付UI，display drops=0、序列缺口=0，CSV始终关闭且未创建CSV文件；GUI最大心跳211ms，
+Stop/释放56ms。Qt3PASS（1功能+2生命周期）/0FAIL/0SKIP，无sanitizer诊断；进程墙钟183.154秒。
+Fake Trace在Stop前ON，Stop后confirmed_off；API read_ok/received均1,800,000、read_errors0，capture_failure=false、
+release_unknown=false，诊断正常关闭；capture_completeness仍UNKNOWN。显示缺口独立统计，不冒称Trace缺口。
+证据：当前worktree reports/Test_Evidence/Soak/20261110-ui-only/results.json；复用既有队列满/显示暂停隔离及Windows结果，
+不重复CI。3分钟及单次负载差异不能证明长期稳定或CSV是旧失败唯一原因；Fake不生成原生TRC，真实Trace文件仍未验收。
+本批验证完成，不需要生产代码修复；正常Commit/单ref Push、远程回读并释放本会话guard后停止，不进入CSV优化或架构改造。
+
+## 20分钟固定负载试验未通过，已提前停止（2026-11-10）
+
+用户批准20分钟持续压力验证；L2，负责人Codex当前会话，无子代理。沿用集成分支与既有Mac Qt/SDK/ASan构建，
+基线9ef8f14；只增加默认OFF、Mac专用、普通CTest不执行的独立soak程序，不改生产/既有测试或现有Windows目标输入。
+计划10k帧/秒、8B、1200秒/12,000,000帧，默认4000槽队列与20,000显示上限，CSV预算1.5GiB；阈值见inputs.json。
+未进入阶梯加压或崩溃极限测试。
+
+实际UTC10:16:54启动，进程约109.96秒后FAIL退出；采集约104.838秒首次记录994帧displayDropped，随后正常Stop并释放。
+Qt2PASS（init/cleanup）/1FAIL（soak）/0SKIP，无sanitizer诊断。测试没有崩溃、没有修改阈值/队列或减负载重跑。
+API最终read_ok/received1,050,318、read_errors0，capture_failure=false，release released，Fake Trace显式Stop前ON后OFF。
+原CSV58,587,042字节、1,047,335完整行，序列0..1,047,334连续、无坏行；明确display drops994，其他差额1,989含未排空
+停止尾部，未直接测得其归属，不把所有差额都算作运行丢帧。原始CSV/Qt输出/完整health留本机忽略runtime。
+
+最后资源采样在60.002秒：约59.8万帧、RSS515,588,096字节、CPU59.4%单核、心跳峰值317ms、采样队列峰值2714。
+这不是失败瞬间的资源快照。采样峰值不能否定瞬时队列满；GUI延迟与Fake源/worker突发调度的具体根因仍未证明。
+未到180秒RSS预热完成，无法判定长期内存趋势；专门的成功后Stop/Start阶段与12M行终验未执行，20分钟稳定性未获得。
+本次为Mac ASan/offscreen+Fake PCAN，不代表原生SDK/设备/Trace写盘或实车；正常Windows集成证据仍复用，不冒称长测通过。
+
+证据在当前worktree reports/Test_Evidence/Soak/20261110-20min/results.json、实际命令/输入与二进制哈希、metrics、Qt失败
+及events/session；大CSV不上传。本批就此保留失败并停止，后续先按时间点定向定位显示消费/worker节拍，再决定修复或其他负载。
+正常Commit/单ref Push当前集成分支、远程回读后释放自有锁；Mac专用可选目标的变更不改变既有Windows编译输入，复用旧CI，
+不因发布此失败证据重复Windows验证。最终SHA以分支与本会话回执为准。
+
+## D2/P1 集成与普通日志故障隔离完成（2026-11-10）
+
+用户批准独立集成与Fake PCAN隔离；L2，负责人Codex，当前会话，无子代理。集成分支
+codex/d2-windows-integration-20261110，复用原P1 worktree reports/Development/backup-runtime/p1-fixes-20261109/worktree。
+P1 a7f92c0与D2 98e5a9c以merge 0e01817汇总，产品源码自动合并，状态/决策冲突保留双方历史；原P1/D2/main引用保留。
+新增隔离目标复用原D2 FakeApi（定义字节一致），实际CSV Header/普通/过滤行/flush故障后，继续接收新帧，
+Trace控制ON、无额外Set/Uninitialize/Initialize，capture flags与events保持UNKNOWN；CSV新文件重启不重启PCAN，
+显式Stop才关闭Trace并释放一次。普通CSV故障单独注入，PCAN events/Trace存储保持健康。
+
+本机真实Qt6.8.3/macOS x86_64/ASan+UBSan五个CTest通过，Qt协议51/网络5/UI8/日志23/隔离6 PASS，均0FAIL/0SKIP。
+首轮Windows Run42779450232应用/D2/D1/协议/网络/UI通过，但periodic flush夹具的无效CRT描述符触发0xc0000409，
+日志XML空且隔离未执行，原始失败保留。改用有效只读描述符制造真实flush拒写，不关闭CRT检查、不改产品/断言/阈值。
+修正后Mac日志23/隔离6复测PASS、无sanitizer诊断；这些与首轮93行是不同运行，不合称同一轮最终93PASS。
+
+经验证源码119b9cd747cf67f05707fc60296a690838493018，Windows复测Run42782738309 / Job129716436819 SUCCESS：
+完整应用构建、D2 128/D1 11/P1协议51/网络5/UI8/日志23/隔离6 PASS，均0FAIL/0SKIP，实际合计232行含生命周期/数据行。
+原生DLL/ReceiveEvent/queueSpsc及四类隔离必需行均PASS。首轮冷缓存0/247，应用编译503.43秒、P1构建534.63秒；
+复测缓存241命中/6未命中/0错误，Job286秒。仅必要修正后复测，无冷热矩阵或压力扩批。
+
+证据在上述worktree的reports/Test_Evidence/Integration/20261110/results.json，首轮失败与Mac原件、最终Windows小摘要已保留；
+最终成功全量原件仍在GitHub Artifact13746782910，未重复下载。Mac隔离为非原生GUI核心旁的真实Reader/Diagnostics+既有标量替身，
+不冒充Windows ABI或Mac原生PCAN应用验收；Windows为原生类型+Fake API。设备/原生Trace写盘、实车、断电、长时RSS/CPU与
+可移植文件级不完整标记均未验收；不新增普通日志错误写events的产品功能。D2整体硬件边界仍PARTIAL。
+
+本批实现与受影响验证完成，后继仅结果/文档收尾[skip ci]，源码与已验证提交一致。正常单ref Push/远程回读后释放自有锁停止；
+最终交付SHA以本分支与本会话工具回执为准。规则文件未改，沿用主工作区现行规则为执行入口、规则分支为发布版本的既有约定。
+
+## 日志故障与状态边界独立补验完成（2026-11-10）
+
+用户明确“开始 并且重命名”，范围为上一轮确认的P0故障注入与少量P1状态边界，完成后停止。
+负责人Codex，当前会话01a1c3ad-a38c-7222-886a-2f2ec6cfade7，L2，无子代理；会话已通过原生工具
+重命名为“BlueV8 日志故障与边界补验”，未重命名文件/分支。沿用P1分支与worktree，基线74fef48。
+
+Header负值/短写/flush失败、首/第三行负值及短写、失败后禁写、精确保留完整行和短写前缀、失败批次
+计数不增及错误保留、新文件重启、空/单帧、19,999/20,000/20,001/40,001边界、真实菜单三次Start/Stop、
+普通/过滤切换与idle/切换/失败后取消已覆盖。P1专用translation unit包含生产framefileio.cpp，仅测试构建
+带I/O注入；生产应用继续编译原文件且无测试宏，已核对实际CMake规则。不改公共头/CSV格式/PCAN链路。
+
+首轮18PASS/5FAIL/0SKIP，五项均指向重复Stop误报新错误或重复警告；保留原件，最小修复为已停止时
+直接返回既有成功/失败结果、不再次I/O/弹窗。同组复测23PASS/0FAIL/0SKIP（21功能/数据行+2生命周期），
+2,172ms，无ASan/UBSan诊断；沿用真实Qt6.8.3/macOS x86_64/现有ASan+UBSan增量目录，无重装。
+证据为P1 worktree下reports/Test_Evidence/P2/20261110-logging-followup/results.json、Qt原件及commands。
+旧15/8 PASS和10万帧短时负载复用，不重复跑压力测试；未执行D2/P1集成、PCAN故障隔离、长时RSS/CPU趋势、
+解析模糊测试或硬件/Windows/实车。文件级可移植不完整标记仍未定义，当前标记是GUI证据；计数不代表断电持久化。
+
+本批主会话差异/调用链审查与定向验证完成；按既有授权正常Commit/单ref Push当前P1分支、远程回读，
+最终同步SHA以本分支Git与本会话工具回执为准。同步后释放自有共享锁并停止，不自动进入后续集成/压力批次。
+
+## 连续日志故障反馈与GUI持续输入修复完成（2026-11-10）
+
+用户明确“开始”执行只读分析建议的前两项；负责人Codex UNKNOWN、会话UNKNOWN，L2，主会话，无子代理。
+沿用P1分支codex/p1-fixes-20261109及既有worktree，基线22b2d32。普通连续CSV检查表头/行写入、
+周期/最终flush及close错误，首次错误锁存，停止记录并显示FAILED/incomplete；失败后不自动写结束备注。
+新文件重置计数；最终flush失败保留关闭窗口的提示机会。仍为同步I/O，不新增Writer/自动重试。
+
+首轮实际复现22,000帧单批突破20,000显示上限，后继持续输入显示120,690帧，以及初始化读取未初始化
+ignoreDBCColors、MainWindow析构事件过滤器访问已释放Ui。原始Qt/ASan/UBSan失败保留，未称首轮通过。
+增量修复为接收批次逐帧按配置上限淘汰旧显示帧、初始化布尔值、Ui释放前卸载相关过滤器；原始输入批次与
+CSV日志保留全部接受帧，不改Manager排空算法/队列协议。显示上限不等于总RSS/导入或overwrite哈希上限。
+
+修正版同一既有真实Qt6.8.3/macOS x86_64/ASan+UBSan：日志目标15PASS，原UI目标8PASS，各0FAIL/0SKIP，
+无sanitizer诊断。名义10,000帧/秒的100,000帧全部按序到达、源队列丢帧0、CSV100,001行（含表头）、
+显示保留20,000；实测10,016ms，含人工120ms GUI停顿的最大心跳间隔261ms，最终flush7ms。
+仅短时offscreen合成输入；Windows、设备/原生Trace、实车、真实拔盘/断电与小时级稳定性均未执行。
+
+证据在上述P1 worktree的reports/Test_Evidence/P2/20261110-logging/results.json与原始Qt/commands。
+编译失败原件留既有本机runtime；通过日志与必要失败原件随本批提交。必要审查与定向验证已完成，
+按授权普通Commit/单ref Push并回读后释放自有共享锁；最终提交以该分支Git HEAD/本会话回执为准。
+停止在本批，不合D2/main、不扩解析模糊测试/状态组合或实车任务，D2整体仍PARTIAL。
+
+## 两项优先P2修复完成（2026-11-09）
+
+用户批准的DBC浮点端序与ISO-TP序号/跨流重组两项已完成，沿用独立分支 `codex/p1-fixes-20261109`、worktree `reports/Development/backup-runtime/p1-fixes-20261109/worktree/`，基线 `7d04d0b`。负责人Codex UNKNOWN、会话UNKNOWN。文本/图形共用按信号端序的浮点解码和实际字节范围检查；重组按bus/原CAN ID/格式/方向/扩展地址隔离，校验递增及回绕序号，重复/跳号丢弃该流。复用现有Qt6.8.3/CMake和ASan+UBSan构建目录，协议目标51PASS/0FAIL/0SKIP（23新增+26保留功能/数据行、2生命周期行），无sanitizer诊断。证据 `reports/Test_Evidence/P2/20261109-priority/results.json`；兼容理由及运行入口见分支 `unit_tests/p1/README.md`。Windows/硬件未执行，本批主会话完成，无子代理。只普通Push本分支并回读后释放自有锁停止，不扩其他P2，不合D2/main；最终提交以分支HEAD/工具回执为准。
+
+## P1六项修复完成（2026-11-09）
+
+用户授权的六项P1在独立分支 `codex/p1-fixes-20261109` 完成，基线 `abed8a3`，worktree `reports/Development/backup-runtime/p1-fixes-20261109/worktree/`。负责人Codex UNKNOWN、会话UNKNOWN。ISO-TP/DBC字符串/MQTT边界、UDP逐包处理、回放序列所有权及发送记录线程所有权已修复；独立Review无新增生产阻断。本机真实Qt6.8.3、AppleClang14、ASan+UBSan定向协议28/网络5/UI8 PASS，各0FAIL/0SKIP，协议网络V1+UI定向V2；失败原件保留。必要结果见 `reports/Test_Evidence/P1/20261109/results.json` 及该分支 `unit_tests/p1/README.md`。Windows、硬件及TSan未执行；D2和main引用未改。源码及测试提交 `70267633aec61b4ee34e784ac09d97384c20506b` 已普通Push并远程回读一致，开发批工作区干净且共享锁已释放。本次仅补最终Checkpoint并同步，随后安全收尾；停止在六项P1，不扩P2或下一批，不合D2/main。后续仅按用户新指令接续。
+
+## D2 CI Qt/Python 优化与阶段计时完成（2026-11-10）
+
+接续：用户自行新建 Astra 会话，先基于已有结果只读分析 CI/工作流程优化；本会话未启动分析。公开复测及 Ninja v7 Windows 验证见 `reports/Test_Evidence/D2/CIOptimization_20261110/qt-python-repeat-results.json`，私有结果见本节下文，复用已有证据。缓存保持10GB以内为用户约束，仓库实际驱逐上限未核实。
+
+用户授权检查现有流程规则并测试CI优化；负责人Codex UNKNOWN、会话UNKNOWN，主会话L1，无子代理。沿用D2分支/worktree，基线ceba72f；仅workflow、CI脚本、直接README和必要证据/状态。Python安装工具固定3.14（实际3.14.10），复用原Qt缓存键/Qt6.8.3/模块与sccache命名空间，不改产品、用例/阈值、SDK或main/P1引用。现有AGENTS/Skill/工程协议已覆盖证据复用、定向验证、避免重复CI和必要交付；D2 README补充普通测速单次保留缓存、冷热/并行矩阵需明确问题、CI与分析交付耗时分开及尽快报告终态，不重复增加通用规则副本。
+
+配置提交c1cbc4bbd9b00e65a650a6f7f8d2a2f37be72a2f普通Push并回读一致；Run42751322079 / Job129615379808 SUCCESS，2026-11-10 11:44:01→11:46:37+08，Job156秒（2分36秒），workflow调度到Job3秒。相比上次4核191秒少35秒/18.3%；Qt步骤66→25秒，Python依赖56.21→14.43秒，Qt缓存恢复7.32→7.89秒，原3个源码wheel均改用预编译包。实际4CPU、同镜像/MSVC/编译参数，缓存126/129命中，1次既有非致命写入错误；完整应用及D2 Qt128/D1 Qt11 PASS，0FAIL/0SKIP、必需项PASS。单次热缓存观察，不据此隔离所有因果收益，未另做冷热/并行矩阵。
+
+新增Ninja计时初版只认v5，本次Runner的Ninja1.13.2输出v7，计时摘要缺失而构建/测试正常。已修正兼容，实际PowerShell函数对本次3份原始Windows日志本机解码通过；未为此重跑完整Windows CI。应用纯构建36.26秒；自动生成主命令11.84秒、链接0.96秒，CMake配置另15.13秒；并发命令累计时间不能当墙钟。必要原件/比较/真实验证见 `reports/Test_Evidence/D2/CIOptimization_20261110/qt-python-optimization/results.json`；失败/完整诊断原件本机runtime保留。后继仅计时读取修正与结果收尾[skip ci]，正常单ref Push/回读、自有锁释放后停止，不继续产品优化或D3。
+
+2026-11-10 用户改为私有后明确要求单次复测：Run42753449532 / Job129622206716 SUCCESS，源871c8d9，实际2CPU、同镜像/MSVC/编译参数，Job189秒（3分09秒），相对公开4CPU的156秒多33秒。Qt准备25→37秒，依赖安装13.51→16.18秒、缓存恢复8.94→17.14秒；缓存仍命中，未现场编译Python依赖，下载后恢复阶段约4.91→11.60秒。应用步骤51→70秒，D2 Qt128/D1 Qt11 PASS、0FAIL/0SKIP，编译缓存仍126/129命中、既有非致命写入错误1。只读一次小摘要；因用户追问Qt原因，另取对应两份Job日志分析内部时标，原件runtime保留。结果 `reports/Test_Evidence/D2/CIOptimization_20261110/private-qt-python-results.json`；仅单次环境对比，不隔离CPU/网络因果。仓库当前私有，脚本无需修改。
+
+## D2 CI 优化验证完成（2026-11-10）
+
+本批负责人Codex UNKNOWN、会话UNKNOWN，主会话完成，无子代理。D2分支 `codex/d2-windows-validation-20261107`，基线 `2686daf32ebbeaf9cf853b3f8565efa94c295e5a`；经验证的CI配置提交 `fae9155e296c4a49a3cf7524d8aad02858c58e0b` 已普通单ref Push并回读一致。仅改workflow/CI脚本及直接相关说明、结果；未改产品源码、测试用例/阈值、SDK、main/P1引用，不扩D3。
+
+同一Job拆分应用构建、测试程序构建、D2/D1测试；成功只输出摘要，完整原件继续留CI制品，另有约4.3KB的独立小摘要制品供计数/时标/编译参数/缓存统计。固定Qt安装Action、sccache-action v0.0.11与预编译sccache v0.16.0；Qt6.8.3/架构/模块保持原值并启用缓存。MSVC x64 + Ninja Multi-Config + Release，按实际2 CPU并行，实际launcher/宏/参数已核对，无共享/Zi编译PDB。缓存安装/启动失败及server I/O配置了正常编译回退，不吞编译/测试失败。
+
+复用旧Windows Run42619283420 / Job129166951695的603秒Job基线；新Run42658438396：冷Attempt1 / Job129303156013成功，806秒（慢203秒、33.7%）；不同Runner热Attempt2 / Job129311387095成功，219秒（省384秒、63.7%）。三者Job排队均2秒，workflow调度到Job开始另为3/3/4秒，均单列；Qt准备84/107/70秒。冷/热产品源码及测试内容相同，两轮均D2 Qt128、D1 Qt11 PASS，0FAIL/0SKIP，原生DLL装载/事件及queueSpsc必需项PASS。冷缓存0命中/129未命中，热126命中/3未命中（97.7%）；不可缓存均0。每轮各1次非致命缓存写入错误，详细原因未追加调查，不据此承诺固定提速。
+
+2026-11-10 公开Runner单次复测（用户明确要求重跑一次，未清缓存/未另做冷热两轮）：同一配置提交fae9155，Run42658438396 Attempt3 / Job129591086516 SUCCESS，实际cpu_count=4、同MSVC/镜像/编译参数，Job191秒，相对上次2核219秒少28秒（12.8%）。应用编译56.78→43.82秒；缓存125命中/4未命中（96.9%），不可缓存0、非致命写入错误1；D2 Qt128/D1 Qt11 PASS且0FAIL/0SKIP，必需项PASS。仅下载4.3KB小摘要。内存未由原脚本采样，16GB仅为官方公开Runner规格。此为单次观察，不能单独归因于CPU、内存或Ninja；用户随后提出精确对照，目标正在澄清，尚未启动。结果 `reports/Test_Evidence/D2/CIOptimization_20261110/public-runner-single-results.json`，原结果冻结。
+
+本机actionlint、PowerShell语法、日志退出码及Qt摘要拒绝路径检查通过。首轮Run42657747760在MSVC cmd引号处失败，修正后才取有效冷/热样本；失败原件保留，未以失败样本比较性能。必要证据 `reports/Test_Evidence/D2/CIOptimization_20261110/results.json` 及原始小摘要/时标；成功全Job日志未下载。仅此一次有效冷/热比较，不追加跑快。D2整体仍PARTIAL；设备/实车/原生采集/Trace持久化与网络文件系统未验证。
+
+后继收尾仅本批结果/必要Checkpoint与交接 `[skip ci]`，源码与已验证提交相同；最终同步SHA以本分支HEAD/交付回读为准。普通Push/回读并释放自有共享锁后停止，不自动继续下一批。
+
+## D2-DIAG-01 恢复与指标增量完成（2026-11-09）
+
+负责人Codex UNKNOWN、会话UNKNOWN。用户授权本批基线 `e1f9f563dbca4bbd9ac779cd0820bcc62bfa5aae`，沿用D2分支/worktree。源码 `617a952c54433eb98e09f071c67e2dd3d490a55d` 已普通Push并回读一致。schema2/protocol1 active.lock（QLockFile，staleLockTime=0）覆盖Session写入；同Diagnostics Worker在Ready后分步恢复直接子目录，持锁重读、QSaveFile原子修补，跳过活动/已关闭/已恢复/旧无效及链接/Junction。health统一Session ID；Waiting/Ready/Failed与2秒超时分开，文件失败立即error报告仍继续CAN；实际结束时刻/首次原因、Trace最终三操作、分类/时间/drain/队列采样峰值已增加。不改接收架构/API/4096/250ms/SPSC及MainWindow/Manager，不扩D3。
+
+唯一Reviewer指出的drain末批次终态竞态和测试夹具问题已修复并复核，无剩余发现。本机Qt6.8.3/Fake/ASan+UBSan首轮43PASS/1FAIL/0SKIP（异步反馈断言时序），修正夹具后两用例4PASS/0FAIL/0SKIP，42功能行覆盖，无sanitizer诊断；非单轮44PASS，原始编译/测试失败保留。Windows Run42619283420 / Job129166951695 SUCCESS：完整应用构建成功，D2 Qt128/D1 Qt11 PASS，均0FAIL/0SKIP，本批13行均PASS，实际QProcess活动锁/异常退出恢复/重复跳过及符号链接/Junction已执行。D1为既有CI自动包含。证据 `reports/Test_Evidence/D2/DiagFollowup_20261109/results.json`、原始Qt/commands及windows-result.txt；完整decoded日志本机runtime保留，未下载SDK/应用制品。
+
+源码与已验证提交保持一致，后继仅结果/状态/必要交接收尾[skip ci]；最终同步SHA以分支HEAD/工具回执为准，普通Push回读后释放自有锁停止。适用合作实例和本地常规文件系统；网络/虚拟FS/主机克隆、设备/原生SDK采集、实车与原生Trace写盘未验证。Trace仅API观测，不证明文件完整持久；慢盘可能造成采样缺口/保留对象，flush不证明断电持久化。主工作区其他改动保留，main/P1引用不改。
+
+## D2-DIAG-01 完成（2026-11-09）
+
+负责人Codex UNKNOWN、会话UNKNOWN。用户授权及四项审计约束已落实；D2分支 `codex/d2-windows-validation-20261107`，基线 `abed8a39b04972319c0bc2dc466cca6d516c69b2`，沿用D2 worktree。源码提交 `2e13b4437f495fd4cbd40ae11fc97eae729aba67` 已普通Push/远程回读一致。原子Read指标、GUI完成心跳、LFQueue近似深度、独立低优先级诊断线程、3600次实际采样内存环形与全Session health.jsonl/session.json已实现；不新增PCAN API，不改4096批次/250ms watchdog及events/Trace契约。启动/旧诊断join等待2秒上限；诊断故障不停止CAN，退出超时保留owner并阻止新Session/替换。遗漏/写耗时/首次Stop尾段遗漏及不完整标记已覆盖。
+
+唯一只读Reviewer的P2已修复并核对，无剩余发现。现有Qt6.8.3/Fake、ASan+UBSan本机定向31PASS/0FAIL/0SKIP，无sanitizer诊断；Windows Run42590816754 / Job129071691426 SUCCESS，完整应用构建及D2 Qt115/D1 Qt11 PASS，均0FAIL/0SKIP，本批10个诊断测试行均PASS。D1为既有CI自动包含。原始必要证据 `reports/Test_Evidence/D2/Diag01_20261109/results.json`、Qt日志及windows-result.txt；完整decoded job日志本机runtime保留，不下载SDK/应用制品。源码与经验证提交保持一致，后继仅结果/状态收尾[skip ci]；最终同步SHA以本分支HEAD/工具回执为准，普通Push回读后释放自有锁停止。
+
+Trace仅Reader已有API观测及年龄，不证明文件增长/落盘/无漏采；真实设备/原生SDK采集/实车/原生Trace写盘与长时性能未执行，D2整体仍PARTIAL。慢盘可能造成采样缺口，永久阻塞磁盘会阻止安全释放，flush不证明断电持久化；legacy raw delete仍要求prepare-before-delete，不提供驱动取消。P1/main引用未改，不扩D3。
+
+## 当前完成：PCAN 回调与资源所有权修复（2026-11-08T21:39:31.054667+08:00）
+
+用户本批三项修复完成并停止。D2分支codex/d2-windows-validation-20261107，基线49ff523a6d32e9e5a2d02d7b172a4a6789629dad；源码f746b748f6cfc847cdc993c902befa45a7e00fc5已普通Push/远程回读。回调源Stop时停用保留，notifier解绑后按SDK释放确认关闭HANDLE；generation隔离旧continuation；Remove/Reset/退出在delete前prepare、迁回GUI并join worker，正常Stop仍能Start。UNKNOWN保留原owner/API/HANDLE/worker，再次Remove/Reset作一次明确worker释放重试。
+
+独立Review无生产阻断。复用本机Qt/CMake/SDK/build：21功能项覆盖通过，3个Windows专属项本机NOT RUN；V1真实GUI重试selection失败及V2修复、V3测试加强原件保留。Windows Run42484810995 / Job128744264267 SUCCESS：应用构建、Qt PCAN105/D1 11 PASS，均0FAIL/0SKIP，四组新用例及Stop/Start已通过；D1为既有CI自动包含。证据reports/Test_Evidence/D2/Lifetime_20261108T205225+0800/results.json、review-summary.md、tester/和windows-result.txt；完整decoded日志及运行时位于reports/Development/backup-runtime/d2-lifetime-20261108T205225+0800/。
+
+剩余约束：对象owner须先prepare成功再delete/replace，析构兜底不承诺任意未经prepare的跨线程raw delete安全；持续释放失败会保留资源至显式重试成功或进程结束。真实硬件、原生SDK采集及Trace写盘验收NOT RUN，D2整体仍PARTIAL。未改接收架构/4096批次/250ms watchdog、旧配置/波特率/时间戳或CI，不合main。源码与已验证提交保持一致，后继仅结果/状态收尾[skip ci]；最终SHA以分支HEAD/回执为准，普通Push核对后释放自有锁。负责人Codex UNKNOWN、会话UNKNOWN。
+
+## 当前批次完成：两项遗漏修复（2026-11-08T15:08:18.200443+08:00）
+
+用户批准的两项遗漏已修复并验证，停止在本批。负责人Codex UNKNOWN、会话UNKNOWN；沿用分支codex/d2-windows-validation-20261107、既有D2 worktree，基线3a80c08422be4c5f5da272d66b74b843bf45edbc。源码提交4e1b6bf864ef313f8eccef08deaf6e6b92de82d9已普通单ref Push并远程回读一致；后继收尾提交仅本批状态/必要Windows结果和原始证据、使用[skip ci]，源码与已验证提交一致，最终同步SHA见该分支HEAD及本会话工具回执。不改main、公共时间模型、其他设备、SDK或CI，不进入下一批。
+
+配置：自动恢复遇工厂null或既有必需数组长度异常，保持原connections配置，保护持续至窗口对象销毁，列表编辑/Reset/提示确认/隐藏重开不会自动解除；有效条目可继续恢复，必需数组不齐仍整组拒绝、不猜对应。一次非阻塞弹窗及持久窗口文字明确“原配置保留，本次列表修改不自动保存”。正常恢复、非空初始化失败保存、旧可选字段默认及其他QSettings偏好保持原行为。时间戳仅PCAN接收和TRC1.1改TimeStamp(0,totalUs)，原展开/舍入/时基不改。
+
+独立reviewer无生产阻断。本机macOS12.7.6/x86_64、AppleClang14、真实Qt6.8.3/Fake、ASan+UBSan，定向25功能项覆盖通过（首轮21项+V3四个兼容行，不是单轮27PASS）。新增测试的QVariantList单元素构造和既有2Mbps默认值期望已精确修正，生产/依赖hash全程不变；V1 23PASS/4FAIL、V2 2PASS/4FAIL、V3 6PASS/0FAIL，均0SKIP，失败原件保留。Windows Run42456523515 / Job128656603781 SUCCESS：完整应用配置/编译/链接与CTest通过，真实Qt PCAN96、D1 11 PASS，均0FAIL/0SKIP，新增配置/跨秒用例逐项PASS；D1是既有CI自动包含，并未新增手动D1回归。
+
+证据入口reports/Test_Evidence/D2/Omissions_20261108T143459+0800/results.json、review-summary.md、tester/及windows/。本次Artifact13608316046已下载解包，ZIP SHA256=7b805f3e4d95056b5b2dad1da47bc78e85efbb0cb9f4ef1d12082f4b401e5490，与GitHub digest一致；必要原件已同步，完整ZIP/其余原件/decoded job日志和工具环境仅本机runtime d2-omissions-20261108T143459+0800保留。原始日志空白不修剪。旧Windows制品归档未处理，不冒称完成；D2整体仍PARTIAL，原生设备/SDK采集、Trace写盘、全GUI与硬件验收未执行。
+
+主工作区main/C4、根暂存及其他任务差异保留；根为唯一Checkpoint，目标只同步本批段落、各自历史正文保留。收尾普通Push/回读后只释放本会话共享锁并停止，不再查询/重跑已成功CI，不自动扩批、审计或启用备份。
+
+## 当前安全 Checkpoint（核对时间 2026-11-07T22:33:55+08:00）
+
+用户报告上下文91%（用户提供，非工具测量），明确要求安全交接后结束。负责人Codex UNKNOWN、会话UNKNOWN。本批仅更新本文件与既有SESSION_HANDOFF，正常同步后释放自有锁并停止；不新开/唤醒代理、不跑测试/审计、不再查询或触发CI，不自动进入下一批。下文旧阶段/授权记录保留，当前停止点以本节为准。
+
+三项P2已修复：事件日志故障的设置拒绝路径停止释放、失败PCAN保存原请求波特率、恢复跳过空工厂返回；源码/回归仅3文件。修复提交 `e67c26c103ddd6f8b22f079f2b1c8133d100c8dd` 已普通Push至 `codex/d2-windows-validation-20261107`，worktree为 `reports/Development/backup-runtime/d2-windows-20261107/worktree/`。独立Sol Reviewer对新Diff无阻断；macOS真实Qt/Fake定向18PASS（16功能行+2生命周期），Windows Run `42376883097` / Job `128416186518` 已SUCCESS，实际Qt PCAN83、D1 11 PASS，均0FAIL/0SKIP。依据本会话已取得的步骤与日志，不需再次查询；D1为既有CI自动包含。CI不是PENDING，硬件/真实SDK采集与Trace写盘验收仍未执行，D2整体仍PARTIAL。
+
+本机原始证据：`reports/Test_Evidence/D2/Fixes_20261107T211120+0800/` 的 results.json、targeted-qt.txt/xml、commands.jsonl、inputs.json及windows-qt-excerpt.txt；完整已取得的解码Job日志在 `reports/Development/backup-runtime/d2-fixes-20261107T211120+0800/windows-job-decoded.log`。旧失败原件 `reports/Test_Evidence/D2/Review_20261107T190156+0800/repro-qt.txt` 保留。宏OFF实际构建、timer分支与release-UNKNOWN后设置拒绝组合未直接动态覆盖，不冒称实测。
+
+PENDING仅为完整Windows制品解包/逐项证据归档及最终测试摘要同步；Artifact `13576367196`，GitHub元数据所报digest `5468f556f405e2bc6e8877503d882d09ee69a7ac95b7bbff54616f995eb8345b`（未本机重算），本次不继续下载/处理。新会话先读本节和最新交接，只有用户明确要求才处理这些原件；不重跑已通过测试、重复Review、CI轮询或触发新CI。
+
+安全现场：本机未发现cmake/ctest/ninja/clang/测试可执行文件等构建测试进程；根main仍C4 `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be`、根暂存为空，已有用户差异及其他worktree保留。Reviewer=Sol/xhigh、Tester=Sol/high；规则/配置已在流程分支 `codex/bluev8-dev-lite-20261107` 的 `e621b1999a2c8cc21ee87bac19fe4a73a93ba943` 同步，未合main。最后代理列表两个旧Reviewer记录为pending_init，已分别发送interrupt，未唤醒；Tester已完成，Worker最后为completed但当前列表不返回，原因UNKNOWN，不推断自动清理。收尾后锁释放结果以本会话工具回执为准，后续不得抢占他人锁。
+
+## 当前 D2 审查结果（2026-11-07）
+
+用户要求 reviewer/tester 对当前 D2 工作。Reviewer 已依后续指令切为 GPT-6.1 Sol/xhigh，配置提交 `e621b1999a2c8cc21ee87bac19fe4a73a93ba943` 已正常 Push/远程核对；Tester 为 Sol/high。旧 Astra 因额度中断，新 Sol 审查与同一 Tester 接续均已结束，无后台专员继续运行。
+
+输入为 D2 `088063d`，新增三项 P2 未修复：运行时设置拒绝路径忽略事件日志失败、失败连接保存丢失请求波特率、关闭原生后端时恢复 PCAN 空指针。第一项新单例实测 FAIL（功能1FAIL；Qt含生命周期2PASS/1FAIL/0SKIP，退出1），仅macOS真实Qt/Fake SDK；其他两项为源码确定、未动态复现。重要新结果见 `reports/Test_Evidence/D2/Review_20261107T190156+0800/review-summary.md`，原始失败保留本机。既有Windows76/11复用，不重跑D0/D1，生产源码/仓内测试/CI未改，D2仍PARTIAL。本批仅归档必要结果并正常同步D2分支，随后释放自有锁；不自动进入修复或新增代理。
+
 ## 最后更新时间和更新原因
 
-2026-11-06T19:26:49.205534+08:00；Checkpoint A/D：完成U-LICENSE-004逐项许可/来源与511文件审查，补最小声明，保存限定私人归档结论和本地commit方案。Codex/会话ID、Context占用率UNKNOWN。
+2026-11-07T15:13:38+08:00；D2-B2已完成已授权Windows无硬件软件补验。基线7b4613b，64032fc首验PASS；b0981e7真实GUI目标链接FAIL原件保留；db0a076仅补既有依赖后run42349055085 SUCCESS。负责人Codex UNKNOWN，会话UNKNOWN；按共享锁写入，最终Commit/Push及SHA/blob核对后释放本会话锁。最终新结果与必要Checkpoint/SESSION_HANDOFF同批正常同步。
 
 ## 当前阶段、任务和批准范围
 
-本轮只做QCustomPlot/QMQTT/Qt派生/图片示例及511文件实际审查、最小许可文本/notice与状态证据修订。登记并持共享锁，无其他初始Git/测试写入；归档后仅释放本会话锁。可以准备限定私有源码/证据归档的本地commit方案，本轮不建commit、不push、不改写历史/覆盖工作区/启用备份。产品停D1，不改生产/原测试，不进D2。
+本批D2-B2软件范围完成并停止；D2整体仍PARTIAL，未进入D3/实物。SPSC/释放所有权按重大变更深度记录理由/替代/兼容影响，并仅测受影响链路。修改限独立D2 worktree必要manager/LFQueue/PCAN/连接GUI、D1/D2测试/CI/README及必要报告、根唯一Checkpoint/交接；无Writer/RawQueue/新架构。
+
+DEV-SYNC-AUTH持续：已批准任务的代码、修复、测试/CI、结果与必要状态/交接可正常Commit、Push至对应独立分支；旧Push不能代替新结果同步。本批分支 `codex/d2-windows-validation-20261107`。唯一可编辑Checkpoint是主工作区根文件，worktree同名文件仅Git版本快照。禁止提交/合并main、Force Push/删分支/破坏性Git或启用备份。
 
 ## 已完成且经过验证的工作
 
-- 复用已恢复历史和tree65bc6a81f71e88f7794a37b2eefa9ef97086fb52；开始无较新工作文件差异。未网络测试/重下载Git/重跑fsck或D1。
-- 输入511文件逐项记录路径/blob/SHA-256/字节、Git引入commit、来源、许可与处理建议：407上游原样、8已知D1/.gitignore修改、95BlueV8材料、1origin。
-- 本地历史及官方来源确认QCP/Wireshark、QMQTT原许可结构、Qt公开许可、README六条Noun署名；新识别JSEdit两条件BSD。上述均为上游遗留，不冒称BlueV8新增或原创。
-- 保留根MIT、源码头、EPL/EDL与所有原件，新增GPL2/GPL3/LGPL3完整文本及Qt补充来源notice（官方Qt文件Git blob逐字匹配），修订根第三方入口。未动生产或原测试。
-- 511项无缓存/临时/SDK路径或秘密规则命中，无>5MiB项；最大必要源码qcustomplot.cpp约1.31MB。3个上游测试有VIN样式常量，2个聊天访问报告含目标URL，已按测试fixture/私人访问证据分流，不称已匿名化。
-- 未发现本次限定私有源码归档的确定禁止项；保留来源限制后可准备小commit，完整产品发行与权利链仍未清算。最终新增4许可文件+1逐文件审查JSON，共516文件候选，精确SHA/总量与M0/C1–C4各阶段tree以最终收据为准。
+- 开始读取根最新规则/状态/交接，根状态/交接与D2基线7b4613b字节一致，worktree干净且远程同SHA；取得自有锁，未apply补丁。用户“继续”维持本批目标。
+- 实际Bug：GUI resetTimeBasis的flush重置生产者mWIdx，线程持有非0槽后会发布旧槽。确定性反例复现；改为消费者discardPending快照，仅推进mRIdx，不触碰生产者保留槽/索引、不重启Trace。真实PCAN生产者保留槽+GUI reset及后续环绕PASS；不声称整个时间域原子切换。
+- 实际Bug：失败连接getBusSettings=false导致250k请求在GUI Reset后落回500k、状态表速度失真。PCAN requestedBitrate保留不可变请求，真实窗口的DLL/初始化/Trace失败及正常创建Reset全部PASS；对象非空仍不等于设备/Trace成功。
+- 释放所有权风险：旧stop释放UNKNOWN后仍先create新对象再delete旧对象，其析构重试可能清掉新会话。原子release-UNKNOWN与GUI Reset阻止替换，显示FAILED/UNKNOWN和Reset blocked；真实窗口验证未创建第二会话且旧对象保留。确认Uninitialize成功才清标记；无新自动重试/复杂恢复。
+- 接收契约缺口：锁定SDK总接收可预置OFF、RTR可关闭；补RECEIVE_STATUS/RTR ON设置并读回，Error/Status原检查保持，错误拒绝启动。关闭初值与各项设置/读回/错值用例PASS。SDK头/参数文档字节未变，无硬件漏帧结论、Echo/过滤/发送扩展。
+- 既有修复/正确行为保留：Windows max宏、发送提前拒绝、QAtomicInt状态、初始化/Trace失败NOT_CONNECTED/UNKNOWN；不无理由重改。Fake前Trace间隙、4096停止边界/剩余尾队列、释放与events写失败仍准确UNKNOWN/FAILED。
+- 新Qt txt/JUnit文件逐例输出和真实计数，缺失/跳过ReceiveEvent/DllLoader/queueSpsc即失败；CTest目标级JUnit另存。README更新执行/日志及Fake边界，去除旧另请批/未执行状态文案。
 
 ## 已执行测试及准确结果
 
-本轮仅审查/文档与许可文本字节核对、候选文件内容规则、来源历史/声明及最终快照保留性验证。不是产品测试；新tree反映实际文档/许可增量，未创建commit。此前目标库fsck与10330历史对象校验、D1的42替身通过/5基线预期失败、备份工具21项结果继续复用，不重跑、不改标Qt/PCAN验收。
+| 输入/run | 实际结果 | 准确范围 |
+|---|---|---|
+| 64032fc / 42346420737 | 应用/Fake/D1构建、CTest PASS；实际Qt Fake71、D1 11 PASS，均0FAIL/0SKIP | 首版补验；SPSC1M/30秒无超时/顺序错/尾残留，184ms |
+| b0981e7 / 42348094247 | 完整应用构建PASS；Fake GUI目标链接FAIL | 漏PicoFlexRay两静态发现符号；Qt及D1未执行，失败原件保留 |
+| db0a076 / 42349055085 | SUCCESS；应用/Fake/D1配置编译链接与两个CTest目标PASS；实际Qt PCAN76、D1 11 PASS，均0FAIL/0SKIP | Windows2022 x64、MSVC19.44.35229.0、Qt6.8.3、CMake3.31.6、Release无sanitizer |
+| 最新关键单例 | 真实窗口四状态创建/Reset、释放未知阻止替换、保留槽/manager reset、接收门、Trace前/尾队列/释放/events故障、ReceiveEvent、真实DLL六导出均PASS | Qt文件逐项验证；含生命周期、数据行和反例，不推算独立功能数 |
+| 最新SPSC | count/produced/consumed均1,000,000；deadline30秒；timeout0、order_error0、tail0；248ms | 独立诊断先输出再断言，未更改规模/期限或循环重跑 |
+| DLL签名观察 | Valid | 不是SDK分发批准；未调用原生Initialize/Read |
+| 本机辅助检查 | PowerShell语法PASS；解析器合成PASS可接受，required SKIP/FAIL/空XML按预期拒绝 | 仅脚本/解析验证，不是Mac产品测试 |
+
+真实ConnectionWindow/模型/工作线程运行，NewConnectionDialog/Help等依赖编译链接，未做全部对话框人工交互；仅SDK工厂边界注入Fake，隔离QSettings并关闭UDP发现监听。测试链接修复只加应用已有Pico/解析源码，HAVE_LIBUSB仍关闭，无新依赖或设备发现。无跳用例、延长期限、放宽阈值或无输入变化重跑。
 
 ## 尚未执行或尚未通过的测试
 
-实际M0双parent合并和后续commit未创建；生成后真实commit/tree/远程预期SHA及无新未审内容仍需核对，首次push仍须用户明确确认。公开或二进制发行、闭源商业许可、Qt精确原复制版本和个别资源独立权利链未完成。
-
-D1真实Qt9项、完整GUI/Windows/MSVC/PCAN/ABI/耐久/实车排放仍NOT RUN；launchd/备份端到端未启用或验收。
+- 历史SPSC根因UNKNOWN：旧Qt证实30秒超时，但后续顺序/尾断言未执行；旧替身20.385秒合并断言无法拆分。编译时段重叠仅相关；独立SPSC未调用manager/reset，不能归因新Reset Bug。旧失败与重跑原件保留。
+- Trace前间隙和停止尾到达不完整证明：Fake5000条只读4096，剩904，状态保持UNKNOWN；Fake成功不证明原生SDK写盘/分卷/磁盘故障传播。持续驱动释放失败不能声称已释放。
+- 原生设备Initialize/Read、真实监听不ACK/拔出/负载/一小时、实车、全GUI及无关分析/其他导入运行回归仍NOT RUN；当前仅有目标窗口offscreen测试，不称全GUI验收。
+- SDK分发清算/发行与监管批准未验收，软件/台架不替代硬件/排放。原生DLL装载六导出通过仅证明对应软件路径。
 
 ## 本次新增、修改和删除的文件
 
-新增LICENSES/GPL-2.0-only.txt、GPL-3.0-only.txt、LGPL-3.0-only.txt、Qt-QCanBusFrame-NOTICE.txt，以及reports/IP_Evidence/THIRD_PARTY_FILE_REVIEW.json（输入511项审查）。修订根THIRD_PARTY_NOTICES和已登记状态/交接/Git方案/恢复报告/任务/决策/研究索引/组件/来源/证据manifest共11份文档。无删除、无原代码/测试变化；原资源、源码恢复副本、ZIP和旧临时pack均保留。原始历史/官方内容/比较证据/恢复前副本/临时index及最终收据在忽略的backup-runtime/license-review-004/。
+源码/测试/CI并集13路径（64032fc、b0981e7、db0a076）；另改测试README及必要既有D2报告/重要决定/测试与构建/研究/贡献入口、根Checkpoint/交接。B2输入、三个run结果、原始Qt txt/XML/summary、必要构建/命令/退出码/SDK与exe哈希归档reports/Test_Evidence/D2/B2。无SDK/Qt/应用二进制、个人/实验室材料、实采VIN/CAN或新传递补丁包。
 
 ## Git 分支、commit 和未提交改动
 
-开发HEAD仍refs/heads/main无提交、真实index不存在；隔离recovery/bluev8-20261106仍指向fd9fe571，origin/main与upstream/QT6WIP分别固定fd9fe5714c49c40b23f608389eb21a579dffc640和b085b6f6379f69052a66c6e2d2db6f6cd46af249；不移动或改写。两历史无共同祖先、origin为1根、upstream1946祖先的既有结果保持。
-
-旧tree003及所有原ref保留。修订候选由新的review/tree-004引用，含515工作文件及origin“试试看”27字节，共516；SHA/逐文件字节/分阶段tree在backup-runtime/license-review-004/candidate-tree.json。真实候选commit SHA仍无，tree/方案不是commit；不声称Git clean或实际已上传。
+- D2基线7b4613b → 64032fc首验 → b0981e7 GUI/释放 → dd97047首轮结果/交接 → db0a076测试链接修复 → 1b67ae7失败证据/交接；均普通单ref Push并回读一致。最终经验证源码 `db0a0760ec6894f73a79c26721c901a1b218a545`，后继收尾只含README/文档/结果与原件，源码不变，使用[skip ci]；准确最终SHA以分支最新HEAD和最终Push回执为准。
+- 根仍main/C4 `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be`，未Commit/合并或改暂存，根生产源码未动。所有既有本地文档/报告/原件、缺失“试试看”和空main、其他worktree/旧备份保留；流程分支4ab26d8不动，自动备份未启用。
+- 完整job环境日志/ZIP/CMakeCache/非必要工具日志与旧Mac原件仅本机保留；原始失败不删。仅逐项复核的必要托管Windows技术输出正常提交，不假定远程clone含全部历史集合。
 
 ## 已发现但尚未解决的问题
 
-来源边界准确列在THIRD_PARTY_FILE_REVIEW.json：can_structs.h最初Qt版本；21项Noun原稿/衍生图的单项授权页/三signal映射；8个toolbar图的画师/外部来源包。其余上游图像/数据库的独立权利链非本次可证明；按根许可和来源说明原样归档，不把private当无许可豁免。公开/二进制/商标或数据库销售另审。
-
-此前“所有发行许可OPEN故一概不能私有归档”的判断已收窄，旧记录保留。没有发现新增原生PCAN SDK，未来再分发仍UNKNOWN，不为不存在的上传文件制造阻碍。
+历史SPSC根因与硬件/Trace/完整性仍未证明，不把一次当前PASS洗掉历史失败。其余本批已授权软件修复及定向Windows补验完成，无未执行的本批必要CI。
 
 ## 下一步具体操作及前置条件
 
-1. 按组件报告、516文件最终收据与残余来源清单复核本地commit方案；没有发现确定私人归档禁止项，但不能将来源边界改称权利清算完成。
-2. M0 parents=[fd9fe571,b085b6f]，tree=a847ba9e642ff50f1950b05028bde780d82125ce；C1归档D1十四路径，C2阶段原证据31路径，C3治理/许可42路径，C4Git/备份21路径，形成实际小commit时用真实作者/日期并记录Codex参与。
-3. 实际commit产生后再核对准确tree/全部拟上传可达内容、预期origin未变与限定私人仓库范围，报告后单独请求首次单ref正常push确认；不重复已通过网络/对象或D1测试。首次push核实后，自动备份启用仍需另行确认。
+本批停止。最终新结果与根Checkpoint/SESSION_HANDOFF同批正常Commit/单ref Push，回读远程SHA、核对2份根文件与提交blob和测试源码一致后释放自有锁。后续依新明确任务及已有原件接续，不自动重跑已通过CI、Mac测试、旧研究/审计或进入D3；硬件验证另需设备及合法安全前提。
 
 ## 禁止重复或尚未授权的操作
 
-禁止push、force/reset --hard/删除或改写历史、覆盖工作区/原备份、擅删换不明资源、执行旧恢复脚本、启用launchd、改D1或进D2。不把私人归档判定扩展为发行/闭源商业/版权权属批准，不虚构Qt/QCP商业授权或图标付费凭证。既有Global B/Range/实车与法律边界保持。
+不改/合main、不Force Push/删分支/破坏性Git、不启用备份/launchd、不重新apply、不重做D0/D1/旧许可/审计或无理由Mac产品测试。无Writer/RawQueue/新架构/D3、实车主动通信、Global B/Range或未授权功能；不输出凭据或受限原件。
 
 ## 详细报告和原始证据
 
-- [逐项许可与来源结论](reports/IP_Evidence/THIRD_PARTY_COMPONENTS.md)、[输入511文件准确清单](reports/IP_Evidence/THIRD_PARTY_FILE_REVIEW.json)、[补充notice](THIRD_PARTY_NOTICES.md)、[原文许可](LICENSES/)。
-- [最终候选与分阶段tree](reports/Development/backup-runtime/license-review-004/candidate-tree.json)、[提交方案](reports/Development/GIT_BACKUP_PLAN.md)、[当前会话结论](reports/Development/GIT_HISTORY_RECOVERY.json)、[接续](reports/Development/SESSION_HANDOFF.md)。
-- [研究索引R-DES-05](reports/Research/RESEARCH_INDEX.md)、[决策Delta](reports/Development/DECISION_LOG.md)、[证据修订](reports/IP_Evidence/EVIDENCE_MANIFEST.json)、[本轮原始证据](reports/Development/backup-runtime/license-review-004/)。
+- [D2报告B2最终节](reports/BlueV8_Phase2_D2.md)、[B2结果/实际Qt/SPSC与三次输入](reports/Test_Evidence/D2/B2/results.json)、[锁定输入/历史证据](reports/Test_Evidence/D2/B2/inputs.json)、[重要决定](reports/Development/DECISION_LOG.md)。
+- [最新成功CI](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42349055085)、[保留的链接失败](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42348094247)、[首轮通过](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42346420737)。
+- [真实Qt输出](reports/Test_Evidence/D2/B2/run-42349055085/)、[测试索引](reports/Test_Evidence/TEST_INDEX.md)、[构建来源](reports/Product_Versions/BUILD_PROVENANCE.md)、[交接](reports/Development/SESSION_HANDOFF.md)。
 
 ## 最近一次会话交接
 
-2026-11-06T19:26:49.205534+08:00，Codex UNKNOWN：完成511项及关键组件实际审查，作最小声明修订、保留所有来源限制，私人源码归档可准备本地commit；本轮仅tree与方案，无commit/push/备份启用。安全归档核验后仅释放本会话锁，无后台Git下载/产品测试需恢复。最终516文件/阶段tree收据和具体后续步骤见SESSION_HANDOFF。
-
+2026-11-07T15:13:38+08:00，Codex UNKNOWN：D2-B2无硬件软件范围完成。db0a076的run42349055085 SUCCESS，真实Qt76/11 PASS、均0FAIL/SKIP，ReceiveEvent/DLL/真实GUI创建Reset和释放未知保护等逐项PASS；1M/30秒诊断timeout/order/tail0、248ms。b0981e7链接FAIL原件保留、只补测试依赖后验证；历史SPSC根因仍UNKNOWN，硬件/Trace/全GUI待验，D2整体PARTIAL。最终结果与必要Checkpoint/交接同批Commit/Push、SHA/blob核对后释放自有锁；main/根其他用户改动保留，不自动扩批或重测。

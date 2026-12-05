@@ -1,0 +1,536 @@
+{
+  "source_commit": "c1cbc4bbd9b00e65a650a6f7f8d2a2f37be72a2f",
+  "run_id": 42751322079,
+  "job_id": 129615379808,
+  "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/42751322079/job/129615379808",
+  "result": "success",
+  "started_utc": "2026-11-10T03:44:01Z",
+  "completed_utc": "2026-11-10T03:46:37Z",
+  "job_seconds": 156,
+  "queue_from_workflow_created_seconds": 3,
+  "steps": [
+    {
+      "name": "Set up job",
+      "seconds": 5.0
+    },
+    {
+      "name": "Clone",
+      "seconds": 7.0
+    },
+    {
+      "name": "Prepare Python for Qt tools",
+      "seconds": 0.0
+    },
+    {
+      "name": "Prepare Qt Libraries",
+      "seconds": 25.0
+    },
+    {
+      "name": "Initialize MSVC x64",
+      "seconds": 7.0
+    },
+    {
+      "name": "Set up pinned sccache",
+      "seconds": 1.0
+    },
+    {
+      "name": "Prepare pinned official PCAN SDK",
+      "seconds": 3.0
+    },
+    {
+      "name": "Prepare Windows validation and compiler cache",
+      "seconds": 2.0
+    },
+    {
+      "name": "Build complete application",
+      "seconds": 52.0
+    },
+    {
+      "name": "Build D2 and D1 test programs",
+      "seconds": 16.0
+    },
+    {
+      "name": "Run D2 Qt Fake and native DLL smoke tests",
+      "seconds": 29.0
+    },
+    {
+      "name": "Run D1 Qt tests",
+      "seconds": 0.0
+    },
+    {
+      "name": "Record binary hashes",
+      "seconds": 1.0
+    },
+    {
+      "name": "Report compiler cache statistics",
+      "seconds": 1.0
+    },
+    {
+      "name": "Preserve Windows validation logs",
+      "seconds": 1.0
+    },
+    {
+      "name": "Preserve compact validation summary",
+      "seconds": 1.0
+    },
+    {
+      "name": "Post Set up pinned sccache",
+      "seconds": 0.0
+    },
+    {
+      "name": "Post Prepare Qt Libraries",
+      "seconds": 0.0
+    },
+    {
+      "name": "Post Prepare Python for Qt tools",
+      "seconds": 0.0
+    },
+    {
+      "name": "Post Clone",
+      "seconds": 2.0
+    },
+    {
+      "name": "Complete job",
+      "seconds": 0.0
+    }
+  ],
+  "baseline": {
+    "run_id": 42658438396,
+    "attempt": 3,
+    "job_id": 129591086516,
+    "job_seconds": 191,
+    "qt_step_seconds": 66,
+    "app_step_seconds": 55
+  },
+  "saved_job_seconds": 35,
+  "saved_job_percent": 18.32460732984293,
+  "qt_subgroups": {
+    "baseline": {
+      "Install Python dependencies": 56.214455,
+      "Check and restore cache": 7.324531
+    },
+    "optimized": {
+      "Install Python dependencies": 14.429522,
+      "Check and restore cache": 7.888208
+    }
+  },
+  "python": {
+    "before": "3.15.2",
+    "after": "3.14.10",
+    "new_run_source_wheel_build_lines": 0,
+    "wheel_availability": [
+      {
+        "package": "pyppmd",
+        "version": "1.3.1",
+        "source": "https://pypi.org/pypi/pyppmd/1.3.1/json",
+        "windows_cpython314_wheels": [
+          {
+            "filename": "pyppmd-1.3.1-cp314-cp314-win_amd64.whl",
+            "sha256": "0e64247618cb150d2909beb0137da3084fef1d3479b4cc73b5b47fda7611abf9"
+          }
+        ]
+      },
+      {
+        "package": "pybcj",
+        "version": "1.0.8",
+        "source": "https://pypi.org/pypi/pybcj/1.0.8/json",
+        "windows_cpython314_wheels": [
+          {
+            "filename": "pybcj-1.0.8-cp314-cp314-win_amd64.whl",
+            "sha256": "0074af187b1acce9e31717fc9aa42bc36b67f1a44088a8b44f4f4792af688ee6"
+          }
+        ]
+      },
+      {
+        "package": "inflate64",
+        "version": "1.0.4",
+        "source": "https://pypi.org/pypi/inflate64/1.0.4/json",
+        "windows_cpython314_wheels": [
+          {
+            "filename": "inflate64-1.0.4-cp314-cp314-win_amd64.whl",
+            "sha256": "fb2fdd63ef3933b67af98b3f2ee2f57e7787278041d7ba4821382fedd729b68a"
+          }
+        ]
+      }
+    ]
+  },
+  "tests": {
+    "fake-qt-summary.json": {
+      "PASS": 128,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "d1-qt-summary.json": {
+      "PASS": 11,
+      "FAIL": 0,
+      "SKIP": 0
+    }
+  },
+  "runner": {
+    "utc": "2026-11-10T03:44:50.7426665Z",
+    "powershell": "7.6.9",
+    "os": "Microsoft Windows 10.0.20348",
+    "processArchitecture": "X64",
+    "cpu_count": 4,
+    "generator": "Ninja Multi-Config",
+    "configuration": "Release",
+    "msvc_tools_version": "14.44.35207",
+    "runner_name": "GitHub Actions 1000000014",
+    "runner_image": "20261101.353.1"
+  },
+  "cache": {
+    "compile_requests": 129,
+    "requests_unsupported_compiler": 0,
+    "requests_not_compile": 0,
+    "requests_not_cacheable": 0,
+    "requests_executed": 129,
+    "cache_errors": {
+      "counts": {},
+      "adv_counts": {}
+    },
+    "cache_hits": {
+      "counts": {
+        "C/C++": 126
+      },
+      "adv_counts": {
+        "c++ [msvc]": 126
+      }
+    },
+    "cache_misses": {
+      "counts": {
+        "C/C++": 3
+      },
+      "adv_counts": {
+        "c++ [msvc]": 3
+      }
+    },
+    "cache_timeouts": 0,
+    "cache_read_errors": 0,
+    "non_cacheable_compilations": 0,
+    "forced_recaches": 0,
+    "cache_write_errors": 1,
+    "cache_writes": 2,
+    "cache_write_duration": {
+      "secs": 0,
+      "nanos": 607041600
+    },
+    "cache_read_hit_duration": {
+      "secs": 13,
+      "nanos": 525072700
+    },
+    "compilations": 3,
+    "compiler_write_duration": {
+      "secs": 5,
+      "nanos": 702255300
+    },
+    "compile_fails": 0,
+    "not_cached": {},
+    "dist_compiles": {},
+    "dist_errors": 0,
+    "multi_level": null
+  },
+  "ninja_timings": {
+    "app": {
+      "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+      "command_count": 115,
+      "command_span_seconds": 36.193,
+      "groups": [
+        {
+          "kind": "compile",
+          "commands": 109,
+          "work_seconds": 92.163,
+          "longest_command_seconds": 3.504
+        },
+        {
+          "kind": "generate-or-other",
+          "commands": 2,
+          "work_seconds": 0.254,
+          "longest_command_seconds": 0.15
+        },
+        {
+          "kind": "link",
+          "commands": 1,
+          "work_seconds": 0.96,
+          "longest_command_seconds": 0.96
+        },
+        {
+          "kind": "qt-autogen",
+          "commands": 3,
+          "work_seconds": 11.947,
+          "longest_command_seconds": 11.843
+        }
+      ],
+      "longest_commands": [
+        {
+          "kind": "qt-autogen",
+          "output": "SavvyCAN_autogen/timestamp_Release",
+          "started_ms": 114,
+          "finished_ms": 11957,
+          "seconds": 11.843
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/SavvyCAN.dir/Release/SavvyCAN_autogen/mocs_compilation_Release.cpp.obj",
+          "started_ms": 12017,
+          "finished_ms": 15521,
+          "seconds": 3.504
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/SavvyCAN.dir/Release/bisectwindow.cpp.obj",
+          "started_ms": 12018,
+          "finished_ms": 13948,
+          "seconds": 1.93
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/SavvyCAN.dir/Release/connections/connectionwindow.cpp.obj",
+          "started_ms": 17944,
+          "finished_ms": 19472,
+          "seconds": 1.528
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/SavvyCAN.dir/Release/blfhandler.cpp.obj",
+          "started_ms": 12019,
+          "finished_ms": 13388,
+          "seconds": 1.369
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/SavvyCAN.dir/Release/croplogdialog.cpp.obj",
+          "started_ms": 12021,
+          "finished_ms": 13382,
+          "seconds": 1.361
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/SavvyCAN.dir/Release/framesenderobject.cpp.obj",
+          "started_ms": 23292,
+          "finished_ms": 24622,
+          "seconds": 1.33
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/SavvyCAN.dir/Release/bus_protocols/handler_factory.cpp.obj",
+          "started_ms": 13389,
+          "finished_ms": 14706,
+          "seconds": 1.317
+        }
+      ]
+    },
+    "fake": {
+      "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+      "command_count": 16,
+      "command_span_seconds": 8.207,
+      "groups": [
+        {
+          "kind": "compile",
+          "commands": 14,
+          "work_seconds": 16.974999999999998,
+          "longest_command_seconds": 6.352
+        },
+        {
+          "kind": "link",
+          "commands": 1,
+          "work_seconds": 0.194,
+          "longest_command_seconds": 0.194
+        },
+        {
+          "kind": "qt-autogen",
+          "commands": 1,
+          "work_seconds": 1.652,
+          "longest_command_seconds": 1.652
+        }
+      ],
+      "longest_commands": [
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/pcanbasicconnection.cpp.obj",
+          "started_ms": 1669,
+          "finished_ms": 8021,
+          "seconds": 6.352
+        },
+        {
+          "kind": "qt-autogen",
+          "output": "bluev8_d2_fake_autogen/timestamp_Release",
+          "started_ms": 8,
+          "finished_ms": 1660,
+          "seconds": 1.652
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d2_fake.dir/Release/tst_pcan.cpp.obj",
+          "started_ms": 1666,
+          "finished_ms": 3129,
+          "seconds": 1.463
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/connectionwindow.cpp.obj",
+          "started_ms": 3449,
+          "finished_ms": 4909,
+          "seconds": 1.46
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d2_fake.dir/Release/bluev8_d2_fake_autogen/mocs_compilation_Release.cpp.obj",
+          "started_ms": 1665,
+          "finished_ms": 2841,
+          "seconds": 1.176
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnectionmodel.cpp.obj",
+          "started_ms": 2870,
+          "finished_ms": 3988,
+          "seconds": 1.118
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d2_fake.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/newconnectiondialog.cpp.obj",
+          "started_ms": 3680,
+          "finished_ms": 4453,
+          "seconds": 0.773
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d2_fake.dir/Release/trc_import.cpp.obj",
+          "started_ms": 4910,
+          "finished_ms": 5549,
+          "seconds": 0.639
+        }
+      ]
+    },
+    "d1": {
+      "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+      "command_count": 8,
+      "command_span_seconds": 1.795,
+      "groups": [
+        {
+          "kind": "compile",
+          "commands": 6,
+          "work_seconds": 3.622,
+          "longest_command_seconds": 0.786
+        },
+        {
+          "kind": "link",
+          "commands": 1,
+          "work_seconds": 0.111,
+          "longest_command_seconds": 0.111
+        },
+        {
+          "kind": "qt-autogen",
+          "commands": 1,
+          "work_seconds": 0.589,
+          "longest_command_seconds": 0.589
+        }
+      ],
+      "longest_commands": [
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d1_qt.dir/Release/tst_d1_qt.cpp.obj",
+          "started_ms": 597,
+          "finished_ms": 1383,
+          "seconds": 0.786
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconmanager.cpp.obj",
+          "started_ms": 600,
+          "finished_ms": 1273,
+          "seconds": 0.673
+        },
+        {
+          "kind": "qt-autogen",
+          "output": "bluev8_d1_qt_autogen/timestamp_Release",
+          "started_ms": 4,
+          "finished_ms": 593,
+          "seconds": 0.589
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnection.cpp.obj",
+          "started_ms": 598,
+          "finished_ms": 1181,
+          "seconds": 0.583
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d1_qt.dir/Release/bluev8_d1_qt_autogen/mocs_compilation_Release.cpp.obj",
+          "started_ms": 596,
+          "finished_ms": 1171,
+          "seconds": 0.575
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canbus.cpp.obj",
+          "started_ms": 1182,
+          "finished_ms": 1688,
+          "seconds": 0.506
+        },
+        {
+          "kind": "compile",
+          "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnectionmodel.cpp.obj",
+          "started_ms": 1172,
+          "finished_ms": 1671,
+          "seconds": 0.499
+        },
+        {
+          "kind": "link",
+          "output": "Release/bluev8_d1_qt.exe",
+          "started_ms": 1688,
+          "finished_ms": 1799,
+          "seconds": 0.111
+        }
+      ]
+    }
+  },
+  "timing_validation": {
+    "command": [
+      "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-ci-20261110/tools/pwsh/pwsh",
+      "-NoProfile",
+      "-File",
+      "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-ci-20261110/qt-python-optimization/validate-timing.ps1",
+      "-ScriptPath",
+      "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/tools/ci/run_d2_windows.ps1",
+      "-RuntimePath",
+      "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-ci-20261110/qt-python-optimization"
+    ],
+    "cwd": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree",
+    "exit": 0,
+    "output": "PASS: PowerShell AST; Ninja phase classification, multi-output dedup, command span and diagnostic failure isolation\nPASS: actual Windows Ninja v7 app commands=115 span=36.193s\nPASS: actual Windows Ninja v7 fake commands=16 span=8.207s\nPASS: actual Windows Ninja v7 d1 commands=8 span=1.795s\n"
+  },
+  "original_sha256": {
+    "host.json": "5c5824260bb0e0d9dafdadc217e45af47da3973e382bf14481c30db61685320c",
+    "d1-ninja.log": "09472f0676da8774ced28648869226237f2fdbbe91991e4647b7752c5f8c6c09",
+    "exits.jsonl": "598f74f1bf9140bea187fb5fdd20a0673d2234bdb8a41b90e1eba8d8ea11f036",
+    "fake-ninja.log": "144c732b995df565d4c2909f3dd5f64b848c18da168e3a52304db89ea9ebcc54",
+    "sccache-stats-json.log": "de0ed7b976687c1f6de06dd08d113566d231b3b04d7e075af3b43d2208f9a65d",
+    "app-ninja.log": "ccf0fb566e519c1a43d30f76cebe1230315fbf9d4633395cb80983363a0d3235",
+    "d1-qt-summary.json": "618b18893c952b82e03fbe026c8c6cb83579bd2fb0728530177fd3ee19474ff9",
+    "compiler-settings.json": "fe20d197f939e3d33d99fd013ff9c5907e0699a71ae47f2782c7064508321231",
+    "fake-qt-summary.json": "06fd801207e2fc7904ea43cd077581d1efdac89fc44800e3154c2c063bd8ada3",
+    "qt-setup-comparison.log": "d77c033e2c51d731350cdef4fc54dd8f141e83f2c29ce4009547a7fa388b325e"
+  },
+  "limitations": [
+    "One warm run, no cache reset or CPU/cache matrix; same product/tests, image/MSVC and compiler flags. Network and hit count differ.",
+    "CI build/tests passed. New timing reader initially rejected Ninja 1.13.2 v7 logs. Added v7 support and ran the exact updated PowerShell function locally against all three original Windows logs; final decoder not rerun in Windows.",
+    "First local harness inspected unrelated legacy workflows and used incorrect warning capture. Targeted fork-build actionlint and corrected harness passed; original local-validation.json retained.",
+    "One existing nonfatal sccache write error; no cache read or compilation failure. Test cases/thresholds unchanged."
+  ],
+  "runtime": "reports/Development/backup-runtime/d2-ci-20261110/qt-python-optimization/",
+  "artifacts": {
+    "summary": {
+      "id": 13734260650,
+      "bytes": 4367,
+      "sha256": "7de46a51ea4941b8f7ae13dcc988a9e6fe69f82ac0ca1f4728f6d7a8b68301e9"
+    },
+    "diagnostic_logs": {
+      "id": 13733262861,
+      "bytes": 46341,
+      "sha256": "7040811bfe3471bbcfda0d0413064c170d7f1dd6e07dd2c9db7444448b1c75e0"
+    }
+  },
+  "same_compiler_settings_as_baseline": true
+}

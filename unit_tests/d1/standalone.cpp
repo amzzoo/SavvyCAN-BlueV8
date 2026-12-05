@@ -36,7 +36,9 @@ struct EchoQueue : LFQueue<CommFrame> {
     }
     void queue() { ++commits; LFQueue<CommFrame>::queue(); }
 };
+namespace CANCon { enum type { NONE, PCAN_BASIC }; }
 struct CANConnection {
+    CANCon::type getType() const { return CANCon::NONE; }
     inline static std::array<int, 16> destroyed{};
     int id;
     int sendCalls = 0;

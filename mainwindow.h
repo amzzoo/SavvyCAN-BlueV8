@@ -41,6 +41,7 @@
 #include "lognotes.h"
 #include "markerpresets.h"
 #include <QShortcut>
+#include <QPointer>
 
 class CANConnection;
 class LogNotesPanel;
@@ -144,6 +145,7 @@ private slots:
     void logReceivedFrame(CANConnection*, QVector<CommFrame>);
     void tickGUIUpdate();
     void toggleCapture();
+    void checkPendingCaptureClose();
     void normalizeTiming();
     void handleCropLog();
     void updateFilterList();
@@ -200,6 +202,10 @@ private:
     bool useFiltered; //should sub-windows use the unfiltered or filtered frames list?
     bool inhibitSenderChanged;
 
+    friend class TestP1Logging;
+    void continuousLogFailed();
+    bool stopContinuousLog();
+    void startContinuousLog(bool filtered);
     bool continuousLogging;
     bool continuousLoggingUseFilter;
     int continuousLogFlushCounter;
@@ -266,6 +272,16 @@ private:
     bool isConnected;
     QPoint contextMenuPosition;
     bool rowExpansionActive = false;
+    bool mClosePending = false;
+    bool mClosePreflightInProgress = false, mClosePrepared = false;
+    struct ConfirmedDBC { QPointer<DBCFile> file; quint64 revision; };
+    QList<ConfirmedDBC> mCloseConfirmedDBC;
+    struct FailedCSV { quint64 id; QString filename, error; };
+    QList<FailedCSV> mFailedCSVs;
+    quint64 mCSVFailureRevision = 0;
+    QList<CANConnection*> mCloseRetirementRequests;
+    QList<QPointer<CANConnection>> mCloseAcknowledgedTraceFiles;
+    bool mCloseTracePromptInProgress = false;
 
     //private methods
     QString getSignalNameFromPosition(QPoint pos);

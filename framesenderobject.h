@@ -20,6 +20,10 @@ public:
     FrameSenderObject(const QVector<CommFrame> *frames);
     ~FrameSenderObject();
 
+    enum class RecordField { Enabled, Bus, Identifier, Extended, Remote, Payload, Triggers };
+    bool getSendRecord(int idx, FrameSendData &record);
+    void setSendRecordField(int idx, FrameSendData record, RecordField field);
+
 public slots:
     /**
      * @brief start the device. This calls piStarted
@@ -38,7 +42,6 @@ public slots:
 
     void addSendRecord(FrameSendData record);
     void removeSendRecord(int idx);
-    FrameSendData *getSendRecordRef(int idx);
 
 signals:
 
@@ -49,9 +52,9 @@ private slots:
 private:
     QList<CommFrame> sendingList;
     int currentPosition;
-    QTimer *sendingTimer;
+    QTimer *sendingTimer = nullptr;
     QElapsedTimer sendingElapsed;
-    quint64 sendingLastTimeStamp;
+    quint64 sendingLastTimeStamp = 0;
     int statusCounter;
     QList<FrameSendData> sendingData;
     QThread*            mThread_p;    

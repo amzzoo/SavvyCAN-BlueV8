@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="(empty)"
+	tests="2"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname=""
+	time="29"
+	timestamp="2026-11-16T19:44:17"
+	>
+	<testcase name="bluev8_p1_logging" classname="bluev8_p1_logging" time="6.51262" status="run">
+		<properties/>
+		<system-out>2026-11-16 19:44:19.069 bluev8_p1_logging[36022:949556] XType: com.apple.fonts is not accessible.
+2026-11-16 19:44:19.070 bluev8_p1_logging[36022:949556] XType: XTFontStaticRegistry is enabled.
+</system-out>
+	</testcase>
+	<testcase name="bluev8_p1_isolation" classname="bluev8_p1_isolation" time="23.3911" status="run">
+		<properties/>
+		<system-out>2026-11-16 19:44:25.179 bluev8_p1_isolation[36033:949683] XType: com.apple.fonts is not accessible.
+2026-11-16 19:44:25.179 bluev8_p1_isolation[36033:949683] XType: XTFontStaticRegistry is enabled.
+</system-out>
+	</testcase>
+</testsuite>

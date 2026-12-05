@@ -1,0 +1,294 @@
+********* Start testing of PcanTest *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows server2022
+PASS   : PcanTest::initTestCase()
+QWARN  : PcanTest::guiCreationAndReset(dll) QFontDatabase: Cannot find font directory D:/a/SavvyCAN-BlueV8/Qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QDEBUG : PcanTest::guiCreationAndReset(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(dll) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(dll) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(dll) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(dll) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(dll) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(dll) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(dll) CANConnection::setStatus =  0
+PASS   : PcanTest::guiCreationAndReset(dll)
+QDEBUG : PcanTest::guiCreationAndReset(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(initialize) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(initialize) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(initialize) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(initialize) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(initialize) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(initialize) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(initialize) CANConnection::setStatus =  0
+PASS   : PcanTest::guiCreationAndReset(initialize)
+QDEBUG : PcanTest::guiCreationAndReset(trace) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(trace) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(trace) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(trace) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(trace) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(trace) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(trace) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(trace) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(trace) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(trace) CANConnection::setStatus =  0
+PASS   : PcanTest::guiCreationAndReset(trace)
+QDEBUG : PcanTest::guiCreationAndReset(none) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiCreationAndReset(none) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(none) CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiCreationAndReset(none) CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiCreationAndReset(none) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(none) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(none) ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiCreationAndReset(none) Could not retrieve bus settings!
+QDEBUG : PcanTest::guiCreationAndReset(none) remove connection at index:  0
+QDEBUG : PcanTest::guiCreationAndReset(none) CANConnection::setStatus =  0
+PASS   : PcanTest::guiCreationAndReset(none)
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() CANConnection::setStatus =  1
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() remove connection at index:  0
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() CANConnection::setStatus =  0
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() ConnectionWindow::connectionStatus(CANConStatus pStatus)
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() Could not retrieve bus settings!
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() remove connection at index:  0
+QDEBUG : PcanTest::guiResetBlockedOnUncertainRelease() CANConnection::setStatus =  0
+PASS   : PcanTest::guiResetBlockedOnUncertainRelease()
+QDEBUG : PcanTest::startFailures(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(dll) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(dll)
+QDEBUG : PcanTest::startFailures(occupied) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(occupied) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(occupied)
+QDEBUG : PcanTest::startFailures(listen_set) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(listen_set) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(listen_set)
+QDEBUG : PcanTest::startFailures(listen_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(listen_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(listen_get)
+QDEBUG : PcanTest::startFailures(listen_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(listen_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(listen_mismatch)
+QDEBUG : PcanTest::startFailures(post_listen) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(post_listen) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(post_listen)
+QDEBUG : PcanTest::startFailures(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(initialize) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(initialize)
+QDEBUG : PcanTest::startFailures(initialize_caution) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(initialize_caution) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(initialize_caution)
+QDEBUG : PcanTest::startFailures(receive_set) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(receive_set) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(receive_set)
+QDEBUG : PcanTest::startFailures(receive_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(receive_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(receive_get)
+QDEBUG : PcanTest::startFailures(receive_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(receive_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(receive_mismatch)
+QDEBUG : PcanTest::startFailures(rtr_set) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(rtr_set) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(rtr_set)
+QDEBUG : PcanTest::startFailures(rtr_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(rtr_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(rtr_get)
+QDEBUG : PcanTest::startFailures(rtr_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(rtr_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(rtr_mismatch)
+QDEBUG : PcanTest::startFailures(error_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(error_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(error_get)
+QDEBUG : PcanTest::startFailures(error_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(error_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(error_mismatch)
+QDEBUG : PcanTest::startFailures(status_get) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(status_get) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(status_get)
+QDEBUG : PcanTest::startFailures(status_mismatch) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(status_mismatch) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(status_mismatch)
+QDEBUG : PcanTest::startFailures(error_frames) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(error_frames) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(error_frames)
+QDEBUG : PcanTest::startFailures(status_frames) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(status_frames) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(status_frames)
+QDEBUG : PcanTest::startFailures(trace_location) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_location) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_location)
+QDEBUG : PcanTest::startFailures(trace_size) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_size) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_size)
+QDEBUG : PcanTest::startFailures(trace_configure) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_configure) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_configure)
+QDEBUG : PcanTest::startFailures(trace_enable) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_enable) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_enable)
+QDEBUG : PcanTest::startFailures(trace_verify) CANConnection::setStatus =  0
+QDEBUG : PcanTest::startFailures(trace_verify) CANConnection::setStatus =  0
+PASS   : PcanTest::startFailures(trace_verify)
+QINFO  : PcanTest::unsafeFlushReservationCounterexample() COUNTEREXAMPLE old flush publishes the wrong slot while producer holds a reservation
+PASS   : PcanTest::unsafeFlushReservationCounterexample()
+QDEBUG : PcanTest::resetTimeBasisDuringPcanReservation() CANConnection::setStatus =  1
+QDEBUG : PcanTest::resetTimeBasisDuringPcanReservation() CANConnection::setStatus =  0
+PASS   : PcanTest::resetTimeBasisDuringPcanReservation()
+QDEBUG : PcanTest::creationAndStartupState(dll) CANConnection::setStatus =  0
+QDEBUG : PcanTest::creationAndStartupState(dll) CANConnection::setStatus =  0
+PASS   : PcanTest::creationAndStartupState(dll)
+QDEBUG : PcanTest::creationAndStartupState(initialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::creationAndStartupState(initialize) CANConnection::setStatus =  0
+PASS   : PcanTest::creationAndStartupState(initialize)
+QDEBUG : PcanTest::creationAndStartupState(trace) CANConnection::setStatus =  0
+QDEBUG : PcanTest::creationAndStartupState(trace) CANConnection::setStatus =  0
+PASS   : PcanTest::creationAndStartupState(trace)
+QDEBUG : PcanTest::creationAndStartupState(directory) CANConnection::setStatus =  0
+PASS   : PcanTest::creationAndStartupState(directory)
+QDEBUG : PcanTest::creationAndStartupState(none) CANConnection::setStatus =  1
+QDEBUG : PcanTest::creationAndStartupState(none) CANConnection::setStatus =  0
+PASS   : PcanTest::creationAndStartupState(none)
+QDEBUG : PcanTest::receiveConfigurationFromDisabledState() CANConnection::setStatus =  1
+QDEBUG : PcanTest::receiveConfigurationFromDisabledState() CANConnection::setStatus =  0
+PASS   : PcanTest::receiveConfigurationFromDisabledState()
+QDEBUG : PcanTest::preTraceArrivalRemainsUnknown() CANConnection::setStatus =  1
+QDEBUG : PcanTest::preTraceArrivalRemainsUnknown() CANConnection::setStatus =  0
+PASS   : PcanTest::preTraceArrivalRemainsUnknown()
+QDEBUG : PcanTest::boundedStopLeavesTailUnknown() CANConnection::setStatus =  1
+QDEBUG : PcanTest::boundedStopLeavesTailUnknown() CANConnection::setStatus =  0
+PASS   : PcanTest::boundedStopLeavesTailUnknown()
+QDEBUG : PcanTest::releaseFaults(trace_disable) CANConnection::setStatus =  1
+QDEBUG : PcanTest::releaseFaults(trace_disable) CANConnection::setStatus =  0
+PASS   : PcanTest::releaseFaults(trace_disable)
+QDEBUG : PcanTest::releaseFaults(trace_readback) CANConnection::setStatus =  1
+QDEBUG : PcanTest::releaseFaults(trace_readback) CANConnection::setStatus =  0
+PASS   : PcanTest::releaseFaults(trace_readback)
+QDEBUG : PcanTest::releaseFaults(uninitialize) CANConnection::setStatus =  1
+QDEBUG : PcanTest::releaseFaults(uninitialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::releaseFaults(uninitialize) CANConnection::setStatus =  0
+QDEBUG : PcanTest::releaseFaults(uninitialize) CANConnection::setStatus =  0
+PASS   : PcanTest::releaseFaults(uninitialize)
+QDEBUG : PcanTest::releaseFaults(unregister_event) CANConnection::setStatus =  1
+QDEBUG : PcanTest::releaseFaults(unregister_event) CANConnection::setStatus =  0
+PASS   : PcanTest::releaseFaults(unregister_event)
+QWARN  : PcanTest::journalWriteFailures(startup) QIODevice::write (QFile, "C:\Users\runneradmin\AppData\Local\Temp\IsolatedPcanQtTest-kakrgM\20261107T070717067-dde968e3-b497-4b14-86e7-ab9cb7dbd3a5\events.txt"): ReadOnly device
+QDEBUG : PcanTest::journalWriteFailures(startup) CANConnection::setStatus =  0
+QWARN  : PcanTest::journalWriteFailures(startup) QIODevice::write (QFile, "C:\Users\runneradmin\AppData\Local\Temp\IsolatedPcanQtTest-kakrgM\20261107T070717067-dde968e3-b497-4b14-86e7-ab9cb7dbd3a5\events.txt"): ReadOnly device
+QDEBUG : PcanTest::journalWriteFailures(startup) CANConnection::setStatus =  0
+PASS   : PcanTest::journalWriteFailures(startup)
+QDEBUG : PcanTest::journalWriteFailures(display_drop) CANConnection::setStatus =  1
+QWARN  : PcanTest::journalWriteFailures(display_drop) QIODevice::write (QFile, "C:\Users\runneradmin\AppData\Local\Temp\IsolatedPcanQtTest-gawCLx\20261107T070717071-662e881e-adcd-4a67-8ccd-144785018255\events.txt"): ReadOnly device
+QDEBUG : PcanTest::journalWriteFailures(display_drop) CANConnection::setStatus =  0
+QWARN  : PcanTest::journalWriteFailures(display_drop) QIODevice::write (QFile, "C:\Users\runneradmin\AppData\Local\Temp\IsolatedPcanQtTest-gawCLx\20261107T070717071-662e881e-adcd-4a67-8ccd-144785018255\events.txt"): ReadOnly device
+QDEBUG : PcanTest::journalWriteFailures(display_drop) CANConnection::setStatus =  0
+PASS   : PcanTest::journalWriteFailures(display_drop)
+QDEBUG : PcanTest::journalWriteFailures(stop) CANConnection::setStatus =  1
+QWARN  : PcanTest::journalWriteFailures(stop) QIODevice::write (QFile, "C:\Users\runneradmin\AppData\Local\Temp\IsolatedPcanQtTest-FmcrLS\20261107T070717075-a367a71a-4c2e-4ddf-abcc-daf5a5f5d39e\events.txt"): ReadOnly device
+QDEBUG : PcanTest::journalWriteFailures(stop) CANConnection::setStatus =  0
+QWARN  : PcanTest::journalWriteFailures(stop) QIODevice::write (QFile, "C:\Users\runneradmin\AppData\Local\Temp\IsolatedPcanQtTest-FmcrLS\20261107T070717075-a367a71a-4c2e-4ddf-abcc-daf5a5f5d39e\events.txt"): ReadOnly device
+PASS   : PcanTest::journalWriteFailures(stop)
+QDEBUG : PcanTest::receiveAndBackpressure() CANConnection::setStatus =  1
+QDEBUG : PcanTest::receiveAndBackpressure() CANConnection::setStatus =  1
+QDEBUG : PcanTest::receiveAndBackpressure() CANConnection::setStatus =  0
+PASS   : PcanTest::receiveAndBackpressure()
+QDEBUG : PcanTest::visibleIntegrityAndDrops() CANConnection::setStatus =  1
+QDEBUG : PcanTest::visibleIntegrityAndDrops() CANConnection::setStatus =  1
+QDEBUG : PcanTest::visibleIntegrityAndDrops() CANConnection::setStatus =  1
+QDEBUG : PcanTest::visibleIntegrityAndDrops() CANConnection::setStatus =  0
+PASS   : PcanTest::visibleIntegrityAndDrops()
+QDEBUG : PcanTest::traceConfigurationAndIndependentSessions() CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceConfigurationAndIndependentSessions() CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceConfigurationAndIndependentSessions() CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceConfigurationAndIndependentSessions() CANConnection::setStatus =  0
+PASS   : PcanTest::traceConfigurationAndIndependentSessions()
+QDEBUG : PcanTest::transmitRejectedBeforeEcho() CANConnection::setStatus =  1
+QDEBUG : PcanTest::transmitRejectedBeforeEcho() CANConnection::setStatus =  0
+PASS   : PcanTest::transmitRejectedBeforeEcho()
+QDEBUG : PcanTest::errors(controller_overrun) CANConnection::setStatus =  1
+QDEBUG : PcanTest::errors(controller_overrun) CANConnection::setStatus =  1
+QDEBUG : PcanTest::errors(controller_overrun) CANConnection::setStatus =  0
+PASS   : PcanTest::errors(controller_overrun)
+QDEBUG : PcanTest::errors(driver_overrun) CANConnection::setStatus =  1
+QDEBUG : PcanTest::errors(driver_overrun) CANConnection::setStatus =  1
+QDEBUG : PcanTest::errors(driver_overrun) CANConnection::setStatus =  0
+PASS   : PcanTest::errors(driver_overrun)
+QDEBUG : PcanTest::errors(combined_overrun_empty) CANConnection::setStatus =  1
+QDEBUG : PcanTest::errors(combined_overrun_empty) CANConnection::setStatus =  1
+QDEBUG : PcanTest::errors(combined_overrun_empty) CANConnection::setStatus =  0
+QDEBUG : PcanTest::errors(combined_overrun_empty) CANConnection::setStatus =  0
+PASS   : PcanTest::errors(combined_overrun_empty)
+QDEBUG : PcanTest::errors(busoff) CANConnection::setStatus =  1
+QDEBUG : PcanTest::errors(busoff) CANConnection::setStatus =  1
+QDEBUG : PcanTest::errors(busoff) CANConnection::setStatus =  0
+QDEBUG : PcanTest::errors(busoff) CANConnection::setStatus =  0
+PASS   : PcanTest::errors(busoff)
+QDEBUG : PcanTest::errors(disconnect) CANConnection::setStatus =  1
+QDEBUG : PcanTest::errors(disconnect) CANConnection::setStatus =  1
+QDEBUG : PcanTest::errors(disconnect) CANConnection::setStatus =  0
+QDEBUG : PcanTest::errors(disconnect) CANConnection::setStatus =  0
+PASS   : PcanTest::errors(disconnect)
+QDEBUG : PcanTest::healthFramesAndRemote() CANConnection::setStatus =  1
+QDEBUG : PcanTest::healthFramesAndRemote() CANConnection::setStatus =  1
+QDEBUG : PcanTest::healthFramesAndRemote() CANConnection::setStatus =  0
+PASS   : PcanTest::healthFramesAndRemote()
+QDEBUG : PcanTest::watchdogTraceFailure() CANConnection::setStatus =  1
+QDEBUG : PcanTest::watchdogTraceFailure() CANConnection::setStatus =  0
+QDEBUG : PcanTest::watchdogTraceFailure() CANConnection::setStatus =  0
+PASS   : PcanTest::watchdogTraceFailure()
+QDEBUG : PcanTest::watchdogDisconnect() CANConnection::setStatus =  1
+QDEBUG : PcanTest::watchdogDisconnect() CANConnection::setStatus =  1
+QDEBUG : PcanTest::watchdogDisconnect() CANConnection::setStatus =  0
+QDEBUG : PcanTest::watchdogDisconnect() CANConnection::setStatus =  0
+PASS   : PcanTest::watchdogDisconnect()
+QDEBUG : PcanTest::displaySuspendKeepsReceiver() CANConnection::setStatus =  1
+QDEBUG : PcanTest::displaySuspendKeepsReceiver() CANConnection::setStatus =  1
+QDEBUG : PcanTest::displaySuspendKeepsReceiver() CANConnection::setStatus =  0
+PASS   : PcanTest::displaySuspendKeepsReceiver()
+QDEBUG : PcanTest::immutablePassiveSettings() CANConnection::setStatus =  1
+QDEBUG : PcanTest::immutablePassiveSettings() CANConnection::setStatus =  0
+PASS   : PcanTest::immutablePassiveSettings()
+QDEBUG : PcanTest::invalidChannelAndBitrate() CANConnection::setStatus =  0
+QDEBUG : PcanTest::invalidChannelAndBitrate() CANConnection::setStatus =  0
+QDEBUG : PcanTest::invalidChannelAndBitrate() CANConnection::setStatus =  0
+QDEBUG : PcanTest::invalidChannelAndBitrate() CANConnection::setStatus =  0
+PASS   : PcanTest::invalidChannelAndBitrate()
+QDEBUG : PcanTest::sessionDirectoryFailure() CANConnection::setStatus =  0
+PASS   : PcanTest::sessionDirectoryFailure()
+QDEBUG : PcanTest::failedReleaseIsRecorded() CANConnection::setStatus =  1
+QDEBUG : PcanTest::failedReleaseIsRecorded() CANConnection::setStatus =  0
+QDEBUG : PcanTest::failedReleaseIsRecorded() CANConnection::setStatus =  0
+PASS   : PcanTest::failedReleaseIsRecorded()
+QDEBUG : PcanTest::journalFailureStopsCapture() CANConnection::setStatus =  1
+QDEBUG : PcanTest::journalFailureStopsCapture() CANConnection::setStatus =  0
+QDEBUG : PcanTest::journalFailureStopsCapture() CANConnection::setStatus =  0
+PASS   : PcanTest::journalFailureStopsCapture()
+QDEBUG : PcanTest::destructorReleasesWithoutExplicitStop() CANConnection::setStatus =  1
+QDEBUG : PcanTest::destructorReleasesWithoutExplicitStop() CANConnection::setStatus =  0
+PASS   : PcanTest::destructorReleasesWithoutExplicitStop()
+PASS   : PcanTest::trc11Records()
+PASS   : PcanTest::trc11Malformed(truncated)
+PASS   : PcanTest::trc11Malformed(bad_dlc)
+PASS   : PcanTest::trc11Malformed(bad_byte)
+PASS   : PcanTest::trc11Malformed(bad_time)
+PASS   : PcanTest::trc11Malformed(not_can_id)
+PASS   : PcanTest::windowsNativeDllLoader()
+QDEBUG : PcanTest::windowsReceiveEvent() CANConnection::setStatus =  1
+QDEBUG : PcanTest::windowsReceiveEvent() CANConnection::setStatus =  0
+PASS   : PcanTest::windowsReceiveEvent()
+PASS   : PcanTest::cleanupTestCase()
+Totals: 76 passed, 0 failed, 0 skipped, 0 blacklisted, 1800ms
+********* Finished testing of PcanTest *********

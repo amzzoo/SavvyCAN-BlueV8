@@ -93,3 +93,21 @@ reports/*.zip
 # Never feed operational logs, local approvals, locks or temporary indexes back
 # into automatic commits. These are local runtime records, not test results.
 reports/Development/backup-runtime/
+
+# Track only this reviewed project Skill; keep other .agents content private.
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/bluev8-dev-lite/
+/.agents/skills/bluev8-dev-lite/*
+!/.agents/skills/bluev8-dev-lite/SKILL.md
+
+# Track only the approved project Codex agents; keep other .codex data private.
+!/.codex/
+/.codex/*
+!/.codex/agents/
+/.codex/agents/*
+!/.codex/agents/reviewer.toml
+!/.codex/agents/tester.toml
+!/.codex/agents/expert.toml

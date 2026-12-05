@@ -1,0 +1,6 @@
+Detected locale "C" with character encoding "US-ASCII", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+2026-11-08 21:13:40.646 bluev8_d2_fake[15615:366197] XType: com.apple.fonts is not accessible.
+2026-11-08 21:13:40.646 bluev8_d2_fake[15615:366197] XType: XTFontStaticRegistry is enabled.

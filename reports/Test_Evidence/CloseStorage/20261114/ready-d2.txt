@@ -1,0 +1,53 @@
+********* Start testing of PcanTest *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang-1500.3.9.4)), macos 12.7
+PASS   : PcanTest::initTestCase()
+QDEBUG : PcanTest::traceReadySnapshotAndRecordingInterval() CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceReadySnapshotAndRecordingInterval() CANConnection::setStatus =  0
+QDEBUG : PcanTest::traceReadySnapshotAndRecordingInterval() CANConnection::setStatus =  1
+QDEBUG : PcanTest::traceReadySnapshotAndRecordingInterval() CANConnection::setStatus =  0
+PASS   : PcanTest::traceReadySnapshotAndRecordingInterval()
+QDEBUG : PcanTest::startCaptureAsyncLifecycle() CANConnection::setStatus =  1
+QDEBUG : PcanTest::startCaptureAsyncLifecycle() CANConnection::setStatus =  0
+QDEBUG : PcanTest::startCaptureAsyncLifecycle() CANConnection::setStatus =  0
+QDEBUG : PcanTest::startCaptureAsyncLifecycle() CANConnection::setStatus =  1
+QDEBUG : PcanTest::startCaptureAsyncLifecycle() CANConnection::setStatus =  0
+PASS   : PcanTest::startCaptureAsyncLifecycle()
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  0
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-sync) CANConnection::setStatus =  0
+PASS   : PcanTest::stopTraceConfirmation(none-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  0
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(none-queued) CANConnection::setStatus =  0
+PASS   : PcanTest::stopTraceConfirmation(none-queued)
+QDEBUG : PcanTest::stopTraceConfirmation(set-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(set-sync) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(set-sync) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(set-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(set-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(set-queued) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(set-queued) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(set-queued)
+QDEBUG : PcanTest::stopTraceConfirmation(get-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(get-sync) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(get-sync) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(get-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(get-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(get-queued) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(get-queued) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(get-queued)
+QDEBUG : PcanTest::stopTraceConfirmation(on-sync) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(on-sync) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(on-sync) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(on-sync)
+QDEBUG : PcanTest::stopTraceConfirmation(on-queued) CANConnection::setStatus =  1
+QDEBUG : PcanTest::stopTraceConfirmation(on-queued) CANConnection::setStatus =  0
+QCRITICAL: PcanTest::stopTraceConfirmation(on-queued) PCAN destroyed without successful prepare; resource release UNKNOWN
+PASS   : PcanTest::stopTraceConfirmation(on-queued)
+PASS   : PcanTest::traceStorageFinalMetadata(normal)
+PASS   : PcanTest::traceStorageFinalMetadata(query-failure)
+PASS   : PcanTest::cleanupTestCase()
+Totals: 14 passed, 0 failed, 0 skipped, 0 blacklisted, 846ms
+********* Finished testing of PcanTest *********

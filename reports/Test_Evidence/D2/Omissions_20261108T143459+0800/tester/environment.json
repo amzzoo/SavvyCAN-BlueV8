@@ -1,0 +1,32 @@
+{
+  "scope": "two omission fixes; native Qt/Fake PCAN; no native SDK/device execution",
+  "owner": "Codex UNKNOWN /root/omissions_tester",
+  "shared_lock": "Supervisor held; exclusive tester runtime/evidence assigned",
+  "preparation_authorization": "Supervisor explicitly permitted local-only pinned tool restoration because old /tmp tools vanished",
+  "python": "3.10.1 (v3.10.1:2cd268a3a9, Dec  6 2021, 14:28:59) [Clang 13.0.0 (clang-1300.0.29.3)]",
+  "python_executable": "/Library/Frameworks/Python.framework/Versions/3.10/bin/python3",
+  "system": "macOS-12.7.6-x86_64-i386-64bit",
+  "machine": "x86_64",
+  "compiler": "Apple clang version 14.0.0 (clang-1400.0.29.202)\nTarget: x86_64-apple-darwin21.6.0\nThread model: posix\nInstalledDir: /Library/Developer/CommandLineTools/usr/bin\n",
+  "sdk_header_sha256": "1ff0c5723b7733e145bebdfca12da0ed7bd174ab46a845be2bf3c647087f14d2",
+  "driver": "NOT USED / UNKNOWN",
+  "hardware": "NOT USED",
+  "substitute": "FakeApi with pinned official header",
+  "old_tools": "/private/tmp/bluev8-d2-tools and /private/tmp/bluev8-d2-qt absent; not found in /Applications /opt /usr/local bounded discovery",
+  "requested_versions": {
+    "cmake": "4.4.4",
+    "aqtinstall": "3.3.0",
+    "Qt": "6.8.3"
+  },
+  "dependencies": "PyPI for pinned tools (transitive versions in install-tools.stdout.log); official Qt online repository for fixed Qt6.8.3",
+  "actual_cmake": "cmake version 4.4.4\n\nCMake suite maintained and supported by Kitware (kitware.com/cmake).",
+  "actual_qt": "6.8.3",
+  "qt_distribution": "macOS clang_64 universal desktop; 6.8.3-0-202503201723; official download.qt.io repository, redirected qt.mirror.constant.com with aqt hash verification retained",
+  "sanitizers": "ASan and UBSan enabled via BLUEV8_ASAN_UBSAN=ON; no sanitizer error observed in first targeted run",
+  "qt_version_detail": "Real Qt/QtTest6.8.3, built by AppleLLVM15.0.0",
+  "preparation_failures": [
+    "aqt-install-help exit1: default global temp path denied; corrected only temporary venv config",
+    "install-qt exit254: AF_UNIX path too long; corrected process TMPDIR to exclusive short /private/tmp/bv8-om-143459"
+  ],
+  "preparation_success": "install-qt-short-tmp exit0"
+}

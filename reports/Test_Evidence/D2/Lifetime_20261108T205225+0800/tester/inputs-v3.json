@@ -1,0 +1,38 @@
+{
+  "captured_at": "2026-11-08T21:19:21.625177+08:00",
+  "freeze": {
+    "frozen_at": "2026-11-08T21:15:51.830601+08:00",
+    "baseline": "49ff523a6d32e9e5a2d02d7b172a4a6789629dad",
+    "source_paths_sha256": {
+      "connections/canconnection.cpp": "6792e22ac5a3c99b0da32441236286d67b2815af98e86ebb95293021229c38ed",
+      "connections/canconnection.h": "1205553a4e081db4493637a44492fb84e44eada8158e246b5de0a787744fb9d0",
+      "connections/canconnectionmodel.cpp": "45cdda997feda4f82ac88fc29689aa01973092162e6a5b9807baa0fca131fe84",
+      "connections/connectionwindow.cpp": "d5478d194e39ee1c67ddbb87517356677ee7260615c052a3c5803692f0b55844",
+      "connections/pcanbasicconnection.cpp": "a640dcbf1afdb4c1c6a56e192fe96e6e886eedabb0a0d51143813d8be67eb329",
+      "connections/pcanbasicconnection.h": "06179346ff749695a2fcae34af97929c445dbb76767ae375782eeee6bd72c44b",
+      "unit_tests/d2/tst_pcan.cpp": "2f66ea80c6f6a8bc8d30532fa1e2e2910d0e5a24b470a867263afe232fb6e22f"
+    },
+    "reason": "Independent review: queue-lambda captures c/api by value for early-return safety; continuous Fake input plus worker read observation proves pending continuation during actual GUI Stop final drain. No production change."
+  },
+  "freeze_matches": true,
+  "related_inputs_sha256": {
+    "unit_tests/d2/CMakeLists.txt": "c70d45060edc6f8ec80b23277d78d83d9f4885b3bc2f9f1364cf5756ec56345c",
+    "connections/canconnectionmodel.h": "8dd0a0c63b7ab5f24d2f3b118fc783092d992f496f1d2cb4a1362b8c69d5851f",
+    "connections/connectionwindow.h": "14dc13c33267f6b18a9070375f2b643ff3866d25591c84df89fc550fe3a73fd7",
+    "connections/canconmanager.cpp": "c98eb670d8408e35f1a7099cfaea385a1d20a7651ee6932ea143a26f5b4d1579",
+    "connections/canconmanager.h": "c8cfed2bd4c9fe13b91926b0e45ce7658f99291781712b1fab351a005ee41713"
+  },
+  "sdk_header_path": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-20261107/sdk/Include/PCANBasic.h",
+  "sdk_header_sha256": "1ff0c5723b7733e145bebdfca12da0ed7bd174ab46a845be2bf3c647087f14d2",
+  "sdk_runtime": "FakeApi; no native driver/device used",
+  "baseline": "49ff523a6d32e9e5a2d02d7b172a4a6789629dad",
+  "git_status": "## codex/d2-windows-validation-20261107\n M connections/canconnection.cpp\n M connections/canconnection.h\n M connections/canconnectionmodel.cpp\n M connections/connectionwindow.cpp\n M connections/pcanbasicconnection.cpp\n M connections/pcanbasicconnection.h\n M reports/Development/DECISION_LOG.md\n M unit_tests/d2/tst_pcan.cpp\n",
+  "source_root": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree",
+  "delta_from_v1": [
+    "connections/connectionwindow.cpp"
+  ],
+  "reason": "Independent review led to stronger guiRemoveQueuedContinuation fixture: continuous Fake data, monitor disabled, pending continuation observed during actual Stop drain; safe lambda capture/cleanup; production unchanged",
+  "delta_from_v2": [
+    "unit_tests/d2/tst_pcan.cpp"
+  ]
+}

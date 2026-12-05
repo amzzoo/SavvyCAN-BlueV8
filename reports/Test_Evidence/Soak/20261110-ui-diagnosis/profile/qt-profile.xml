@@ -1,0 +1,312 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="TestP1Logging" timestamp="2026&#x002D;11&#x002D;11T02:36:46" hostname="yudeMacBook&#x002D;Air.local" tests="3" failures="1" errors="0" skipped="0" time="70.932">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang&#x002D;1500.3.9.4))"/>
+  </properties>
+  <testcase name="initTestCase" classname="TestP1Logging" time="2.483">
+    <system-out>
+      <![CDATA[64 bit OS detected. Requesting a large preallocation]]>
+      <![CDATA[Settings file:  "/private/var/folders/q8/wrllp5js0ql_n_wk2tgw4bqr0000gn/T/bluev8_p1_soak-nStVuu/BlueV8-Soak-Isolated/Soak-20min.ini"]]>
+      <![CDATA[Previously loaded DBC file count:  0]]>
+      <![CDATA["en"]]>
+      <![CDATA[64 bit OS detected. Requesting a large preallocation]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[normal row height =  19]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+    </system-out>
+    <system-err>
+      <![CDATA[qt.qpa.fonts: Populating font family aliases took 1357 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. ]]>
+    </system-err>
+  </testcase>
+  <testcase name="sustainedPcanUiWithoutCsv" classname="TestP1Logging" time="68.393">
+    <failure type="fail" message="&apos;heartbeatPeak &lt; 2000&apos; returned FALSE. ()"/>
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[UI_ONLY {"api_frames":0,"cpu_percent_one_core":79.24639175257732,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":97,"final":false,"heartbeat_peak_ms":0,"retained_frames":0,"rss_bytes":182173696,"sampled_queue_depth":0,"sampled_queue_peak":0,"simulated_sdk_backlog_peak":0,"ui_frames":0}]]>
+      <![CDATA[updateFilterList called on MainWindow]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[Sending mass refresh]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":7927,"cpu_percent_one_core":38.245005488474206,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":1008,"final":false,"heartbeat_peak_ms":107,"retained_frames":7927,"rss_bytes":218775552,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":7927}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":18407,"cpu_percent_one_core":38.41845536609829,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":2005,"final":false,"heartbeat_peak_ms":107,"retained_frames":18407,"rss_bytes":257032192,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":18407}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":28756,"cpu_percent_one_core":32.562762762762766,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":3004,"final":false,"heartbeat_peak_ms":107,"retained_frames":19756,"rss_bytes":297041920,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":28756}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":38782,"cpu_percent_one_core":27.52882703777336,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":4010,"final":false,"heartbeat_peak_ms":107,"retained_frames":19782,"rss_bytes":322818048,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":38782}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":48786,"cpu_percent_one_core":37.71868686868687,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":5000,"final":false,"heartbeat_peak_ms":107,"retained_frames":19786,"rss_bytes":362995712,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":48786}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":58774,"cpu_percent_one_core":36.73609172482553,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":6003,"final":false,"heartbeat_peak_ms":107,"retained_frames":19774,"rss_bytes":396570624,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":58774}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":68786,"cpu_percent_one_core":37.710149253731345,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":7008,"final":false,"heartbeat_peak_ms":107,"retained_frames":19786,"rss_bytes":433180672,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":68786}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":78765,"cpu_percent_one_core":31.702097902097904,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":8009,"final":false,"heartbeat_peak_ms":107,"retained_frames":19765,"rss_bytes":459055104,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":78765}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":88787,"cpu_percent_one_core":37.19112008072654,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":9000,"final":false,"heartbeat_peak_ms":107,"retained_frames":19787,"rss_bytes":483385344,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":88787}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":98780,"cpu_percent_one_core":35.59722497522299,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":10009,"final":false,"heartbeat_peak_ms":107,"retained_frames":19780,"rss_bytes":502194176,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":98780}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":108774,"cpu_percent_one_core":35.43793793793794,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":11008,"final":false,"heartbeat_peak_ms":107,"retained_frames":19774,"rss_bytes":515133440,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":108774}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":118781,"cpu_percent_one_core":33.097300000000004,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":12008,"final":false,"heartbeat_peak_ms":107,"retained_frames":19781,"rss_bytes":518266880,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":118781}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":128766,"cpu_percent_one_core":28.10766169154229,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":13013,"final":false,"heartbeat_peak_ms":107,"retained_frames":19766,"rss_bytes":514895872,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":128766}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":138787,"cpu_percent_one_core":35.447213779128674,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":14000,"final":false,"heartbeat_peak_ms":107,"retained_frames":19787,"rss_bytes":521576448,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":138787}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":148771,"cpu_percent_one_core":32.94835820895522,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":15005,"final":false,"heartbeat_peak_ms":107,"retained_frames":19771,"rss_bytes":524300288,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":148771}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":158782,"cpu_percent_one_core":33.68368368368368,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":16004,"final":false,"heartbeat_peak_ms":107,"retained_frames":19782,"rss_bytes":525303808,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":158782}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":168782,"cpu_percent_one_core":32.64062186559679,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":17001,"final":false,"heartbeat_peak_ms":107,"retained_frames":19782,"rss_bytes":526315520,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":168782}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":178765,"cpu_percent_one_core":28.00139026812314,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":18008,"final":false,"heartbeat_peak_ms":107,"retained_frames":19765,"rss_bytes":528662528,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":178765}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":188775,"cpu_percent_one_core":33.125075528700904,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":19001,"final":false,"heartbeat_peak_ms":107,"retained_frames":19775,"rss_bytes":529084416,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":188775}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":198787,"cpu_percent_one_core":35.01960396039604,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":20011,"final":false,"heartbeat_peak_ms":107,"retained_frames":19787,"rss_bytes":529715200,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":198787}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":208769,"cpu_percent_one_core":33.55545545545546,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":21010,"final":false,"heartbeat_peak_ms":107,"retained_frames":19769,"rss_bytes":531935232,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":208769}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":218774,"cpu_percent_one_core":28.376185671039355,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":22001,"final":false,"heartbeat_peak_ms":107,"retained_frames":19774,"rss_bytes":532230144,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":218774}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":228758,"cpu_percent_one_core":34.75825825825826,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":23000,"final":false,"heartbeat_peak_ms":107,"retained_frames":19758,"rss_bytes":533483520,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":228758}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":238789,"cpu_percent_one_core":33.25998003992016,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":24002,"final":false,"heartbeat_peak_ms":107,"retained_frames":19789,"rss_bytes":533921792,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":238789}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":248771,"cpu_percent_one_core":27.482604373757454,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":25008,"final":false,"heartbeat_peak_ms":107,"retained_frames":19771,"rss_bytes":534274048,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":248771}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":258783,"cpu_percent_one_core":34.18851148851149,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":26009,"final":false,"heartbeat_peak_ms":107,"retained_frames":19783,"rss_bytes":534917120,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":258783}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":268788,"cpu_percent_one_core":33.392492492492494,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":27008,"final":false,"heartbeat_peak_ms":107,"retained_frames":19788,"rss_bytes":535191552,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":268788}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":278780,"cpu_percent_one_core":33.33289738430584,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":28002,"final":false,"heartbeat_peak_ms":107,"retained_frames":19780,"rss_bytes":535429120,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":278780}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":288787,"cpu_percent_one_core":32.180160320641285,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":29000,"final":false,"heartbeat_peak_ms":107,"retained_frames":19787,"rss_bytes":535691264,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":288787}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":298782,"cpu_percent_one_core":28.280217606330364,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":30011,"final":false,"heartbeat_peak_ms":107,"retained_frames":19782,"rss_bytes":535764992,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":298782}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":308785,"cpu_percent_one_core":33.648602794411175,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":31013,"final":false,"heartbeat_peak_ms":107,"retained_frames":19785,"rss_bytes":535965696,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":308785}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":318762,"cpu_percent_one_core":32.61947527749747,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":32004,"final":false,"heartbeat_peak_ms":107,"retained_frames":19762,"rss_bytes":536039424,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":318762}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":328776,"cpu_percent_one_core":32.49618473895582,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":33000,"final":false,"heartbeat_peak_ms":107,"retained_frames":19776,"rss_bytes":536469504,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":328776}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":338752,"cpu_percent_one_core":38.92707292707293,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":34001,"final":false,"heartbeat_peak_ms":129,"retained_frames":19752,"rss_bytes":536498176,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":338752}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":348770,"cpu_percent_one_core":27.309680638722558,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":35003,"final":false,"heartbeat_peak_ms":129,"retained_frames":19770,"rss_bytes":534982656,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":348770}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":358770,"cpu_percent_one_core":26.573207171314742,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":36007,"final":false,"heartbeat_peak_ms":129,"retained_frames":19770,"rss_bytes":515801088,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":358770}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":368782,"cpu_percent_one_core":33.81295180722891,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":37003,"final":false,"heartbeat_peak_ms":129,"retained_frames":19782,"rss_bytes":512372736,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":368782}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":378781,"cpu_percent_one_core":33.4968,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":38003,"final":false,"heartbeat_peak_ms":129,"retained_frames":19781,"rss_bytes":493010944,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":378781}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":388779,"cpu_percent_one_core":32.65437375745527,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":39009,"final":false,"heartbeat_peak_ms":129,"retained_frames":19779,"rss_bytes":494080000,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":388779}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":398774,"cpu_percent_one_core":27.752605210420842,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":40007,"final":false,"heartbeat_peak_ms":129,"retained_frames":19774,"rss_bytes":490983424,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":398774}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":408790,"cpu_percent_one_core":32.08597194388777,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":41005,"final":false,"heartbeat_peak_ms":129,"retained_frames":19790,"rss_bytes":490319872,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":408790}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":418792,"cpu_percent_one_core":34.411277445109775,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":42007,"final":false,"heartbeat_peak_ms":129,"retained_frames":19792,"rss_bytes":490057728,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":418792}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":428774,"cpu_percent_one_core":26.560960960960962,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":43006,"final":false,"heartbeat_peak_ms":129,"retained_frames":19774,"rss_bytes":490160128,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":428774}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":438782,"cpu_percent_one_core":33.65982053838484,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":44009,"final":false,"heartbeat_peak_ms":129,"retained_frames":19782,"rss_bytes":490614784,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":438782}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":448762,"cpu_percent_one_core":33.62901606425703,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":45005,"final":false,"heartbeat_peak_ms":129,"retained_frames":19762,"rss_bytes":487346176,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":448762}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":458785,"cpu_percent_one_core":33.65637450199203,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":46009,"final":false,"heartbeat_peak_ms":129,"retained_frames":19785,"rss_bytes":487444480,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":458785}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":468774,"cpu_percent_one_core":32.95944055944056,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":47010,"final":false,"heartbeat_peak_ms":129,"retained_frames":19774,"rss_bytes":487424000,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":468774}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":478785,"cpu_percent_one_core":32.97356783919598,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":48005,"final":false,"heartbeat_peak_ms":129,"retained_frames":19785,"rss_bytes":487456768,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":478785}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":488779,"cpu_percent_one_core":32.88375125376128,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":49002,"final":false,"heartbeat_peak_ms":129,"retained_frames":19779,"rss_bytes":486813696,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":488779}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":498772,"cpu_percent_one_core":28.531731731731732,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":50001,"final":false,"heartbeat_peak_ms":129,"retained_frames":19772,"rss_bytes":488529920,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":498772}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":508759,"cpu_percent_one_core":33.386886886886884,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":51000,"final":false,"heartbeat_peak_ms":129,"retained_frames":19759,"rss_bytes":488558592,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":508759}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":518754,"cpu_percent_one_core":36.1414,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":52000,"final":false,"heartbeat_peak_ms":129,"retained_frames":19754,"rss_bytes":488693760,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":518754}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":528769,"cpu_percent_one_core":38.68363095238095,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":53008,"final":false,"heartbeat_peak_ms":129,"retained_frames":19769,"rss_bytes":488525824,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":528769}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":538751,"cpu_percent_one_core":34.933836858006046,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":54001,"final":false,"heartbeat_peak_ms":129,"retained_frames":19751,"rss_bytes":487645184,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":538751}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":548777,"cpu_percent_one_core":36.280635551142005,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":55008,"final":false,"heartbeat_peak_ms":129,"retained_frames":19777,"rss_bytes":485441536,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":548777}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":558760,"cpu_percent_one_core":35.684015984015986,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":56009,"final":false,"heartbeat_peak_ms":129,"retained_frames":19760,"rss_bytes":485552128,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":2629,"ui_frames":558760}]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":563751,"cpu_percent_one_core":2.74234267453294,"csv_enabled":false,"display_drops":0,"display_paused":false,"elapsed_ms":64145,"final":false,"heartbeat_peak_ms":129,"retained_frames":19749,"rss_bytes":485359616,"sampled_queue_depth":5,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":36251,"ui_frames":563749}]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[New frames in sender window]]>
+      <![CDATA[UI_ONLY {"api_frames":600000,"cpu_percent_one_core":3.3017857142857148,"csv_enabled":false,"display_drops":26858,"display_paused":false,"elapsed_ms":68289,"final":true,"heartbeat_peak_ms":7574,"retained_frames":19142,"rss_bytes":475197440,"sampled_queue_depth":0,"sampled_queue_peak":2639,"simulated_sdk_backlog_peak":36251,"ui_frames":573142}]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="cleanupTestCase" classname="TestP1Logging" time="0.043"/>
+</testsuite>

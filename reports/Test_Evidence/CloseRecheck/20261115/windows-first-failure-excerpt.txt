@@ -1,0 +1,27 @@
+2026-11-14T17:19:22.3054218Z ##[endgroup]
+2026-11-14T17:19:34.6619112Z configure-app: exit 0, 11.85s
+2026-11-14T17:23:07.5972664Z build-app: exit 2, 212.93s
+2026-11-14T17:23:07.6027013Z [4/115] Automatic RCC for icons.qrc
+2026-11-14T17:23:07.6028686Z [5/115] Building CXX object CMakeFiles\SavvyCAN.dir\Release\bisectwindow.cpp.obj
+2026-11-14T17:23:07.6030132Z [6/115] Building CXX object CMakeFiles\SavvyCAN.dir\Release\blfhandler.cpp.obj
+2026-11-14T17:23:07.6031470Z [7/115] Building CXX object CMakeFiles\SavvyCAN.dir\Release\croplogdialog.cpp.obj
+2026-11-14T17:23:07.6033046Z [8/115] Building CXX object CMakeFiles\SavvyCAN.dir\Release\bus_protocols\isotp_handler.cpp.obj
+2026-11-14T17:23:07.6034369Z [9/115] Building CXX object CMakeFiles\SavvyCAN.dir\Release\SavvyCAN_autogen\mocs_compilation_Release.cpp.obj
+2026-11-14T17:23:07.6141853Z D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\mainwindow.cpp(830): warning C4305: 'argument': truncation from 'Qt::CheckState' to 'bool'
+2026-11-14T17:23:07.6142703Z D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\mainwindow.cpp(838): warning C4305: 'argument': truncation from 'Qt::CheckState' to 'bool'
+2026-11-14T17:23:07.6143707Z D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\mainwindow.cpp(2358): error C2248: 'FrameFileIO::continuousFile': cannot access private member declared in class 'FrameFileIO'
+2026-11-14T17:23:07.6145638Z D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\framefileio.h(140): note: see declaration of 'FrameFileIO::continuousFile'
+2026-11-14T17:23:07.6146441Z D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\framefileio.h(20): note: see declaration of 'FrameFileIO'
+2026-11-14T17:23:07.6147142Z [70/115] Building CXX object CMakeFiles\SavvyCAN.dir\Release\motorcontrollerconfigwindow.cpp.obj
+2026-11-14T17:23:07.6147678Z ninja: build stopped: subcommand failed.
+2026-11-14T17:23:07.7651830Z [31;1mException: [0mD:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\tools\ci\run_d2_windows.ps1:47[0m
+2026-11-14T17:23:07.7653459Z [31;1m[0m[36;1mLine |[0m
+2026-11-14T17:23:07.7655025Z [31;1m[0m[36;1m[36;1m  47 | [0m         [36;1mthrow "$Name failed with exit $commandExit; original log reta[0m …[0m
+2026-11-14T17:23:07.7656936Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+2026-11-14T17:23:07.7658658Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mbuild-app failed with exit 2; original log retained[0m
+2026-11-14T17:23:07.7842567Z ##[error]Process completed with exit code 1.
+2026-11-14T17:23:07.8040996Z ##[group]Run ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage CacheStats
+2026-11-14T17:23:07.8042371Z [36;1m./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage CacheStats[0m
+2026-11-14T17:23:07.8112208Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-14T17:23:07.8112769Z env:
+2026-11-14T17:23:07.8113050Z   BLUEV8_D2_FOCUSED_VALIDATION: true

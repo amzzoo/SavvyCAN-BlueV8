@@ -1,0 +1,14 @@
+[
+  {
+    "Path": "D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\app\\Release\\SavvyCAN.exe",
+    "Hash": "772387FC476FBBD987983819622476BE5BF992BF1E7E26617F3E9DAD78C40676"
+  },
+  {
+    "Path": "D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\fake\\Release\\bluev8_d2_fake.exe",
+    "Hash": "26E135260D47A86D68219D00085B713215632D7C5E31828ED2A6A78FF7654F74"
+  },
+  {
+    "Path": "D:\\a\\SavvyCAN-BlueV8\\SavvyCAN-BlueV8\\build\\d2-windows\\d1\\Release\\bluev8_d1_qt.exe",
+    "Hash": "3B36CF9C07702C3123861027CCCB286478B39EEE0AC14C1C6F02089E3ADBB54F"
+  }
+]

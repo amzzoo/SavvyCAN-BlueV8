@@ -1,0 +1,33 @@
+{
+  "status": "SUCCESS",
+  "source_commit": "65b062d572f49797737e28f54486ba9cf237348f",
+  "run_id": 43581333668,
+  "job_id": 132406493472,
+  "url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/43581333668",
+  "counts": {
+    "PASS": 284,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "pass_by_target": {
+    "d2": 162,
+    "d1": 11,
+    "protocol": 51,
+    "network": 5,
+    "ui": 16,
+    "logging": 23,
+    "isolation": 16
+  },
+  "process_exit": "SUCCESS; CTest passed, including isolation process exit",
+  "started_utc": "2026-11-14T09:36:11Z",
+  "completed_utc": "2026-11-14T09:41:39Z",
+  "job_seconds": 328,
+  "cache": {
+    "hit": 242,
+    "miss": 5,
+    "rate_percent": 97.98
+  },
+  "app_build_seconds": 71.59,
+  "p1_build_seconds": 86.93,
+  "evidence_source": "Decoded GitHub job log; no success artifact download"
+}

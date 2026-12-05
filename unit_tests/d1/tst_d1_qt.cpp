@@ -168,31 +168,61 @@ private slots:
     {
         LFQueue<CommFrame> queue; QVERIFY(queue.setSize(127));
         constexpr int count = 1000000;
-        std::atomic<bool> mismatch{false}, timeout{false};
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        std::atomic<bool> timeout{false};
+        std::atomic<int> timeoutSide{0}; // 1 producer, 2 consumer; first deadline observer
+        int produced = 0, consumed = 0, firstExpected = -1;
+        quint32 firstActual = 0;
+        QByteArray firstPayload;
+        quint64 producerWaits = 0, consumerWaits = 0;
+        const auto started = std::chrono::steady_clock::now();
+        const auto deadline = started + std::chrono::seconds(30);
+        auto expire = [&](int side) {
+            int none = 0;
+            timeoutSide.compare_exchange_strong(none, side);
+            timeout = true;
+        };
         std::thread consumer([&] {
             for (int i = 0; i < count; ++i) {
                 CommFrame* value;
                 while (!(value = queue.peek())) {
-                    if (timeout || std::chrono::steady_clock::now() > deadline) { timeout = true; return; }
+                    ++consumerWaits;
+                    if (timeout) return;
+                    if (std::chrono::steady_clock::now() > deadline) { expire(2); return; }
                     std::this_thread::yield();
                 }
-                if (value->frameId() != quint32(i) || value->payload() != QByteArray::number(i))
-                    mismatch = true;
-                queue.dequeue();
+                if ((value->frameId() != quint32(i) || value->payload() != QByteArray::number(i)) && firstExpected < 0) {
+                    firstExpected = i; firstActual = value->frameId(); firstPayload = value->payload();
+                }
+                queue.dequeue(); ++consumed;
             }
         });
         for (int i = 0; i < count; ++i) {
             CommFrame* slot;
             while (!(slot = queue.get())) {
-                if (timeout || std::chrono::steady_clock::now() > deadline) { timeout = true; break; }
+                ++producerWaits;
+                if (timeout) break;
+                if (std::chrono::steady_clock::now() > deadline) { expire(1); break; }
                 std::this_thread::yield();
             }
             if (timeout) break;
-            *slot = frame(i); queue.queue();
+            *slot = frame(i); queue.queue(); ++produced;
         }
         consumer.join();
-        QVERIFY(!timeout); QVERIFY(!mismatch); QVERIFY(!queue.peek());
+        const bool tailNonempty = queue.peek() != nullptr;
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now()-started).count();
+        const QString detail = QString("SPSC_DIAGNOSTIC count=%1 deadline_ms=30000 produced=%2 consumed=%3 "
+            "timeout=%4 timeout_side=%5 order_error=%6 first_expected=%7 first_actual=%8 "
+            "first_payload_hex=%9 tail_nonempty=%10 producer_waits=%11 consumer_waits=%12 elapsed_ms=%13")
+            .arg(count).arg(produced).arg(consumed).arg(timeout.load()).arg(timeoutSide.load())
+            .arg(firstExpected >= 0).arg(firstExpected).arg(firstActual).arg(QString::fromLatin1(firstPayload.toHex()))
+            .arg(tailNonempty).arg(producerWaits).arg(consumerWaits).arg(elapsed);
+        // Log every independent outcome before any assertion can return from this slot.
+        qInfo().noquote() << detail;
+        QVERIFY2(!timeout, qPrintable(detail));
+        QVERIFY2(firstExpected < 0, qPrintable(detail));
+        QVERIFY2(!tailNonempty, qPrintable(detail));
+        QCOMPARE(produced, count); QCOMPARE(consumed, count);
     }
 
     void movePreservesQObject()

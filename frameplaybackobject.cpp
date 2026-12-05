@@ -33,15 +33,14 @@ void FramePlaybackObject::queueFrame(CommFrame frame)
 
 FramePlaybackObject::~FramePlaybackObject()
 {
-    mThread_p->quit();
-    mThread_p->wait();
+    finalize();
     delete mThread_p;
 }
 
 quint64 FramePlaybackObject::updatePosition(bool forward)
 {
     //qDebug() << "updatePosition";
-    if (!currentSeqItem) {
+    if (!currentSeqItem || currentSeqItem->data.isEmpty()) {
         playbackTimer->stop(); //pushing this button halts automatic playback
         playbackActive = false;
         currentPosition = 0;
@@ -135,7 +134,8 @@ quint64 FramePlaybackObject::peekPosition(bool forward)
 
 void FramePlaybackObject::piStart()
 {
-    playbackTimer = new QTimer();
+    if (playbackTimer) return;
+    playbackTimer = new QTimer(this);
     playbackTimer->setTimerType(Qt::PreciseTimer);
     playbackTimer->setInterval(1);
 
@@ -149,14 +149,17 @@ void FramePlaybackObject::piStart()
 
 void FramePlaybackObject::piStop()
 {
+    if (!playbackTimer) return;
     playbackTimer->stop();
     delete playbackTimer;
+    playbackTimer = nullptr;
 }
 
 void FramePlaybackObject::initialize()
 {
     if( mThread_p && (mThread_p != QThread::currentThread()) )
     {
+        if (mThread_p->isRunning()) return;
         /* move ourself to the thread */
         moveToThread(mThread_p); /*TODO handle errors */
         /* connect started() */
@@ -176,26 +179,16 @@ void FramePlaybackObject::initialize()
 
 void FramePlaybackObject::finalize()
 {
-    /* 1) execute in mThread_p context */
-    if( mThread_p && (mThread_p != QThread::currentThread()) )
-    {
-        /* if thread is finished, it means we call this function for the second time so we can leave */
-        if( !mThread_p->isFinished() )
-        {
-            /* we need to call piStop() */
-            QMetaObject::invokeMethod(this, "finalize",
-                                      Qt::BlockingQueuedConnection);
-            /* 3) stop thread */
-            mThread_p->quit();
-            if(!mThread_p->wait()) {
-                qDebug() << "can't stop thread";
-            }
-        }
-        return;
-    }
-
-    /* 2) call piStop in mThread context */
-    return piStop();
+    if (!mThread_p || !mThread_p->isRunning()) return;
+    if (QThread::currentThread() == mThread_p) { piStop(); return; }
+    QThread *owner = QThread::currentThread();
+    QMetaObject::invokeMethod(this, [this, owner] {
+        piStop();
+        currentSeqItem.clear();
+        moveToThread(owner);
+    }, Qt::BlockingQueuedConnection);
+    mThread_p->quit();
+    mThread_p->wait();
 }
 
 void FramePlaybackObject::startPlaybackForward()
@@ -207,6 +200,7 @@ void FramePlaybackObject::startPlaybackForward()
         return;
     }
 
+    if (!currentSeqItem || currentSeqItem->data.isEmpty()) return;
     playbackActive = true;
     playbackForward = true;
 
@@ -230,6 +224,7 @@ void FramePlaybackObject::startPlaybackBackward()
         return;
     }
 
+    if (!currentSeqItem || currentSeqItem->data.isEmpty()) return;
     playbackActive = true;
     playbackForward = false;
     if (useOrigTiming)
@@ -305,36 +300,18 @@ void FramePlaybackObject::pausePlayback()
     emit statusUpdate(currentPosition);
 }
 
-void FramePlaybackObject::setSequenceObject(SequenceItem *item)
+void FramePlaybackObject::setSequenceObject(QSharedPointer<SequenceItem> item)
 {
+    if (thread() != QThread::currentThread()) {
+        QMetaObject::invokeMethod(this, [this, item] { setSequenceObject(item); }, Qt::BlockingQueuedConnection);
+        return;
+    }
+    if (currentSeqItem != item) currentPosition = 0;
     currentSeqItem = item;
-}
-
-void FramePlaybackObject::setForceCanFD(bool fd, bool brs)
-{
-    forceCanFD = fd;
-    forceBRS = brs;
-}
-
-void FramePlaybackObject::setUseOriginalTiming(bool state)
-{
-    useOrigTiming = state;
-}
-
-void FramePlaybackObject::setSendingBus(int bus)
-{
-    qDebug() << "Setting sending bus to " << bus;
-    whichBusSend = bus;
-}
-
-void FramePlaybackObject::setPlaybackBurst(int burst)
-{
-    playbackBurst = burst;
-}
-
-void FramePlaybackObject::setNumBuses(int buses)
-{
-    numBuses = buses;
+    if (!item || item->data.isEmpty()) {
+        playbackTimer->stop();
+        playbackActive = false;
+    }
 }
 
 //any time you touch objects that live in a potentially different thread you must switch into that thread.
@@ -434,3 +411,49 @@ void FramePlaybackObject::timerTriggered()
 
 
 
+
+void FramePlaybackObject::setForceCanFD(bool fd, bool brs)
+{
+    if (thread() != QThread::currentThread()) {
+        QMetaObject::invokeMethod(this, [this, fd, brs] { setForceCanFD(fd, brs); }, Qt::BlockingQueuedConnection);
+        return;
+    }
+    forceCanFD = fd;
+    forceBRS = brs;
+}
+
+void FramePlaybackObject::setUseOriginalTiming(bool state)
+{
+    if (thread() != QThread::currentThread()) {
+        QMetaObject::invokeMethod(this, [this, state] { setUseOriginalTiming(state); }, Qt::BlockingQueuedConnection);
+        return;
+    }
+    useOrigTiming = state;
+}
+
+void FramePlaybackObject::setSendingBus(int bus)
+{
+    if (thread() != QThread::currentThread()) {
+        QMetaObject::invokeMethod(this, [this, bus] { setSendingBus(bus); }, Qt::BlockingQueuedConnection);
+        return;
+    }
+    whichBusSend = bus;
+}
+
+void FramePlaybackObject::setPlaybackBurst(int burst)
+{
+    if (thread() != QThread::currentThread()) {
+        QMetaObject::invokeMethod(this, [this, burst] { setPlaybackBurst(burst); }, Qt::BlockingQueuedConnection);
+        return;
+    }
+    playbackBurst = burst;
+}
+
+void FramePlaybackObject::setNumBuses(int buses)
+{
+    if (thread() != QThread::currentThread()) {
+        QMetaObject::invokeMethod(this, [this, buses] { setNumBuses(buses); }, Qt::BlockingQueuedConnection);
+        return;
+    }
+    numBuses = buses;
+}

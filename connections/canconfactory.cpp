@@ -9,6 +9,9 @@
 #include "canserver.h"
 #include "canlogserver.h"
 #include "picoflexray.h"
+#ifdef BLUEV8_NATIVE_PCAN
+#include "pcanbasicconnection.h"
+#endif
 
 using namespace CANCon;
 
@@ -30,6 +33,13 @@ static bool isSerialPortName(const QString &name)
 CANConnection* CanConFactory::create(type pType, QString pPortName, QString pDriverName, int pSerialSpeed, int pBusSpeed, bool pCanFd, int pDataRate, bool pListenOnly, bool pActive)
 {
     switch(pType) {
+    case PCAN_BASIC:
+#ifdef BLUEV8_NATIVE_PCAN
+        if (pCanFd || !pActive) return nullptr;
+        return new PCANBasicConnection(pPortName, pBusSpeed);
+#else
+        return nullptr;
+#endif
     case SERIALBUS:
       return new SerialBusConnection(pPortName, pDriverName, pBusSpeed, pDataRate, pCanFd, pListenOnly, pActive);
     case GVRET_SERIAL:

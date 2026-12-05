@@ -139,3 +139,19 @@ CONFIRMED=限定事实已有足够证据；PARTIAL=部分证据或设计已有�
 | M59 | [utils/lfqueue.h](../../utils/lfqueue.h) |
 
 更新记录：首次建立，来源为已存在Phase1/D0/D1及现有档案；未修改历史研究正文。以后在原索引保留Delta/替代链接，证据差异和修订时间由现有EVIDENCE_MANIFEST revisions记录。
+
+## D2编码输入Delta（2026-11-07T01:06:16.766848+08:00；不是重复D0研究）
+
+R-PCAN-02：旧基准为D0仅有URL、原生SDK文件UNKNOWN；本批为实现原生接口下载官方PCAN-Basic V5.1.0.1194，取得头、x64 DLL/.lib及参数文档字节，见[新哈希清单](../Test_Evidence/D2/sdk_manifest.json)。该子项变为PARTIAL：头已用于Mac Fake编译，DLL被识别为PE32+ x86-64；签名、Windows ABI/运行和分发审查仍UNKNOWN。旧D0原件不覆盖。
+
+R-PCAN-03/04/06：新增最小后端及真实Qt/Fake测试证据，见[D2](../BlueV8_Phase2_D2.md)。PCAN/Windows硬件结论仍PARTIAL；Mac scalar shim不是Windows ABI，Fake Trace参数不是官方Trace实际写盘。R-DES-01长期Writer仍未实施，本批按用户明确范围使用官方Trace1.1，无RawQueue/自定义Writer。仅官方SDK/必要格式输入及源码发生变化，未重开Git/上游/完整技术审计。
+
+## R-CI-01：D2 Windows最小验证投递（2026-11-07T10:39:29.622027+08:00，PARTIAL）
+
+本轮新增1个Research ID；前文25项为历史统计。适用：C4+既有16文件D2补丁，Windows2022/MSVC x64、Qt6.8.3、PCAN-Basic5.1.0.1194。旧基准有fork-build.yml手动入口但无PCAN SDK参数/Fake目标；Delta为独立分支真实worktree应用、6文件CI测试增量及本地实际检查，不重做D0/D1研究。
+
+选择复用已有默认分支workflow_dispatch，以D2分支选择单Windowsjob；官方依据及只读远程入口事实见[来源记录](../Test_Evidence/D2/Windows_Preparation/sources.json)，论据/替代/未验证见[DEC-D2-WIN-01](../Development/DECISION_LOG.md)，实现/结果见[D2报告后续节](../BlueV8_Phase2_D2.md)。SDK/hash沿用R-PCAN-02，不新增ABI猜测；下载漂移拒绝，.lib不链接。Mac重建/Fake与配置检查已执行，Windows实际编译/DLL/事件/签名仍NOT RUN。若SDK/runner/Qt或首次run有新失败，按受影响输入复核。无Commit/Push/调度，不把PARTIAL当Windows通过。
+
+R-CI-01证据Delta（2026-11-07T13:41:27+08:00，非新研究）：原Windows NOT RUN前提由真实run42341771664构建FAIL和一行修复后run42342696162 SUCCESS替代。完整应用/Fake/D1构建及两个CTest目标通过，DLL签名观察Valid；逐Qt功能计数仍UNKNOWN，设备/原生Trace/许可仍未验收。输入/失败/修复/原始产物见[D2报告最新节](../BlueV8_Phase2_D2.md)和[CI结果](../Test_Evidence/D2/Windows_CI/results.json)；旧Mac/SPSC记录保持，不重开D0/D1或全仓研究。
+
+D2-B2受影响证据Delta（2026-11-07T15:11:30+08:00，非重复D0/D1研究）：R-PCAN-03/04/06及R-CI-01新增真实GUI/Fake、Windows HANDLE/DLL和逐Qt文件证据；锁定SDK参数PDF/头字节不变，仅读RECEIVE_STATUS/RTR/Error/Status相关82–90页，补总接收/RTR的设置读回契约。manager活动flush有独立确定性反例，修复消费者快照；不能归因历史独立SPSC超时。最终run42349055085 Qt76/11 PASS（均0FAIL/SKIP），百万/30秒当前无超时/顺序错/尾残留248ms，历史根因UNKNOWN。输入/论据/原件见[DEC-D2-B2](../Development/DECISION_LOG.md)、[B2输入](../Test_Evidence/D2/B2/inputs.json)、[结果](../Test_Evidence/D2/B2/results.json)；硬件/Trace/许可结论不升级。

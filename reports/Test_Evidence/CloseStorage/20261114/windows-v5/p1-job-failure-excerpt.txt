@@ -1,0 +1,28 @@
+2026-11-14T13:57:07.7523121Z   build\d2-windows\logs\p1-isolation-qt.txt:95:QWARN  : TestP1Logging::captureClosePreflightRunsOnce() This plugin 
+2026-11-14T13:57:07.7524289Z does not support propagateSizeHints()
+2026-11-14T13:57:07.7526441Z > build\d2-windows\logs\p1-isolation-qt.txt:96:[7mFAIL! [0m[7m [0m[7m[0m: [0m[7m[0mTestP1Logging::captureClosePreflightRunsOnce() [0m
+2026-11-14T13:57:07.7528057Z [7m[0m'entered.tryAcquire(1,1500)' [0m[7m[0mreturned [0m[7m[0mFALSE. [0m[7m[0m()[0m
+2026-11-14T13:57:07.7529712Z [7m [0m[7m [0m[7m[0mbuild\d2-windows\logs\p1-isolation-qt.txt:97:D:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\unit_tests\p1\tst_logging.cpp(592) [0m
+2026-11-14T13:57:07.7556961Z [7m[0m: [0m[7m[0mfailure [0m[7m[0mlocation[0m
+2026-11-14T13:57:07.7558868Z [7m [0m[7m [0m[7m[0mbuild\d2-windows\logs\p1-isolation-qt.txt:98:QDEBUG [0m[7m[0m: [0m[7m[0mTestP1Logging::captureClosePreflightRunsOnce() [0m
+2026-11-14T13:57:07.7560386Z [7m[0mCANConnection::setStatus [0m[7m[0m= [0m[7m [0m[7m[0m0[0m
+2026-11-14T13:57:07.7561927Z [7m [0m[7m [0m[7m[0mbuild\d2-windows\logs\p1-isolation-qt.txt:99:QDEBUG [0m[7m[0m: [0m[7m[0mTestP1Logging::captureClosePreflightRunsOnce() [0m
+2026-11-14T13:57:07.7563366Z [7m[0mupdateFilterList [0m[7m[0mcalled [0m[7m[0mon [0m[7m[0mMainWindow[0m
+2026-11-14T13:57:07.7565067Z [7m [0m[7m [0m[7m[0mbuild\d2-windows\logs\p1-isolation-qt.txt:100:QDEBUG [0m[7m[0m: [0m[7m[0mTestP1Logging::captureSettingsRemainResponsive(blocked-Read) [0m
+2026-11-14T13:57:07.7566586Z [7m[0mupdateFilterList [0m[7m[0mcalled [0m[7m[0mon [0m[7m[0mMainWindow[0m
+2026-11-14T13:57:07.7568316Z [7m [0m[7m [0m[7m[0mbuild\d2-windows\logs\p1-isolation-qt.txt:101:QDEBUG [0m[7m[0m: [0m[7m[0mTestP1Logging::captureSettingsRemainResponsive(blocked-Read) [0m
+2026-11-14T13:57:07.7569907Z [7m[0mCANConnection::setStatus [0m[7m[0m= [0m[7m [0m[7m[0m1[0m
+2026-11-14T13:57:07.7574629Z   build\d2-windows\logs\p1-isolation-qt.txt:173:PASS   : TestP1Logging::csvFailureKeepsPcanCapture(header)
+2026-11-14T13:57:07.7577186Z   build\d2-windows\logs\p1-isolation-qt.txt:174:PASS   : TestP1Logging::cleanupTestCase()
+2026-11-14T13:57:07.7578556Z > build\d2-windows\logs\p1-isolation-qt.txt:175:Totals: 21 passed, 1 failed, 0 [7mskip[0mped, 0 blacklisted, 19823ms[0m
+2026-11-14T13:57:07.7580005Z [7m[0m  build\d2-windows\logs\p1-isolation-qt.txt:176:********* Finished testing of TestP1Logging *********[0m
+2026-11-14T13:57:07.9320533Z [31;1mException: [0mD:\a\SavvyCAN-BlueV8\SavvyCAN-BlueV8\tools\ci\run_d2_windows.ps1:47[0m
+2026-11-14T13:57:07.9321782Z [31;1m[0m[36;1mLine |[0m
+2026-11-14T13:57:07.9322788Z [31;1m[0m[36;1m[36;1m  47 | [0m         [36;1mthrow "$Name failed with exit $commandExit; original log reta[0m …[0m
+2026-11-14T13:57:07.9324033Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+2026-11-14T13:57:07.9325373Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mtest-p1-isolation failed with exit 8; original log retained[0m
+2026-11-14T13:57:07.9326293Z summarize-p1-isolation-qt: exit 1, 0.09s
+2026-11-14T13:57:07.9327464Z QtTest evidence validation failed: Required QtTest case did not uniquely PASS: captureClosePreflightRunsOnce
+2026-11-14T13:57:07.9334809Z QtTest FAIL: TestP1Logging::captureClosePreflightRunsOnce
+2026-11-14T13:57:07.9335439Z QtTest actual counts: {"FAIL": 1, "PASS": 21, "SKIP": 0}
+2026-11-14T13:57:07.9544492Z ##[error]Process completed with exit code 1.

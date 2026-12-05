@@ -7,6 +7,7 @@
 #include <QSettings>
 #include <qevent.h>
 #include <QScrollBar>
+#include <limits>
 #include "connections/canconmanager.h"
 #include "helpwindow.h"
 #include "filterutility.h"
@@ -77,7 +78,8 @@ FramePlaybackWindow::FramePlaybackWindow(const QVector<CommFrame> *frames, QWidg
     connect(ui->cbOriginalTiming, &QCheckBox::toggled, this, &FramePlaybackWindow::useOrigTimingClicked);
     connect(ui->cbForceCanFD, &QCheckBox::toggled, this, &FramePlaybackWindow::forceCanFDClicked);
     connect(ui->cbForceBRS, &QCheckBox::toggled, this, &FramePlaybackWindow::forceCanFDClicked);
-    connect(MainWindow::getReference(), SIGNAL(framesUpdated(int)), this, SLOT(updatedFrames(int)));
+    if (MainWindow::getReference())
+        connect(MainWindow::getReference(), SIGNAL(framesUpdated(int)), this, SLOT(updatedFrames(int)));
 
     connect(&playbackObject, &FramePlaybackObject::EndOfFrameCache, this, &FramePlaybackWindow::EndOfFrameCache);
     connect(&playbackObject, &FramePlaybackObject::statusUpdate, this, &FramePlaybackWindow::getStatusUpdate);
@@ -100,6 +102,7 @@ FramePlaybackWindow::FramePlaybackWindow(const QVector<CommFrame> *frames, QWidg
 
 FramePlaybackWindow::~FramePlaybackWindow()
 {
+    playbackObject.finalize();
     delete ui;
 }
 
@@ -360,13 +363,14 @@ void FramePlaybackWindow::calculateWhichBus()
 
 void FramePlaybackWindow::EndOfFrameCache()
 {
+    if (seqItems.isEmpty()) return;
     if (forward)
     {
         currentSeqNum++; //go forward in the sequence
         if (currentSeqNum == seqItems.count()) //are we at the end of the sequence?
         {
             //reset the loop figures for each sequence entry
-            for (int i = 0; i < seqItems.count(); i++) seqItems[i].currentLoopCount = 0;
+            for (int i = 0; i < seqItems.count(); i++) seqItems[i]->currentLoopCount = 0;
             currentSeqNum = 0;
             if (ui->cbLoop->isChecked()) //go back to beginning if we're looping the sequence
             {
@@ -380,7 +384,7 @@ void FramePlaybackWindow::EndOfFrameCache()
                 playbackObject.stopPlayback();
             }
         }
-        currentSeqItem = &seqItems[currentSeqNum];
+        currentSeqItem = seqItems[currentSeqNum];
         playbackObject.setSequenceObject(currentSeqItem);
         if (isPlaying) playbackObject.startPlaybackForward();
         ui->tblSequence->setCurrentCell(currentSeqNum, 0);
@@ -391,7 +395,7 @@ void FramePlaybackWindow::EndOfFrameCache()
         if (currentSeqNum == -1) //are we trying to go past the beginning?
         {
             //reset the loop figures for each sequence entry
-            for (int i = 0; i < seqItems.count(); i++) seqItems[i].currentLoopCount = 0;
+            for (int i = 0; i < seqItems.count(); i++) seqItems[i]->currentLoopCount = 0;
             currentSeqNum = seqItems.count() - 1;
             if (ui->cbLoop->isChecked()) //go back to the last sequence entry if we're looping
             {
@@ -405,7 +409,7 @@ void FramePlaybackWindow::EndOfFrameCache()
                 playbackObject.stopPlayback();
             }
         }
-        currentSeqItem = &seqItems[currentSeqNum];
+        currentSeqItem = seqItems[currentSeqNum];
         playbackObject.setSequenceObject(currentSeqItem);
         if (isPlaying) playbackObject.startPlaybackBackward();
         ui->tblSequence->setCurrentCell(currentSeqNum, 0);
@@ -437,28 +441,35 @@ void FramePlaybackWindow::updateFrameLabel()
     ui->lblCurrPlayback->setText(currentSeqItem->filename);
 
     if (wantPlaying && !isPlaying)
-        ui->lblPosition->setText(QString::number(currentPosition) + tr(" of ") + QString::number(seqItems[row].data.count()) + "  (WAITING)");
+        ui->lblPosition->setText(QString::number(currentPosition) + tr(" of ") + QString::number(seqItems[row]->data.count()) + "  (WAITING)");
     else
-        ui->lblPosition->setText(QString::number(currentPosition) + tr(" of ") + QString::number(seqItems[row].data.count()));
+        ui->lblPosition->setText(QString::number(currentPosition) + tr(" of ") + QString::number(seqItems[row]->data.count()));
 }
 
 void FramePlaybackWindow::seqTableCellClicked(int row, int col)
 {
-    qDebug() << "Row: " << QString::number(row) << " Col: " << QString::number(col);
-    if (currentSeqNum != row)
-    {
-        currentSeqNum = row;
-        currentSeqItem = &seqItems[row];
-        refreshIDList();
-    }
+    Q_UNUSED(col);
+    if (row < 0 || row >= seqItems.size() || currentSeqNum == row) return;
+    playbackObject.stopPlayback();
+    isPlaying = false;
+    wantPlaying = false;
+    currentSeqNum = row;
+    currentSeqItem = seqItems[row];
+    playbackObject.setSequenceObject(currentSeqItem);
+    refreshIDList();
+    updateFrameLabel();
 }
 
-void FramePlaybackWindow::seqTableCellChanged(int row,int col)
+void FramePlaybackWindow::seqTableCellChanged(int row, int col)
 {
-    if (col == 1) //don't save any changes to the first column (0)
-    {
-        seqItems[row].maxLoops = Utility::ParseStringToNum(ui->tblSequence->item(row, col)->text());
-        if (seqItems[row].maxLoops < 1) seqItems[row].maxLoops = 1;
+    if (col != 1 || row < 0 || row >= seqItems.size()) return;
+    playbackObject.pausePlayback();
+    seqItems[row]->maxLoops = static_cast<int>(qBound<qulonglong>(1,
+        Utility::ParseStringToNum(ui->tblSequence->item(row, col)->text()),
+        (std::numeric_limits<int>::max)()));
+    if (isPlaying) {
+        if (forward) playbackObject.startPlaybackForward();
+        else playbackObject.startPlaybackBackward();
     }
 }
 
@@ -507,20 +518,23 @@ void FramePlaybackWindow::btnDeleteCurrSeq()
 {
     if (currentSeqNum == -1) return;
 
-    playbackObject.stopPlayback();
+    const int removed = currentSeqNum;
+    btnStopClick();
+    playbackObject.setSequenceObject({});
 
-    seqItems.removeAt(currentSeqNum);
-    ui->tblSequence->removeRow(currentSeqNum);
+    seqItems.removeAt(removed);
+    ui->tblSequence->removeRow(removed);
     if (seqItems.count() > 0)
     {
         currentSeqNum = 0;
-        currentSeqItem = &seqItems[currentSeqNum];
+        currentSeqItem = seqItems[currentSeqNum];
     }
     else
     {
         currentSeqNum = -1;
         currentSeqItem = nullptr;
     }
+    playbackObject.setSequenceObject(currentSeqItem);
     refreshIDList();
     updateFrameLabel();
 }
@@ -542,7 +556,8 @@ void FramePlaybackWindow::btnLoadFile()
         {
             ui->tblSequence->setCurrentCell(0,0);
         }
-        seqItems.append(item);
+        playbackObject.pausePlayback();
+        seqItems.append(QSharedPointer<SequenceItem>::create(item));
         int row = ui->tblSequence->rowCount();
         ui->tblSequence->insertRow(row);
         ui->tblSequence->setItem(row, 0, new QTableWidgetItem(item.filename));
@@ -551,11 +566,16 @@ void FramePlaybackWindow::btnLoadFile()
         if (currentSeqNum == -1)
         {
             currentSeqNum = 0;
-            currentSeqItem = &seqItems[0];
+            currentSeqItem = seqItems[0];
             playbackObject.setSequenceObject(currentSeqItem);
         }
+        playbackObject.setSequenceObject(currentSeqItem);
         refreshIDList();
         updateFrameLabel();
+        if (isPlaying) {
+            if (forward) playbackObject.startPlaybackForward();
+            else playbackObject.startPlaybackBackward();
+        }
     }
 }
 
@@ -572,7 +592,8 @@ void FramePlaybackWindow::btnLoadLive()
     {
         ui->tblSequence->setCurrentCell(0,0);
     }
-    seqItems.append(item);
+    btnStopClick();
+    seqItems.append(QSharedPointer<SequenceItem>::create(item));
     int row = ui->tblSequence->rowCount();
     ui->tblSequence->insertRow(row);
     ui->tblSequence->setItem(row, 0, new QTableWidgetItem(item.filename));
@@ -580,7 +601,7 @@ void FramePlaybackWindow::btnLoadLive()
     if (currentSeqNum == -1)
     {
         currentSeqNum = 0;
-        currentSeqItem = &seqItems[0];
+        currentSeqItem = seqItems[0];
         playbackObject.setSequenceObject(currentSeqItem);
     }
     refreshIDList();
@@ -628,12 +649,13 @@ void FramePlaybackWindow::btnStopClick()
     if (seqItems.count() > 0)
     {
         currentSeqNum = 0;
-        currentSeqItem = &seqItems[currentSeqNum];
+        currentSeqItem = seqItems[currentSeqNum];
     }
     else {
         currentSeqNum = -1;
         currentSeqItem = nullptr;
     }
+    playbackObject.setSequenceObject(currentSeqItem);
     if (ui->tblSequence->rowCount() > 0)
     {
         ui->tblSequence->setCurrentCell(0, 0);
@@ -698,27 +720,23 @@ void FramePlaybackWindow::changeSendingBus(int newIdx)
 
 void FramePlaybackWindow::changeIDFiltering(QListWidgetItem *item)
 {
-    qDebug() << "Changed ID filter " << item->text() << " : " << item->checkState();
-    int ID = FilterUtility::getIdAsInt(item);
-    currentSeqItem->idFilters[ID] = (item->checkState() == Qt::Checked) ? true : false;
+    if (!currentSeqItem) return;
+    playbackObject.pausePlayback();
+    currentSeqItem->idFilters[FilterUtility::getIdAsInt(item)] = item->checkState() == Qt::Checked;
+    if (isPlaying) {
+        if (forward) playbackObject.startPlaybackForward();
+        else playbackObject.startPlaybackBackward();
+    }
 }
 
 void FramePlaybackWindow::btnSelectAllClick()
 {
-    for (int i = 0; i < ui->listID->count(); i++)
-    {
-        QListWidgetItem *item = ui->listID->item(i);
-        item->setCheckState(Qt::Checked);
-        currentSeqItem->idFilters[Utility::ParseStringToNum(item->text())] = true;
-    }
+    for (int i = 0; i < ui->listID->count(); ++i)
+        ui->listID->item(i)->setCheckState(Qt::Checked);
 }
 
 void FramePlaybackWindow::btnSelectNoneClick()
 {
-    for (int i = 0; i < ui->listID->count(); i++)
-    {
-        QListWidgetItem *item = ui->listID->item(i);
-        item->setCheckState(Qt::Unchecked);
-        currentSeqItem->idFilters[Utility::ParseStringToNum(item->text())] = false;
-    }
+    for (int i = 0; i < ui->listID->count(); ++i)
+        ui->listID->item(i)->setCheckState(Qt::Unchecked);
 }

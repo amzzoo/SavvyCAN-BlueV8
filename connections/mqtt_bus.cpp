@@ -287,17 +287,24 @@ void MQTT_BUS::clientMessageReceived(const QMQTT::Message& message)
     if(isCapSuspended())
         return;
 
+    // Timestamp (8 bytes) and flags (1 byte) are mandatory even for an empty
+    // CAN payload. Validate before reading either field or reserving a slot.
+    const QByteArray payload = message.payload();
+    if (payload.size() < 9) return;
+    const int flags = static_cast<quint8>(payload[8]);
+    if (payload.size() - 9 > ((flags & 4) ? 64 : 8)) return;
+    const QStringList topicParts = message.topic().split('/');
+    if (topicParts.size() < 2) return;
+
     CommFrame* frame_p = getQueue().get();
     if(frame_p)
     {
-        uint32_t frameID = message.topic().split("/")[1].toInt();
+        uint32_t frameID = topicParts[1].toInt();
 
-        QByteArray timeStampBytes = message.payload().left(8);
-        uint64_t timeStamp = qFromLittleEndian<uint64_t>(timeStampBytes.data());
+        uint64_t timeStamp = qFromLittleEndian<uint64_t>(payload.constData());
 
         //flags: 1 = extended ID, 2 = remote frame, 4 = CAN FD, 8 = error frame, 0x10 = BRS, 0x20 = ESI
-        int flags = (quint8)message.payload()[8];
-        frame_p->setPayload(message.payload().right(message.payload().length() - 9));
+        frame_p->setPayload(payload.mid(9));
         frame_p->setBus(0);
         frame_p->setExtendedFrameFormat(flags & 1);
         frame_p->setFrameId(frameID);

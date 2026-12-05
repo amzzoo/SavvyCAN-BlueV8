@@ -12,14 +12,14 @@ FrameSenderObject::FrameSenderObject(const QVector<CommFrame> *frames)
 
 FrameSenderObject::~FrameSenderObject()
 {
-    mThread_p->quit();
-    mThread_p->wait();
+    finalize();
     delete mThread_p;
 }
 
 void FrameSenderObject::piStart()
 {
-    sendingTimer = new QTimer();
+    if (sendingTimer) return;
+    sendingTimer = new QTimer(this);
     sendingTimer->setTimerType(Qt::PreciseTimer);
     sendingTimer->setInterval(1);
 
@@ -28,8 +28,10 @@ void FrameSenderObject::piStart()
 
 void FrameSenderObject::piStop()
 {
+    if (!sendingTimer) return;
     sendingTimer->stop();
     delete sendingTimer;
+    sendingTimer = nullptr;
 }
 
 void FrameSenderObject::initialize()
@@ -48,7 +50,8 @@ void FrameSenderObject::initialize()
     /* set started flag */
     //mStarted = true;
 
-    connect(MainWindow::getReference(), SIGNAL(framesUpdated(int)), this, SLOT(updatedFrames(int)));
+    if (MainWindow::getReference())
+        connect(MainWindow::getReference(), SIGNAL(framesUpdated(int)), this, SLOT(updatedFrames(int)));
 
     /* in multithread case, this will be called before entering thread event loop */
     return piStart();
@@ -57,26 +60,15 @@ void FrameSenderObject::initialize()
 
 void FrameSenderObject::finalize()
 {
-    /* 1) execute in mThread_p context */
-    if( mThread_p && (mThread_p != QThread::currentThread()) )
-    {
-        /* if thread is finished, it means we call this function for the second time so we can leave */
-        if( !mThread_p->isFinished() )
-        {
-            /* we need to call piStop() */
-            QMetaObject::invokeMethod(this, "finalize",
-                                      Qt::BlockingQueuedConnection);
-            /* 3) stop thread */
-            mThread_p->quit();
-            if(!mThread_p->wait()) {
-                qDebug() << "can't stop thread";
-            }
-        }
-        return;
-    }
-
-    /* 2) call piStop in mThread context */
-    return piStop();
+    if (!mThread_p || !mThread_p->isRunning()) return;
+    if (QThread::currentThread() == mThread_p) { piStop(); return; }
+    QThread *owner = QThread::currentThread();
+    QMetaObject::invokeMethod(this, [this, owner] {
+        piStop();
+        moveToThread(owner);
+    }, Qt::BlockingQueuedConnection);
+    mThread_p->quit();
+    mThread_p->wait();
 }
 
 void FrameSenderObject::startSending()
@@ -96,7 +88,7 @@ void FrameSenderObject::stopSending()
 {
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) ) {
-        QMetaObject::invokeMethod(this, "stopPlayback",
+        QMetaObject::invokeMethod(this, "stopSending",
                                   Qt::BlockingQueuedConnection);
         return;
     }
@@ -107,11 +99,8 @@ void FrameSenderObject::stopSending()
 
 void FrameSenderObject::addSendRecord(FrameSendData record)
 {
-    /* make sure we execute in mThread context */
-    if( mThread_p && (mThread_p != QThread::currentThread()) ) {
-        QMetaObject::invokeMethod(this, "addSendRecord",
-                                  Qt::BlockingQueuedConnection,
-                                  Q_ARG(FrameSendData, record));
+    if (thread() != QThread::currentThread()) {
+        QMetaObject::invokeMethod(this, [this, record] { addSendRecord(record); }, Qt::BlockingQueuedConnection);
         return;
     }
     sendingData.append(record);
@@ -119,25 +108,50 @@ void FrameSenderObject::addSendRecord(FrameSendData record)
 
 void FrameSenderObject::removeSendRecord(int idx)
 {
-    /* make sure we execute in mThread context */
-    if( mThread_p && (mThread_p != QThread::currentThread()) ) {
-        QMetaObject::invokeMethod(this, "removeSendRecord",
-                                  Qt::BlockingQueuedConnection,
-                                  Q_ARG(int, idx));
+    if (thread() != QThread::currentThread()) {
+        QMetaObject::invokeMethod(this, [this, idx] { removeSendRecord(idx); }, Qt::BlockingQueuedConnection);
         return;
     }
-    sendingData.removeAt(idx);
+    if (idx >= 0 && idx < sendingData.size()) sendingData.removeAt(idx);
 }
 
-/*
- * Note: Getting a reference to an item in a QList is a dangerous thing. If anyone
- * or anything happens to reallocate the list you're screwed. So, call this, do the
- * work, and drop the reference as soon as possible.
-*/
-FrameSendData *FrameSenderObject::getSendRecordRef(int idx)
+bool FrameSenderObject::getSendRecord(int idx, FrameSendData &record)
 {
-    if (idx < 0 || idx >= sendingData.count()) return nullptr;
-    return &sendingData[idx];
+    bool found = false;
+    auto read = [this, idx, &record, &found] {
+        if (idx >= 0 && idx < sendingData.size()) {
+            record = sendingData.at(idx);
+            found = true;
+        }
+    };
+    if (thread() == QThread::currentThread()) read();
+    else QMetaObject::invokeMethod(this, read, Qt::BlockingQueuedConnection);
+    return found;
+}
+
+void FrameSenderObject::setSendRecordField(int idx, FrameSendData record, RecordField field)
+{
+    if (thread() != QThread::currentThread()) {
+        QMetaObject::invokeMethod(this, [this, idx, record, field] {
+            setSendRecordField(idx, record, field);
+        }, Qt::BlockingQueuedConnection);
+        return;
+    }
+    if (idx < 0 || idx >= sendingData.size()) return;
+    FrameSendData &target = sendingData[idx];
+    // Only the edited field changes; counters and other timer-owned state stay current.
+    switch (field) {
+    case RecordField::Enabled: target.enabled = record.enabled; break;
+    case RecordField::Bus: target.setBus(record.getBus()); break;
+    case RecordField::Identifier:
+        target.setFrameId(record.frameId());
+        target.setExtendedFrameFormat(record.hasExtendedFrameFormat());
+        break;
+    case RecordField::Extended: target.setExtendedFrameFormat(record.hasExtendedFrameFormat()); break;
+    case RecordField::Remote: target.setFrameType(record.frameType()); break;
+    case RecordField::Payload: target.setPayload(record.payload()); break;
+    case RecordField::Triggers: target.triggers = record.triggers; break;
+    }
 }
 
 /// <summary>

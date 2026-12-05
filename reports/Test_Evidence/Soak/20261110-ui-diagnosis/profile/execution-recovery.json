@@ -1,0 +1,17 @@
+{
+  "runner_exit": 1,
+  "reason": "Sampler launcher selected caffeinate helper and aborted before waiting for test; preserved original inputs/logs. Test continued, later own-PID sampling used.",
+  "test_exit": "UNKNOWN: original parent did not wait",
+  "qt_outcome": "2 PASS / 1 FAIL; heartbeat >2s",
+  "validity": "Native sampling suspension contaminated timing; excluded from application root-cause conclusions",
+  "late_sample": "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/ui-diagnosis-profile-20261111/sample-late.txt",
+  "late_sample_command": [
+    "/usr/bin/sample",
+    "5178",
+    "8",
+    "1",
+    "-file",
+    "/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/p1-fixes-20261109/ui-diagnosis-profile-20261111/sample-late.txt"
+  ],
+  "late_sample_exit": 0
+}

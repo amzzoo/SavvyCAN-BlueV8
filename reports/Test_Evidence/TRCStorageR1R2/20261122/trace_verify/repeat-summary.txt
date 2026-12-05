@@ -1,0 +1,6 @@
+trace_verify repeat runs, Linux Qt 6.8.3 Fake + ASan/UBSan, 2 CPUs, cwd /home/dev/build/d2-r1r2
+command: QT_QPA_PLATFORM=offscreen ./bluev8_d2_fake 'startFailures:trace_verify' -o <dir>/run-N.txt,txt
+before: binary built from 234d451 (old assertion), machine idle: 2/30 failed; failing runs: run-29.txt run-7.txt 
+after: binary rebuilt with the new assertion, machine idle: 0/30 not fully passing
+after: same binary under 2-core CPU load (two busy loops): 0/20 not fully passing
+earlier loaded baseline (original audit, old assertion, same machine): 8/12 failed on 2 cores, 2/12 single core

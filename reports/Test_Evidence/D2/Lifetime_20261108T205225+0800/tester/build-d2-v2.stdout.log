@@ -1,0 +1,6 @@
+[  0%] Built target bluev8_d2_fake_autogen_timestamp_deps
+[  6%] Automatic MOC and UIC for target bluev8_d2_fake
+[  6%] Built target bluev8_d2_fake_autogen
+[ 13%] Building CXX object CMakeFiles/bluev8_d2_fake.dir/Users/yuzhang/SavvyCAN-BlueV8/reports/Development/backup-runtime/d2-windows-20261107/worktree/connections/connectionwindow.cpp.o
+[ 20%] Linking CXX executable bluev8_d2_fake
+[100%] Built target bluev8_d2_fake

@@ -77,9 +77,41 @@ CANConnection::~CANConnection()
     }
 }
 
+bool CANConnection::finishWorkerForDestruction()
+{
+    if (!mThread_p) return thread() == QThread::currentThread();
+    if (mThread_p == QThread::currentThread() || !mThread_p->isRunning()) return false;
+
+    QThread* owner = QThread::currentThread();
+    bool moved = false;
+    if (!QMetaObject::invokeMethod(this, [this, owner, &moved] {
+            moved = moveToThread(owner);
+        }, Qt::BlockingQueuedConnection) || !moved) return false;
+
+    mThread_p->quit();
+    mThread_p->wait();
+    delete mThread_p;
+    mThread_p = nullptr;
+    return true;
+}
+
+
+bool CANConnection::handoffWorkerForDestruction(QThread* owner)
+{
+    if (!mThread_p || mThread_p != QThread::currentThread() || !owner) return false;
+    auto* worker = mThread_p;
+    if (!moveToThread(owner)) return false;
+    mThread_p = nullptr;
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->quit();
+    return true;
+}
+
 
 void CANConnection::start()
 {
+    if (captureControlState().retirementReady) return;
+    if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return;
     //qDebug() << "CANConnection::start.b()";
     //qDebug() << QThread::currentThread();
     //qDebug() << QThread::currentThreadId();
@@ -109,6 +141,14 @@ void CANConnection::start()
 
 void CANConnection::suspend(bool pSuspend)
 {
+    if (QThread::currentThread() != thread()) {
+        const auto state = captureControlState();
+        if (state.supported) {
+            if (state.startInFlight || state.stopInFlight || state.retirementReady) return;
+            QMetaObject::invokeMethod(this, [this, pSuspend] { piSuspend(pSuspend); }, Qt::QueuedConnection);
+            return;
+        }
+    }
     /* execute in mThread_p context */
     if( mThread_p && (mThread_p != QThread::currentThread()) ) {
         QMetaObject::invokeMethod(this, "suspend",
@@ -123,6 +163,8 @@ void CANConnection::suspend(bool pSuspend)
 
 void CANConnection::stop()
 {
+    if (captureControlState().retirementReady) return;
+    if (QThread::currentThread() != thread() && captureControlState().stopInFlight) return;
     /* 1) execute in mThread_p context */
     if( mThread_p && (mThread_p != QThread::currentThread()) )
     {
@@ -147,6 +189,13 @@ void CANConnection::stop()
 
 bool CANConnection::getBusSettings(int pBusIdx, CANBus& pBus)
 {
+    if (QThread::currentThread() != thread()) {
+        const auto snapshot = captureControlState();
+        if (snapshot.supported) {
+            if (pBusIdx != 0 || !snapshot.busConfigured) return false;
+            pBus = snapshot.busSettings; return true;
+        }
+    }
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) ) {
         bool ret;
@@ -164,6 +213,16 @@ bool CANConnection::getBusSettings(int pBusIdx, CANBus& pBus)
 
 void CANConnection::setBusSettings(int pBusIdx, CANBus pBus)
 {
+    if (QThread::currentThread() != thread()) {
+        const auto state = captureControlState();
+        if (state.supported) {
+            if (state.startInFlight || state.stopInFlight || state.retirementReady) return;
+            // PCAN validates immutable settings on its Worker. Never wait behind
+            // a blocked Read/SDK operation from the GUI.
+            QMetaObject::invokeMethod(this, [this, pBusIdx, pBus] { piSetBusSettings(pBusIdx, pBus); }, Qt::QueuedConnection);
+            return;
+        }
+    }
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) ) {
         QMetaObject::invokeMethod(this, "setBusSettings",
@@ -179,6 +238,9 @@ void CANConnection::setBusSettings(int pBusIdx, CANBus pBus)
 
 bool CANConnection::sendFrame(const CommFrame& pFrame)
 {
+    // Reject before thread dispatch AND before any local Tx echo.
+    if (getType() == CANCon::PCAN_BASIC) return false;
+
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) )
     {
@@ -205,6 +267,9 @@ bool CANConnection::sendFrame(const CommFrame& pFrame)
 
 bool CANConnection::sendFrames(const QList<CommFrame>& pFrames)
 {
+    // Reject before thread dispatch AND before any local Tx echo.
+    if (getType() == CANCon::PCAN_BASIC) return false;
+
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) )
     {
@@ -279,7 +344,7 @@ CANCon::type CANConnection::getType() {
 }
 
 
-CANCon::status CANConnection::getStatus()
+CANCon::status CANConnection::getStatus() const
 {
 //    qDebug() << "CANConnection::getStatus = " << mStatus.loadRelaxed();
     return (CANCon::status) mStatus.loadRelaxed();

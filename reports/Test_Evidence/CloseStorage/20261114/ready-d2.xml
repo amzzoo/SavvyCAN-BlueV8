@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="PcanTest" timestamp="2026&#x002D;11&#x002D;14T22:14:02" hostname="yudeMacBook&#x002D;Air.local" tests="14" failures="0" errors="0" skipped="0" time="0.846">
+  <properties>
+    <property name="QTestVersion" value="6.8.3"/>
+    <property name="QtVersion" value="6.8.3"/>
+    <property name="QtBuild" value="Qt 6.8.3 (x86_64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by Apple LLVM 15.0.0 (clang&#x002D;1500.3.9.4))"/>
+  </properties>
+  <testcase name="initTestCase" classname="PcanTest" time="0.010"/>
+  <testcase name="traceReadySnapshotAndRecordingInterval" classname="PcanTest" time="0.091">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="startCaptureAsyncLifecycle" classname="PcanTest" time="0.293">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="stopTraceConfirmation(none&#x002D;sync)" classname="PcanTest" time="0.027">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="stopTraceConfirmation(none&#x002D;queued)" classname="PcanTest" time="0.079">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+  </testcase>
+  <testcase name="stopTraceConfirmation(set&#x002D;sync)" classname="PcanTest" time="0.014">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(set&#x002D;queued)" classname="PcanTest" time="0.081">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(get&#x002D;sync)" classname="PcanTest" time="0.058">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(get&#x002D;queued)" classname="PcanTest" time="0.064">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(on&#x002D;sync)" classname="PcanTest" time="0.015">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="stopTraceConfirmation(on&#x002D;queued)" classname="PcanTest" time="0.062">
+    <system-out>
+      <![CDATA[CANConnection::setStatus =  1]]>
+      <![CDATA[CANConnection::setStatus =  0]]>
+    </system-out>
+    <system-err>
+      <![CDATA[PCAN destroyed without successful prepare; resource release UNKNOWN]]>
+    </system-err>
+  </testcase>
+  <testcase name="traceStorageFinalMetadata(normal)" classname="PcanTest" time="0.018"/>
+  <testcase name="traceStorageFinalMetadata(query&#x002D;failure)" classname="PcanTest" time="0.012"/>
+  <testcase name="cleanupTestCase" classname="PcanTest" time="0.000"/>
+</testsuite>
