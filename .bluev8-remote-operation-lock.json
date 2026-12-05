@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-review-03b0d63-20261205T113059Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-capture-requirements-20261205T122306Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "codex/d2-windows-claude-audit-fixes-20261205",
-  "target_head_at_acquisition": "03b0d634112a13580a2bf90c97345b3a97cd8126",
+  "target_head_at_acquisition": "27891ca0c753176b5da095e3131fa363c0bb2ffa",
   "scope": [
-    "Add one independent review document reports/Audit/2026-12-05_D2_Audit_Fixes_ChatGPT_Review.md; no production code, test changes or CI dispatch"
+    "Create one requirements issue in private development repository; no production branch edits, no uploads to public repository"
   ],
-  "acquired_at_utc": "2026-12-05T11:30:59Z",
-  "previous_lock_id": "claude-pcan-audit-fixes-2026-12-04T22:20:29.206Z",
-  "released_at_utc": "2026-12-05T11:30:59Z",
-  "target_head_at_release": "27891ca0c753176b5da095e3131fa363c0bb2ffa",
-  "release_reason": "Independent review document committed and verified by branch head, commit parent and tree, and report blob readback; no production code or tests changed; no CI dispatched."
+  "acquired_at_utc": "2026-12-05T12:23:06Z",
+  "previous_lock_id": "chatgpt-review-03b0d63-20261205T113059Z"
 }
