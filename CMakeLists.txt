@@ -47,6 +47,11 @@ endif()
 qt_standard_project_setup()
 
 qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
+    afm/afmlogic.cpp afm/afmlogic.h
+    afm/afmsimpanel.cpp afm/afmsimpanel.h
+    afm/afmsimworker.cpp afm/afmsimworker.h
+    third_party/monocypher/monocypher.c third_party/monocypher/monocypher.h
+    third_party/monocypher/monocypher-ed25519.c third_party/monocypher/monocypher-ed25519.h
     bisectwindow.cpp bisectwindow.h
     blfhandler.cpp blfhandler.h
     croplogdialog.cpp croplogdialog.h
@@ -343,7 +348,7 @@ if(BLUEV8_P1_TESTS)
         target_link_options(bluev8_p1_core PUBLIC -fsanitize=address,undefined)
     endif()
     enable_testing()
-    foreach(P1_CASE protocol network ui logging)
+    foreach(P1_CASE protocol network ui logging afm)
         add_executable(bluev8_p1_${P1_CASE} unit_tests/p1/tst_${P1_CASE}.cpp)
         target_link_libraries(bluev8_p1_${P1_CASE} PRIVATE bluev8_p1_core Qt6::Test)
         set(P1_ARGUMENTS)
@@ -359,6 +364,9 @@ if(BLUEV8_P1_TESTS)
         set_tests_properties(bluev8_p1_${P1_CASE} PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     endforeach()
+    # Replay vectors are read at run time: changing the logic or its vectors needs no rebuild.
+    target_compile_definitions(bluev8_p1_afm PRIVATE BLUEV8_AFM_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/afm/examples")
+    set_tests_properties(bluev8_p1_afm PROPERTIES TIMEOUT 120)
     option(BLUEV8_PCAN_ISOLATION_TESTS "Test CSV failures with the production PCAN reader and injected SDK API" OFF)
     if(BLUEV8_PCAN_ISOLATION_TESTS)
         if(NOT EXISTS "${PCAN_BASIC_INCLUDE_DIR}/PCANBasic.h")
@@ -376,6 +384,19 @@ if(BLUEV8_P1_TESTS)
         add_test(NAME bluev8_p1_isolation COMMAND bluev8_p1_isolation captureControlsStartStopAndScenario captureNonFatalFailureHeadline captureErrorSlotNeverBlocksEmitter captureControlFailures captureAsyncStopBlockedSdk captureExitUsesAsyncRetirement captureExitFailureRetainsOwner captureExitWithIncompleteTraceFiles captureStopDuringContinuousInput captureCloseCancellation captureCloseRevalidatesDBC captureCloseReopenedCSV captureCloseCSVFailureAcknowledgement captureCloseCompletionRace captureClosePreflightRunsOnce captureSettingsRemainResponsive captureRemovalRestoresDisplayToggle csvFailureKeepsPcanCapture
             -o "isolation-qt.txt,txt" -o "isolation-qt.xml,junitxml")
         set_tests_properties(bluev8_p1_isolation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+        # AFM simulation (issue #4) against the production PCAN reader with the injected SDK API.
+        add_executable(bluev8_p1_afm_isolation unit_tests/p1/tst_afm.cpp)
+        target_link_libraries(bluev8_p1_afm_isolation PRIVATE bluev8_p1_core Qt6::Test)
+        target_include_directories(bluev8_p1_afm_isolation PRIVATE "${PCAN_BASIC_INCLUDE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/unit_tests/d2")
+        target_compile_definitions(bluev8_p1_afm_isolation PRIVATE BLUEV8_PCAN_ISOLATION_TESTS BLUEV8_PCAN_TEST_HOOKS
+            BLUEV8_AFM_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/afm/examples")
+        if(NOT BLUEV8_NATIVE_PCAN)
+            target_sources(bluev8_p1_afm_isolation PRIVATE connections/pcanbasicconnection.cpp connections/pcandiagnostics.cpp)
+            target_compile_definitions(bluev8_p1_afm_isolation PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_FAKE)
+        endif()
+        add_test(NAME bluev8_p1_afm_isolation COMMAND bluev8_p1_afm_isolation
+            -o "afm_isolation-qt.txt,txt" -o "afm_isolation-qt.xml,junitxml")
+        set_tests_properties(bluev8_p1_afm_isolation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
     endif()
     option(BLUEV8_PCAN_SOAK_TESTS "Build the opt-in macOS 20-minute software soak executable" OFF)
     if(BLUEV8_PCAN_SOAK_TESTS)

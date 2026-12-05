@@ -1,0 +1,149 @@
+# AFM 模拟逻辑接口（sim.api 1）
+
+本文说明采集器内嵌模拟模块（issue #4）实际实现的接口，由 Claude Code 编写。写有“不支持”的项目就是没有实现。示例逻辑见 [examples/threshold-example.js](examples/threshold-example.js)，它与引擎解耦，不含任何车型或 AFM 内容。
+
+## 版本
+
+| 项 | 值 |
+|---|---|
+| 逻辑接口 | `sim.api === 1` |
+| 逻辑包格式 | `bluev8-afm-logic/1`（见 `tools/afm_logic_sign.py`） |
+| 逻辑版本 | 1–4 段数字，如 `1.0.3`；更新只接受更高版本 |
+
+## 运行模型
+
+- 每次 Start 都新建一个 QJSEngine，脚本顶层代码执行一次。引擎不提供扩展：没有 console、定时器、文件、网络或 Qt 对象。
+- 一次 Start 到 Stop 之间，全局变量会保留。Stop 后引擎销毁，下次 Start 从头开始。
+- 逻辑在独立线程中运行，不阻塞界面。不保存 TRC，不逐帧写盘，运行期间不刷新帧列表。
+
+## 回调（全局函数）
+
+| 回调 | 必需 | 调用时机 |
+|---|---|---|
+| `onFrame(frame)` | 是，缺少时为 FAULT | 每个接收帧调用一次 |
+| `onTick(ms)` | 否 | 见下文“定时” |
+| `onStart()` | 否 | 脚本加载后、第一帧前 |
+| `onStop()` | 否 | 用户 Stop 或连接变化而停止时。FAULT 后和程序退出时不调用 |
+
+`frame` 的字段：
+
+- `id`：数字
+- `ext`：是否扩展帧
+- `bus`：总线编号
+- `t`：帧时间戳，微秒
+- `data`：字节数组，每个元素 0..255
+
+只送入接收帧，本机发送帧及其回显不会送入。
+
+**输入顺序**
+1. 先送入 Start 时帧列表里已有的帧（离线回放，按列表顺序）。
+2. 再送入运行期间非 PCAN 连接实时收到的帧。
+
+不支持：PCAN 实时输入。PCAN-Basic 只是采集后端，运行期间不向模拟提供实时帧，只能使用加载的帧。界面和记录中都会标明这一点。
+
+## 定时
+
+- `onTick(ms)` 按帧时间每 10 ms 调用一次，`ms` 是该 tick 的帧时间（毫秒），不是墙钟。
+- tick 只由输入帧推进：没有帧就没有 tick。
+- 帧间隔超过 1 s 时，中间的 tick 跳过不补；时钟倒退超过 1 s 时重新计时。
+- 离线回放按最快速度执行，不按真实时长等待。真实时间性能需另行测试。
+- 不支持：墙钟定时器、延时发送、按输出指定时间。
+
+## 输出与状态
+
+- `sim.output(id, data, extended)`：
+  - `id` 为整数 0..0x1FFFFFFF；大于 0x7FF 时自动按扩展帧处理。
+  - `data` 最多 8 个字节。
+  - 参数不合法时抛出 RangeError。
+  - 每次回调最多输出 64 帧，超出部分返回 `false`，并计入 overflow。
+- `sim.flagInsufficient(reason)`：报告输入不足。最多 20 条，重复内容只记一次。
+- `sim.note(text)`：写入停止记录的说明。最多 50 条。
+
+`flagInsufficient` 和 `note` 的内容各截断为 200 字。
+
+输出去向取决于连接，Start 时确定，运行中连接变化会自动停止：
+
+| 模式 | 条件 | 输出 |
+|---|---|---|
+| BENCH（离线） | 没有连接 | 只计数，不发送 |
+| BENCH（虚拟总线） | 只有 Qt virtualcan 连接 | 发送到虚拟总线 0 |
+| SHADOW ONLY | 存在任何实车或硬件连接 | 只计数，从不发送 |
+
+不支持：CAN FD、远程帧、选择总线、向实车发送。实车拒发由程序强制执行，逻辑无法改变。
+
+## 异常与停止
+
+以下情况都会使本次运行以 FAULT 停止，原因记为 `logic fault`：
+
+- 加载出错、未定义 `onFrame`；
+- 任何回调抛出异常；
+- 单次回调运行超过 250 ms，被中断。
+
+逻辑无法用 try/catch 吞掉这种中断，`onStop` 中的死循环同样会被中断。
+
+其他停止原因：
+
+- 用户点 Stop；
+- 连接集合变化；
+- 某个连接断开；
+- 采集开始或采集状态 UNKNOWN。
+
+模拟运行期间不能开始采集。采集未确认结束（包括 Trace OFF 或设备释放未确认）时不能 Start。Stop 后不再发送任何输出。
+
+## 记录
+
+每次运行在 `<AppData>/afm-sim/sessions.jsonl` 写入一条 start 和一条 stop 记录，每次更新写一条 update 记录，不逐帧写入。stop 记录包含：
+
+- 输入：加载帧、实时帧、已处理、丢弃、未处理数量，以及 verdict；
+- 输出：产生、溢出、已发送、未发送数量；
+- tick 数、insufficient、notes、fault、逻辑版本和 SHA-256。
+
+verdict 不会把输入写成可靠：
+
+- 有实时输入时为 `UNKNOWN`，因为实时输入没有丢失计数；
+- 有丢帧时为 `INCOMPLETE`；
+- 没有输入时为 `INSUFFICIENT`；
+- 只有加载帧时，注明源日志的完整性未经验证。
+
+## 离线测试（修改逻辑无需重新编译 EXE）
+
+每个 `afm/examples/*.test.json` 是一组回放向量，格式如下：
+
+```json
+{"script": "x.js", "version": "1.0.0",
+ "input": [[ms, "0x100", [bytes]]],
+ "expect": {"outputs": [["0x200", [bytes]]], "insufficient": [], "notes": [], "ticks": 80, "fault": ""}}
+```
+
+测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。`fault` 非空时，只断言 FAULT 包含该文本。
+
+向量在运行时读取，因此修改 `.js` 或 `.test.json` 后不需要重新编译。
+
+- 本地运行：`bluev8_p1_afm.exe replayVectors`
+- 指定其他目录：`BLUEV8_AFM_EXAMPLES=<目录> bluev8_p1_afm.exe replayVectors`
+- Windows CI：Fork Build 的 TestP1 阶段已包含这项测试。
+
+只改逻辑时，运行 `replayVectors` 即可。修改引擎或安全边界（`afm/*.cpp`、`mainwindow.cpp`）时，再运行完整的 `bluev8_p1_afm` / `bluev8_p1_afm_isolation`。
+
+## 从测试通过到客户一键更新
+
+1. 修改逻辑和回放向量，`replayVectors` 通过。
+2. 人工审查，并取得用户批准。只发布合成、离线或台架测试逻辑，不发布未经审查的实车控制逻辑或敏感数据。
+3. 签名：
+   ```
+   python tools/afm_logic_sign.py sign --key <私钥文件> --key-id <id> --version X.Y.Z --script logic.js --out afm-logic.json
+   ```
+   再用 `verify` 复核。私钥文件放在任何仓库之外。
+4. 把 `afm-logic.json` 放到更新渠道。默认渠道是公开仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，匿名下载。也可以在 SavvyCAN 设置（QSettings）中改用其他渠道：
+   - `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath`；
+   - 私有渠道另设 `AFM/UpdateUseGitHubSignIn=true`，使用已登录的 GitHub。
+
+   无论使用哪个渠道，验签规则都相同。
+5. 客户点 “Update AFM Logic”。程序校验格式、SHA-256、Ed25519 签名和版本号，通过后原子替换安装，失败时保留原版本。安装后的逻辑在下次启动时会再次验签。
+
+**当前缺口**：本构建没有内置可信公钥（`AfmLogic::builtInKeys()` 为空），所以更新一律拒绝，界面显示 “no trusted signing key”。首次需要：
+
+- 用 `keygen` 生成密钥；
+- 把公钥加入 `builtInKeys()`，重新编译一次（每个密钥只需一次）。
+
+之后修改逻辑不再需要重新编译。

@@ -24,6 +24,11 @@ QMAKE_INFO_PLIST = Info.plist.template
 ICON = icons/SavvyIcon.icns
 
 SOURCES += main.cpp\
+    afm/afmlogic.cpp \
+    afm/afmsimpanel.cpp \
+    afm/afmsimworker.cpp \
+    third_party/monocypher/monocypher.c \
+    third_party/monocypher/monocypher-ed25519.c \
     canbridgewindow.cpp \
     connections/canlogserver.cpp \
     connections/canserver.cpp \
@@ -126,6 +131,11 @@ SOURCES += main.cpp\
     pcaplite.cpp
 
 HEADERS  += mainwindow.h \
+    afm/afmlogic.h \
+    afm/afmsimpanel.h \
+    afm/afmsimworker.h \
+    third_party/monocypher/monocypher.h \
+    third_party/monocypher/monocypher-ed25519.h \
     captureerrorslot.h \
     can_structs.h \
     canbridgewindow.h \

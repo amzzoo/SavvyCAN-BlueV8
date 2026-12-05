@@ -203,6 +203,8 @@ private:
     bool inhibitSenderChanged;
 
     friend class TestP1Logging;
+    friend class TestP1Afm;
+    class AfmSimPanel *afmPanel = nullptr;
     void continuousLogFailed();
     bool stopContinuousLog();
     void startContinuousLog(bool filtered);

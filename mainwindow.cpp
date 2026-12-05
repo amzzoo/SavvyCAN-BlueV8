@@ -28,6 +28,7 @@
 #include <QPointer>
 #include <QMutex>
 #include "captureerrorslot.h"
+#include "afm/afmsimpanel.h"
 #include <QLineEdit>
 #include <QUrl>
 #include <memory>
@@ -74,7 +75,7 @@ CANConnection* captureConnection(int& count)
     }
     return count == 1 ? selected : nullptr;
 }
-void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
+void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simulationBusy)
 {
     int count = 0; auto* connection = captureConnection(count);
     if (state.owner != connection) { state.owner = connection; state.error.clear(); }
@@ -104,6 +105,9 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     default: traceClose = QStringLiteral("UNKNOWN"); break;
     }
     ui->btnTraceCapture->setEnabled(!info.stopInFlight && !starting && !state.busy && !info.retirementReady);
+    // Capture and AFM simulation exclude each other: no new capture until the run has ended.
+    const bool simulationBlocks = simulationBusy && !info.active && !stopping && !starting;
+    if (simulationBlocks) ui->btnTraceCapture->setEnabled(false);
     ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
     if (info.active || stopping || starting) ui->cbCaptureScenario->setCurrentText(info.scenario);
     ui->btnTraceCapture->setText(starting ? QObject::tr("启动中") :
@@ -155,6 +159,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     }
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
+    if (simulationBlocks) status = QObject::tr("AFM 模拟运行中，采集不可启动；") + status;
     ui->lblTraceCaptureStatus->setText(status);
     ui->lblTraceCaptureDirectory->setText(info.directory.isEmpty() ? QString() :
         QObject::tr("保存位置：<a href=\"%1\">打开采集文件夹</a>")
@@ -182,18 +187,21 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->lblTraceCaptureStatus->setTextFormat(Qt::PlainText);
     ui->cbCaptureScenario->lineEdit()->setMaxLength(80);
     auto captureUi = std::make_shared<CaptureUiState>();
-    connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi); });
+    connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); });
     connect(ui->btnTraceCapture, &QPushButton::clicked, this, [this, captureUi] {
         if (captureUi->busy) return;
         int count = 0; auto* connection = captureConnection(count);
-        if (!connection) { refreshCaptureControls(ui, *captureUi); return; }
+        if (!connection) { refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return; }
         if (captureUi->owner != connection) { captureUi->owner = connection; captureUi->error.clear(); }
         const auto info = connection->captureControlState();
         if (info.stopInFlight || info.startInFlight) return;
         const bool stopping = info.active || info.releaseUnknown || info.stopPending;
         const QString scenario = ui->cbCaptureScenario->currentText().simplified();
+        if (!stopping && afmPanel && afmPanel->isBusy()) {
+            captureUi->error = tr("AFM 模拟运行中，请先停止模拟"); refreshCaptureControls(ui, *captureUi, true); return;
+        }
         if (!stopping && scenario.isEmpty()) {
-            captureUi->error = tr("请输入采集场景"); refreshCaptureControls(ui, *captureUi); return;
+            captureUi->error = tr("请输入采集场景"); refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
         }
         captureUi->busy = true; captureUi->error.clear();
         bindCaptureErrors(*captureUi, connection);
@@ -207,7 +215,14 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!stopping) connection->getQueue().discardPending();
         const bool ok = stopping ? connection->requestCaptureStop() : connection->startCapture(scenario);
         if (!ok) captureUi->error = stopping ? tr("停止未完成，请重试停止") : tr("启动失败，请检查连接状态");
-        captureUi->busy = false; refreshCaptureControls(ui, *captureUi);
+        captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy());
+    });
+    // Issue #4: the AFM simulation module sits with the capture controls.
+    afmPanel = new AfmSimPanel(AfmSimPanel::defaultConfig([this] { return *model->getListReference(); }),
+                               ui->rightPanelWidget);
+    ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), afmPanel);
+    connect(afmPanel, &AfmSimPanel::busyChanged, this, [this, captureUi] {
+        refreshCaptureControls(ui, *captureUi, afmPanel->isBusy());
     });
 #if QT_VERSION < QT_VERSION_CHECK( 6, 0, 0 )
     qRegisterMetaTypeStreamOperators<QVector<QString>>();
@@ -349,7 +364,11 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->canFramesView, &QAbstractItemView::customContextMenuRequested, this, &MainWindow::gridContextMenuRequest);
 
     connect(model, &CommFrameModel::updatedFiltersList, this, &MainWindow::updateFilterList);
-    connect(CANConManager::getInstance(), &CANConManager::framesReceived, model, &CommFrameModel::addFrames);
+    connect(CANConManager::getInstance(), &CANConManager::framesReceived, model,
+            [this](CANConnection* connection, const QVector<CommFrame>& frames) {
+        if (afmPanel && afmPanel->isBusy()) return; // the AFM simulation does not refresh the frame list
+        model->addFrames(connection, frames);
+    });
     //new implementation for continuous logging
     connect(CANConManager::getInstance(), &CANConManager::framesReceived, this, &MainWindow::logReceivedFrame);
 

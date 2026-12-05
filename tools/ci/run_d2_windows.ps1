@@ -255,8 +255,9 @@ try {
         Invoke-Logged 'configure-p1' 'cmake' (@('-S','.','-B',$p1Path) + $commonArgs + @(
             '-DBLUEV8_NATIVE_PCAN=ON',"-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude",'-DUSE_LIBUSB=OFF',
             '-DBLUEV8_P1_TESTS=ON','-DBLUEV8_P1_SANITIZERS=OFF','-DBLUEV8_PCAN_ISOLATION_TESTS=ON'))
-        $p1Targets = if ($Focused) { @('bluev8_p1_logging','bluev8_p1_isolation') }
-            else { @('bluev8_p1_protocol','bluev8_p1_network','bluev8_p1_ui','bluev8_p1_logging','bluev8_p1_isolation') }
+        $p1Targets = if ($Focused) { @('bluev8_p1_logging','bluev8_p1_isolation','bluev8_p1_afm','bluev8_p1_afm_isolation') }
+            else { @('bluev8_p1_protocol','bluev8_p1_network','bluev8_p1_ui','bluev8_p1_logging','bluev8_p1_isolation',
+                'bluev8_p1_afm','bluev8_p1_afm_isolation') }
         Invoke-Logged 'build-p1' 'cmake' (@('--build',$p1Path,'--config','Release','--target') +
             $p1Targets + @('--parallel',"$parallel"))
         Save-NinjaTiming 'p1' $p1Path
@@ -278,7 +279,8 @@ try {
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)') }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
-        $p1Cases = if ($Focused) { @('logging','isolation') } else { @('protocol','network','ui','logging','isolation') }
+        $p1Cases = if ($Focused) { @('logging','isolation','afm','afm_isolation') }
+            else { @('protocol','network','ui','logging','isolation','afm','afm_isolation') }
         foreach ($case in $p1Cases) {
             $required = if ($case -eq 'isolation') { @('csvFailureKeepsPcanCapture(row)',
                 'csvFailureKeepsPcanCapture(filtered-row)','csvFailureKeepsPcanCapture(flush)',
@@ -299,7 +301,13 @@ try {
                 'signalBitfieldDirtyRevision(single-clamped)','signalBitfieldDirtyRevision(double-clamped)',
                 'signalEmptyUndoPreservesDirty','multipleCSVFailuresAcknowledgement(no-new-failure)',
                 'multipleCSVFailuresAcknowledgement(new-C-during-confirmation)',
-                'multipleCSVFailuresAcknowledgement(same-file-during-confirmation)') } else { @() }
+                'multipleCSVFailuresAcknowledgement(same-file-during-confirmation)') } elseif ($case -eq 'afm') { @(
+                'ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
+                'replayVectors(threshold-example.test.json)','offlineReplayRecordsAndCounts','repeatedStartStop',
+                'longCallsAreInterrupted(onFrame)','longCallsAreInterrupted(caught)','shadowModeNeverSends',
+                'benchVirtualSendsAndIgnoresEcho','startRefusedUntilCaptureEnded(active)',
+                'startRefusedUntilCaptureEnded(trace-unknown)','mainWindowCaptureExclusion') } elseif ($case -eq 'afm_isolation') { @(
+                'pcanCaptureAndSimulationExclusive','shadowModeNeverSends','mainWindowCaptureExclusion') } else { @() }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
         }
     }

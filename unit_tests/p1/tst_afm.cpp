@@ -1,0 +1,902 @@
+// BlueV8 issue #4: the AFM simulation module (logic package, Update/Start/Stop, Shadow and
+// Bench modes, capture exclusion). Production panel, worker, QJSEngine, manager and
+// MainWindow; only the CAN connections (and, in the isolation build, the PCAN SDK) are fakes.
+#include <QtTest>
+#include <QApplication>
+#include <QCryptographicHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QPushButton>
+#include <QScopeGuard>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QUdpSocket>
+#include <atomic>
+#include <memory>
+#include "mainwindow.h"
+#include "ui_mainwindow.h"
+#include "afm/afmlogic.h"
+#include "afm/afmsimpanel.h"
+#include "connections/canconmanager.h"
+#include "connections/connectionwindow.h"
+#include "third_party/monocypher/monocypher-ed25519.h"
+#ifdef BLUEV8_PCAN_ISOLATION_TESTS
+#include "fake_pcan_api.h"
+#endif
+#ifndef BLUEV8_AFM_EXAMPLES_DIR
+#define BLUEV8_AFM_EXAMPLES_DIR ""
+#endif
+
+namespace {
+// A CAN connection with a chosen type/driver that counts what would go on the wire, and an
+// optionally faked capture state.
+class FakeConnection : public CANConnection
+{
+public:
+    FakeConnection(const QString &driver, CANCon::type type)
+        : CANConnection(QStringLiteral("fake-") + driver, driver, type, 0, 500000, false, 0, 1, 65536, false)
+    {
+        setStatus(CANCon::CONNECTED);
+    }
+    void setConnected(bool connected) { setStatus(connected ? CANCon::CONNECTED : CANCon::NOT_CONNECTED); }
+    CaptureControlState captureControlState() const override { return capture; }
+    bool startCapture(const QString &scenario) override
+    {
+        ++captureStarts;
+        capture.scenario = scenario;
+        capture.active = true;
+        capture.traceClosure = TraceClosure::Active;
+        return true;
+    }
+    bool requestCaptureStop() override
+    {
+        capture.active = false;
+        capture.traceClosure = TraceClosure::ConfirmedOff;
+        return true;
+    }
+    CaptureControlState capture;
+    std::atomic<int> sends{0};
+    int captureStarts = 0;
+
+protected:
+    void piStarted() override {}
+    void piStop() override {}
+    void piSuspend(bool) override {}
+    void piSetBusSettings(int i, CANBus b) override { setBusConfig(i, b); }
+    bool piGetBusSettings(int i, CANBus &b) override { return getBusConfig(i, b); }
+    bool piSendFrame(const CommFrame &) override { ++sends; return true; }
+};
+
+QByteArray fromHex(const char *hex) { return QByteArray::fromHex(hex); }
+const uint8_t *bytes(const QByteArray &data) { return reinterpret_cast<const uint8_t *>(data.constData()); }
+
+QByteArray publicKeyFor(QByteArray seed)
+{
+    uint8_t secret[64], pub[32];
+    crypto_ed25519_key_pair(secret, pub, reinterpret_cast<uint8_t *>(seed.data()));
+    crypto_wipe(secret, sizeof secret);
+    return QByteArray(reinterpret_cast<const char *>(pub), 32);
+}
+
+QByteArray signWith(QByteArray seed, const QByteArray &message)
+{
+    uint8_t secret[64], pub[32], signature[64];
+    crypto_ed25519_key_pair(secret, pub, reinterpret_cast<uint8_t *>(seed.data()));
+    crypto_ed25519_sign(signature, secret, bytes(message), size_t(message.size()));
+    crypto_wipe(secret, sizeof secret);
+    return QByteArray(reinterpret_cast<const char *>(signature), 64);
+}
+
+const QByteArray TestSeed(32, '\x42');
+const QByteArray OtherSeed(32, '\x17');
+const QString TestKeyId = QStringLiteral("test-key");
+
+QJsonObject packageObject(const QString &version, const QString &script, const QByteArray &seed = TestSeed,
+                          const QString &keyId = TestKeyId)
+{
+    const QString sha = QString::fromLatin1(QCryptographicHash::hash(script.toUtf8(), QCryptographicHash::Sha256).toHex());
+    return {{"format", QLatin1String(AfmLogic::Format)}, {"version", version}, {"key", keyId}, {"sha256", sha},
+            {"signature", QString::fromLatin1(signWith(seed, AfmLogic::signedMessage(keyId, version, sha)).toBase64())},
+            {"script", script}};
+}
+
+QByteArray packageBytes(const QJsonObject &object) { return QJsonDocument(object).toJson(QJsonDocument::Compact); }
+QByteArray package(const QString &version, const QString &script) { return packageBytes(packageObject(version, script)); }
+
+CommFrame frame(int n, bool received = true)
+{
+    CommFrame f;
+    f.setFrameId(0x123);
+    f.setBus(0);
+    f.setReceived(received);
+    f.setPayload(QByteArray(1, char(n & 0xFF)) + QByteArray("\x11\x22", 2));
+    f.setTimeStamp(CommFrame::TimeStamp(0, qint64(n) * 1000));
+    return f;
+}
+
+QVector<CommFrame> frames(int count, int first = 0)
+{
+    QVector<CommFrame> list;
+    for (int n = first; n < first + count; ++n) list.append(frame(n));
+    return list;
+}
+
+const QString EchoScript = QStringLiteral("function onFrame(f) { sim.output(0x100 + (f.data[0] & 0xF), [f.data[0]]); }\n");
+}
+
+class TestP1Afm : public QObject
+{
+    Q_OBJECT
+    QTemporaryDir temp;
+    MainWindow *window = nullptr;
+    int dirNumber = 0;
+    int fetches = 0;
+    QByteArray nextPackage;
+    QString nextError;
+
+    AfmSimPanel::Config config(QVector<CommFrame> offline = {}, QString directory = {})
+    {
+        AfmSimPanel::Config c;
+        c.dataDirectory = directory.isEmpty() ? temp.filePath(QStringLiteral("panel%1").arg(++dirNumber)) : directory;
+        c.keys = {{TestKeyId, publicKeyFor(TestSeed)}};
+        c.fetch = [this](std::function<void(const QByteArray &, const QString &)> done) {
+            ++fetches;
+            done(nextPackage, nextError);
+        };
+        c.offlineFrames = [offline] { return offline; };
+        c.callLimitMs = 150;
+        return c;
+    }
+    // A panel with the script installed through the Update button.
+    std::unique_ptr<AfmSimPanel> panelWith(const QString &script, QVector<CommFrame> offline = {})
+    {
+        auto panel = std::make_unique<AfmSimPanel>(config(std::move(offline)));
+        nextPackage = package(QStringLiteral("1.0.0"), script);
+        nextError.clear();
+        panel->updateButton->click();
+        if (!panel->versionLabel->text().contains(QStringLiteral("v1.0.0")))
+            qWarning() << "install failed:" << panel->statusLabel->text();
+        return panel;
+    }
+    static QList<QJsonObject> records(const AfmSimPanel &panel)
+    {
+        QList<QJsonObject> list;
+        QFile file(panel.recordPath());
+        if (!file.open(QIODevice::ReadOnly)) return list;
+        while (!file.atEnd()) list.append(QJsonDocument::fromJson(file.readLine()).object());
+        return list;
+    }
+    // const: chained ["a"]["b"] reads go through QJsonValue, not QJsonValueRef.
+    static const QJsonObject lastStop(const AfmSimPanel &panel)
+    {
+        const auto list = records(panel);
+        for (auto it = list.crbegin(); it != list.crend(); ++it)
+            if (it->value("event").toString() == QLatin1String("stop")) return *it;
+        return {};
+    }
+    static quint64 processed(const AfmSimPanel &panel) { return panel.mShared ? panel.mShared->inputFrames.load() : 0; }
+
+    // The production engine without the panel: replays frames as fast as it can (frame-time
+    // clock, no real-time waits) and returns every output and the run summary.
+    struct Replay { QVector<AfmSimOutput> outputs; AfmSimSummary summary; bool finished = false; };
+    Replay replay(const QString &script, const QVector<CommFrame> &input)
+    {
+        Replay result;
+        auto shared = std::make_shared<AfmSimShared>(100000);
+        QThread thread;
+        auto *worker = new AfmSimWorker(shared);
+        worker->moveToThread(&thread);
+        connect(&thread, &QThread::finished, worker, &QObject::deleteLater);
+        bool faulted = false;
+        QObject context; // queued deliveries end with this function
+        connect(worker, &AfmSimWorker::outputsReady, &context, [&](const QVector<AfmSimOutput> &o) { result.outputs += o; });
+        connect(worker, &AfmSimWorker::faulted, &context, [&] { faulted = true; });
+        connect(worker, &AfmSimWorker::finished, &context, [&](const AfmSimSummary &s) { result.summary = s; result.finished = true; });
+        thread.start();
+        QMetaObject::invokeMethod(worker, [worker, script, input] { worker->begin(script, input); });
+        quint64 received = 0;
+        for (const CommFrame &f : input) received += f.isReceived();
+        (void)QTest::qWaitFor([&] { return faulted || shared->inputFrames.load() == received; }, 20000);
+        QMetaObject::invokeMethod(worker, [worker] { worker->finish(); });
+        if (!QTest::qWaitFor([&] { return result.finished; }, 10000)) {
+            shared->stopping = true;
+            shared->interrupt(); // a logic stuck in one call: end it rather than hang the test
+        }
+        thread.quit();
+        thread.wait(5000);
+        return result;
+    }
+    static quint32 number(const QJsonValue &value)
+    {
+        return value.isString() ? value.toString().toUInt(nullptr, 0) : quint32(value.toInteger());
+    }
+    static QByteArray byteArray(const QJsonValue &value)
+    {
+        QByteArray data;
+        for (const QJsonValue &b : value.toArray()) data.append(char(b.toInt()));
+        return data;
+    }
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(temp.isValid());
+        QStandardPaths::setTestModeEnabled(true);
+        QCoreApplication::setOrganizationName("BlueV8-AFM-Isolated");
+        QCoreApplication::setApplicationName("AFM-Regression");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
+        QSettings s;
+        s.setValue("Main/MaximumFrames", 20000);
+        s.setValue("LogNotes/AskOnCapture", false);
+        s.setValue("LogNotes/AskOnSave", false);
+        QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
+        window = new MainWindow;
+        for (auto *socket : window->connectionWindow->findChildren<QUdpSocket *>()) socket->close();
+        window->show();
+    }
+    void cleanupTestCase() { delete window; }
+
+    void ed25519Rfc8032Vectors()
+    {
+        // RFC 8032 section 7.1 TEST 1 and TEST 2; tools/afm_logic_sign.py selftest uses the same.
+        struct Vector { const char *seed, *pub, *msg, *sig; };
+        const Vector vectors[] = {
+            {"9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+             "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
+             "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"},
+            {"4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+             "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
+             "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"}};
+        for (const Vector &v : vectors) {
+            const QByteArray pub = fromHex(v.pub), msg = fromHex(v.msg), sig = fromHex(v.sig);
+            QCOMPARE(publicKeyFor(fromHex(v.seed)), pub);
+            QCOMPARE(signWith(fromHex(v.seed), msg), sig);
+            QCOMPARE(crypto_ed25519_check(bytes(sig), bytes(pub), bytes(msg), size_t(msg.size())), 0);
+            const QByteArray changed = msg + 'x';
+            QVERIFY(crypto_ed25519_check(bytes(sig), bytes(pub), bytes(changed), size_t(changed.size())) != 0);
+        }
+    }
+
+    void pythonSignedPackageVerifies()
+    {
+        // Made by: tools/afm_logic_sign.py make_package(<RFC 8032 TEST 1 seed>, "rfc8032-test1", "1.2.3", script).
+        // The seed is the published RFC test vector, not a secret.
+        const QByteArray fixture = R"({"format":"bluev8-afm-logic/1","version":"1.2.3","key":"rfc8032-test1","sha256":"b81b549bb71eb667393c21935a082dc40ae57d2468851d86414ccbb46ef61ae7","signature":"EEIWLj/Ctn11RScOhBjSg3NYaRI/OOueCk1sbNADj2m1C1XT7mLn+xi7RJxOgPytMmNkTYCB1KqrZ7rl3tR5Aw==","script":"var n = 0;\nfunction onFrame(frame) { n++; }\n"})";
+        const QList<AfmTrustedKey> keys{{QStringLiteral("rfc8032-test1"),
+                                         fromHex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")}};
+        AfmLogicPackage parsed;
+        QString error;
+        QVERIFY2(AfmLogic::verify(fixture, keys, &parsed, &error), qPrintable(error));
+        QCOMPARE(parsed.version, QStringLiteral("1.2.3"));
+        QCOMPARE(parsed.script, QStringLiteral("var n = 0;\nfunction onFrame(frame) { n++; }\n"));
+        QByteArray changed = fixture;
+        changed.replace("n++", "n--");
+        QVERIFY(!AfmLogic::verify(changed, keys, nullptr, &error));
+        QVERIFY(error.contains("SHA-256"));
+    }
+
+    void packageRejections_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("script-changed") << 0 << "integrity check failed";
+        QTest::newRow("script-and-hash-changed") << 1 << "authenticity check failed";
+        QTest::newRow("signature-other-key") << 2 << "authenticity check failed";
+        QTest::newRow("version-changed") << 3 << "authenticity check failed";
+        QTest::newRow("untrusted-key") << 4 << "untrusted key";
+        QTest::newRow("no-trusted-keys") << 5 << "no trusted signing key";
+        QTest::newRow("bad-version") << 6 << "invalid version";
+        QTest::newRow("wrong-format") << 7 << "unknown package format";
+        QTest::newRow("not-json") << 8 << "JSON object expected";
+        QTest::newRow("signature-not-base64") << 9 << "signature missing or malformed";
+        QTest::newRow("too-large") << 10 << "too large";
+        QTest::newRow("empty") << 11 << "empty package";
+    }
+    void packageRejections()
+    {
+        QFETCH(int, kind);
+        QFETCH(QString, expected);
+        QList<AfmTrustedKey> keys{{TestKeyId, publicKeyFor(TestSeed)}};
+        QJsonObject object = packageObject(QStringLiteral("1.0.0"), EchoScript);
+        QByteArray data;
+        switch (kind) {
+        case 0: object["script"] = EchoScript + "\n// changed"; break;
+        case 1: {
+            const QString script = EchoScript + "\n// changed";
+            object["script"] = script;
+            object["sha256"] = QString::fromLatin1(QCryptographicHash::hash(script.toUtf8(), QCryptographicHash::Sha256).toHex());
+            break;
+        }
+        case 2: object = packageObject(QStringLiteral("1.0.0"), EchoScript, OtherSeed); break;
+        case 3: object["version"] = QStringLiteral("9.0.0"); break;
+        case 4: object = packageObject(QStringLiteral("1.0.0"), EchoScript, OtherSeed, QStringLiteral("other")); break;
+        case 5: keys.clear(); break;
+        case 6: object = packageObject(QStringLiteral("1.0.0-beta"), EchoScript); break;
+        case 7: object["format"] = QStringLiteral("bluev8-afm-logic/2"); break;
+        case 8: data = "not json"; break;
+        case 9: object["signature"] = QStringLiteral("***"); break;
+        case 10: data = QByteArray(int(AfmLogic::MaxPackageBytes) + 1, ' '); break;
+        case 11: data = QByteArray(); break;
+        }
+        if (kind < 8 || kind == 9) data = packageBytes(object);
+        QString error;
+        AfmLogicPackage parsed;
+        QVERIFY(!AfmLogic::verify(data, keys, &parsed, &error));
+        QVERIFY2(error.contains(expected), qPrintable(error));
+        QVERIFY(!parsed.isValid());
+        QVERIFY(AfmLogic::verify(package(QStringLiteral("1.0.0"), EchoScript),
+                                 {{TestKeyId, publicKeyFor(TestSeed)}}, nullptr, &error));
+    }
+
+    void updateInstallsRejectsAndKeepsPrevious()
+    {
+        const QString directory = temp.filePath(QStringLiteral("update"));
+        {
+            AfmSimPanel::Config noKeys = config({}, directory);
+            noKeys.keys.clear();
+            AfmSimPanel panel(noKeys);
+            fetches = 0;
+            panel.updateButton->click();
+            QCOMPARE(fetches, 0); // fail closed without touching the network
+            QVERIFY(panel.statusLabel->text().contains("no trusted signing key"));
+            QVERIFY(!panel.startButton->isEnabled());
+            panel.startSending();
+            QVERIFY(!panel.isBusy());
+            QVERIFY(panel.statusLabel->text().contains("no verified AFM logic"));
+        }
+        AfmSimPanel panel(config({}, directory));
+        QCOMPARE(panel.versionLabel->text(), QStringLiteral("Logic: none installed"));
+        auto update = [&](const QByteArray &data, const QString &error = {}) {
+            nextPackage = data;
+            nextError = error;
+            panel.updateButton->click();
+            return panel.statusLabel->text();
+        };
+        QVERIFY(update(package("1.0.0", EchoScript)).contains("Installed AFM logic v1.0.0"));
+        QVERIFY(panel.versionLabel->text().contains("v1.0.0"));
+        QVERIFY(panel.startButton->isEnabled());
+        QFile installed(QDir(directory).filePath("logic/afm-logic.json"));
+        QVERIFY(installed.open(QIODevice::ReadOnly));
+        const QByteArray good = installed.readAll();
+        installed.close();
+
+        QVERIFY(update(package("1.0.0", EchoScript)).contains("Already up to date"));
+        QJsonObject tampered = packageObject("2.0.0", EchoScript);
+        tampered["script"] = EchoScript + "// changed";
+        struct Case { QByteArray data; QString error, expected; };
+        const QList<Case> rejected{
+            {packageBytes(tampered), {}, "integrity check failed"},
+            {packageBytes(packageObject("2.0.0", EchoScript, OtherSeed)), {}, "authenticity check failed"},
+            {packageBytes(packageObject("2.0.0", EchoScript, OtherSeed, "other")), {}, "untrusted key"},
+            {package("0.9.0", EchoScript), {}, "older than the installed version"},
+            {package("1.0.0", EchoScript + "// other"), {}, "different content"},
+            {{}, "network unreachable", "Update failed: network unreachable"}};
+        for (const Case &c : rejected) {
+            const QString status = update(c.data, c.error);
+            QVERIFY2(status.contains(c.expected), qPrintable(status));
+            QVERIFY2(status.contains("keeping v1.0.0"), qPrintable(status));
+            QVERIFY(panel.versionLabel->text().contains("v1.0.0"));
+            QVERIFY(installed.open(QIODevice::ReadOnly));
+            QCOMPARE(installed.readAll(), good); // the previous version stays on disk
+            installed.close();
+        }
+        QVERIFY(update(package("1.0.1", EchoScript + "// newer")).contains("Installed AFM logic v1.0.1"));
+        int installs = 0, rejections = 0;
+        for (const QJsonObject &record : records(panel)) {
+            QCOMPARE(record["event"].toString(), QStringLiteral("update"));
+            installs += record["result"].toString() == "installed";
+            rejections += record["result"].toString() == "rejected";
+        }
+        QCOMPARE(installs, 2);
+        QCOMPARE(rejections, 6);
+
+        AfmSimPanel reloaded(config({}, directory)); // verified again when loaded
+        QVERIFY(reloaded.versionLabel->text().contains("v1.0.1"));
+        QVERIFY(installed.open(QIODevice::ReadWrite));
+        QByteArray onDisk = installed.readAll();
+        onDisk.replace("// newer", "// edited");
+        QVERIFY(installed.seek(0));
+        QCOMPARE(installed.write(onDisk), qint64(onDisk.size()));
+        installed.close();
+        AfmSimPanel edited(config({}, directory));
+        QCOMPARE(edited.versionLabel->text(), QStringLiteral("Logic: none installed"));
+        QVERIFY(edited.statusLabel->text().contains("installed logic rejected"));
+        QVERIFY(!edited.startButton->isEnabled());
+    }
+
+    // Every afm/examples/*.test.json (or BLUEV8_AFM_EXAMPLES=<folder>): logic, synthetic input
+    // and expected result, read at run time, so a logic change needs no rebuild.
+    void replayVectors_data()
+    {
+        QTest::addColumn<QString>("vectorPath");
+        const QString folder = qEnvironmentVariable("BLUEV8_AFM_EXAMPLES", QStringLiteral(BLUEV8_AFM_EXAMPLES_DIR));
+        const QStringList files = QDir(folder).entryList({QStringLiteral("*.test.json")}, QDir::Files, QDir::Name);
+        if (files.isEmpty()) QTest::newRow("no-vectors") << QString();
+        for (const QString &file : files) QTest::newRow(qPrintable(file)) << QDir(folder).filePath(file);
+    }
+    void replayVectors()
+    {
+        QFETCH(QString, vectorPath);
+        QVERIFY2(!vectorPath.isEmpty(), "no *.test.json replay vectors found");
+        QFile vectorFile(vectorPath);
+        QVERIFY(vectorFile.open(QIODevice::ReadOnly));
+        const QJsonObject vector = QJsonDocument::fromJson(vectorFile.readAll()).object();
+        QFile scriptFile(QFileInfo(vectorPath).dir().filePath(vector["script"].toString()));
+        QVERIFY2(scriptFile.open(QIODevice::ReadOnly), qPrintable(scriptFile.fileName()));
+        const QString script = QString::fromUtf8(scriptFile.readAll());
+        QVERIFY2(AfmLogic::validVersion(vector["version"].toString()), "version: 1-4 dot-separated numbers");
+        QVector<CommFrame> input;
+        for (const QJsonValue &row : vector["input"].toArray()) {
+            const QJsonArray item = row.toArray();
+            CommFrame f;
+            f.setFrameId(number(item[1]));
+            f.setPayload(byteArray(item[2]));
+            f.setReceived(true);
+            f.setTimeStamp(CommFrame::TimeStamp::fromMicroSeconds(qint64(item[0].toDouble() * 1000)));
+            input.append(f);
+        }
+        const Replay result = replay(script, input);
+        QVERIFY(result.finished);
+        const QJsonObject expect = vector["expect"].toObject();
+        const QString fault = expect["fault"].toString();
+        if (fault.isEmpty()) QCOMPARE(result.summary.fault, QString());
+        else QVERIFY2(result.summary.fault.contains(fault), qPrintable(result.summary.fault));
+        if (!fault.isEmpty()) return;
+        QCOMPARE(result.summary.inputFrames, quint64(input.size()));
+        QCOMPARE(result.summary.unprocessed, quint64(0));
+        const QJsonArray outputs = expect["outputs"].toArray();
+        QCOMPARE(result.outputs.size(), outputs.size());
+        for (int i = 0; i < outputs.size(); ++i) {
+            QCOMPARE(result.outputs[i].id, number(outputs[i].toArray()[0]));
+            QCOMPARE(result.outputs[i].data, byteArray(outputs[i].toArray()[1]));
+        }
+        QStringList insufficient, notes;
+        for (const QJsonValue &v : expect["insufficient"].toArray()) insufficient << v.toString();
+        for (const QJsonValue &v : expect["notes"].toArray()) notes << v.toString();
+        QCOMPARE(result.summary.insufficient, insufficient);
+        QCOMPARE(result.summary.notes, notes);
+        if (expect.contains("ticks")) QCOMPARE(result.summary.ticks, quint64(expect["ticks"].toInteger()));
+    }
+
+    void offlineReplayRecordsAndCounts()
+    {
+        const QString script = QStringLiteral(R"(
+var frames = 0, ticks = 0, sum = 0;
+function onStart() { sim.note("start"); }
+function onFrame(f) {
+    if (f.id !== 0x123 || f.ext !== false || f.bus !== 0 || f.data.length !== 3 || f.t !== frames * 1000)
+        throw new Error("unexpected frame " + JSON.stringify(f));
+    frames++; sum += f.data[0];
+    if (frames % 10 === 0) sim.output(0x7E8, [frames & 0xFF, 1, 2]);
+}
+function onTick(ms) { ticks++; }
+function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + sum); }
+)");
+        QVector<CommFrame> offline = frames(100);
+        offline.insert(50, frame(999, false)); // a logged Tx frame is not input
+        auto panel = panelWith(script, offline);
+        QVERIFY(panel->modeLabel->text().contains("BENCH (offline)"));
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QVERIFY(!panel->startButton->isEnabled());
+        QVERIFY(!panel->updateButton->isEnabled());
+        QTRY_COMPARE(processed(*panel), quint64(100));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        const QList<QJsonObject> list = records(*panel);
+        QCOMPARE(list.size(), 3); // update, start, stop: nothing per frame
+        QCOMPARE(list[1]["event"].toString(), QStringLiteral("start"));
+        QCOMPARE(list[1]["logicVersion"].toString(), QStringLiteral("1.0.0"));
+        QCOMPARE(list[1]["loadedFrames"].toInt(), 101);
+        const QJsonObject stop = list[2];
+        QCOMPARE(stop["event"].toString(), QStringLiteral("stop"));
+        QCOMPARE(stop["mode"].toString(), QStringLiteral("bench-offline"));
+        QCOMPARE(stop["reason"].toString(), QStringLiteral("stopped by the user"));
+        QCOMPARE(stop["logicSha256"].toString(), list[1]["logicSha256"].toString());
+        QCOMPARE(stop["input"]["processed"].toInt(), 100);
+        QCOMPARE(stop["input"]["dropped"].toInt(), 0);
+        QCOMPARE(stop["input"]["unprocessed"].toInt(), 0);
+        QVERIFY(stop["input"]["verdict"].toString().startsWith("LOADED FRAMES PROCESSED"));
+        QCOMPARE(stop["output"]["produced"].toInt(), 10);
+        QCOMPARE(stop["output"]["sent"].toInt(), 0);
+        QCOMPARE(stop["output"]["notSent"].toInt(), 10);
+        QCOMPARE(stop["ticks"].toInt(), 9);
+        QCOMPARE(stop["notes"].toArray(), QJsonArray({"start", "frames=100 ticks=9 sum=4950"}));
+        QCOMPARE(stop["fault"].toString(), QString());
+        QVERIFY(panel->statusLabel->text().startsWith("Stopped (stopped by the user)"));
+        QVERIFY(panel->startButton->isEnabled());
+        QVERIFY(!panel->stopButton->isEnabled());
+    }
+
+    void repeatedStartStop()
+    {
+        auto panel = panelWith(QStringLiteral("var n = 0; function onFrame(f) { n++; } function onStop() { sim.note('n=' + n); }"),
+                               frames(50));
+        for (int cycle = 0; cycle < 3; ++cycle) {
+            panel->startButton->click();
+            QVERIFY(panel->isBusy());
+            panel->startButton->click(); // a second Start while running is ignored
+            QTRY_COMPARE(processed(*panel), quint64(50));
+            panel->stopButton->click();
+            panel->stopButton->click();
+            QTRY_VERIFY(!panel->isBusy());
+            QVERIFY(!panel->mThread);
+            QCOMPARE(lastStop(*panel)["notes"].toArray(), QJsonArray({"n=50"})); // a fresh engine every run
+        }
+        QCOMPARE(records(*panel).size(), 7);
+    }
+
+    void logicFaultsStopTheRun_data()
+    {
+        QTest::addColumn<QString>("script");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("error") << "function onFrame(f) { if (f.data[0] === 3) throw new TypeError('bad frame'); }"
+                               << "onFrame: TypeError: bad frame";
+        QTest::newRow("non-error") << "function onFrame(f) { throw 42; }" << "uncaught exception: 42";
+        QTest::newRow("no-onFrame") << "var x = 1;" << "does not define function onFrame";
+        QTest::newRow("syntax") << "function onFrame(f) {" << "loading the logic";
+        QTest::newRow("top-level-throw") << "throw new Error('boom'); function onFrame(f) {}" << "loading the logic";
+        QTest::newRow("bad-id") << "function onFrame(f) { sim.output(0x20000000, [1]); }" << "id must be an integer";
+        QTest::newRow("nine-bytes") << "function onFrame(f) { sim.output(1, [1,2,3,4,5,6,7,8,9]); }" << "array of 0..8 bytes";
+        QTest::newRow("bad-byte") << "function onFrame(f) { sim.output(1, [256]); }" << "each byte";
+        QTest::newRow("sim-frozen") << "function onFrame(f) { 'use strict'; sim.output = null; }" << "TypeError";
+        QTest::newRow("onStart") << "function onStart() { throw new Error('no start'); } function onFrame(f) {}" << "onStart: Error: no start";
+        QTest::newRow("onTick") << "function onTick() { throw new Error('tick'); } function onFrame(f) {}" << "onTick: Error: tick";
+    }
+    void logicFaultsStopTheRun()
+    {
+        QFETCH(QString, script);
+        QFETCH(QString, expected);
+        auto panel = panelWith(script, frames(30));
+        panel->startButton->click();
+        QTRY_VERIFY(!panel->isBusy()); // the fault ends the run without Stop
+        const QString status = panel->statusLabel->text();
+        QVERIFY2(status.contains("FAULT: ") && status.contains(expected), qPrintable(status));
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["reason"].toString(), QStringLiteral("logic fault"));
+        QVERIFY(stop["fault"].toString().contains(expected));
+        QVERIFY(panel->startButton->isEnabled()); // the installed logic may be started again
+    }
+
+    void longCallsAreInterrupted_data()
+    {
+        QTest::addColumn<QString>("script");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("onFrame") << "function onFrame(f) { while (true) {} }" << "onFrame";
+        QTest::newRow("top-level") << "for (;;) {} function onFrame(f) {}" << "loading the logic";
+        QTest::newRow("caught") << "function onFrame(f) { for (;;) { try { while (true) {} } catch (e) {} } }" << "onFrame";
+        QTest::newRow("onStop") << "function onFrame(f) {} function onStop() { while (true) {} }" << "onStop";
+    }
+    void longCallsAreInterrupted()
+    {
+        QFETCH(QString, script);
+        QFETCH(QString, expected);
+        auto panel = panelWith(script, frames(3));
+        QElapsedTimer elapsed;
+        elapsed.start();
+        panel->startButton->click();
+        if (expected == "onStop") {
+            QTRY_COMPARE(processed(*panel), quint64(3));
+            panel->stopButton->click();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 5000);
+        QVERIFY(elapsed.elapsed() < 4000);
+        const QString status = panel->statusLabel->text();
+        QVERIFY2(status.contains("interrupted") && status.contains(expected), qPrintable(status));
+    }
+
+    void outputOverflowIsCountedNotSent()
+    {
+        auto panel = panelWith(QStringLiteral("function onFrame(f) { for (var i = 0; i < 70; i++) sim.output(i, []); }"), frames(2));
+        panel->startButton->click();
+        QTRY_COMPARE(processed(*panel), quint64(2));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["output"]["produced"].toInt(), 128);
+        QCOMPARE(stop["output"]["overflow"].toInt(), 12);
+        QCOMPARE(stop["output"]["notSent"].toInt(), 128);
+        QCOMPARE(stop["fault"].toString(), QString());
+    }
+
+    void insufficientInputIsReported()
+    {
+        {
+            auto panel = panelWith(QStringLiteral("function onFrame(f) {}"));
+            panel->startButton->click();
+            QTest::qWait(150);
+            panel->stopButton->click();
+            QTRY_VERIFY(!panel->isBusy());
+            QVERIFY(panel->statusLabel->text().contains("INSUFFICIENT: no input frames"));
+            QCOMPARE(lastStop(*panel)["input"]["verdict"].toString(), QStringLiteral("INSUFFICIENT: no input frames"));
+        }
+        auto panel = panelWith(QStringLiteral("function onFrame(f) { sim.flagInsufficient('no RPM signal'); }"), frames(5));
+        panel->startButton->click();
+        QTRY_COMPARE(processed(*panel), quint64(5));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QVERIFY(panel->statusLabel->text().contains("INSUFFICIENT INPUT (logic): no RPM signal"));
+        QCOMPARE(lastStop(*panel)["insufficient"].toArray(), QJsonArray({"no RPM signal"}));
+    }
+
+    void shadowModeNeverSends()
+    {
+        auto *manager = CANConManager::getInstance();
+        FakeConnection vehicle(QStringLiteral("gvret"), CANCon::GVRET_SERIAL);
+        manager->add(&vehicle);
+        auto cleanup = qScopeGuard([&] { manager->remove(&vehicle); });
+        auto panel = panelWith(EchoScript, frames(5));
+        QVERIFY(panel->modeLabel->text().startsWith("SHADOW ONLY"));
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QTRY_COMPARE(processed(*panel), quint64(5));
+        QVector<CommFrame> live = frames(3, 10);
+        emit manager->framesReceived(&vehicle, live);
+        QTRY_COMPARE(processed(*panel), quint64(8));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(vehicle.sends.load(), 0);
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["mode"].toString(), QStringLiteral("shadow"));
+        QCOMPARE(stop["output"]["produced"].toInt(), 8);
+        QCOMPARE(stop["output"]["sent"].toInt(), 0);
+        QCOMPARE(stop["output"]["notSent"].toInt(), 8);
+        QCOMPARE(stop["input"]["liveFrames"].toInt(), 3);
+        QVERIFY(stop["input"]["verdict"].toString().startsWith("UNKNOWN"));
+    }
+
+    void benchVirtualSendsAndIgnoresEcho()
+    {
+        auto *manager = CANConManager::getInstance();
+        FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
+        manager->add(&bench);
+        auto cleanup = qScopeGuard([&] { manager->remove(&bench); });
+        auto panel = panelWith(EchoScript, frames(5));
+        QVERIFY(panel->modeLabel->text().startsWith("BENCH: Qt virtualcan only"));
+        panel->startButton->click();
+        QTRY_COMPARE(bench.sends.load(), 5);
+        QVector<CommFrame> live = frames(3, 10);
+        emit manager->framesReceived(&bench, live);
+        QTRY_COMPARE(bench.sends.load(), 8);
+        QTest::qWait(300); // the manager hands back the Tx echoes; they are not input
+        QCOMPARE(processed(*panel), quint64(8));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["mode"].toString(), QStringLiteral("bench-virtualcan"));
+        QCOMPARE(stop["output"]["sent"].toInt(), 8);
+        QCOMPARE(stop["input"]["liveFrames"].toInt(), 3);
+    }
+
+    void connectionChangesStopTheRun_data()
+    {
+        QTest::addColumn<bool>("addVehicle");
+        QTest::newRow("vehicle-added") << true;
+        QTest::newRow("bench-disconnected") << false;
+    }
+    void connectionChangesStopTheRun()
+    {
+        QFETCH(bool, addVehicle);
+        auto *manager = CANConManager::getInstance();
+        FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
+        FakeConnection vehicle(QStringLiteral("gvret"), CANCon::GVRET_SERIAL);
+        manager->add(&bench);
+        auto cleanup = qScopeGuard([&] { manager->remove(&vehicle); manager->remove(&bench); });
+        auto panel = panelWith(EchoScript, frames(2));
+        panel->startButton->click();
+        QTRY_COMPARE(bench.sends.load(), 2);
+        if (addVehicle) manager->add(&vehicle);
+        else bench.setConnected(false);
+        QTRY_VERIFY(!panel->isBusy());
+        QVector<CommFrame> live = frames(3, 10);
+        emit manager->framesReceived(&bench, live);
+        QTest::qWait(150);
+        QCOMPARE(bench.sends.load(), 2);
+        QCOMPARE(vehicle.sends.load(), 0);
+        QVERIFY(lastStop(*panel)["reason"].toString().contains(addVehicle ? "connections changed" : "not connected"));
+    }
+
+    void startRefusedUntilCaptureEnded_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("clean") << 0 << QString();
+        QTest::newRow("active") << 1 << "capture is running";
+        QTest::newRow("start-in-flight") << 2 << "capture is running";
+        QTest::newRow("stop-in-flight") << 3 << "capture is running";
+        QTest::newRow("stop-pending") << 4 << "capture is running";
+        QTest::newRow("release-unknown") << 5 << "release is not confirmed";
+        QTest::newRow("not-released") << 6 << "release is not confirmed";
+        QTest::newRow("retirement-in-flight") << 7 << "release is not confirmed";
+        QTest::newRow("trace-on") << 8 << "Trace OFF is not confirmed";
+        QTest::newRow("trace-unknown") << 9 << "Trace OFF is not confirmed";
+        QTest::newRow("trace-confirmed-off") << 10 << QString();
+        QTest::newRow("other-disconnected") << 11 << "is not connected";
+    }
+    void startRefusedUntilCaptureEnded()
+    {
+        QFETCH(int, kind);
+        QFETCH(QString, expected);
+        auto *manager = CANConManager::getInstance();
+        FakeConnection capture(QStringLiteral("capture"), CANCon::NONE);
+        FakeConnection other(QStringLiteral("gvret"), CANCon::GVRET_SERIAL);
+        capture.capture.supported = true;
+        auto &s = capture.capture;
+        switch (kind) {
+        case 1: s.active = true; break;
+        case 2: s.startInFlight = true; break;
+        case 3: s.stopInFlight = true; break;
+        case 4: s.stopPending = true; break;
+        case 5: s.releaseUnknown = true; break;
+        case 6: s.deviceReleased = false; break;
+        case 7: s.retirementInFlight = true; break;
+        case 8: s.traceClosure = CANConnection::TraceClosure::Active; break;
+        case 9: s.traceClosure = CANConnection::TraceClosure::Unknown; break;
+        case 10: s.traceClosure = CANConnection::TraceClosure::ConfirmedOff; break;
+        case 11: other.setConnected(false); break;
+        }
+        capture.setConnected(false); // a passive capture backend is judged by its capture state only
+        manager->add(&capture);
+        manager->add(&other);
+        auto cleanup = qScopeGuard([&] { manager->remove(&other); manager->remove(&capture); });
+        auto panel = panelWith(EchoScript);
+        QVERIFY(panel->modeLabel->text().contains("PCAN live input: not supported"));
+        panel->startButton->click();
+        if (expected.isEmpty()) {
+            QVERIFY(panel->isBusy());
+            panel->stopButton->click();
+            QTRY_VERIFY(!panel->isBusy());
+            QCOMPARE(lastStop(*panel)["mode"].toString(), QStringLiteral("shadow"));
+        } else {
+            QVERIFY(!panel->isBusy());
+            QVERIFY2(panel->statusLabel->text().contains("Not started: " + expected), qPrintable(panel->statusLabel->text()));
+            QCOMPARE(records(*panel).size(), 1); // only the update: a refused start writes nothing
+        }
+        QCOMPARE(capture.sends.load() + other.sends.load(), 0);
+    }
+
+    void updateRefusedWhileRunning()
+    {
+        auto panel = panelWith(EchoScript, frames(1));
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QVERIFY(!panel->updateButton->isEnabled());
+        const int before = fetches;
+        nextPackage = package("2.0.0", EchoScript + "// newer");
+        panel->updateLogic();
+        QCOMPARE(fetches, before);
+        QVERIFY(panel->statusLabel->text().contains("Update refused"));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QVERIFY(panel->versionLabel->text().contains("v1.0.0"));
+        QVERIFY(panel->updateButton->isEnabled());
+    }
+
+    void mainWindowCaptureExclusion()
+    {
+        auto *original = window->afmPanel;
+        QVERIFY(original);
+        QCOMPARE(original->title(), QStringLiteral("AFM Simulation"));
+        QVERIFY(window->ui->rightPanelWidget->isAncestorOf(original));
+        QVERIFY(original->versionLabel->text().contains("none installed")); // no trusted key is built in
+        auto *manager = CANConManager::getInstance();
+        FakeConnection capture(QStringLiteral("capture"), CANCon::NONE);
+        capture.capture.supported = true;
+        manager->add(&capture);
+        auto cleanup = qScopeGuard([&] { manager->remove(&capture); });
+        auto panel = panelWith(EchoScript, frames(3));
+        window->afmPanel = panel.get();
+        auto restore = qScopeGuard([&] { window->afmPanel = original; });
+        QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
+        window->model->clearFrames();
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
+        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("AFM 模拟运行中")));
+        emit window->ui->btnTraceCapture->clicked(); // the click handler refuses on its own as well
+        QCOMPARE(capture.captureStarts, 0);
+        QVector<CommFrame> live = frames(4, 20);
+        emit manager->framesReceived(&capture, live);
+        QTRY_COMPARE(processed(*panel), quint64(7));
+        QCOMPARE(window->model->rowCount(), 0); // the frame list is not refreshed during a run
+        QVERIFY(window->model->getListReference()->isEmpty());
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        emit manager->framesReceived(&capture, live);
+        QTRY_VERIFY(window->model->rowCount() > 0);
+
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QCOMPARE(capture.captureStarts, 1);
+        panel->startButton->click();
+        QVERIFY(!panel->isBusy());
+        QVERIFY(panel->statusLabel->text().contains("capture is running"));
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // stop
+        QVERIFY(!capture.capture.active);
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(capture.sends.load(), 0);
+        QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
+        window->model->clearFrames();
+    }
+
+#ifdef BLUEV8_PCAN_ISOLATION_TESTS
+    void pcanCaptureAndSimulationExclusive()
+    {
+        // Production PCAN reader and capture controls with the injected SDK API (Fake PCAN,
+        // not a device). The simulation never opens the device; capture works after a run.
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("pcan"), api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        auto cleanup = qScopeGuard([&] {
+            QVERIFY(QTest::qWaitFor([&] { const auto s = capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; }, 4000));
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+        });
+        auto worker = [&](const std::function<void()> &f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
+        auto *original = window->afmPanel;
+        auto panel = panelWith(EchoScript, frames(20));
+        window->afmPanel = panel.get();
+        auto restore = qScopeGuard([&] { window->afmPanel = original; });
+        QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
+        window->model->clearFrames();
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QVERIFY(panel->modeLabel->text().startsWith("SHADOW ONLY"));
+        QVERIFY(panel->modeLabel->text().contains("PCAN live input: not supported"));
+        QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
+        emit window->ui->btnTraceCapture->clicked();
+        QTRY_COMPARE(processed(*panel), quint64(20));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(api->initializes.load(), 0); // the simulation never touched the device
+        QCOMPARE(lastStop(*panel)["output"]["sent"].toInt(), 0);
+
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight, 4000);
+        QVERIFY(capture.captureControlState().active);
+        QCOMPARE(api->initializes.load(), 1);
+        QVERIFY(worker([&] { api->data(8); }));
+        QTRY_VERIFY(window->model->rowCount() >= 8); // the frame list refreshes again
+        panel->startButton->click();
+        QVERIFY(!panel->isBusy());
+        QVERIFY(panel->statusLabel->text().contains("capture is running"));
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY(!capture.captureControlState().stopInFlight);
+        QTRY_VERIFY(capture.captureControlState().traceClosure == CANConnection::TraceClosure::ConfirmedOff);
+        QCOMPARE(api->uninitializes.load(), 1);
+        panel->startButton->click();
+        QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QVERIFY(!api->wrongThread.load());
+        QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
+        window->model->clearFrames();
+    }
+#endif
+};
+
+int main(int argc, char **argv)
+{
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication app(argc, argv);
+    TestP1Afm tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
+#include "tst_afm.moc"

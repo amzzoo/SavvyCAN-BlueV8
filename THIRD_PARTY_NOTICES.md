@@ -8,6 +8,7 @@
 - **Qt派生CommFrame**：`can_structs.h`原注释承认复制修改QCanBusFrame。Qt部分Copyright (C) 2017 The Qt Company Ltd.；[补充来源与许可声明](LICENSES/Qt-QCanBusFrame-NOTICE.txt)记录Qt5.15.2/6.9.0官方开放许可选项，随包保留[LGPL3](LICENSES/LGPL-3.0-only.txt)及上述GPL文本。比较版本不冒称最初复制版本；SavvyCAN/BlueV8增量不归为Qt原创。生产文件本轮未修改。
 - **SimpleCrypt**：2011 Andre Somers，`simplecrypt.cpp/.h`原三条件BSD式声明及免责声明保留。
 - **JSEdit**：2010/2011 Ariya Hidayat，`jsedit.cpp/.h`原两条件BSD式声明保留，包括既有免责声明占位文字；不擅自替权利人重写。
+- **Monocypher 4.0.3**（2026-12-06，Claude Code引入，issue #4）：Copyright (c) 2017–2020 Loup Vaillant等，以各文件头为准。`third_party/monocypher/`收录官方发布包`monocypher-4.0.3.tar.gz`（SHA-256 `8cc9bc341a66249016db9bd70e9142d8d0aef9945973744b1ac05dbc55d8ee66`）中的`src/monocypher.c/.h`、`src/optional/monocypher-ed25519.c/.h`及[LICENCE.md](third_party/monocypher/LICENCE.md)，未修改。这些文件与上游Git标签`4.0.3`的差异仅在首行版本注释（及LICENCE末尾说明tests目录的段落），已核对。许可为BSD-2-Clause或CC0-1.0二选一；本项目保留原文件头及完整LICENCE，按BSD-2-Clause保留声明。用途仅限AFM逻辑包的RFC 8032 Ed25519（SHA-512）验签。选4.0.3是因为官方披露并修复了旧版本签名端在特定编译条件下的时间侧信道（[disclosures](https://monocypher.org/quality-assurance/disclosures)）。若日后分发二进制，须附带BSD声明。
 
 ## Noun Project 图标署名
 

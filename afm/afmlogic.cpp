@@ -1,0 +1,168 @@
+#include "afm/afmlogic.h"
+#include "third_party/monocypher/monocypher-ed25519.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSaveFile>
+
+namespace {
+bool fail(QString *error, const QString &text)
+{
+    if (error) *error = text;
+    return false;
+}
+}
+
+namespace AfmLogic {
+
+QList<AfmTrustedKey> builtInKeys()
+{
+    // Public keys only; the matching secret keys never enter a repository or a build.
+    // No production key is configured yet, so this build refuses every update.
+    return {};
+}
+
+QByteArray signedMessage(const QString &keyId, const QString &version, const QString &sha256Hex)
+{
+    return QByteArray(Format) + '\n' + keyId.toUtf8() + '\n' + version.toUtf8() + '\n'
+           + sha256Hex.toUtf8() + '\n';
+}
+
+bool validVersion(const QString &version)
+{
+    static const QRegularExpression pattern(QStringLiteral("^[0-9]{1,9}(\\.[0-9]{1,9}){0,3}$"));
+    return pattern.match(version).hasMatch();
+}
+
+int compareVersions(const QString &a, const QString &b)
+{
+    const QStringList left = a.split('.'), right = b.split('.');
+    for (int i = 0; i < qMax(left.size(), right.size()); ++i) {
+        const qint64 x = i < left.size() ? left[i].toLongLong() : 0;
+        const qint64 y = i < right.size() ? right[i].toLongLong() : 0;
+        if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
+}
+
+bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
+            AfmLogicPackage *out, QString *error)
+{
+    if (package.isEmpty()) return fail(error, QStringLiteral("empty package"));
+    if (package.size() > MaxPackageBytes) return fail(error, QStringLiteral("package too large"));
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(package, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject())
+        return fail(error, QStringLiteral("not a logic package (JSON object expected)"));
+    const QJsonObject object = document.object();
+    if (object.value(QStringLiteral("format")).toString() != QLatin1String(Format))
+        return fail(error, QStringLiteral("unknown package format"));
+
+    AfmLogicPackage candidate;
+    candidate.version = object.value(QStringLiteral("version")).toString();
+    candidate.keyId = object.value(QStringLiteral("key")).toString();
+    candidate.sha256 = object.value(QStringLiteral("sha256")).toString();
+    candidate.script = object.value(QStringLiteral("script")).toString();
+    if (!validVersion(candidate.version)) return fail(error, QStringLiteral("invalid version"));
+    const QByteArray script = candidate.script.toUtf8();
+    if (script.isEmpty() || script.size() > MaxScriptBytes)
+        return fail(error, QStringLiteral("script missing or too large"));
+
+    const AfmTrustedKey *key = nullptr;
+    for (const AfmTrustedKey &trusted : keys) {
+        if (trusted.id == candidate.keyId && trusted.publicKey.size() == 32) { key = &trusted; break; }
+    }
+    if (!key) {
+        return fail(error, keys.isEmpty() ? QStringLiteral("this build has no trusted signing key")
+                                          : QStringLiteral("signed with an untrusted key"));
+    }
+    const QString digest = QString::fromLatin1(
+        QCryptographicHash::hash(script, QCryptographicHash::Sha256).toHex());
+    if (candidate.sha256 != digest) return fail(error, QStringLiteral("integrity check failed (SHA-256)"));
+
+    const QByteArray signature = QByteArray::fromBase64(
+        object.value(QStringLiteral("signature")).toString().toLatin1(),
+        QByteArray::AbortOnBase64DecodingErrors);
+    if (signature.size() != 64) return fail(error, QStringLiteral("signature missing or malformed"));
+    const QByteArray message = signedMessage(candidate.keyId, candidate.version, candidate.sha256);
+    if (crypto_ed25519_check(reinterpret_cast<const uint8_t *>(signature.constData()),
+                             reinterpret_cast<const uint8_t *>(key->publicKey.constData()),
+                             reinterpret_cast<const uint8_t *>(message.constData()),
+                             size_t(message.size())) != 0)
+        return fail(error, QStringLiteral("authenticity check failed (signature)"));
+    if (out) *out = candidate;
+    return true;
+}
+
+} // namespace AfmLogic
+
+AfmLogicStore::AfmLogicStore(const QString &directory, const QList<AfmTrustedKey> &keys)
+    : mDirectory(directory), mKeys(keys)
+{
+}
+
+QString AfmLogicStore::filePath() const
+{
+    return QDir(mDirectory).filePath(QStringLiteral("afm-logic.json"));
+}
+
+QString AfmLogicStore::describe() const
+{
+    if (!hasLogic()) return QStringLiteral("none installed");
+    return QStringLiteral("v%1 (SHA-256 %2…)").arg(mCurrent.version, mCurrent.sha256.left(8));
+}
+
+bool AfmLogicStore::load(QString *error)
+{
+    mCurrent = {};
+    if (error) error->clear();
+    QFile file(filePath());
+    if (!file.exists()) return false;
+    if (!file.open(QIODevice::ReadOnly))
+        return fail(error, QStringLiteral("installed logic unreadable: ") + file.errorString());
+    const QByteArray data = file.read(AfmLogic::MaxPackageBytes + 1);
+    AfmLogicPackage package;
+    QString why;
+    if (!AfmLogic::verify(data, mKeys, &package, &why))
+        return fail(error, QStringLiteral("installed logic rejected: ") + why);
+    mCurrent = package;
+    return true;
+}
+
+AfmLogicStore::Result AfmLogicStore::install(const QByteArray &package, QString *message)
+{
+    const QString keeping = QStringLiteral("; keeping ") + describe();
+    AfmLogicPackage candidate;
+    QString why;
+    if (!AfmLogic::verify(package, mKeys, &candidate, &why)) {
+        if (message) *message = QStringLiteral("Update rejected: ") + why + keeping;
+        return Result::Rejected;
+    }
+    if (hasLogic()) {
+        const int order = AfmLogic::compareVersions(candidate.version, mCurrent.version);
+        if (order == 0 && candidate.sha256 == mCurrent.sha256) {
+            if (message) *message = QStringLiteral("Already up to date: ") + describe();
+            return Result::AlreadyCurrent;
+        }
+        if (order <= 0) {
+            if (message)
+                *message = QStringLiteral("Update rejected: v%1 is %2").arg(candidate.version,
+                    order < 0 ? QStringLiteral("older than the installed version")
+                              : QStringLiteral("the installed version with different content")) + keeping;
+            return Result::Rejected;
+        }
+    }
+    QSaveFile file(filePath());
+    if (!QDir().mkpath(mDirectory) || !file.open(QIODevice::WriteOnly)
+        || file.write(package) != package.size() || !file.commit()) {
+        if (message) *message = QStringLiteral("Update not saved: ") + file.errorString() + keeping;
+        return Result::Rejected;
+    }
+    mCurrent = candidate;
+    if (message) *message = QStringLiteral("Installed AFM logic ") + describe();
+    return Result::Installed;
+}
