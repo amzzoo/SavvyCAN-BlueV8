@@ -1,0 +1,89 @@
+{
+  "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+  "command_count": 115,
+  "command_span_seconds": 527.124,
+  "groups": [
+    {
+      "kind": "compile",
+      "commands": 109,
+      "work_seconds": 1009.4979999999998,
+      "longest_command_seconds": 40.246
+    },
+    {
+      "kind": "generate-or-other",
+      "commands": 2,
+      "work_seconds": 0.303,
+      "longest_command_seconds": 0.156
+    },
+    {
+      "kind": "link",
+      "commands": 1,
+      "work_seconds": 0.948,
+      "longest_command_seconds": 0.948
+    },
+    {
+      "kind": "qt-autogen",
+      "commands": 3,
+      "work_seconds": 21.034000000000002,
+      "longest_command_seconds": 20.896
+    }
+  ],
+  "longest_commands": [
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/qcustomplot.cpp.obj",
+      "started_ms": 345458,
+      "finished_ms": 385704,
+      "seconds": 40.246
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/re/discretestatewindow.cpp.obj",
+      "started_ms": 365598,
+      "finished_ms": 397729,
+      "seconds": 32.131
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/SavvyCAN_autogen/mocs_compilation_Release.cpp.obj",
+      "started_ms": 21130,
+      "finished_ms": 53255,
+      "seconds": 32.125
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/mainwindow.cpp.obj",
+      "started_ms": 299930,
+      "finished_ms": 323412,
+      "seconds": 23.482
+    },
+    {
+      "kind": "qt-autogen",
+      "output": "SavvyCAN_autogen/timestamp_Release",
+      "started_ms": 157,
+      "finished_ms": 21053,
+      "seconds": 20.896
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/framesenderwindow.cpp.obj",
+      "started_ms": 247594,
+      "finished_ms": 268460,
+      "seconds": 20.866
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/re/frameinfowindow.cpp.obj",
+      "started_ms": 397729,
+      "finished_ms": 416513,
+      "seconds": 18.784
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/connections/connectionwindow.cpp.obj",
+      "started_ms": 120893,
+      "finished_ms": 139598,
+      "seconds": 18.705
+    }
+  ]
+}

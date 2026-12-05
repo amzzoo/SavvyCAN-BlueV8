@@ -1,0 +1,96 @@
+{
+  "source_head": "cbdbe667a4417853b9f882d1f38afa34c5db5b26",
+  "run_id": 45006736296,
+  "job_id": 137159895218,
+  "artifact": {
+    "id": 14748307024,
+    "name": "BlueV8-D2-summary-cbdbe667a4417853b9f882d1f38afa34c5db5b26-1",
+    "size_in_bytes": 11833,
+    "digest": "sha256:db2cb50c516c828240db71e0845de297a9306c677127bdda8001866c45a4f4d5"
+  },
+  "verified_at": "2026-11-22T17:24:44+08:00",
+  "archive_stored": false,
+  "scope": "Only original compact summary; full validation artifact was not downloaded",
+  "original_files": [
+    {
+      "path": "app-ninja-timing.json",
+      "bytes": 2417,
+      "sha256": "dfbae41ff0ec61f8e3a4505fccc4d848d79fa301e63690243ce9e857c57e6084"
+    },
+    {
+      "path": "compiler-settings.json",
+      "bytes": 1067,
+      "sha256": "fe20d197f939e3d33d99fd013ff9c5907e0699a71ae47f2782c7064508321231"
+    },
+    {
+      "path": "d1-ninja-timing.json",
+      "bytes": 2360,
+      "sha256": "0e32190ad588910afaca9a723dc701f94b886703dc99e10ff5d40ce29a71657b"
+    },
+    {
+      "path": "d1-qt-summary.json",
+      "bytes": 1335,
+      "sha256": "618b18893c952b82e03fbe026c8c6cb83579bd2fb0728530177fd3ee19474ff9"
+    },
+    {
+      "path": "exits.jsonl",
+      "bytes": 3347,
+      "sha256": "4e5722dceb4a1bdfb5fc19bbbde924a205144c35c8d5d148fc789c212cd7aba0"
+    },
+    {
+      "path": "fake-ninja-timing.json",
+      "bytes": 2439,
+      "sha256": "b774b3a0c9d0a1d5057cbd0cb60321e1d06331a9d84bc784e9c30f32606a8e17"
+    },
+    {
+      "path": "fake-qt-summary.json",
+      "bytes": 22162,
+      "sha256": "bc90688999dc76e9700ae3fc7875885dcca95c2a0c9c26f6a865f683d7138ac3"
+    },
+    {
+      "path": "host.json",
+      "bytes": 360,
+      "sha256": "e93d63be2fe6d254a4cb6a827ab0e409eb45e030d776c65af7ec1d7627625848"
+    },
+    {
+      "path": "p1-isolation-qt-summary.json",
+      "bytes": 4374,
+      "sha256": "9d298ea1406a52cc15e21a63f90ae22ef59fc7e15e5460e1323d3fe6978f549e"
+    },
+    {
+      "path": "p1-logging-qt-summary.json",
+      "bytes": 4064,
+      "sha256": "15a7eb3763bfb65d133c23b98e5cebbefb4ef7e8b3a26f85f406582467a7b349"
+    },
+    {
+      "path": "p1-network-qt-summary.json",
+      "bytes": 715,
+      "sha256": "d5a528061a7d313ff37b336395923eb0c3dc28af8facf38412c3224184c28e83"
+    },
+    {
+      "path": "p1-ninja-timing.json",
+      "bytes": 2454,
+      "sha256": "a9eb53489d6193e1c131806fa44a0276df50c2daa4d1912479d081d8b3f321e9"
+    },
+    {
+      "path": "p1-protocol-qt-summary.json",
+      "bytes": 6234,
+      "sha256": "55875a6ddcae13854869f61e27cf5d4b2ff2891b47a176f24e3f104bd57c694c"
+    },
+    {
+      "path": "p1-ui-qt-summary.json",
+      "bytes": 2040,
+      "sha256": "c6957ad8281d7ce52359007d67814f7a996ad75cf8129e59e6273de61e1a7fd6"
+    },
+    {
+      "path": "pcan-compile-definitions.txt",
+      "bytes": 2650,
+      "sha256": "c5d1e6c73a05dd9d98d6ec0957227ff010d69b3386749eeed2df00393e9362a1"
+    },
+    {
+      "path": "sccache-stats-json.log",
+      "bytes": 953,
+      "sha256": "5b601b0f4f4cda776e5461e5cc9c79b25c0d1ea054da89e661fd73a01285d842"
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "run_id": 44993282810,
+  "job_id": 137118828994,
+  "run_url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/44993282810",
+  "source_commit": "b2377263fc4f5f7e9380d4fe929d15f63f18a982",
+  "source_implementation": "234d451971279f800788bbc62815cbfadbf84e96",
+  "job_conclusion_observed": "success",
+  "artifact_id": 14743442819,
+  "artifact_name": "BlueV8-D2-summary-b2377263fc4f5f7e9380d4fe929d15f63f18a982-1",
+  "archive_bytes": 11841,
+  "archive_sha256": "678979e60fbc772151e3bf0a376d9684b67fe71efb7b903fe39e2133c6c8de89",
+  "archive_digest_matches_github": true,
+  "archive_saved_to_disk": false,
+  "reviewed_at": "2026-11-22T14:47:54+08:00",
+  "scope": "Compact summary only; no full successful logs, product archive or SDK downloaded; no hardware or vehicle validation",
+  "files": [
+    {
+      "path": "app-ninja-timing.json",
+      "bytes": 2424,
+      "sha256": "0fa207601178d98cdfbd2c5d33c73a5639a17a92f04bf04971941c4606028788"
+    },
+    {
+      "path": "compiler-settings.json",
+      "bytes": 1067,
+      "sha256": "fe20d197f939e3d33d99fd013ff9c5907e0699a71ae47f2782c7064508321231"
+    },
+    {
+      "path": "d1-ninja-timing.json",
+      "bytes": 2379,
+      "sha256": "56f7c9ef0f5fcd01cf64bd05f9eccb62a5bbd6dd82526cd8b0f5a4023f48ba5d"
+    },
+    {
+      "path": "d1-qt-summary.json",
+      "bytes": 1335,
+      "sha256": "618b18893c952b82e03fbe026c8c6cb83579bd2fb0728530177fd3ee19474ff9"
+    },
+    {
+      "path": "exits.jsonl",
+      "bytes": 3350,
+      "sha256": "f19758c76361c895c521c74459d97b2b76e4652c6887883541bcfde76af92f89"
+    },
+    {
+      "path": "fake-ninja-timing.json",
+      "bytes": 2569,
+      "sha256": "5e723ec149adf0a8947c569e1cbe5c61fc82732229a55f4b50ec8d33192145ae"
+    },
+    {
+      "path": "fake-qt-summary.json",
+      "bytes": 22162,
+      "sha256": "bc90688999dc76e9700ae3fc7875885dcca95c2a0c9c26f6a865f683d7138ac3"
+    },
+    {
+      "path": "host.json",
+      "bytes": 360,
+      "sha256": "f902e5582ca93bf200fa2c63b3f0d870bd1642df9174d8f1e7d0925a6e4965b5"
+    },
+    {
+      "path": "p1-isolation-qt-summary.json",
+      "bytes": 4374,
+      "sha256": "9d298ea1406a52cc15e21a63f90ae22ef59fc7e15e5460e1323d3fe6978f549e"
+    },
+    {
+      "path": "p1-logging-qt-summary.json",
+      "bytes": 4064,
+      "sha256": "15a7eb3763bfb65d133c23b98e5cebbefb4ef7e8b3a26f85f406582467a7b349"
+    },
+    {
+      "path": "p1-network-qt-summary.json",
+      "bytes": 715,
+      "sha256": "d5a528061a7d313ff37b336395923eb0c3dc28af8facf38412c3224184c28e83"
+    },
+    {
+      "path": "p1-ninja-timing.json",
+      "bytes": 2490,
+      "sha256": "c67fdbf71d86c5f900bab68d7066a9c7364576da587d42d0f46f4636374e6e32"
+    },
+    {
+      "path": "p1-protocol-qt-summary.json",
+      "bytes": 6234,
+      "sha256": "55875a6ddcae13854869f61e27cf5d4b2ff2891b47a176f24e3f104bd57c694c"
+    },
+    {
+      "path": "p1-ui-qt-summary.json",
+      "bytes": 2040,
+      "sha256": "c6957ad8281d7ce52359007d67814f7a996ad75cf8129e59e6273de61e1a7fd6"
+    },
+    {
+      "path": "pcan-compile-definitions.txt",
+      "bytes": 2650,
+      "sha256": "c5d1e6c73a05dd9d98d6ec0957227ff010d69b3386749eeed2df00393e9362a1"
+    },
+    {
+      "path": "sccache-stats-json.log",
+      "bytes": 930,
+      "sha256": "8e24a079e4378cb3f12c3b125eb0d5545a31b978d59c331727fb078abd766ac1"
+    }
+  ]
+}

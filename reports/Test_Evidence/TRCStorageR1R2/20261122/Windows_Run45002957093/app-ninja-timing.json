@@ -1,0 +1,89 @@
+{
+  "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+  "command_count": 115,
+  "command_span_seconds": 63.616,
+  "groups": [
+    {
+      "kind": "compile",
+      "commands": 109,
+      "work_seconds": 81.805,
+      "longest_command_seconds": 3.478
+    },
+    {
+      "kind": "generate-or-other",
+      "commands": 2,
+      "work_seconds": 0.307,
+      "longest_command_seconds": 0.158
+    },
+    {
+      "kind": "link",
+      "commands": 1,
+      "work_seconds": 0.967,
+      "longest_command_seconds": 0.967
+    },
+    {
+      "kind": "qt-autogen",
+      "commands": 3,
+      "work_seconds": 21.56,
+      "longest_command_seconds": 21.415
+    }
+  ],
+  "longest_commands": [
+    {
+      "kind": "qt-autogen",
+      "output": "SavvyCAN_autogen/timestamp_Release",
+      "started_ms": 169,
+      "finished_ms": 21584,
+      "seconds": 21.415
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/SavvyCAN_autogen/mocs_compilation_Release.cpp.obj",
+      "started_ms": 21665,
+      "finished_ms": 25143,
+      "seconds": 3.478
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/bisectwindow.cpp.obj",
+      "started_ms": 21667,
+      "finished_ms": 23471,
+      "seconds": 1.804
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/connections/connectionwindow.cpp.obj",
+      "started_ms": 31875,
+      "finished_ms": 33241,
+      "seconds": 1.366
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/re/udsfirmwareuploaderwindow.cpp.obj",
+      "started_ms": 37984,
+      "finished_ms": 39212,
+      "seconds": 1.228
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/re/rangestatewindow.cpp.obj",
+      "started_ms": 55622,
+      "finished_ms": 56806,
+      "seconds": 1.184
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/frameplaybackwindow.cpp.obj",
+      "started_ms": 41028,
+      "finished_ms": 42203,
+      "seconds": 1.175
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/re/graphingwindow.cpp.obj",
+      "started_ms": 53623,
+      "finished_ms": 54792,
+      "seconds": 1.169
+    }
+  ]
+}

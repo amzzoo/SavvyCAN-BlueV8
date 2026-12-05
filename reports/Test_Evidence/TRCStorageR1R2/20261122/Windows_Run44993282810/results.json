@@ -1,0 +1,97 @@
+{
+  "reviewed_at": "2026-11-22T14:50:05+08:00",
+  "event_id": "aec7458cb72245ffba7dd43e4bacdf75",
+  "run_id": 44993282810,
+  "job_id": 137118828994,
+  "source_commit": "b2377263fc4f5f7e9380d4fe929d15f63f18a982",
+  "job_completed_at_utc": "2026-11-22T06:43:42Z",
+  "execution_origin": "GitHub Actions windows-2022, x64; not local macOS execution",
+  "job_conclusion_observed": "success",
+  "summary_counts_recounted": {
+    "d1-qt-summary.json": {
+      "counts": {
+        "PASS": 11,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 11
+    },
+    "fake-qt-summary.json": {
+      "counts": {
+        "PASS": 187,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 187
+    },
+    "p1-isolation-qt-summary.json": {
+      "counts": {
+        "PASS": 33,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 33
+    },
+    "p1-logging-qt-summary.json": {
+      "counts": {
+        "PASS": 31,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 31
+    },
+    "p1-network-qt-summary.json": {
+      "counts": {
+        "PASS": 5,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 5
+    },
+    "p1-protocol-qt-summary.json": {
+      "counts": {
+        "PASS": 51,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 51
+    },
+    "p1-ui-qt-summary.json": {
+      "counts": {
+        "PASS": 16,
+        "FAIL": 0,
+        "SKIP": 0
+      },
+      "records": 16
+    }
+  },
+  "critical_cases": {
+    "traceStorageEmptyVolumeIsValid": "PASS",
+    "traceStorageSizeQueryFailureNotRegression": "PASS",
+    "traceStorageLockedVolumeIsQueryFailure": "PASS",
+    "finalDrainEvidenceGatedByExit": "PASS",
+    "startFailures(trace_verify)": "PASS",
+    "windowsNativeDllLoader": "PASS",
+    "windowsReceiveEvent": "PASS"
+  },
+  "exit_records_checked": 33,
+  "all_recorded_exits_zero": true,
+  "production_pcan_compile_units_checked": 2,
+  "production_test_hooks_absent": true,
+  "artifact_manifest": "evidence_manifest.json",
+  "limits": [
+    "PCAN API injected Fake except native DLL smoke; no PCAN hardware/vehicle validation",
+    "R2 added test is state-level, not controlled Qt multi-thread interleaving",
+    "R1 size-query failure classification uses a hook; Windows exclusive-open and valid empty-file paths actually exercised",
+    "Windows single PASS does not close the known Linux trace_verify race",
+    "Only compact successful summary downloaded, full log/product/SDK artifacts not downloaded",
+    "No CI rerun or production/test-program changes; monitoring self-evidence filtering adjusted separately"
+  ],
+  "automation_tool_validation": {
+    "tests": 15,
+    "exit": 0,
+    "purpose": "Codex Windows summary archive must not wake a duplicate review; Claude raw evidence still triggers",
+    "evidence": "reports/Development/backup-runtime/trc-review-watch/unattended-validation.log",
+    "reload": "after this event receipt is accepted, safely restart only the owned monitor; preserve state and receipts"
+  }
+}

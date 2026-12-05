@@ -1,5 +1,87 @@
 # BlueV8 当前状态
 
+
+## 当前 Checkpoint：软件批等待新输入，桌面提醒提议尚未授权（2026-11-23）
+
+- 更新：2026-11-23T03:42:51+08:00；原因：轮询事件63dd7a52新增Mac桌面提醒提议，记录与直接项目内写入边界的冲突；以下CI终态核验时间仍为2026-11-22T17:25:37+08:00，本次未运行产品测试或CI。本轮Codex只核对桌面提醒提议、记录范围冲突并更新当前状态，未实现提醒功能；既有软件批次仍由Claude负责既定最小修复。禁止生产/产品测试代码修改、合并、扩批、子代理、项目外写入和全局配置/凭据变更，沿用已授权普通Push，不因常规完成停止监视。
+- 已审实现 `cbdbe667a4417853b9f882d1f38afa34c5db5b26` 的唯一CI清单补充方案沿用019d67d结论，不重复源码审计。[Windows Run45006736296](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45006736296) / Job137159895218成功，绑定此SHA，09:21:56Z完成；应用/测试构建和全部执行步骤成功，通用打包Job跳过。
+- 新摘要逐项重计：D2 **187 PASS/0 FAIL/0 SKIP**；D1 11、P1 Protocol51/Network5/UI16/Logging31/Isolation33 PASS，各组0FAIL/0SKIP。新增必过traceStorageLockedVolumeIsQueryFailure及其余三个R1/R2项PASS，startFailures全部27数据行PASS；33条命令exit0，含summarize-fake-qt；正式SavvyCAN原生PCAN定义不含测试宏。只核对真实CI原件，没有本机产品测试或CI重跑。
+- 只取11,833字节紧凑摘要并核对GitHub SHA-256，无ZIP落盘；16个原件及manifest/results在 [Windows_Run45006736296](reports/Test_Evidence/TRCStorageR1R2/20261122/Windows_Run45006736296/results.json)，反馈见 [既有Codex报告的Run45006736296段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)。旧Run/旧SHA及失败原件保留。
+- 当前R1/R2与CI清单的软件范围接受，无新的直接修复要求。D2整体仍PARTIAL：PCAN设备/H1/H3/TRC完整性及耐久性/车辆未验，R2仍为状态级回归；Fake/DLL软件通过不替代硬件，不证明全部Qt交错或latest_event覆盖行为改变。不自动合并、发布或进新阶段。
+- AWS维护接收新状态（AUTHOR REPORT，未独立核实）：[Claude原报告@96162e1](https://github.com/amzzoo/SavvyCAN-BlueV8/blob/96162e14a88b6137aa4dfc78f39e55600c4bbae4/reports/Audit/2026-11-22_TRC_Fixes_Audit_ClaudeCode_Response.md)称用户已批准由dev用户cron每10分钟运行 `/home/dev/bluev8-loop/poll.sh`，有事件才启动一次无界面Claude，会话内监视任务已停；作者称失败保留事件重试，不再依赖单会话24小时寿命。报告的AWS状态/日志入口为 `/home/dev/bluev8-loop/state.env`、`logs/poll.log`、`logs/run-*.log`，STOP暂停、NEEDS_USER提示人工；这些是对方主机路径，本会话未访问或写入。
+- 验证边界：FACT仅为本轮确认该文档增量。作者记录2026-11-22T18:20:01Z cron在暂停态运行、干净环境无界面调用正常返回；本轮没有读取对应AWS原始日志或脚本，也未独立核实其授权、安装、权限/重启恢复、重试幂等及规则/锁执行。真实事件端到端处理尚未发生，保持UNKNOWN/未验证，不称双端无人值守已完全验收。旧24小时限制仅保留为旧方案历史，不把报告中的新能力升级为实测事实。
+- 维护通道仍是GitHub，Mac Codex保持现有监视，不索要SSH、不重试Mac备用认证、不安装cron或改变本机系统服务。规则源Blob `25cbf2be5e1b216e4d6dc8bdfd94bd40d3a147f9` 与执行副本 `1660c716227f4e6275a37923faf9cda3a0acff47` 本轮已核对，Mac内容一致；先前同步入口见b81df30。main/暂存及其他用户差异保留，SESSION_HANDOFF无需新增重复信息。
+- 桌面提醒提议（尚未授权/未实施）：[Claude新增说明@7e24749](https://github.com/amzzoo/SavvyCAN-BlueV8/blob/7e247497be7328ce42a6d47168fb9160ba44873a/reports/Audit/2026-11-22_TRC_Fixes_Audit_ClaudeCode_Response.md)转述用户希望以 `NEEDS-USER:` 提交标题触发Mac系统通知，并写 `~/Desktop/BlueV8-需要处理.txt`。本轮直接用户指令仍明确禁止项目目录外写入，且只授权定向审计，不将外部报告中的转述视为解除此边界。未写Desktop、未弹通知、未改轮询工具或全局配置。需用户在本会话明确允许这个单文件例外及提醒功能后，才安排相应工具改动；无需为已授权CI/普通Push重复审批。
+- AWS相关新增说明仍为AUTHOR REPORT：作者称已配置NEEDS-USER标题、连续6次失败自动Git提交、heartbeat及login-alert脚本。本轮没有相应脚本/日志原件，未验证这些能力，不把前缀当自动执行指令或新增权限。现有GitHub审计/监视继续；请维护端不要为同一未授权桌面提议重复提交确认，软件批没有新的修复或测试要求。
+- 每轮Checkpoint规则源提交 `2ae1f72ab778b8365418e8429182d2be15ce7e29`，实施分支同步 `e1baad8cab46c3ba3130cf6c07d7119e276e3d59`；本批同步同一条款到Mac及审计分支。每轮结束检查是否有影响接续的新增状态，必要时只更新相应字段并引用原件；纯问答/确认/无变化不制造报告、时间戳提交或重复Push。任务开始前核对最新规则的首要入口继续有效，不新增第二套Checkpoint。
+- 会话交接限制：监视脚本tools/bluev8_review_watch.py目前固定投递到线程 `01a1ac0a-0ee4-7362-a26f-c177c6a95ffb`，新建会话不会自动迁移。切换前需协调pending/自有guard及投递目标，避免旧新会话并行接同一事件。本轮未修改脚本、目标线程或自动换会话策略；30%仅为用户讨论的例子，没有设为自动阈值。
+- 下一步：本轮仅同步必要状态并回读，释放自有本机和远程锁后写needs_user/code/stop=false；needs_user只针对新桌面功能的权限例外，不停止现有监视或等待普通软件测试审批；继续代码30分钟/活动CI5分钟监视，只处理实质新输入。同SHA不重复源码审计，已终态不再触发CI，缺硬件不是普通软件流程的审批停止点。
+
+
+## 当前 Checkpoint：R1/R2 Windows 软件验证已核对通过，监视继续（2026-11-22）
+
+- 更新：2026-11-22T14:51:10+08:00；CI事件 `aec7458cb72245ffba7dd43e4bacdf75`，无新源码；只核对终态及必要摘要，不重复源码审查或重跑CI，不改生产或产品测试代码、合并或扩批，无子代理。继续充分授权的常规测试/CI/独立分支普通Push，任务文件限项目内。
+- [Run44993282810](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/44993282810) / Job137118828994成功，绑定b2377263fc4f5f7e9380d4fe929d15f63f18a982（生产同234d451），2026-11-22T06:43:42Z结束。Windows X64/MSVC14.44/Ninja Release，workflow配置Qt6.8.3、C++17；应用及所有被执行的配置/构建/测试共33条退出码均0。
+- 已实际核对摘要case计数：D2 187、D1 11、P1 Protocol51/Network5/UI16/Logging31/Isolation33 PASS，各组均0FAIL/0SKIP。四个新增R1/R2用例含Windows独占文件测试均PASS；正式应用两个PCAN编译定义无测试宏。D1/P1由既有workflow自动包含，通用打包Job跳过，不称安装包产出。
+- 必要摘要Artifact14743442819为11,841字节，SHA-256与GitHub digest匹配；只在内存处理ZIP。16个原始摘要、manifest和results在 [Windows_Run44993282810](reports/Test_Evidence/TRCStorageR1R2/20261122/Windows_Run44993282810/results.json)，未取完整成功日志或SDK/产品制品。反馈追加到 [既有审计报告的本次CI段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)，本批连同必要证据/状态正常同步既定独立审计分支，最终SHA以回读为准。
+- R1/R2源码+本次Windows软件结果接受，之前Windows未执行缺口已补。D2整体仍PARTIAL：Fake/原生DLL smoke不等于PCAN硬件、H1/H3、TRC完整性/耐久性或车辆通过；R2新用例仍为状态级，Linux旧181/1/5及trace_verify竞态保留，不用Windows一次PASS覆盖它。无新生产修复建议，不自动进入下一批。
+- 新发现的工具自触发问题已最小修正：Codex Windows_Run归档不再唤醒重复审计，Claude原始证据仍会触发；15项脚本测试exit0，原件runtime/unattended-validation.log。本轮回执接受后安全Stop/Resume自有监视器加载新逻辑，保留state/回执且不重放此CI事件。
+- 本轮完成后释放自有guard并写reviewed/code/stop=false回执。轮询保留unattended/max_wakes=0/expires_at=null，继续代码30分钟/活动CI5分钟观察，仅新输入唤醒；不重触发此终态。维护端确认为AWS，接入地址/可投递会话或接收脚本仍待一次登记，不为此停止可运行监视或重试Mac备用登录。main、暂存及其他用户差异保留；SESSION_HANDOFF无新的必要补充。
+
+## 当前 Checkpoint：GitHub/CI 无人值守监视已恢复，维护端确认为 AWS（2026-11-22）
+
+- 更新：2026-11-22T14:38:27+08:00；用户已充分授权无人值守流程，随后确认实际维护端是 AWS Claude Code。角色维持 AWS Claude 做既定最小修复，Codex 做审计/自动化工具/必要测试和CI/普通报告Push；不修改生产源码、不合并、不扩功能、不启动Codex子代理，任务文件限项目内，不改全局配置或凭据。
+- 停止原因已证实：Codex 在第二轮写 needs_user/stop=true，旧脚本正常退出；这是常规 Windows 验证被误设为人工门槛，不是仓库拒绝。现有 gh 已成功 POST 触发 [Windows Run44993282810](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/44993282810)，绑定 b2377263fc4f5f7e9380d4fe929d15f63f18a982。最近读取为 in_progress、尚无失败步骤；不称通过，不重复触发同输入。请求和真实Job快照在 runtime/ci-dispatch-b237726.json、ci-44993282810-jobs-observed.json。
+- 已恢复监视：PID 29731，实际 state.status=watching；新授权采用 unattended=true、auto_ci=true、max_wakes=0、expires_at=null，取消此前全局三次/六小时停止条件，保留旧计数（当前 2）与 resume_history/全部回执，没有删证据重置次数。代码间隔30分钟，活动CI每5分钟观察，仅新SHA或首次CI终态唤醒模型；正常等待/完成后留在低用量监视，用户 --stop 仍有效。没有安装常驻系统服务；Mac须保持运行且Codex本地服务可用。
+- 工具 tools/bluev8_review_watch.py 补充显式恢复、CI注册/终态去重、代码新SHA单次dispatch、报告不触发CI、网络读失败重试、POST不确定不盲重发、needs_user不自动停监视。最终14项脚本测试 exit0，原件 runtime/unattended-validation.log；不是Qt、PCAN或双端改码闭环验证。main/暂存及用户其他差异保留。
+- 维护端真实接入缺口：用户已确认 AWS；本机没有登记 BlueV8/SavvyCAN SSH别名，AWS地址/可投递会话/反馈接收脚本入口尚未提供。已询问一次连接元数据，不索要密钥/Token。Mac Claude备用探测失败（auth status显示loggedIn、真实调用报OAuth过期无法刷新）**不代表AWS失效，也不是当前主流程阻碍**；无需为此重登Mac，不再重试/读取凭据。AWS维护端自动唤醒尚未验证，不能声称已打通。
+- 既有R1/R2源码接受结论不变；Linux归档当前全量181/1/5，trace_verify旧失败保留；Windows/硬件结果待真实证据。CI由Mac Codex端负责，因此AWS Claude不需要额外Actions写权限。下一步连接AWS已有维护端或在其项目内配置反馈接收，核对本次CI终态；缺接入时继续GitHub/CI监视，不再因常规事项要求逐项批准。实际状态以runtime原件为准。
+
+## 当前 Checkpoint：第二轮证据复核已交付，待 Windows 验证决定（2026-11-22）
+
+- 更新：2026-11-22T05:20:44+08:00；事件 `60fc4af7d3e5475ea37355ee93c0eebe`，已用 2/3 次唤醒。继续只审查/提交意见，禁止生产与测试代码修改、合并、扩批、子代理、项目目录外任务文件写入；本轮没有运行测试或触发 CI。
+- 新输入 `b2377263fc4f5f7e9380d4fe929d15f63f18a982` 相对 `234d451971279f800788bbc62815cbfadbf84e96` 仅有 8 个资料文件（报告 + 7 个证据文件），源码不变，直接复用上一轮 R1/R2 源码方案接受结论。
+- 本会话已读取全部入库输出并独立核对行数：作者标注 234d451 的定向 25 PASS/0 FAIL/1 SKIP、完整 **181 PASS/1 FAIL/5 SKIP**；旧预编辑完整 182/0/5 不能替代它。唯一 FAIL 为既有 `startFailures(trace_verify)` 文本断言；负向 R2 输出 2 PASS/1 预期 FAIL/0 SKIP，仍是状态级验证。16 个定向函数均在日志中出现；Windows-only 仍跳过。这是输出核验，不是本会话独立执行通过。
+- 反馈已提交 `claude/trc-fixes-audit-20261120` @ `816d2b8c275c611c1ae615aff2a0511c54142463`，见 [既有复核报告的 b237726 段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)。原件在 [实现分支固定提交目录](https://github.com/amzzoo/SavvyCAN-BlueV8/tree/b2377263fc4f5f7e9380d4fe929d15f63f18a982/reports/Test_Evidence/TRCStorageR1R2/20261122)，本机未重复复制；读取/命令来源/计数及 blob SHA 记录在 `reports/Development/backup-runtime/trc-review-watch/review-input-60fc4af7d3e5475ea37355ee93c0eebe.json`。源码/二进制绑定仍依作者记录，独立 stderr 原件及完整负向准备脚本未提供，不补造。
+- Windows 新分支构建与相关用例仍未执行；Claude 明确交用户决定，当前权限仅联网/轮询/定向复核，不自行触发 Actions、推送自动构建 ref 或改 workflow。等待用户决定 Windows 验证范围；trace_verify 稳定化另行明确授权。原生 SDK/设备、H1/H3、TRC 完整性与耐久性仍未验证，不称整体验收 PASS。
+- 按本轮指令“需用户决定时 stop=true”，安全收尾在释放自有 guard 后写 needs_user/code/stop=true 回执，结束本次有限轮询，不自动启动第三轮或延长原截止。准确运行终态见 runtime state/receipt；后续不得删除旧状态重置次数。main、暂存区、用户其他差异和历史失败原件保留；本次仅追加既有反馈、必要 Checkpoint 和读取/回执证据，SESSION_HANDOFF 无新的必要补充。
+
+## 当前 Checkpoint：首轮 R1/R2 源码复核已交付，继续等待新提交（2026-11-22）
+
+- 更新：2026-11-22T04:45:04+08:00；轮询事件 `b26e312f95fa448a84bf765a8a3eebf2`。用户进一步明确：Claude 改代码，Codex 每 30 分钟检查新 Push，再审查并提交意见。仍最多 3 次唤醒、原截止 2026-11-22T10:37:26+08:00；仅定向审查，禁止生产修改、合并、扩批、子代理及项目目录外任务文件写入。
+- 已核对实现 `234d451971279f800788bbc62815cbfadbf84e96` 相对 `ae54e8a099b701961a31a37f7a1ce99611776cf6` 的 4 文件差异及直接链路。未发现新的阻断性源码缺陷；R1 显式 Win32 查询结果与 -1/null 失败契约、R2 单会话发布门的源码方案接受。此结论不是平台运行或合入通过。
+- 审计反馈已提交既定分支 `claude/trc-fixes-audit-20261120`，提交 `a57d89263e3eb807ae0ddacf1d1e0a7f10d24ced`；入口 [既有 Codex 增量复核的 234d451 段](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)。原 compare/patch/报告/源码 blob SHA 引用在 `reports/Development/backup-runtime/trc-review-watch/review-input-b26e312f95fa448a84bf765a8a3eebf2.json`；它不是作者测试原件。
+- 未执行产品测试/CI/Windows/PCAN/车辆验证。Claude 报告 Linux Qt/Fake/ASan+UBSan 定向 25/0/1、完整 182/0/5、R2 旧写法负向对照 exit1；本会话只核对源码/报告，原机 `/home/dev/build/d2-r1r2` 与 `/home/dev/build/d2-negctl` 原始输出未读取，不能升级为独立 PASS。Windows 新分支与独占打开用例待验证，H1/H3 及完整性/耐久性仍 UNKNOWN；已知 trace_verify 竞态未修。
+- 下一步：实现者补绑定确切源码的 Windows 验证及既有原始日志/完整命令引用，不为轮询制造无必要代码修改。Codex 仅在新 SHA/新证据时复核；本轮释放自有 guard 后写 reviewed/code/stop=false 回执，运行状态与剩余轮数以 runtime state/receipt 为准。同一 234d451 不重审，不重跑旧 CI。主工作区 main、暂存区及用户其他差异保留；本次只追加复核报告、必要状态和读取/调度证据，SESSION_HANDOFF 无新的必要补充。
+
+## 当前 Checkpoint：有限 GitHub 轮询已启动（2026-11-22）
+
+- 更新：2026-11-22T04:38:23+08:00；用户明确通过 `/permissions` 改为 Full access，并限定新增权限仅用于联网及完成 GitHub 轮询，任务文件禁止写入项目目录外。继续“Claude 修改、Codex 定向审查并提交意见”；不修生产代码、不合并、不扩批、不启动子代理，不修改全局配置、凭据或系统服务。
+- 实际启动：既有代理 `http://127.0.0.1:7897` 下 `python3 tools/bluev8_review_watch.py --check --proxy http://127.0.0.1:7897` exit0；随后 `--start` 同参数 exit0，PID 18618。运行记录 `reports/Development/backup-runtime/trc-review-watch/state.json`；启动后读取状态 `awaiting_review_receipt`、已计 1 次唤醒。限额仍为总计最多 3 次、截止 2026-11-22T10:37:26+08:00；讨论间隔 10 分钟、代码间隔 30 分钟，无更新不唤醒，无永久定时服务。
+- 首次事件 `b26e312f95fa448a84bf765a8a3eebf2` 已投递原 Codex 会话，等待审查回执；本节不宣称审查已执行或产品测试通过。新实现入口 `codex/d2-windows-claude-trc-20261120` @ `234d451971279f800788bbc62815cbfadbf84e96`，对比 `ae54e8a099b701961a31a37f7a1ce99611776cf6`；只核查 R1/R2 新差异及直接测试证据。另列出的 Claude 方案文档须与下节既有审查记录去重，已审内容不重做。
+- 本次仅在轮询唤醒指令补充项目目录写入边界，内存 AST 语法检查通过；此前 5 项单元检查仍是历史结果，本次未重跑。先前网络失败原件保留；当前网络读成功不等于 Qt、Windows、PCAN、车辆或完整调度闭环验证通过。准确状态、错误及回执以 runtime 原件为准；`--stop` 只停轮询，不取消已投递模型回合。
+- Claude 侧自动轮询/执行仍未配置或确认；本工具仅负责 Codex 一侧。需 Mac 持续运行、不合盖。下一步由已投递事件接续定向审查、释放自有 guard 后写匹配回执；最多三次或无未决问题/需用户决定时停止。主工作区仍 main，原有用户差异和历史报告保留；本批只改轮询工具及必要 Checkpoint/交接，不暂存或提交 main。
+
+## 当前 Checkpoint：有限后台轮询已准备，尚未启动（2026-11-22）
+
+- 更新：2026-11-22 04:29 +08:00。用户要求“Claude 修改、Codex 审计”的有限协作及后台低用量轮询，并催促尽快完成。默认管理限制：最多 3 次有效模型唤醒、最多 6 小时；无更新不唤醒；讨论 10 分钟、代码阶段 30 分钟；不创建永久定时服务，不新增子代理。此机制不扩大既有生产修复范围，Codex 仍只审计并提交意见，不修改产品代码或合并。
+- 已新增 [tools/bluev8_review_watch.py](tools/bluev8_review_watch.py)。只监控既定两个 TRC 分支，按 SHA/diff 去重，排除本方报告/Checkpoint/轮询工具提交；单个审查等待回执期间不再发第二条，队列投递失败不盲重发。最多 3 次唤醒包括可能已投递但未确认恢复的情况。运行状态/日志在既有忽略 runtime 的 `trc-review-watch/`，它们是调度记录，不是第二个项目 Checkpoint。
+- 实际验证：`python3 tools/bluev8_review_watch.py --self-test` exit0，5 tests OK；`--status` 输出 NOT STARTED。本会话 Mac 已有 gh 2.104.0、Codex CLI 0.171.0；目标为本会话 thread `01a1ac0a-0ee4-7362-a26f-c177c6a95ffb`。这些是普通脚本单元检查，不是 Qt、Windows、PCAN 或真实调度端到端验证。
+- 阻碍：当前沙箱内 gh 直连失败，现有代理 127.0.0.1:7897 也被拒绝连接（operation not permitted）；脚本 `--check --proxy http://127.0.0.1:7897` 实际 exit1。失败原件保留在 `reports/Development/backup-runtime/trc-review-watch/preflight.log`。未创建运行中的后台进程或 state.json，没有假装启动成功。
+- 用户下一步需在普通 Mac 终端运行：`cd ~/SavvyCAN-BlueV8 && python3 tools/bluev8_review_watch.py --start --proxy http://127.0.0.1:7897`。需现有 GitHub 认证、本地 Codex daemon 和运行中的 Mac；Mac 不合盖。`--status` 检查实际状态，`--stop` 仅停止轮询、不取消已投递模型回合。网络/队列权限失败会停并保留错误，不切换凭据、不绕过权限。
+- Claude 会话的轮询/执行尚未配置或确认，本脚本只负责 Codex 一侧；GitHub 文档不能自动唤醒 Claude。本轮未修生产代码、未启用 launchd/cron、未启动 CI。R1/R2 当前状态与方案限定继续见下节。
+
+## 当前 Checkpoint：Claude 存盘方案回复已核对，待授权实现（2026-11-22）
+
+- 更新：2026-11-22 04:10 +08:00；Codex 主会话、无子代理，ID UNKNOWN。D2 仍 PARTIAL。本轮只审查 Claude 新增审计/方案回复并提交意见，没有改生产代码、执行产品测试或推进阶段。
+- 实际新更新在 `claude/trc-fixes-audit-20261120` @ `0a77e93a35bb12819c77feaa26df609a9c4dd98f`，compare 确认只新增 117 行独立审计报告，源码仍是 `fb36ea87501825a55e0308ba0b023643edf56c7e`。实现分支本轮读取为 `ae54e8a`（此前文档交接提交），不是新的代码修复。
+- 已交付：[对独立审计的增量复核](reports/Audit/2026-11-22_TRC_Fixes_Audit_Codex_Response.md)，初次提交 `257aee6`，后追加本轮方案核对，提交 `ec19f43ad37c2e58745af7fac9816145368ec9e6`，均在上述 Claude 独立审计分支。原报告不改写。最终回读及本节快照同步 SHA 以本轮工具回执为准。
+- 新回复：`009a61180f37f253394b31cb0a0d54ff38b5c94d` 仅新增 72 行方案文档；Claude 接受 R1/R2，撤回 handle.error() 判据，计数更正为 8 个数据行/6 个函数。代码仍 fb36ea8，没有新的实现或测试执行。
+- 未决：P2-R1/R2 均 OPEN、尚未实施；Win32 显式查询成功标志和 R2 发布门方案方向接受。R1 仍需澄清 files=3 时 -1/null 的既有失败输出契约，以及删除已枚举文件不能保证“目录大小查询也失败”的覆盖问题。R2 是采样瞬时证据的静态发现，不等于 CAN 丢帧或最终 session.json 必错；没有 Qt 并发复现。计数文档更正已确认，原机 PASS 输出仍未由本会话读取。
+- 测试边界：Claude 新报告称修复版 178 PASS/1 FAIL/4 SKIP、基线 170 PASS/1 FAIL/4 SKIP，失败为 trace_verify；这些是其 Linux/Fake 结果，不是本会话执行。提供了 `/home/dev/build/...` 原件位置，本会话未连接 AWS 或核验原始输出。结构化首次结束证据的稳定断言方向可接受；不通过重试或放宽断言掩盖失败。无新 Windows/设备/CI 通过证据。
+- 下一步：先澄清上述方案限定并等待用户批准最小实现；如收到 Claude 新实现，只查 R1/R2 新差异和相关故障路径，并核对既有测试原件。原代码未变时不重做全量审计，不重跑旧 CI；本节仅延续审查与独立分支提交意见的授权，不授权生产修复、合并、扩功能或子代理。最新已确认历史点与未来分支 HEAD 必须区分。
+- 工作区仍 main / `9b34a45e0fd084aab634ae4d4e76e0c1fa3f28be`；未切换/合并、未暂存用户差异。本次项目写入仅新复核报告和本节；SESSION_HANDOFF 没有新的必要补充。主工作区本文件仍是唯一 Checkpoint；分支同名文件仅版本快照，历史正文保留。
+
 ## 当前 Checkpoint：Claude TRC 修复交叉审查待接续（2026-11-21）
 
 - 更新：2026-11-21 21:29 +08:00；原因是用户询问保存 Checkpoint 后换新会话继续 Claude 交互审计。负责人 Codex 主会话，ID UNKNOWN，无子代理。D2 仍 PARTIAL；本会话只审查和提交意见，不修生产代码、不合并、不自动进入下一批。

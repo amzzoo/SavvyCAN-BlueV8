@@ -1,0 +1,89 @@
+{
+  "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+  "command_count": 115,
+  "command_span_seconds": 71.977,
+  "groups": [
+    {
+      "kind": "compile",
+      "commands": 109,
+      "work_seconds": 98.65299999999998,
+      "longest_command_seconds": 3.964
+    },
+    {
+      "kind": "generate-or-other",
+      "commands": 2,
+      "work_seconds": 0.32,
+      "longest_command_seconds": 0.168
+    },
+    {
+      "kind": "link",
+      "commands": 1,
+      "work_seconds": 1.035,
+      "longest_command_seconds": 1.035
+    },
+    {
+      "kind": "qt-autogen",
+      "commands": 3,
+      "work_seconds": 21.401999999999997,
+      "longest_command_seconds": 21.269
+    }
+  ],
+  "longest_commands": [
+    {
+      "kind": "qt-autogen",
+      "output": "SavvyCAN_autogen/timestamp_Release",
+      "started_ms": 179,
+      "finished_ms": 21448,
+      "seconds": 21.269
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/SavvyCAN_autogen/mocs_compilation_Release.cpp.obj",
+      "started_ms": 21522,
+      "finished_ms": 25486,
+      "seconds": 3.964
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/bisectwindow.cpp.obj",
+      "started_ms": 21523,
+      "finished_ms": 23749,
+      "seconds": 2.226
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/connections/connectionwindow.cpp.obj",
+      "started_ms": 34814,
+      "finished_ms": 36465,
+      "seconds": 1.651
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/qcustomplot.cpp.obj",
+      "started_ms": 56731,
+      "finished_ms": 58375,
+      "seconds": 1.644
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/canbridgewindow.cpp.obj",
+      "started_ms": 28671,
+      "finished_ms": 30021,
+      "seconds": 1.35
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/bus_protocols/handler_factory.cpp.obj",
+      "started_ms": 25534,
+      "finished_ms": 26859,
+      "seconds": 1.325
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/SavvyCAN.dir/Release/re/udsfirmwareuploaderwindow.cpp.obj",
+      "started_ms": 42585,
+      "finished_ms": 43898,
+      "seconds": 1.313
+    }
+  ]
+}

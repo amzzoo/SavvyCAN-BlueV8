@@ -1,0 +1,110 @@
+{
+  "event_id": "7749f8a2629a405480e5df2c08c68ef0",
+  "reviewed_at": "2026-11-22T17:25:37+08:00",
+  "source_head": "cbdbe667a4417853b9f882d1f38afa34c5db5b26",
+  "run_id": 45006736296,
+  "run_url": "https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/45006736296",
+  "run_attempt": 1,
+  "jobs": [
+    {
+      "id": 137159895218,
+      "name": "D2 Windows x64 compile and Fake API",
+      "conclusion": "success",
+      "started_at": "2026-11-22T09:16:34Z",
+      "completed_at": "2026-11-22T09:21:56Z"
+    },
+    {
+      "id": 137159896088,
+      "name": "Linux x64",
+      "conclusion": "skipped",
+      "started_at": "2026-11-22T09:16:32Z",
+      "completed_at": "2026-11-22T09:16:32Z"
+    },
+    {
+      "id": 137159921357,
+      "name": "Windows x64",
+      "conclusion": "skipped",
+      "started_at": "2026-11-22T09:16:38Z",
+      "completed_at": "2026-11-22T09:16:32Z"
+    }
+  ],
+  "conclusion": "success",
+  "summary_counts_recounted": {
+    "d1-qt-summary.json": {
+      "PASS": 11,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "fake-qt-summary.json": {
+      "PASS": 187,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "p1-isolation-qt-summary.json": {
+      "PASS": 33,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "p1-logging-qt-summary.json": {
+      "PASS": 31,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "p1-network-qt-summary.json": {
+      "PASS": 5,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "p1-protocol-qt-summary.json": {
+      "PASS": 51,
+      "FAIL": 0,
+      "SKIP": 0
+    },
+    "p1-ui-qt-summary.json": {
+      "PASS": 16,
+      "FAIL": 0,
+      "SKIP": 0
+    }
+  },
+  "critical_cases": {
+    "traceStorageLockedVolumeIsQueryFailure": "PASS",
+    "traceStorageEmptyVolumeIsValid": "PASS",
+    "traceStorageSizeQueryFailureNotRegression": "PASS",
+    "finalDrainEvidenceGatedByExit": "PASS",
+    "windowsNativeDllLoader": "PASS",
+    "windowsReceiveEvent": "PASS"
+  },
+  "startFailures_data_rows": {
+    "PASS": 27,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "command_exits": {
+    "total": 33,
+    "all_zero": true,
+    "summarize_fake_qt": 0
+  },
+  "production_pcan_definition_lines": 2,
+  "production_has_native_pcan": true,
+  "production_has_test_hooks": false,
+  "host": {
+    "utc": "2026-11-22T09:17:27.4048943Z",
+    "powershell": "7.6.10",
+    "os": "Microsoft Windows 10.0.20348",
+    "processArchitecture": "X64",
+    "cpu_count": 2,
+    "generator": "Ninja Multi-Config",
+    "configuration": "Release",
+    "msvc_tools_version": "14.44.35207",
+    "runner_name": "GitHub Actions 1000000072",
+    "runner_image": "20261116.370.1"
+  },
+  "scope": "Independent review of actual new Windows CI metadata and original compact summary; no local Qt/PowerShell/PCAN tests or CI rerun. Required Windows case PASS and summarizer exit 0 verify new required-pass guard on this SHA. General packaging jobs skipped.",
+  "limits": [
+    "Fake API and native DLL/event software smoke are not PCAN hardware or vehicle tests",
+    "R2 regression remains state-level; not proof of all Qt thread interleavings",
+    "No TRC end-to-end hardware capture, durability or crash/power-loss qualification",
+    "Old failures retained; passing this SHA does not erase historical failures",
+    "D2 overall remains PARTIAL; no merge/release/new-stage authorization"
+  ]
+}
