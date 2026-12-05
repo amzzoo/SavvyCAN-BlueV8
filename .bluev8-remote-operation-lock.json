@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-quality-principles-20261205T204452Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Update canonical AGENTS.md quality and human-effort principles; coordinate active execution copies"
   ],
   "acquired_at_utc": "2026-12-05T20:44:52Z",
-  "previous_lock_id": "chatgpt-capture-requirements-20261205T122306Z"
+  "previous_lock_id": "chatgpt-capture-requirements-20261205T122306Z",
+  "released_at_utc": "2026-12-05T20:46:50.483Z",
+  "target_head_at_release": "d28d2ca828f5a989216325e06b5c5022bb704c24",
+  "release_reason": "Canonical rules updated and verified; active execution-copy synchronization delegated on #3/#4 to avoid concurrent branch edits. No main push."
 }
