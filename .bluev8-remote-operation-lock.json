@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-cc-toolkit-20261205T213511Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Create one Issue for CC to reuse Temple Mod and quiet output, no code or host changes by ChatGPT"
   ],
   "acquired_at_utc": "2026-12-05T21:35:11Z",
-  "previous_lock_id": "chatgpt-quality-principles-20261205T204452Z"
+  "previous_lock_id": "chatgpt-quality-principles-20261205T204452Z",
+  "released_at_utc": "2026-12-05T21:36:14.586Z",
+  "target_head_at_release": "d0ab6e931b8c4faf62991cccbf2a9e5e1b2e854a",
+  "release_reason": "Issue #5 created and verified; no development branch or host changes by ChatGPT."
 }
