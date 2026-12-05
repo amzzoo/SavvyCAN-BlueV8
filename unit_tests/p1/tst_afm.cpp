@@ -753,7 +753,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QCOMPARE(lastStop(*panel)["mode"].toString(), QStringLiteral("shadow"));
         } else {
             QVERIFY(!panel->isBusy());
-            QVERIFY2(panel->statusLabel->text().contains("Not started: " + expected), qPrintable(panel->statusLabel->text()));
+            const QString status = panel->statusLabel->text();
+            QVERIFY2(status.startsWith("Not started: ") && status.contains(expected), qPrintable(status));
             QCOMPARE(records(*panel).size(), 1); // only the update: a refused start writes nothing
         }
         QCOMPARE(capture.sends.load() + other.sends.load(), 0);
