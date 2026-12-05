@@ -134,6 +134,20 @@ class PcanTest : public QObject
         const auto state = connection.captureControlState();
         return !state.startInFlight && state.startSucceeded && state.startCompleted == state.startRequest;
     }
+    // 【Claude Code（Opus 5.5）】Issue #4 plan 2: the AFM simulation's live-input session.
+    static bool liveStartAndWait(PCANBasicConnection& connection) {
+        if (!connection.startLiveInput()) return false;
+        if (!QTest::qWaitFor([&] { return !connection.captureControlState().startInFlight; },4000)) return false;
+        const auto state = connection.captureControlState();
+        return state.startSucceeded && state.startCompleted == state.startRequest && state.liveInput;
+    }
+    // Any Trace parameter written to the SDK. Call on the connection's worker thread.
+    static QList<TPCANParameter> traceSets(const FakeApi& api) {
+        QList<TPCANParameter> found;
+        for (auto p : api.sets)
+            if (p==PCAN_TRACE_LOCATION || p==PCAN_TRACE_SIZE || p==PCAN_TRACE_CONFIGURE || p==PCAN_TRACE_STATUS) found.append(p);
+        return found;
+    }
     static void clearConnections(ConnectionWindow& window) {
         while (window.connModel->rowCount()) {
             QPointer<CANConnection> connection(window.connModel->getAtIdx(0));
@@ -523,6 +537,117 @@ private slots:
         QCOMPARE(c.captureControlState().startCompleted,c.captureControlState().startRequest);
         worker(c,[&] { api->initResult = PCAN_ERROR_OK; });
         QVERIFY(startAndWait(c,"retry-start"));
+        QVERIFY(c.stopCapture());
+        QVERIFY(!api->wrongThread.load());
+    }
+    // 【Claude Code（Opus 5.5）】Issue #4 plan 2: the same listen-only session and sole reader,
+    // with Trace never touched, nothing recorded, a clean release, and capture still usable.
+    void liveInputSession() {
+        QTemporaryDir dir; auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        auto finish=qScopeGuard([&] { c.prepareForDestruction(); });
+        QVERIFY(liveStartAndWait(c));
+        auto state = c.captureControlState();
+        QVERIFY(state.active); QVERIFY(state.liveInput); QVERIFY(!state.traceOn); QVERIFY(!state.stopPending);
+        QCOMPARE(state.traceClosure,CANConnection::TraceClosure::NotStarted);
+        QCOMPARE(api->initializes.load(),1);
+        worker(c,[&] {
+            QVERIFY(c.mReading); QVERIFY(!c.mTrace);
+            QCOMPARE(api->values[PCAN_LISTEN_ONLY],DWORD(PCAN_PARAMETER_ON));
+            api->data(3); c.drain();
+        });
+        for (int i=0;i<3;++i) {
+            QVERIFY(c.getQueue().peek()); QCOMPARE(c.getQueue().peek()->frameId(),quint32(0x321)); c.getQueue().dequeue();
+        }
+        QVERIFY(!c.getQueue().peek());
+        QCOMPARE(c.mHealth->received.load(),quint64(3));
+        const QString directory = c.sessionDirectory();
+
+        QVERIFY(c.requestCaptureStop());
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3000);
+        state = c.captureControlState();
+        QVERIFY(!state.active); QVERIFY(state.deviceReleased); QVERIFY(!state.releaseUnknown);
+        QVERIFY(!state.stopPending); QVERIFY(!state.failed); QVERIFY(state.liveInput);
+        QCOMPARE(state.stopCompleted,state.stopRequest);
+        QCOMPARE(state.traceClosure,CANConnection::TraceClosure::NotStarted);
+        QCOMPARE(api->uninitializes.load(),1);
+        const int reads = api->reads.load();
+        worker(c,[&] {
+            QVERIFY(!c.mReading);
+            api->data(2); c.drain(); // the sole reader stays shut after Stop
+            QVERIFY(traceSets(*api).isEmpty());
+            QCOMPARE(api->values[PCAN_TRACE_STATUS],DWORD(PCAN_PARAMETER_OFF));
+            api->records.clear();
+        });
+        QCOMPARE(api->reads.load(),reads);
+        const auto meta = QJsonDocument::fromJson(journal(c)).object();
+        QVERIFY(meta.value("mode").toString().contains("live input"));
+        QVERIFY(meta.value("trace").toString().startsWith("not used"));
+        QVERIFY(!meta.contains("trace_filename_prefix")); QVERIFY(!meta.contains("capture_scenario"));
+        QVERIFY(QDir(directory).entryList({"*.trc"},QDir::Files).isEmpty());
+
+        // A capture still works afterwards and is a normal Trace session.
+        QVERIFY(startAndWait(c,"after-live"));
+        state = c.captureControlState();
+        QVERIFY(!state.liveInput); QCOMPARE(state.traceClosure,CANConnection::TraceClosure::Active);
+        QCOMPARE(state.scenario,QString("after-live"));
+        QVERIFY(c.stopCapture());
+        QCOMPARE(c.captureControlState().traceClosure,CANConnection::TraceClosure::ConfirmedOff);
+
+        // And a live session after that capture again leaves Trace alone.
+        worker(c,[&] { api->sets.clear(); });
+        QVERIFY(liveStartAndWait(c));
+        QCOMPARE(c.captureControlState().traceClosure,CANConnection::TraceClosure::NotStarted);
+        QVERIFY(c.stopCapture());
+        worker(c,[&] { QVERIFY(traceSets(*api).isEmpty()); });
+        QCOMPARE(api->uninitializes.load(),3);
+        QVERIFY(!api->wrongThread.load());
+    }
+    void liveInputSessionFault_data() {
+        QTest::addColumn<QString>("fault");
+        for (const auto* name : {"busoff-read","busoff-status","read-error"}) QTest::newRow(name)<<QString(name);
+    }
+    // A device fault ends the live session like a capture: released, reader shut, failure kept.
+    void liveInputSessionFault() {
+        QFETCH(QString,fault); QTemporaryDir dir; auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        auto finish=qScopeGuard([&] { c.prepareForDestruction(); });
+        QVERIFY(liveStartAndWait(c));
+        const auto started = c.captureControlState().startRequest;
+        worker(c,[&] {
+            if (fault=="busoff-status") { api->currentStatus=PCAN_ERROR_BUSOFF; return; } // seen by the monitor
+            FakeApi::Record r; r.result = fault=="busoff-read" ? PCAN_ERROR_BUSOFF : PCAN_ERROR_ILLHW;
+            api->records.push_back(r); c.drain();
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().active,3000);
+        QTRY_COMPARE_WITH_TIMEOUT(api->uninitializes.load(),1,3000);
+        const auto state = c.captureControlState();
+        QVERIFY(state.failed); QVERIFY(state.liveInput); QCOMPARE(state.startRequest,started);
+        QVERIFY(state.deviceReleased); QVERIFY(!state.releaseUnknown); QVERIFY(!state.stopPending);
+        QCOMPARE(state.traceClosure,CANConnection::TraceClosure::NotStarted);
+        worker(c,[&] { QVERIFY(!c.mReading); QVERIFY(traceSets(*api).isEmpty()); });
+        QVERIFY(!api->wrongThread.load());
+    }
+    // Trace found ON at a live start is not ours to keep: the start fails, release turns it
+    // OFF and verifies, and the connection is left safe for a later session.
+    void liveInputRefusesTraceAlreadyOn() {
+        QTemporaryDir dir; auto api = std::make_shared<FakeApi>();
+        api->values[PCAN_TRACE_STATUS]=PCAN_PARAMETER_ON;
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        auto finish=qScopeGuard([&] { c.prepareForDestruction(); });
+        QVERIFY(c.startLiveInput());
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().startInFlight,3000);
+        const auto state = c.captureControlState();
+        QVERIFY(!state.startSucceeded); QVERIFY(!state.active); QVERIFY(state.failed); QVERIFY(state.liveInput);
+        QVERIFY(state.deviceReleased); QVERIFY(!state.stopPending);
+        QCOMPARE(state.traceClosure,CANConnection::TraceClosure::ConfirmedOff);
+        QCOMPARE(api->uninitializes.load(),1);
+        worker(c,[&] {
+            const auto sets = traceSets(*api); // the closing OFF only
+            QCOMPARE(sets.size(),1); QCOMPARE(int(sets.first()),int(PCAN_TRACE_STATUS));
+            QCOMPARE(api->values[PCAN_TRACE_STATUS],DWORD(PCAN_PARAMETER_OFF));
+        });
+        QVERIFY(liveStartAndWait(c));
         QVERIFY(c.stopCapture());
         QVERIFY(!api->wrongThread.load());
     }

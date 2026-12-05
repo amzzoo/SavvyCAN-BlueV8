@@ -276,7 +276,9 @@ try {
         'traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
-        'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)') }
+        'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)','liveInputSession',
+        'liveInputSessionFault(busoff-read)','liveInputSessionFault(busoff-status)','liveInputSessionFault(read-error)',
+        'liveInputRefusesTraceAlreadyOn') }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         $p1Cases = if ($Focused) { @('logging','isolation','afm','afm_isolation') }
@@ -306,7 +308,11 @@ try {
                 'replayVectors(threshold-example.test.json)','offlineReplayRecordsAndCounts','repeatedStartStop',
                 'longCallsAreInterrupted(onFrame)','longCallsAreInterrupted(caught)','shadowModeNeverSends',
                 'benchVirtualSendsAndIgnoresEcho','startRefusedUntilCaptureEnded(active)',
-                'startRefusedUntilCaptureEnded(trace-unknown)','mainWindowCaptureExclusion','liveChannelUpdate') } elseif ($case -eq 'afm_isolation') { @(
+                'startRefusedUntilCaptureEnded(trace-unknown)','startRefusedUntilCaptureEnded(clean)',
+                'startRefusedUntilCaptureEnded(two-pcan)','startRefusedUntilCaptureEnded(live-refused)',
+                'liveInputEndStopsTheRun(start-failed)','liveInputEndStopsTheRun(device-fault)',
+                'liveInputEndStopsTheRun(taken-over)','liveInputEndStopsTheRun(display-dropped)',
+                'mainWindowCaptureExclusion','liveChannelUpdate') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','shadowModeNeverSends','mainWindowCaptureExclusion') } else { @() }
             # Only the afm case downloads the published package from the public update channel (issue #4).
             if ($case -eq 'afm') { $env:BLUEV8_AFM_LIVE_CHANNEL = '1' } else { Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue }

@@ -327,7 +327,8 @@ bool ConnectionWindow::prepareCaptureAction(CANConnection* connection, bool rese
         getDebugText(tr("Stop is in progress; retain this connection until the worker returns."));
         return false;
     }
-    const auto saved = mPendingResetStates.value(connection, ResetState{capture.active, capture.scenario});
+    // An AFM live-input session is never restored as a capture: the simulation owns it.
+    const auto saved = mPendingResetStates.value(connection, ResetState{capture.active && !capture.liveInput, capture.scenario});
     connect(connection, &CANConnection::captureControlFinished,
             this, &ConnectionWindow::captureControlFinished, Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
     mPendingCaptureActions.insert(connection, {capture.stopRequest + 1, reset, saved.wasActive, saved.scenario});
@@ -391,7 +392,7 @@ void ConnectionWindow::handleResetConn()
         return;
     }
     if (!mPendingResetStates.contains(connection))
-        mPendingResetStates.insert(connection, {capture.active, capture.scenario});
+        mPendingResetStates.insert(connection, {capture.active && !capture.liveInput, capture.scenario});
     if (!prepareCaptureAction(connection, true)) return;
     const auto saved = mPendingResetStates.value(connection);
     resetConnection(connection, saved.wasActive, saved.scenario);

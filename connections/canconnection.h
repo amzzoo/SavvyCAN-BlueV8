@@ -64,10 +64,16 @@ public:
         CANBus busSettings;
         QString scenario, directory;
         quint64 displayDropped = 0;
+        // Issue #4: the latest session (or the accepted Start) is a live-input session for the
+        // AFM simulation: same listen-only session and reader, Trace never enabled, no TRC file.
+        bool liveInput = false;
     };
     virtual CaptureControlState captureControlState() const { return {}; }
     // True means the asynchronous Start request was accepted; captureStartFinished reports its outcome.
     virtual bool startCapture(const QString&) { return false; }
+    // Issue #4: as startCapture, but Trace stays OFF (nothing recorded). The AFM simulation owns
+    // this session: it starts it at Start and ends it with requestCaptureStop at Stop.
+    virtual bool startLiveInput() { return false; }
     // Legacy synchronous control for non-GUI callers.
     virtual bool stopCapture() { return false; }
     // True means accepted only. Completion is reported by the snapshot IDs.

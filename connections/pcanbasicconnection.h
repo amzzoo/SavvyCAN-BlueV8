@@ -44,6 +44,7 @@ public:
     ~PCANBasicConnection() override;
     CaptureControlState captureControlState() const override;
     bool startCapture(const QString& scenario) override;
+    bool startLiveInput() override;
     bool stopCapture() override;
     bool requestCaptureStop() override;
     bool requestCaptureRetirement() override;
@@ -74,6 +75,7 @@ private:
 #ifdef BLUEV8_PCAN_TEST_HOOKS
     friend class PcanTest;
 #endif
+    bool requestStart(const QString& scenario, bool liveInput);
     bool queueStop(bool retire, bool allowUnconfirmedTraceShutdown = false, bool allowIncompleteFiles = false);
     bool traceClosureSafe() const;
     void drain();
@@ -82,6 +84,7 @@ private:
     bool event(const QString&, TPCANStatus = PCAN_ERROR_OK);
     void fail(const QString&, TPCANStatus, bool stopCapture = true);
     bool setChecked(TPCANParameter, DWORD, const char*);
+    bool configureTraceFiles(); // worker only, capture sessions: location/size/segmented 1.1
     void publishStatus(CANCon::status);
     void release(const char* reason = "capture_failure");
     void recordError(TPCANStatus);
@@ -115,7 +118,12 @@ private:
     QElapsedTimer mClock;
     QTimer* mMonitor = nullptr;
     TPCANHandle mChannel = PCAN_USBBUS1;
-    bool mInitialized = false, mTrace = false, mDraining = false, mContinuation = false;
+    // mReading: the session is active and the sole reader may run. mTrace: this session
+    // enabled Trace and must disable it on release. A live-input session reads without Trace.
+    bool mInitialized = false, mReading = false, mTrace = false, mDraining = false, mContinuation = false;
+    bool mStartLiveInput = false; // worker only: set by the queued Start around start()
+    bool mLiveSession = false;    // worker only: the current/latest session runs without Trace
+    std::atomic<bool> mLiveInput{false}; // GUI snapshot: accepted Start or latest session is live input
     bool mClosing = false;
     bool mRetired = false;
     bool mCaptureStarted = false;

@@ -108,23 +108,29 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     // Capture and AFM simulation exclude each other: no new capture until the run has ended.
     const bool simulationBlocks = simulationBusy && !info.active && !stopping && !starting;
     if (simulationBlocks) ui->btnTraceCapture->setEnabled(false);
+    // Issue #4: an open AFM live-input session records nothing and belongs to the simulation;
+    // the AFM panel ends it. A failed release still shows the usual retry below.
+    const bool liveOpen = info.liveInput && (info.active || starting) && !info.stopInFlight;
     ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
-    if (info.active || stopping || starting) ui->cbCaptureScenario->setCurrentText(info.scenario);
-    ui->btnTraceCapture->setText(starting ? QObject::tr("启动中") :
+    if ((info.active || stopping || starting) && !info.liveInput) ui->cbCaptureScenario->setCurrentText(info.scenario);
+    ui->btnTraceCapture->setText(liveOpen ? QObject::tr("AFM实时输入中") : starting ? QObject::tr("启动中") :
         info.stopInFlight ? QObject::tr("停止中") : stopping ? QObject::tr("重试停止") :
         info.active ? QObject::tr("停止采集") : QObject::tr("开始采集"));
+    if (liveOpen) ui->btnTraceCapture->setEnabled(false);
     // A latched non-fatal failure (error frame, bus warning, overrun) does not stop the capture:
     // the headline must say whether Trace is still confirmed ON, so a valid capture is not abandoned.
     QString failed;
     if (info.failed) {
-        failed = info.traceOn ? QObject::tr("采集继续中，出现过异常") :
+        failed = (info.liveInput && !info.active) ? QObject::tr("AFM 实时输入异常结束；未记录") :
+                 info.traceOn ? QObject::tr("采集继续中，出现过异常") :
                  info.active ? QObject::tr("采集异常；Trace 状态 UNKNOWN/过期") : QObject::tr("采集异常；当前未记录");
         if (info.storageSuspect) failed += QObject::tr("；存盘可疑");
         failed += QObject::tr("（原因见下方）；完整性未确认");
     }
     QString status = starting ? QObject::tr("启动中，尚未记录") :
                      stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? failed :
-                     (info.startCompleted && !info.startSucceeded) ? QObject::tr("启动失败，可检查诊断记录后重试") :
+                     (info.startCompleted && !info.startSucceeded) ? (info.liveInput ?
+                         QObject::tr("AFM 实时输入未能启动，可检查诊断记录") : QObject::tr("启动失败，可检查诊断记录后重试")) :
                      (info.active && info.storageSuspect) ? QObject::tr("采集运行中；存盘可疑（原因见下方），记录可靠性未确认") :
                      info.traceReady ? QObject::tr("Trace Ready，已启用记录；完整性未验证") :
                      info.active ? QObject::tr("采集运行中；Trace 状态 UNKNOWN/过期") :
@@ -132,6 +138,11 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
                      QObject::tr("未采集，尚未记录");
     if (starting) status = QObject::tr("启动中，尚未记录 #%1 / %2ms；%3 %4ms")
         .arg(info.startRequest).arg(info.startAgeMs).arg(info.operation).arg(info.operationAgeMs);
+    if (liveOpen) {
+        status = (starting ? QObject::tr("AFM 实时输入启动中") : QObject::tr("AFM 模拟运行中：PCAN 实时输入")) +
+                 QObject::tr("（Trace 未使用，不记录 TRC；请在 AFM 面板停止）");
+        if (info.failed) status += QObject::tr("；出现过异常（原因见下方），输入完整性未确认");
+    }
     if (info.stopInFlight) {
         status = QObject::tr("停止中 #%1 / %2ms；%3 %4ms；设备释放%5 / 诊断收尾%6 / 命名%7")
             .arg(info.stopRequest).arg(info.stopAgeMs)
@@ -147,7 +158,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
         .arg(info.namingComplete ? QObject::tr("完成") : QObject::tr("未完成"));
     status += QObject::tr("；设备释放%1；Trace关闭：%2").arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认")).arg(traceClose);
     if (info.retirementReady) status += QObject::tr("；连接已退役");
-    status += QObject::tr("；记录区间从 Trace Ready 至 Stop 请求；启动前和停止尾部不保证，两次会话之间不记录");
+    if (!info.liveInput) status += QObject::tr("；记录区间从 Trace Ready 至 Stop 请求；启动前和停止尾部不保证，两次会话之间不记录");
     {
         const auto e = state.backend->snapshot(); // copy under the lock, format outside it
         const quint64 total = e.count - state.errorBase;
@@ -195,6 +206,10 @@ MainWindow::MainWindow(QWidget *parent) :
         if (captureUi->owner != connection) { captureUi->owner = connection; captureUi->error.clear(); }
         const auto info = connection->captureControlState();
         if (info.stopInFlight || info.startInFlight) return;
+        if (info.liveInput && info.active) { // the AFM simulation owns this session
+            captureUi->error = tr("AFM 模拟正在使用 PCAN 实时输入，请在 AFM 面板停止");
+            refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
+        }
         const bool stopping = info.active || info.releaseUnknown || info.stopPending;
         const QString scenario = ui->cbCaptureScenario->currentText().simplified();
         if (!stopping && afmPanel && afmPanel->isBusy()) {
