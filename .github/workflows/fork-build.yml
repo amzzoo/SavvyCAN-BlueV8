@@ -14,7 +14,7 @@ on:
 
 jobs:
   buildlinux:
-    if: ${{ !startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/codex/d2-windows-') && github.ref != 'refs/heads/main' }}
     name: Linux x64
     runs-on: ubuntu-22.04
 
@@ -50,7 +50,7 @@ jobs:
           path: SavvyCAN-*x86_64.AppImage
 
   buildwindows:
-    if: ${{ !startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/codex/d2-windows-') && github.ref != 'refs/heads/main' }}
     name: Windows x64
     runs-on: windows-2022
 
@@ -117,7 +117,7 @@ jobs:
   # Documentation/evidence closeout commits use [skip ci] after source validation.
   d2windows:
     name: D2 Windows x64 compile and Fake API
-    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && startsWith(github.ref, 'refs/heads/codex/d2-windows-') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (startsWith(github.ref, 'refs/heads/codex/d2-windows-') || github.ref == 'refs/heads/main') }}
     runs-on: windows-2022
     timeout-minutes: 40
     permissions:
@@ -213,6 +213,20 @@ jobs:
       - name: Record binary hashes
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Finalize
+
+      - name: Package portable ZIP and run clean start check
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Package
+
+      - name: Preserve portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlueV8-SavvyCAN-win64-${{ github.sha }}
+          path: |
+            build/d2-windows/package/*.zip
+            build/d2-windows/package/*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
 
       - name: Report compiler cache statistics
         if: always() && env.QT_ROOT_DIR != ''

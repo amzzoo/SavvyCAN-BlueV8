@@ -1,10 +1,10 @@
-# D2 build validation only. Requires Windows x64, PowerShell 7, MSVC, Qt 6.8.3.
+# D2 build validation and the customer portable ZIP (Package). Requires Windows x64, PowerShell 7, MSVC, Qt 6.8.3.
 # The workflow prepares the pinned SDK separately; no PEAK driver is installed.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$QtRoot,
     [string]$BuildRoot = 'build/d2-windows',
-    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','Finalize','CacheStats')]
+    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','Finalize','Package','CacheStats')]
     [string]$Stage = 'All',
     [switch]$Focused = ($env:BLUEV8_D2_FOCUSED_VALIDATION -eq 'true')
 )
@@ -304,12 +304,129 @@ try {
         }
     }
     if ($Stage -in @('All','Finalize')) {
-        # Hash binaries, never upload SDK/Qt DLLs, executables or an installer.
+        # Hash binaries. Only the Package stage ships executables/Qt DLLs; never the PCAN SDK or PCANBasic.dll.
         $binaries = @((Join-Path $appPath 'Release/SavvyCAN.exe'), (Join-Path $fakePath 'Release/bluev8_d2_fake.exe'))
         if (-not $Focused) { $binaries += Join-Path $d1Path 'Release/bluev8_d1_qt.exe' }
         $binaries | ForEach-Object {
             Get-FileHash -Algorithm SHA256 $_ | Select-Object Path, Hash
         } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logPath 'build-hashes.json')
+    }
+    if ($Stage -in @('All','Package')) {
+        # Customer portable ZIP (issue #3): SavvyCAN.exe + Qt runtime (windeployqt) + app-local MSVC runtime +
+        # licences and an English README. Never the PCAN SDK or PCANBasic.dll: redistribution is UNKNOWN.
+        $commit = if ($env:GITHUB_SHA) { $env:GITHUB_SHA } else { (git rev-parse HEAD).Trim() }
+        $name = "BlueV8-SavvyCAN-win64-$($commit.Substring(0,7))"
+        $pkgRoot = Join-Path $buildPath 'package'
+        $stageDir = Join-Path $pkgRoot $name
+        if (Test-Path $pkgRoot) { Remove-Item -Recurse -Force $pkgRoot }
+        $null = New-Item -ItemType Directory -Force $stageDir
+        Copy-Item (Join-Path $appPath 'Release/SavvyCAN.exe') $stageDir
+        Invoke-Logged 'windeployqt' (Join-Path $qtPath 'bin/windeployqt.exe') @('--release','--no-translations',
+            '--no-compiler-runtime','--no-system-d3d-compiler','--no-opengl-sw',(Join-Path $stageDir 'SavvyCAN.exe'))
+        $crt = Get-ChildItem (Join-Path $env:VCINSTALLDIR 'Redist/MSVC') -Directory | Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName 'x64/Microsoft.VC143.CRT' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if (-not $crt) { throw 'MSVC x64 CRT redistributable directory not found' }
+        Copy-Item (Join-Path $crt '*.dll') $stageDir
+        Copy-Item LICENSE (Join-Path $stageDir 'LICENSE-SavvyCAN-MIT.txt')
+        Copy-Item THIRD_PARTY_NOTICES.md $stageDir
+        Copy-Item -Recurse LICENSES (Join-Path $stageDir 'LICENSES')
+        $run = if ($env:GITHUB_RUN_ID) { "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" } else { 'local build' }
+        @"
+BlueV8 SavvyCAN - Windows x64 portable package
+==============================================
+
+Build: commit $commit, Qt 6.8.3 (MSVC 2022 x64), MSVC tools $env:VCToolsVersion, Release.
+CI run: $run
+
+What it is
+- SavvyCAN with the BlueV8 native PEAK PCAN-Basic backend for passive (listen-only) CAN capture,
+  recorded with the official PEAK Trace (.trc). It does not transmit on the bus.
+- No installer: unzip anywhere and run SavvyCAN.exe. Nothing is written outside the user's profile.
+
+Requirements
+- Windows 10 or 11, 64-bit.
+- A PEAK PCAN USB interface with the official PEAK device driver installed (from peak-system.com).
+- PCANBasic.dll (x64) is NOT included. Copy the official 64-bit PCANBasic.dll from PEAK's PCAN-Basic
+  package (or the one installed by the PEAK driver) into this folder, next to SavvyCAN.exe. The
+  application loads it only from this folder. Without it, the native PCAN backend reports a load error;
+  the rest of SavvyCAN still starts.
+
+Not yet verified (state as of this build)
+- Capture with real PCAN hardware, and the integrity and durability of real Trace files, have not been
+  verified. Software tests (Fake PCAN API, native DLL load smoke test) passed in CI; they do not replace a
+  hardware test. Check each capture with the in-app status before relying on it.
+- The package start check ran on a GitHub Windows Server 2022 runner, not on a fresh Windows install.
+
+Licences
+- SavvyCAN: MIT (LICENSE-SavvyCAN-MIT.txt). BlueV8 changes are in a private repository.
+- Qt 6.8.3 is used under the GNU LGPL v3 (LICENSES/LGPL-3.0-only.txt, LICENSES/GPL-3.0-only.txt) and is
+  dynamically linked: the Qt DLLs in this folder can be replaced with compatible builds. Qt source code:
+  https://download.qt.io/archive/qt/6.8/6.8.3/
+- The Microsoft Visual C++ runtime DLLs are redistributed under the Visual Studio licence terms.
+- Other components: THIRD_PARTY_NOTICES.md (Chinese) and LICENSES/.
+- Redistribution outside the project has not been cleared: confirm licences and do a hardware pre-check
+  before handing this package to anyone else.
+
+Integrity
+- SHA256SUMS.txt lists every file in this folder.
+"@ | Set-Content -Encoding utf8 (Join-Path $stageDir 'README.txt')
+        if (Test-Path (Join-Path $stageDir 'PCANBasic.dll')) { throw 'PCANBasic.dll must not be packaged' }
+        $files = Get-ChildItem -Recurse -File $stageDir | Sort-Object FullName
+        $files | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant(),
+                [IO.Path]::GetRelativePath($stageDir, $_.FullName).Replace('\','/')
+        } | Set-Content -Encoding ascii (Join-Path $stageDir 'SHA256SUMS.txt')
+        $zip = Join-Path $pkgRoot "$name.zip"
+        Compress-Archive -Path $stageDir -DestinationPath $zip -CompressionLevel Optimal
+        $zipHash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+        "$zipHash  $name.zip" | Set-Content -Encoding ascii "$zip.sha256"
+
+        # Start check from the ZIP alone: fresh folder, minimal environment without Qt/MSVC on PATH.
+        $checkRoot = Join-Path ([IO.Path]::GetTempPath()) "bluev8-start-$([Guid]::NewGuid().ToString('N'))"
+        Expand-Archive -Path $zip -DestinationPath $checkRoot
+        $dir = Join-Path $checkRoot $name
+        $bad = Get-Content (Join-Path $dir 'SHA256SUMS.txt') | Where-Object {
+            $h, $rel = $_ -split '  ', 2
+            (Get-FileHash -Algorithm SHA256 (Join-Path $dir $rel)).Hash.ToLowerInvariant() -ne $h
+        }
+        if ($bad) { throw "Extracted files do not match SHA256SUMS: $($bad -join '; ')" }
+        $psi = [Diagnostics.ProcessStartInfo]::new((Join-Path $dir 'SavvyCAN.exe'))
+        $psi.UseShellExecute = $false
+        $psi.WorkingDirectory = $dir
+        $keep = @('SystemRoot','windir','SystemDrive','TEMP','TMP','USERPROFILE','APPDATA','LOCALAPPDATA','ProgramData',
+                  'USERNAME','USERDOMAIN','COMPUTERNAME','HOMEDRIVE','HOMEPATH','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','OS')
+        $psi.Environment.Clear()
+        foreach ($k in $keep) { $v = [Environment]::GetEnvironmentVariable($k); if ($v) { $psi.Environment[$k] = $v } }
+        $psi.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+        $proc = [Diagnostics.Process]::Start($psi)
+        $alive = -not $proc.WaitForExit(15000)
+        $result = [ordered]@{ package = "$name.zip"; zip_sha256 = $zipHash; files = $files.Count
+                              zip_bytes = (Get-Item $zip).Length; alive_after_15s = $alive }
+        try {
+            if ($alive) {
+                $proc.Refresh()
+                $mods = @($proc.Modules | ForEach-Object { $_.FileName })
+                $inPkg = { param($leaf) @($mods | Where-Object { (Split-Path $_ -Leaf) -ieq $leaf -and $_.StartsWith($dir, 'OrdinalIgnoreCase') }).Count -gt 0 }
+                $result.window_title = $proc.MainWindowTitle
+                $result.qwindows_from_package = & $inPkg 'qwindows.dll'
+                $result.qt6core_from_package = & $inPkg 'Qt6Core.dll'
+                $result.vcruntime_from_package = & $inPkg 'vcruntime140.dll'
+                $result.modules_from_qt_install = @($mods | Where-Object { $_.StartsWith($qtPath, 'OrdinalIgnoreCase') })
+                $result.modules = $mods
+            } else { $result.exit_code = $proc.ExitCode }
+        } finally {
+            if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(10000) }
+        }
+        $result | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $logPath 'package-start-check.json')
+        $ok = $alive -and $result.qwindows_from_package -and $result.qt6core_from_package -and
+              $result.vcruntime_from_package -and $result.modules_from_qt_install.Count -eq 0
+        Write-Output ("package {0}.zip: {1} files, {2:N1} MiB, sha256 {3}; start check {4}" -f
+            $name, $files.Count, ((Get-Item $zip).Length / 1MB), $zipHash, ($(if ($ok) { 'PASS' } else { 'FAIL' })))
+        if ($env:GITHUB_STEP_SUMMARY) {
+            "Portable package ``$name.zip`` sha256 ``$zipHash``; clean start check: $(if ($ok) { 'PASS' } else { 'FAIL' })" |
+                Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+        }
+        if (-not $ok) { throw 'Portable package start check failed; see package-start-check.json' }
     }
 } finally {
     Pop-Location
