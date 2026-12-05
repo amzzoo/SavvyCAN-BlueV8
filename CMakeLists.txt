@@ -115,7 +115,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     jsedit.cpp jsedit.h
     main.cpp
     mainsettingsdialog.cpp mainsettingsdialog.h
-    mainwindow.cpp mainwindow.h
+    mainwindow.cpp mainwindow.h captureerrorslot.h
     motorcontrollerconfigwindow.cpp motorcontrollerconfigwindow.h
     mqtt/qmqtt.h
     mqtt/qmqtt_client.cpp mqtt/qmqtt_client.h mqtt/qmqtt_client_p.cpp mqtt/qmqtt_client_p.h
@@ -373,7 +373,7 @@ if(BLUEV8_P1_TESTS)
             target_sources(bluev8_p1_isolation PRIVATE connections/pcanbasicconnection.cpp connections/pcandiagnostics.cpp)
             target_compile_definitions(bluev8_p1_isolation PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_FAKE)
         endif()
-        add_test(NAME bluev8_p1_isolation COMMAND bluev8_p1_isolation captureControlsStartStopAndScenario captureNonFatalFailureHeadline captureControlFailures captureAsyncStopBlockedSdk captureExitUsesAsyncRetirement captureExitFailureRetainsOwner captureExitWithIncompleteTraceFiles captureStopDuringContinuousInput captureCloseCancellation captureCloseRevalidatesDBC captureCloseReopenedCSV captureCloseCSVFailureAcknowledgement captureCloseCompletionRace captureClosePreflightRunsOnce captureSettingsRemainResponsive captureRemovalRestoresDisplayToggle csvFailureKeepsPcanCapture
+        add_test(NAME bluev8_p1_isolation COMMAND bluev8_p1_isolation captureControlsStartStopAndScenario captureNonFatalFailureHeadline captureErrorSlotNeverBlocksEmitter captureControlFailures captureAsyncStopBlockedSdk captureExitUsesAsyncRetirement captureExitFailureRetainsOwner captureExitWithIncompleteTraceFiles captureStopDuringContinuousInput captureCloseCancellation captureCloseRevalidatesDBC captureCloseReopenedCSV captureCloseCSVFailureAcknowledgement captureCloseCompletionRace captureClosePreflightRunsOnce captureSettingsRemainResponsive captureRemovalRestoresDisplayToggle csvFailureKeepsPcanCapture
             -o "isolation-qt.txt,txt" -o "isolation-qt.xml,junitxml")
         set_tests_properties(bluev8_p1_isolation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     endif()

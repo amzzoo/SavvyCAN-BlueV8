@@ -126,6 +126,7 @@ SOURCES += main.cpp\
     pcaplite.cpp
 
 HEADERS  += mainwindow.h \
+    captureerrorslot.h \
     can_structs.h \
     canbridgewindow.h \
     canframemodel.h \

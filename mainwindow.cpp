@@ -27,6 +27,7 @@
 #include <QTimer>
 #include <QPointer>
 #include <QMutex>
+#include "captureerrorslot.h"
 #include <QLineEdit>
 #include <QUrl>
 #include <memory>
@@ -41,21 +42,16 @@ QString MainWindow::loadedFileName = "";
 MainWindow *MainWindow::selfRef = nullptr;
 
 namespace {
-// Latest backend error text for the capture connection. Written directly from the
-// emitting (Reader/Diagnostics) thread: a mutex-guarded overwrite only, so an error
-// storm never queues GUI events and a stalled GUI never blocks the emitter.
-struct CaptureErrorSlot {
-    QMutex mutex;
-    QString text;
-    quint64 count = 0;
-};
 struct CaptureUiState {
     QPointer<CANConnection> owner;
     bool busy = false;
     QString error;
     QPointer<CANConnection> errorSource;
     QMetaObject::Connection errorLink;
+    // Written directly from the emitting thread (see CaptureErrorSlot): an error storm
+    // never queues GUI events and a stalled GUI never blocks the emitter.
     std::shared_ptr<CaptureErrorSlot> backend = std::make_shared<CaptureErrorSlot>();
+    quint64 errorBase = 0; // backend->count when the current session was started
 };
 void bindCaptureErrors(CaptureUiState& state, CANConnection* connection)
 {
@@ -65,12 +61,10 @@ void bindCaptureErrors(CaptureUiState& state, CANConnection* connection)
     state.errorSource = connection;
     // A fresh slot per source: a late write from a previous source cannot reach it.
     state.backend = std::make_shared<CaptureErrorSlot>();
+    state.errorBase = 0;
     if (!connection) return;
     state.errorLink = QObject::connect(connection, &CANConnection::error,
-        [slot = state.backend](const QString& message) {
-            QMutexLocker lock(&slot->mutex);
-            slot->text = message; ++slot->count;
-        });
+        [slot = state.backend](const QString& message) { slot->record(message); });
 }
 CANConnection* captureConnection(int& count)
 {
@@ -151,9 +145,13 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     if (info.retirementReady) status += QObject::tr("；连接已退役");
     status += QObject::tr("；记录区间从 Trace Ready 至 Stop 请求；启动前和停止尾部不保证，两次会话之间不记录");
     {
-        QMutexLocker lock(&state.backend->mutex);
-        if (state.backend->count) status += QObject::tr("\n最近后端错误（本会话共 %1 条）：%2")
-            .arg(state.backend->count).arg(state.backend->text);
+        const auto e = state.backend->snapshot(); // copy under the lock, format outside it
+        const quint64 total = e.count - state.errorBase;
+        if (total) {
+            status += QObject::tr("\n后端错误（本会话共 %1 条）").arg(total);
+            if (e.textIndex > state.errorBase)
+                status += QObject::tr("；第 %1 条：%2").arg(e.textIndex - state.errorBase).arg(e.text);
+        }
     }
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
@@ -199,10 +197,9 @@ MainWindow::MainWindow(QWidget *parent) :
         }
         captureUi->busy = true; captureUi->error.clear();
         bindCaptureErrors(*captureUi, connection);
-        if (!stopping) { // a new session starts with no backend errors; Stop keeps them visible
-            QMutexLocker lock(&captureUi->backend->mutex);
-            captureUi->backend->text.clear(); captureUi->backend->count = 0;
-        }
+        // A new session starts with no backend errors; Stop keeps them visible. The GUI never
+        // writes the slot: it only moves its own baseline.
+        if (!stopping) captureUi->errorBase = captureUi->backend->count.load();
         ui->btnTraceCapture->setEnabled(false); ui->cbCaptureScenario->setEnabled(false);
         ui->lblTraceCaptureStatus->setText(stopping ? tr("停止中") : tr("开始中"));
         // The GUI owns queue consumption; discard only old published display

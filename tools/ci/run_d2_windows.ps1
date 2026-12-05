@@ -282,7 +282,7 @@ try {
         foreach ($case in $p1Cases) {
             $required = if ($case -eq 'isolation') { @('csvFailureKeepsPcanCapture(row)',
                 'csvFailureKeepsPcanCapture(filtered-row)','csvFailureKeepsPcanCapture(flush)',
-                'csvFailureKeepsPcanCapture(header)','captureControlsStartStopAndScenario','captureNonFatalFailureHeadline',
+                'csvFailureKeepsPcanCapture(header)','captureControlsStartStopAndScenario','captureNonFatalFailureHeadline','captureErrorSlotNeverBlocksEmitter',
                 'captureControlFailures(initialize)','captureControlFailures(trace-enable)',
                 'captureControlFailures(release)','captureControlFailures(filename-conflict)',
                 'captureAsyncStopBlockedSdk(Read)','captureAsyncStopBlockedSdk(Uninitialize)',

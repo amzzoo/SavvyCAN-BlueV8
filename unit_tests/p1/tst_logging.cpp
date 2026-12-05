@@ -20,6 +20,7 @@
 #include <unistd.h>
 #endif
 #include "mainwindow.h"
+#include "captureerrorslot.h"
 #include "framefileio.h"
 #include "dbc/dbcsignaleditor.h"
 #include "logging_faults.h"
@@ -701,6 +702,27 @@ private slots:
         QVERIFY(!api->wrongThread.load());
         window->ui->cbCaptureScenario->setCurrentIndex(0);
     }
+    void captureErrorSlotNeverBlocksEmitter() {
+        // The Reader/Diagnostics thread records backend errors into the slot the GUI reads.
+        // A GUI holding the slot lock must not stall it; only the advisory text may lag.
+        CaptureErrorSlot slot;
+        QVERIFY(slot.record("first"));
+        std::atomic<bool> done{false}, updated{true};
+        slot.mutex.lock(); // the GUI side holding the lock
+        QScopedPointer<QThread> emitter(QThread::create([&] { updated = slot.record("second"); done = true; }));
+        emitter->start();
+        const bool finished = QTest::qWaitFor([&] { return done.load(); }, 2000);
+        slot.mutex.unlock(); // before wait(): a regression must fail, not hang
+        QVERIFY(emitter->wait(2000));
+        QVERIFY(finished);
+        QVERIFY(!updated.load());
+        auto s = slot.snapshot();
+        QCOMPARE(s.count, quint64(2)); // counted although the text was skipped
+        QCOMPARE(s.textIndex, quint64(1)); QCOMPARE(s.text, QString("first"));
+        QVERIFY(slot.record("third"));
+        s = slot.snapshot();
+        QCOMPARE(s.count, quint64(3)); QCOMPARE(s.textIndex, quint64(3)); QCOMPARE(s.text, QString("third"));
+    }
     void captureNonFatalFailureHeadline() {
         // A latched non-fatal failure keeps recording; the first status line must say so, and must
         // switch back to an abnormal, not-recording headline once the session has stopped.
@@ -728,6 +750,8 @@ private slots:
         QVERIFY(headline().contains(QStringLiteral("完整性未确认")));
         QVERIFY(headline().contains(QStringLiteral("仍为 ON")));
         QVERIFY(!headline().contains(QStringLiteral("存盘可疑")));
+        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("后端错误（本会话共")));
+        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains("CAN_Read status (PCAN 0x"));
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY(!capture.captureControlState().stopInFlight);
         QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
