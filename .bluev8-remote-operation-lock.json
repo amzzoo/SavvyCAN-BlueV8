@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-capture-requirements-20261205T122306Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Create one requirements issue in private development repository; no production branch edits, no uploads to public repository"
   ],
   "acquired_at_utc": "2026-12-05T12:23:06Z",
-  "previous_lock_id": "chatgpt-review-03b0d63-20261205T113059Z"
+  "previous_lock_id": "chatgpt-review-03b0d63-20261205T113059Z",
+  "released_at_utc": "2026-12-05T12:25:22.542Z",
+  "target_head_at_release": "27891ca0c753176b5da095e3131fa363c0bb2ffa",
+  "release_reason": "Requirements issue #2 created and read back; no production branch change, data upload or CI dispatch."
 }
