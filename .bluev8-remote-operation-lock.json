@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-standing-approval-20261205T221350Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Persist explicit maintainer standing authorization; notify #3/#4/#5 for coordinated rule synchronization"
   ],
   "acquired_at_utc": "2026-12-05T22:13:50Z",
-  "previous_lock_id": "chatgpt-cc-toolkit-20261205T213511Z"
+  "previous_lock_id": "chatgpt-cc-toolkit-20261205T213511Z",
+  "released_at_utc": "2026-12-05T22:15:17.755Z",
+  "target_head_at_release": "3920d03ada42ec4908e17d6cc3e4dbded289889d",
+  "release_reason": "Standing authorization persisted and verified in canonical AGENTS.md; maintainer's exact instructions relayed to #3 and #4 and verified. Active copies and source migration coordinated with CC; no main push."
 }
