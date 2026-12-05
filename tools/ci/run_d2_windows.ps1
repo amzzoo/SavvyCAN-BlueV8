@@ -306,10 +306,13 @@ try {
                 'replayVectors(threshold-example.test.json)','offlineReplayRecordsAndCounts','repeatedStartStop',
                 'longCallsAreInterrupted(onFrame)','longCallsAreInterrupted(caught)','shadowModeNeverSends',
                 'benchVirtualSendsAndIgnoresEcho','startRefusedUntilCaptureEnded(active)',
-                'startRefusedUntilCaptureEnded(trace-unknown)','mainWindowCaptureExclusion') } elseif ($case -eq 'afm_isolation') { @(
+                'startRefusedUntilCaptureEnded(trace-unknown)','mainWindowCaptureExclusion','liveChannelUpdate') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','shadowModeNeverSends','mainWindowCaptureExclusion') } else { @() }
+            # Only the afm case downloads the published package from the public update channel (issue #4).
+            if ($case -eq 'afm') { $env:BLUEV8_AFM_LIVE_CHANNEL = '1' } else { Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
         }
+        Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue
     }
     if ($Stage -in @('All','Finalize')) {
         # Hash binaries. Only the Package stage ships executables/Qt DLLs; never the PCAN SDK or PCANBasic.dll.

@@ -37,7 +37,7 @@ inline constexpr char ChannelRepo[] = "savvycan-cap";
 inline constexpr char ChannelRef[] = "main";
 inline constexpr char ChannelPath[] = "afm-logic/afm-logic.json";
 
-// Public keys this build accepts. Empty: every update is refused.
+// Public keys this build accepts; a package signed by any other key is refused.
 QList<AfmTrustedKey> builtInKeys();
 QByteArray signedMessage(const QString &keyId, const QString &version, const QString &sha256Hex);
 bool validVersion(const QString &version);

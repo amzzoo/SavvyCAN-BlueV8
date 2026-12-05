@@ -22,8 +22,10 @@ namespace AfmLogic {
 QList<AfmTrustedKey> builtInKeys()
 {
     // Public keys only; the matching secret keys never enter a repository or a build.
-    // No production key is configured yet, so this build refuses every update.
-    return {};
+    // bluev8-afm-1: generated 2026-12-06 by Claude Code at the maintainer's request; the secret
+    // key stays on the maintainer's machine outside every repository (issue #4).
+    return {{QStringLiteral("bluev8-afm-1"),
+             QByteArray::fromHex("4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3")}};
 }
 
 QByteArray signedMessage(const QString &keyId, const QString &version, const QString &sha256Hex)

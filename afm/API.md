@@ -131,9 +131,10 @@ verdict 不会把输入写成可靠：
 2. 人工审查，并取得用户批准。只发布合成、离线或台架测试逻辑，不发布未经审查的实车控制逻辑或敏感数据。
 3. 签名：
    ```
-   python tools/afm_logic_sign.py sign --key <私钥文件> --key-id <id> --version X.Y.Z --script logic.js --out afm-logic.json
+   python tools/afm_logic_sign.py sign --key %USERPROFILE%\.bluev8-keys\bluev8-afm-1.key --key-id bluev8-afm-1 --version X.Y.Z --script logic.js --out afm-logic.json
+   python tools/afm_logic_sign.py verify --package afm-logic.json --key-id bluev8-afm-1 --public 4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3
    ```
-   再用 `verify` 复核。私钥文件放在任何仓库之外。
+   私钥只放在维护者机器的 `%USERPROFILE%\.bluev8-keys\`（仅当前 Windows 用户可读），不进任何仓库，也不在输出中显示。
 4. 把 `afm-logic.json` 放到更新渠道。默认渠道是公开仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，匿名下载。也可以在 SavvyCAN 设置（QSettings）中改用其他渠道：
    - `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath`；
    - 私有渠道另设 `AFM/UpdateUseGitHubSignIn=true`，使用已登录的 GitHub。
@@ -141,9 +142,21 @@ verdict 不会把输入写成可靠：
    无论使用哪个渠道，验签规则都相同。
 5. 客户点 “Update AFM Logic”。程序校验格式、SHA-256、Ed25519 签名和版本号，通过后原子替换安装，失败时保留原版本。安装后的逻辑在下次启动时会再次验签。
 
-**当前缺口**：本构建没有内置可信公钥（`AfmLogic::builtInKeys()` 为空），所以更新一律拒绝，界面显示 “no trusted signing key”。首次需要：
+### 密钥和已发布的包
 
-- 用 `keygen` 生成密钥；
-- 把公钥加入 `builtInKeys()`，重新编译一次（每个密钥只需一次）。
+- 内置可信公钥（`AfmLogic::builtInKeys()`）：`bluev8-afm-1` = `4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3`。2026-12-06 由 Claude Code 应维护者要求生成。
+- 已发布：`amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，内容是 `examples/threshold-example.js` v1.0.0，脚本 SHA-256 为 `b131cd11…f397ba`。
+- 以后修改逻辑只需重新签名并发布，不需要重新编译。只有换密钥（例如私钥遗失或泄露）时，才要修改 `builtInKeys()` 并重新编译。
 
-之后修改逻辑不再需要重新编译。
+### 一键更新的自动验证
+
+`bluev8_p1_afm` 的 `liveChannelUpdate` 用程序自己的默认设置走完整流程：
+
+1. 从公开渠道匿名下载；
+2. 用内置公钥验签，安装；
+3. 按“重新启动程序”的方式再次加载并验签；
+4. 用对应示例的合成输入运行，结果与示例的 `.test.json` 一致。
+
+已发布的逻辑必须是 `afm/examples` 中某个已审查示例，否则测试失败。这项测试需要联网，只在 `BLUEV8_AFM_LIVE_CHANNEL=1` 时运行；Windows CI 设置了这个变量，并把它列为必须通过的项目。
+
+因此发布新版本时，先把逻辑和 `.test.json` 提交到 `afm/examples`，再签名发布。CI 会确认渠道上的包可以安装，并且结果符合预期。

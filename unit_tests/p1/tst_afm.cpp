@@ -219,6 +219,32 @@ class TestP1Afm : public QObject
         for (const QJsonValue &b : value.toArray()) data.append(char(b.toInt()));
         return data;
     }
+    static QString examplesFolder()
+    {
+        return qEnvironmentVariable("BLUEV8_AFM_EXAMPLES", QStringLiteral(BLUEV8_AFM_EXAMPLES_DIR));
+    }
+    // A *.test.json replay vector's input rows [ms, "0x100", [bytes]] as received frames.
+    static QVector<CommFrame> vectorInput(const QJsonObject &vector)
+    {
+        QVector<CommFrame> input;
+        for (const QJsonValue &row : vector["input"].toArray()) {
+            const QJsonArray item = row.toArray();
+            CommFrame f;
+            f.setFrameId(number(item[1]));
+            f.setPayload(byteArray(item[2]));
+            f.setReceived(true);
+            f.setTimeStamp(CommFrame::TimeStamp::fromMicroSeconds(qint64(item[0].toDouble() * 1000)));
+            input.append(f);
+        }
+        return input;
+    }
+    // The vector's logic file as UTF-8 text with LF line ends (a Windows checkout may add CR).
+    static QString vectorScript(const QString &vectorPath, const QJsonObject &vector)
+    {
+        QFile file(QFileInfo(vectorPath).dir().filePath(vector["script"].toString()));
+        if (!file.open(QIODevice::ReadOnly)) return {};
+        return QString::fromUtf8(file.readAll()).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    }
 
 private slots:
     void initTestCase()
@@ -408,12 +434,81 @@ private slots:
         QVERIFY(!edited.startButton->isEnabled());
     }
 
+    // The real one-click update: the program's own default configuration downloads the
+    // published package from the public channel anonymously, verifies it with the key built
+    // into this program, installs it, verifies it again on load and runs it. The published
+    // logic must be a reviewed example in afm/examples and must give that example's expected
+    // result. Needs the network: runs only with BLUEV8_AFM_LIVE_CHANNEL=1 (the Windows CI).
+    void liveChannelUpdate()
+    {
+        if (qgetenv("BLUEV8_AFM_LIVE_CHANNEL") != "1")
+            QSKIP("needs the network: set BLUEV8_AFM_LIVE_CHANNEL=1");
+        const QList<AfmTrustedKey> keys = AfmLogic::builtInKeys();
+        QCOMPARE(keys.size(), 1);
+        QCOMPARE(keys.first().publicKey.size(), 32);
+
+        QHash<QString, QString> reviewed; // SHA-256 of an example's logic -> its *.test.json
+        const QDir folder(examplesFolder());
+        for (const QString &name : folder.entryList({QStringLiteral("*.test.json")}, QDir::Files)) {
+            QFile file(folder.filePath(name));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QString script = vectorScript(file.fileName(), QJsonDocument::fromJson(file.readAll()).object());
+            reviewed.insert(QString::fromLatin1(QCryptographicHash::hash(script.toUtf8(), QCryptographicHash::Sha256).toHex()),
+                            folder.filePath(name));
+        }
+        QVERIFY(!reviewed.isEmpty());
+
+        QVector<CommFrame> offline;
+        AfmSimPanel::Config live = AfmSimPanel::defaultConfig([&offline] { return offline; });
+        live.dataDirectory = temp.filePath(QStringLiteral("live-channel"));
+        {
+            AfmSimPanel panel(live);
+            QCOMPARE(panel.versionLabel->text(), QStringLiteral("Logic: none installed"));
+            panel.updateButton->click();
+            QTRY_VERIFY_WITH_TIMEOUT(panel.updateButton->isEnabled(), 60000); // download finished
+            const QString status = panel.statusLabel->text();
+            QVERIFY2(status.contains(QStringLiteral("Installed AFM logic v")), qPrintable(status));
+        }
+        QFile installed(QDir(live.dataDirectory).filePath(QStringLiteral("logic/afm-logic.json")));
+        QVERIFY(installed.open(QIODevice::ReadOnly));
+        AfmLogicPackage published;
+        QString error;
+        QVERIFY2(AfmLogic::verify(installed.readAll(), keys, &published, &error), qPrintable(error));
+        installed.close();
+        QVERIFY2(reviewed.contains(published.sha256),
+                 qPrintable("published logic " + published.sha256 + " is not a reviewed afm/examples logic"));
+
+        QFile vectorFile(reviewed.value(published.sha256));
+        QVERIFY(vectorFile.open(QIODevice::ReadOnly));
+        const QJsonObject vector = QJsonDocument::fromJson(vectorFile.readAll()).object();
+        const QJsonObject expect = vector["expect"].toObject();
+        QVERIFY2(expect["fault"].toString().isEmpty(), "the published example must not be a fault vector");
+        offline = vectorInput(vector);
+
+        AfmSimPanel panel(live); // a new start of the program: verified again when loaded
+        QVERIFY(panel.versionLabel->text().contains("v" + published.version));
+        QVERIFY(panel.modeLabel->text().contains("BENCH (offline)"));
+        panel.startButton->click();
+        QVERIFY(panel.isBusy());
+        QTRY_COMPARE(processed(panel), quint64(offline.size()));
+        panel.stopButton->click();
+        QTRY_VERIFY(!panel.isBusy());
+        const QJsonObject stop = lastStop(panel);
+        QCOMPARE(stop["logicSha256"].toString(), published.sha256);
+        QCOMPARE(stop["fault"].toString(), QString());
+        QCOMPARE(stop["input"].toObject().value("unprocessed").toInteger(), qint64(0));
+        QCOMPARE(stop["output"].toObject().value("produced").toInteger(), qint64(expect["outputs"].toArray().size()));
+        QCOMPARE(stop["insufficient"].toArray(), expect["insufficient"].toArray());
+        QCOMPARE(stop["notes"].toArray(), expect["notes"].toArray());
+        if (expect.contains("ticks")) QCOMPARE(stop["ticks"].toInteger(), expect["ticks"].toInteger());
+    }
+
     // Every afm/examples/*.test.json (or BLUEV8_AFM_EXAMPLES=<folder>): logic, synthetic input
     // and expected result, read at run time, so a logic change needs no rebuild.
     void replayVectors_data()
     {
         QTest::addColumn<QString>("vectorPath");
-        const QString folder = qEnvironmentVariable("BLUEV8_AFM_EXAMPLES", QStringLiteral(BLUEV8_AFM_EXAMPLES_DIR));
+        const QString folder = examplesFolder();
         const QStringList files = QDir(folder).entryList({QStringLiteral("*.test.json")}, QDir::Files, QDir::Name);
         if (files.isEmpty()) QTest::newRow("no-vectors") << QString();
         for (const QString &file : files) QTest::newRow(qPrintable(file)) << QDir(folder).filePath(file);
@@ -425,20 +520,10 @@ private slots:
         QFile vectorFile(vectorPath);
         QVERIFY(vectorFile.open(QIODevice::ReadOnly));
         const QJsonObject vector = QJsonDocument::fromJson(vectorFile.readAll()).object();
-        QFile scriptFile(QFileInfo(vectorPath).dir().filePath(vector["script"].toString()));
-        QVERIFY2(scriptFile.open(QIODevice::ReadOnly), qPrintable(scriptFile.fileName()));
-        const QString script = QString::fromUtf8(scriptFile.readAll());
+        const QString script = vectorScript(vectorPath, vector);
+        QVERIFY2(!script.isEmpty(), qPrintable("cannot read " + vector["script"].toString()));
         QVERIFY2(AfmLogic::validVersion(vector["version"].toString()), "version: 1-4 dot-separated numbers");
-        QVector<CommFrame> input;
-        for (const QJsonValue &row : vector["input"].toArray()) {
-            const QJsonArray item = row.toArray();
-            CommFrame f;
-            f.setFrameId(number(item[1]));
-            f.setPayload(byteArray(item[2]));
-            f.setReceived(true);
-            f.setTimeStamp(CommFrame::TimeStamp::fromMicroSeconds(qint64(item[0].toDouble() * 1000)));
-            input.append(f);
-        }
+        const QVector<CommFrame> input = vectorInput(vector);
         const Replay result = replay(script, input);
         QVERIFY(result.finished);
         const QJsonObject expect = vector["expect"].toObject();
