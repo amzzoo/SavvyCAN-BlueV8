@@ -1,6 +1,14 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：现有分支已收敛进 main，此后从 main 开分支（2026-12-06，issue #3）
+
+- 更新：2026-12-05T23:00Z 前后，Claude Code（Opus 5.5，job c0d35414）。授权：用户 2026-12-05T22:26Z 在执行会话中直接确认「就你一个开发者…你一人负责开发合并测试」「事后我通过chatgpt审计复核」；规则源 `3920d03`（AGENTS.md Blob `c153662d`）记录同一长期授权。
+- main 从 `60ffb38` 快进到 `codex/d2-windows-claude-converge-20261206`。按合入顺序：已验证 D2 候选（`6a66bcd`）、TRC 存储审计（`36c0518`）、TRC 修复审计及 CI 证据与审查监视工具（`1c80a77`）、规则源（`c91da3e`）、cold-replay 的 MVP 需求与 CI 计时证据（`7c65aa3`）、Windows x64 便携 ZIP 打包与干净启动检查（`58c2c08`，Run 47561564020 成功）、规则同步到 `c153662d`（`5cef661`）、长输出封装 `scripts/quiet.mjs`（`1d7cba8`，#5；`node --test` 5/5 通过）。
+- 规则：新任务从最新 main 建立独立分支，验证、审查后正常合并回 main；失败、未验收或实验性改动不合并（规则源 `3920d03`，本分支执行副本已同步）。
+- 未合并的分支和原因：`codex/d2-windows-claude-afm-sim-20261206` 是 #4 AFM 模拟，由另一会话负责；`codex/d2-windows-cold-replay-20261110` 的需求和证据已在 `7c65aa3` 导入，剩下的是 CI 实验和旧规则副本；`codex/d2-windows-validation-20261107`、`codex/p1-fixes-20261109` 与 main 线只差旧的 AGENTS.md 规则副本，已被规则源取代；`codex-push-test-20261106` 只有一次推送测试的标记文件。分支都保留，不删除。
+- 正式 ZIP 由 main 上的 `fork-build.yml`（workflow_dispatch）生成，结果见 #3 报告。ZIP 不含 PCANBasic.dll 或 PCAN SDK。D2 整体仍 PARTIAL：PCAN 设备、H1/H3、TRC 完整性与耐久性、实车均未验证。
+
 ## 当前 Checkpoint：软件批等待新输入，桌面提醒提议尚未授权（2026-11-23）
 
 - 更新：2026-11-23T03:42:51+08:00；原因：轮询事件63dd7a52新增Mac桌面提醒提议，记录与直接项目内写入边界的冲突；以下CI终态核验时间仍为2026-11-22T17:25:37+08:00，本次未运行产品测试或CI。本轮Codex只核对桌面提醒提议、记录范围冲突并更新当前状态，未实现提醒功能；既有软件批次仍由Claude负责既定最小修复。禁止生产/产品测试代码修改、合并、扩批、子代理、项目外写入和全局配置/凭据变更，沿用已授权普通Push，不因常规完成停止监视。
