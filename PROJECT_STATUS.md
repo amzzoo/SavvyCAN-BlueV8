@@ -309,6 +309,57 @@ API最终read_ok/received1,050,318、read_errors0，capture_failure=false，rele
 正常Commit/单ref Push当前集成分支、远程回读后释放自有锁；Mac专用可选目标的变更不改变既有Windows编译输入，复用旧CI，
 不因发布此失败证据重复Windows验证。最终SHA以分支与本会话回执为准。
 
+## 接续必读：当前关键要求与功能入口（2026-11-10）
+
+长期产品取舍以主工作区[PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md)的R-MVP-GOAL/MIN/TRACE/CSV/SUPPORT为准；本段仅摘录当前约定和接续入口。下方各批次为历史结果，不以旧停止点或旧源码覆盖较新授权。此次仅归档需求与Checkpoint，L0，负责人Codex UNKNOWN，无新测试。
+
+- **唯一首要目标是稳定持续保存原始报文，出错尽可能发现/报告，不能确认完整性就明示。其他功能能不要就不要，只保留或新增直接支撑主目标的最小能力。**
+- **官方Trace（.trc）是当前主记录。普通CSV不启用、不双写，不作为后续优化目标或主链路压力测试负载。遗留CSV/分析能力不是必须保留的产品目标；是否裁剪按后续具体任务处理，本次不执行代码删除。**
+- 应用队列用于UI及既有可选CSV，官方Trace不经此队列；显示丢帧应提示，但不等同Trace丢帧，也不能据此保证Trace完整。接收线程仍须持续CAN_Read。
+- 主界面开始/停止必须控制PCAN接收与Trace；暂停/恢复显示只影响显示。PCAN新建/恢复配置等待手动开始；失败或释放UNKNOWN不得伪装成功。
+- 采集场景默认巡航，预置怠速/加速/减速，允许直接输入自定义文字（1–80字符）；采集中固定并随会话保存。
+- 场景附加到最终Trace文件名：确认Trace OFF且设备释放后加时间和场景前缀，保留原分卷号/文件内容；非法文件名字符替换，不覆盖，命名失败保留原件并提示重试停止。
+- 只按已批准的Windows x64、原生PCAN-Basic、单通道Classic CAN、被动fail-closed/拒发范围推进。Mac仅现有真实Qt/Fake测试和截图，没有独立Mac发行包。
+- Fake/软件测试不等于原生设备或真实Trace写盘验收；实际Trace生成、分卷、关闭及文件完整性仍待设备验证，不自行操作实车或主动发送CAN。
+- **继续功能开发/测试使用 codex/d2-windows-integration-20261110，功能提交1e15f3b（实现源码d255534）。工作区：reports/Development/backup-runtime/p1-fixes-20261109/worktree。**
+- **codex/d2-windows-cold-replay-20261110仅是测速分支，保留旧业务源码0e01817；不得把它当作最新功能基线或擅自合入功能分支。**
+- 无缓存设置只用于测速；未修改功能分支日常缓存设置。当前仓库保持用户设置的Private，不自动切换可见性或追加测速。
+- 对照报告：reports/CI_2core_vs_4core_20261110.md。功能证据：上述功能工作区内reports/Test_Evidence/CaptureControl/20261110/results.json；其他原始结果见下文各批次入口。
+- 继续测试前按现行AGENTS取得共享锁，复用已有结论；只补实际缺口，不重复旧审计/已通过CI或无目的加压。默认主会话完成，未获明确授权不启动子代理。
+
+本次Checkpoint补充后仅正常同步、远程回读并释放自有guard，不启动新开发或测试。
+
+## Private同条件2核冷编译复测完成（2026-11-10）
+
+用户切为Private并明确“好了”；API核验private=true后只复跑一次。L1，负责人Codex UNKNOWN，当前会话，无子代理。
+复用测速工作区reports/Development/backup-runtime/d2-cold-replay-20261110/worktree；无CI/业务源码修改。
+同一Run42821355613：Attempt1 / Job129847395804为Public4核，Attempt2 / Job129855269058为Private2核，均SUCCESS。
+两轮CI提交完全相同56f8b46、业务源码0e01817；host确认4/2CPU，同Windows镜像20261101.353.1、MSVC14.44.35207、Release/Ninja。
+两轮编译缓存均完全绕过（launcher为空、sccache_ready=false），Qt安装缓存关闭；相同构建目标，功能测试均NOT EXECUTED。
+Private2核→Public4核：应用476.19→170.02秒（4核约减少64.3%）；P1程序482.50→178.64秒（约减少63.0%）；
+Fake53.15→19.38秒、D1 15.81→5.76秒；整轮Job1134→467秒（18分54秒→7分47秒）。
+Qt准备49→42秒，仍包含下载/安装/解压，不是纯解压；单次配对还含内存/宿主机/I/O差异，不把全部收益归因核数。
+Private轮13:20:48Z→13:39:42Z；只下载校验4,665字节summary，SHA256 d190199df7645d7b9bb6755bc7c40ad9946e2b51d4719506632eaea9f326e14e。
+证据：测速worktree reports/Test_Evidence/D2/CIOptimization_20261110/cold-replay-private-2core/results.json及windows-summary；
+原4核与旧零命中结果冻结保留。当前功能分支1e15f3b与源码不动，仓库保持用户设置的Private；不自动切回Public或追加测速。
+本批比较完成，后继仅结果同步[skip ci]、远程回读和释放本会话guard后停止。
+
+## 旧零命中任务的4核冷编译复跑完成（2026-11-10）
+
+用户要求找出今天零命中任务并只复跑一次。L1，负责人Codex UNKNOWN，当前会话，无子代理。
+旧Run42779450232 / Job129705679206，业务源码0e01817、2CPU，编译缓存0命中/247未命中（仍有缓存写入）。
+为保留业务源码与当前功能分支，独立codex/d2-windows-cold-replay-20261110分支从0e01817开始，只改CI及必要证据。
+工作区reports/Development/backup-runtime/d2-cold-replay-20261110/worktree；CI源码56f8b46已Push。
+新Run42821355613 / Job129847395804 SUCCESS，实际4CPU；同镜像20261101.353.1、MSVC14.44.35207、Release/Ninja。
+编译缓存完全绕过（C/CXX launcher显式为空，sccache_ready=false）；Qt安装缓存关闭，既有远程缓存未删除。
+一次运行，应用/测试程序源码与旧轮一致，完整构建通过；不执行已知异常旧用例，不计功能回归PASS，不与旧失败Job总时长直接比较。
+应用构建503.43→170.02秒（约减少66.2%）；P1构建534.63→178.64秒（约减少66.6%）；Fake57.93→19.38秒，D1 17.66→5.76秒。
+Qt准备62→42秒，包含网络/安装/解压；旧Qt缓存实际命中状态未由摘要确认，不能视为纯解压或纯CPU因果比较。
+Job13:05:34Z→13:13:21Z，共467秒。只下载并校验4,600字节summary，完整成功制品13767472965未下载；不再追加运行。
+证据：测速worktree reports/Test_Evidence/D2/CIOptimization_20261110/cold-replay-4core/results.json，含两轮host/exits、旧缓存与新关闭证据。
+单次观察还含宿主机/内存/I/O及旧缓存读写开销差异；不能把约3倍构建加速全部归因核数，也不改变现有功能验收结果。
+当前功能分支codex/d2-windows-integration-20261110的1e15f3b不动。后继仅结果同步[skip ci]、远程回读和自有guard释放后停止。
+
 ## D2/P1 集成与普通日志故障隔离完成（2026-11-10）
 
 用户批准独立集成与Fake PCAN隔离；L2，负责人Codex，当前会话，无子代理。集成分支

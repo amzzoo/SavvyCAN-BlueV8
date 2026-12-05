@@ -1,0 +1,26 @@
+{
+  "run_id": 42821355613,
+  "attempt": 2,
+  "job_id": 129855269058,
+  "source_commit": "56f8b46af18a8d93be7690c018c91c2c47366b81",
+  "business_source": "0e018177edf045e8c417db5b200d923dc275f957",
+  "repository_visibility_confirmed": "private",
+  "expected_cpu_count": 2,
+  "compiler_cache": "disabled; identical workflow to 4core attempt1",
+  "qt_install_cache": false,
+  "functional_tests": "NOT EXECUTED: identical build-only benchmark",
+  "reference": {
+    "run_id": 42821355613,
+    "attempt": 1,
+    "job_id": 129847395804,
+    "source_commit": "56f8b46af18a8d93be7690c018c91c2c47366b81",
+    "cpu_count": 4,
+    "evidence": "../cold-replay-4core/results.json"
+  },
+  "trigger": {
+    "tool": "github_rerun_workflow_job",
+    "job_id": 129847395804,
+    "success": true
+  },
+  "run_limit": 1
+}

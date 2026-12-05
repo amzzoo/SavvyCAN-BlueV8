@@ -1,0 +1,83 @@
+{
+  "scope": "Ninja command intervals; concurrent work sums are not wall time; compile includes cache lookup",
+  "command_count": 8,
+  "command_span_seconds": 5.71,
+  "groups": [
+    {
+      "kind": "compile",
+      "commands": 6,
+      "work_seconds": 18.503999999999998,
+      "longest_command_seconds": 4.959
+    },
+    {
+      "kind": "link",
+      "commands": 1,
+      "work_seconds": 0.089,
+      "longest_command_seconds": 0.089
+    },
+    {
+      "kind": "qt-autogen",
+      "commands": 1,
+      "work_seconds": 0.463,
+      "longest_command_seconds": 0.463
+    }
+  ],
+  "longest_commands": [
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/tst_d1_qt.cpp.obj",
+      "started_ms": 469,
+      "finished_ms": 5428,
+      "seconds": 4.959
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnection.cpp.obj",
+      "started_ms": 470,
+      "finished_ms": 3777,
+      "seconds": 3.307
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconmanager.cpp.obj",
+      "started_ms": 471,
+      "finished_ms": 3653,
+      "seconds": 3.182
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/bluev8_d1_qt_autogen/mocs_compilation_Release.cpp.obj",
+      "started_ms": 468,
+      "finished_ms": 3240,
+      "seconds": 2.772
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canconnectionmodel.cpp.obj",
+      "started_ms": 3241,
+      "finished_ms": 5624,
+      "seconds": 2.383
+    },
+    {
+      "kind": "compile",
+      "output": "CMakeFiles/bluev8_d1_qt.dir/Release/D_/a/SavvyCAN-BlueV8/SavvyCAN-BlueV8/connections/canbus.cpp.obj",
+      "started_ms": 3653,
+      "finished_ms": 5554,
+      "seconds": 1.901
+    },
+    {
+      "kind": "qt-autogen",
+      "output": "bluev8_d1_qt_autogen/timestamp_Release",
+      "started_ms": 3,
+      "finished_ms": 466,
+      "seconds": 0.463
+    },
+    {
+      "kind": "link",
+      "output": "Release/bluev8_d1_qt.exe",
+      "started_ms": 5624,
+      "finished_ms": 5713,
+      "seconds": 0.089
+    }
+  ]
+}

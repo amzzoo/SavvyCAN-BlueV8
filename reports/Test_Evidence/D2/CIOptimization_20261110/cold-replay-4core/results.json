@@ -1,0 +1,117 @@
+{
+  "status": "BUILD-ONLY REPLAY SUCCESS",
+  "baseline_run": 42779450232,
+  "replay_run": 42821355613,
+  "replay_job": 129847395804,
+  "replay_source_commit": "56f8b46af18a8d93be7690c018c91c2c47366b81",
+  "business_source": "0e018177edf045e8c417db5b200d923dc275f957",
+  "source_identity": "Application and test source unchanged; only CI/Checkpoint/evidence differs",
+  "baseline_host": {
+    "utc": "2026-11-10T08:03:07.8787310Z",
+    "powershell": "7.6.9",
+    "os": "Microsoft Windows 10.0.20348",
+    "processArchitecture": "X64",
+    "cpu_count": 2,
+    "generator": "Ninja Multi-Config",
+    "configuration": "Release",
+    "msvc_tools_version": "14.44.35207",
+    "runner_name": "GitHub Actions 1000000017",
+    "runner_image": "20261101.353.1"
+  },
+  "replay_host": {
+    "utc": "2026-11-10T13:06:38.6133621Z",
+    "powershell": "7.6.9",
+    "os": "Microsoft Windows 10.0.20348",
+    "processArchitecture": "X64",
+    "cpu_count": 4,
+    "generator": "Ninja Multi-Config",
+    "configuration": "Release",
+    "msvc_tools_version": "14.44.35207",
+    "runner_name": "GitHub Actions 1000000020",
+    "runner_image": "20261101.353.1"
+  },
+  "compiler_cache_mode": {
+    "cold_replay": true,
+    "sccache_ready": false,
+    "qt_install_cache": "disabled in replay workflow",
+    "baseline_source": "0e018177edf045e8c417db5b200d923dc275f957",
+    "functional_tests": "NOT EXECUTED: build-only benchmark"
+  },
+  "baseline_compiler_cache": {
+    "hits": 0,
+    "misses": 247,
+    "writes": 247
+  },
+  "metrics": {
+    "build-app": {
+      "baseline_2core_seconds": 503.4346206,
+      "replay_4core_seconds": 170.0216565,
+      "seconds_saved": 333.4129641,
+      "reduction_percent": 66.22765905583411,
+      "observed_speedup": 2.961002915531528
+    },
+    "build-fake": {
+      "baseline_2core_seconds": 57.9250863,
+      "replay_4core_seconds": 19.3752727,
+      "seconds_saved": 38.54981359999999,
+      "reduction_percent": 66.55115436573809,
+      "observed_speedup": 2.9896397948504743
+    },
+    "build-d1": {
+      "baseline_2core_seconds": 17.6614003,
+      "replay_4core_seconds": 5.755666,
+      "seconds_saved": 11.9057343,
+      "reduction_percent": 67.41104384571364,
+      "observed_speedup": 3.068524181215519
+    },
+    "build-p1": {
+      "baseline_2core_seconds": 534.6276582,
+      "replay_4core_seconds": 178.640074,
+      "seconds_saved": 355.9875842,
+      "reduction_percent": 66.58607700891297,
+      "observed_speedup": 2.992764424179538
+    }
+  },
+  "qt_setup": {
+    "baseline_2core_seconds": 62,
+    "replay_4core_seconds": 42,
+    "scope": "Whole install action, including network/setup/extraction; not isolated decompression",
+    "baseline_install_cache": "Enabled; actual cache-hit state not established by this summary",
+    "replay_install_cache": false
+  },
+  "timing": {
+    "job_id": 129847395804,
+    "started_at": "2026-11-10T13:05:34Z",
+    "completed_at": "2026-11-10T13:13:21Z",
+    "qt_step": {
+      "name": "Prepare Qt Libraries",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 4,
+      "started_at": "2026-11-10T13:05:46Z",
+      "completed_at": "2026-11-10T13:06:28Z"
+    },
+    "baseline_qt_step": {
+      "name": "Prepare Qt Libraries",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 4,
+      "started_at": "2026-11-10T08:01:55Z",
+      "completed_at": "2026-11-10T08:02:57Z"
+    }
+  },
+  "functional_tests": "NOT EXECUTED in replay; original fixture abort is retained, not rerun or counted PASS",
+  "job_seconds": 467,
+  "artifact": {
+    "summary_id": 13767687782,
+    "zip_bytes": 4600,
+    "sha256": "bfe934b52cf2cc4f1b1b4e1014924dbcba0dfff072de58bf30c2a5fc46191b65",
+    "full_artifact_not_downloaded": 13767472965
+  },
+  "limitations": [
+    "Single pair, no causal isolation of core count, RAM, host CPU and I/O",
+    "Old run used sccache cold misses/uploads; new run fully bypassed compiler cache",
+    "Qt setup includes downloads and does not measure extraction alone",
+    "Compare matching build phases; old failed full job and new build-only job totals are not equivalent"
+  ]
+}

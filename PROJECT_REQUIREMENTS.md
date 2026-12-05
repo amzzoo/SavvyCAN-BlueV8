@@ -2,6 +2,19 @@
 
 维护方式：需求 ID 稳定；变更须记录来源、理由、人工决定及版本。当前依据本项目用户指令与 Phase 1/D0/D1 已存材料；不是一份已发布产品说明。
 
+## 当前MVP的最高产品目标（2026-11-10）
+
+来源：用户2026-11-10明确要求“稳定持续存盘，出错尽量报告；除此之外的功能能不要就不要”，并明确普通CSV不用。理由：以原始采集可靠性为先，减少重复记录路径、组件和维护面。
+本节是主工作区的当前产品约束，适用于所有开发worktree；分支旧副本及下方历史长期方案不能反向覆盖。具体任务授权、停止点仍由用户最新明确指令和主工作区[PROJECT_STATUS.md](PROJECT_STATUS.md)决定，本节不自动启动新开发或测试。
+
+- **R-MVP-GOAL — CONFIRMED：首要目标是稳定、持续、可核对地保存原始报文；出现可观察的接收、写盘或关闭异常时尽可能发现并报告，保留已写入的部分文件。发生错误或无法确认完整性时，不得伪报完整、可靠或无丢帧。** 这是验收目标，不是“绝对不会出错”的现状承诺。
+- **R-MVP-MIN — CONFIRMED：除此之外的功能能不要就不要。** 只保留或新增直接支撑上述目标的最小必要能力，优先复用已有SDK、接口和工具；不因旧功能存在、泛化风险或长期候选清单而默认必须保留、另建系统或持续扩测。最小化不取消被动安全、错误可见性、必要数据保护及受影响路径验证。
+- **R-MVP-TRACE — CONFIRMED：当前主记录使用官方PCAN Trace（.trc）。** 接收持续调用CAN_Read，官方Trace不依赖应用显示队列；显示缺帧独立提示，不等同Trace缺帧，也不证明Trace完整。没有已证明缺口及明确任务授权，不增加自定义Writer、RawQueue、第二套记录格式或冗余双写链路。
+- **R-MVP-CSV — CONFIRMED：普通CSV在当前采集流程及主链路持续验证中不启用、不双写，不作为后续优化目标或必需测试负载。** 既有CSV/分析等遗留能力不因此成为当前产品必须项；是否隐藏、裁剪或移除由后续最小必要变更处理，本次需求归档不启动大范围删除。仅当真实问题影响主采集/安全，或用户另有明确需求时，才进入相关修复/兼容验证；不为CSV支线单独扩建架构或测试矩阵。
+- **R-MVP-SUPPORT — CONFIRMED：已批准的辅助能力是最小连接配置、真实开始/停止、实际状态与文件位置，以及轻量场景标签。** 场景默认巡航，含怠速/加速/减速和直接输入自定义文字（1–80字符），采集中固定并随会话保存；确认Trace OFF且设备释放后附加到文件名，保留分卷号/内容，不覆盖原文件。辅助能力服从主存盘目标，不据此扩展分析、过滤、复杂时钟/Marker/Health/恢复系统；具体故障是否停止/阻止采集须按主记录与被动安全风险区分，不能仅因其属于附加功能就盲目放行或停机。
+
+下表R-RAW/R-CLOCK/R-LOSS/R-HEALTH/R-MARKER/R-WRITER等保留历史目标与候选，不是当前MVP的自动待办；组件名不是强制实现方案。需求归档不改变既有实现/测试事实，原生设备与Trace实际写盘/关闭/完整性证据不足时继续标明未验收。
+
 ## 长期需求与当前MVP的适用边界
 
 本文件是长期需求与验收基线，不是当前任务清单，也不自动授权实现。当前任务范围由用户最新明确指令及主工作区PROJECT_STATUS的批准范围决定；未批准的长期项保留为路线图，不能因其列为CONFIRMED/TEST REQUIRED就补做、阻塞无关增量或启动完整回归。
@@ -36,17 +49,17 @@ GM报文使用[同一主题索引](reports/Research/GM_CAN_Protocols/MESSAGE_IND
 
 | ID | 确认的需求与验收目标 | 实现及验证现状 |
 |---|---|---|
-| R-PC | CONFIRMED：Windows x64 PC 产品，保留 SavvyCAN 分析/导入导出/过滤功能 | 上游功能存在；BlueV8 Windows 构建/兼容验收 TEST REQUIRED，安装包 PLANNED。 |
+| R-PC | CONFIRMED：Windows x64被动原始报文采集工具，以R-MVP-GOAL的持续可靠存盘为首要目标 | 上游分析/导入导出/过滤功能存在，不自动成为当前MVP必须项；是否裁剪按后续具体任务确定。Windows兼容与安装发布的历史验收项不因此冒称完成。 |
 | R-API | CONFIRMED：新增 PCAN 后端直接接原生 PCAN-Basic，不以 Qt PeakCAN 插件作为新后端 | PLANNED；5.1.0 原生 SDK/ABI/许可仍 UNKNOWN；D0 文档证据不能代替 SDK 文件或设备测试。 |
 | R-PASSIVE | CONFIRMED：采集模式 listen-only、fail-closed；参数不支持/设置或初始化失败时不得降级为主动模式 | PLANNED；需按 SDK 核对安全初始化/状态核验，软件能力边界也要拒绝 TX、主动诊断及回放；实物监听/ACK/错误行为 TEST REQUIRED。原分析/发送功能与采集模式的隔离设计待审。 |
 | R-RAW | CONFIRMED：以原始字段可恢复保存为目标 | PLANNED；保存接收序号、设备/通道/Session、11/29-bit ID、帧类型、方向、字节长度、原始 DLC（可得时）、payload、FD/BRS/ESI/RTR/Error/Status、原始时间及状态码；不可得字段明确标注，不能从 CSV 反推硬件事实。无损承诺以实际硬件/API可提供字段和格式为界。 |
-| R-THREAD | CONFIRMED：持续接收与独立 Writer，GUI 卡顿不停止原始存盘 | PLANNED；RawQueue、独立采集管理器等为 Phase 1 候选设计，类名/所有权/事件方案尚未批准实现。验收需实测阻塞 GUI 时采集、存盘和计数仍推进。 |
+| R-THREAD | CONFIRMED：持续接收，GUI卡顿不停止原始记录 | 目标验收仍需实际证据；独立Writer、RawQueue及完整采集管理器是Phase 1历史候选，非当前MVP必需架构。当前依R-MVP-TRACE复用官方Trace；验证GUI停顿时主接收/记录路径不被显示队列阻断，Fake不替代原生写盘证据。 |
 | R-CLOCK | CONFIRMED：SessionClock、硬件时间原值、会话单调时间、UTC 锚点及校准记录 | PLANNED；64 位换算、回绕/重连 generation、睡眠唤醒、多设备时域、误差预算 TEST REQUIRED。微秒单位不等于 1µs 精度；D0 的 PCAN-USB 约 42µs 是文档规格，不是本机实测。 |
 | R-LOSS | CONFIRMED：硬件 Controller overrun、驱动 queue overrun、连接 LFQueue、RawQueue、Writer 队列分层监控 | LFQueue 索引损坏修复 IMPLEMENTED（D1，未完成 Qt 验收）；应用丢帧计数/Health PLANNED。PCAN 状态位不冒称精确硬件丢帧数，无法测出的数量为 UNKNOWN。 |
 | R-HEALTH | CONFIRMED：独立 Health Log，显示连接/总线/队列/Writer/磁盘健康 | PLANNED；健康退化、已知丢失/未知缺口必须显式记录，不允许继续显示“可靠/无丢帧”。记录原码、时间域、级别、episode/累计统计及恢复事件；持续状态重复采样不等于多次硬件事件。 |
 | R-MARKER | CONFIRMED：GUI/快捷键 Marker 与 CAN 会话时间关联；外部 USB HID 按钮、未来本地语音接口 | 上游 Marker/LogNotes 已有功能；BlueV8 时钟/立即持久化/按钮/语音 PLANNED。记录触发时刻、时间不确定度和 CAN 邻接，不把最后一帧时间冒称按键时间；语音当前仅接口研究。 |
 | R-WRITER | CONFIRMED：连续记录、按规则分卷、磁盘异常、强制退出与断电恢复 | PLANNED；需验证写入/flush 错误传播、停止屏障、索引/校验/可恢复前缀、跨卷时间连续和失败可见性。QFile::flush 不直接等同断电 durable；保存格式兼容策略待审。 |
-| R-COMPAT | CONFIRMED：保留已有分析与日志兼容 | D1 保留真正 replace 的销毁和 piSendFrame 返回语义；完整 Qt/GUI、CSV/native/Save Filtered Log 回归 TEST REQUIRED。新 raw 格式必须通过导出/适配证明兼容，不能只改扩展名。 |
+| R-COMPAT | CONFIRMED：实际使用路径所需的格式与行为兼容，遵循R-MVP-MIN/CSV | D1真正replace的销毁和piSendFrame返回语义保留。原完整Qt/GUI、CSV/native/Save Filtered Log清单仍是历史TEST REQUIRED，不是每批强制回归；按实际受影响路径或已批准阶段验收触发，并复用有效证据。新raw格式若获批准，仍须证明导出/适配兼容。 |
 | R-RELEASE | CONFIRMED：GitHub Actions Windows x64 构建、部署、安装和升级 | PLANNED；Qt/MSVC/依赖锁定、windeployqt、DLL/驱动缺失诊断、Inno Setup、升级保护日志/配置、SHA-256、commit/tree/构建关联 TEST REQUIRED。PCAN DLL/.lib 再分发 UNKNOWN。 |
 | R-TEST | CONFIRMED：连接/接收/耐久/故障/Marker/兼容测试并保留证据 | Phase 1 48 条矩阵为计划；D1 14 项独立 C++ 用例×3构建=42 次修复版 PASS，5 次基线预期失败；9 项真实 Qt NOT RUN。不可互相替代。 |
 | R-CAN-RESEARCH | CONFIRMED：未知 CAN 数据证据化研究 | 每组研究保存原始日志哈希、硬件/接线/终端电阻/波特率/采集模式、车型/状态、假设与置信度；周期、计数器、校验、唤醒、状态变化、跨车型差异分别建结论。无数据时字段为 UNKNOWN。 |

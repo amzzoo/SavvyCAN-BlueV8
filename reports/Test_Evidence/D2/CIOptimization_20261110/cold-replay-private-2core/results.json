@@ -1,0 +1,92 @@
+{
+  "status": "BUILD-ONLY COMPARISON COMPLETE",
+  "run_id": 42821355613,
+  "two_core_attempt": 2,
+  "four_core_attempt": 1,
+  "same_source_commit": "56f8b46af18a8d93be7690c018c91c2c47366b81",
+  "same_business_source": "0e018177edf045e8c417db5b200d923dc275f957",
+  "private_2core_host": {
+    "utc": "2026-11-10T13:22:01.1514523Z",
+    "powershell": "7.6.9",
+    "os": "Microsoft Windows 10.0.20348",
+    "processArchitecture": "X64",
+    "cpu_count": 2,
+    "generator": "Ninja Multi-Config",
+    "configuration": "Release",
+    "msvc_tools_version": "14.44.35207",
+    "runner_name": "GitHub Actions 1000000021",
+    "runner_image": "20261101.353.1"
+  },
+  "public_4core_host": {
+    "utc": "2026-11-10T13:06:38.6133621Z",
+    "powershell": "7.6.9",
+    "os": "Microsoft Windows 10.0.20348",
+    "processArchitecture": "X64",
+    "cpu_count": 4,
+    "generator": "Ninja Multi-Config",
+    "configuration": "Release",
+    "msvc_tools_version": "14.44.35207",
+    "runner_name": "GitHub Actions 1000000020",
+    "runner_image": "20261101.353.1"
+  },
+  "compiler_cache": "Bypassed in both attempts; empty compiler launcher verified",
+  "qt_install_cache": false,
+  "metrics": {
+    "build-app": {
+      "private_2core_seconds": 476.1865352,
+      "public_4core_seconds": 170.0216565,
+      "four_core_reduction_percent": 64.29515663885995,
+      "observed_speedup": 2.800740476258093
+    },
+    "build-fake": {
+      "private_2core_seconds": 53.1522118,
+      "public_4core_seconds": 19.3752727,
+      "four_core_reduction_percent": 63.54757018785059,
+      "observed_speedup": 2.7433013523469016
+    },
+    "build-d1": {
+      "private_2core_seconds": 15.8065891,
+      "public_4core_seconds": 5.755666,
+      "four_core_reduction_percent": 63.586919584061306,
+      "observed_speedup": 2.7462658708827092
+    },
+    "build-p1": {
+      "private_2core_seconds": 482.5009181,
+      "public_4core_seconds": 178.640074,
+      "four_core_reduction_percent": 62.97622091509135,
+      "observed_speedup": 2.7009668508086264
+    }
+  },
+  "qt_prepare_seconds": {
+    "private_2core": 49,
+    "public_4core": 42,
+    "scope": "Same cache-disabled installation step; includes network and extraction, not pure decompression"
+  },
+  "job_seconds": {
+    "private_2core": 1134,
+    "public_4core": 467
+  },
+  "evidence": {
+    "job_id": 129855269058,
+    "started_at": "2026-11-10T13:20:48Z",
+    "completed_at": "2026-11-10T13:39:42Z",
+    "qt_step": {
+      "name": "Prepare Qt Libraries",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 4,
+      "started_at": "2026-11-10T13:21:02Z",
+      "completed_at": "2026-11-10T13:21:51Z"
+    },
+    "summary_id": 13769322170,
+    "summary_sha256": "sha256:d190199df7645d7b9bb6755bc7c40ad9946e2b51d4719506632eaea9f326e14e",
+    "summary_zip_bytes": 4665,
+    "full_artifact_not_downloaded": 13769576800
+  },
+  "functional_tests": "NOT EXECUTED in both attempts; compiled identical targets only",
+  "limitations": [
+    "Single pair; CPU count and memory/physical-host/I/O resources are not causally isolated",
+    "Qt installation timing includes network; cannot infer extraction-only speed",
+    "No current feature source change, hardware capture or native Trace acceptance from this build benchmark"
+  ]
+}
