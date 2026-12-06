@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-afm-audit-20261206T113628Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Post approved independent audit findings to Issue #4; no product code or branch changes"
   ],
   "acquired_at_utc": "2026-12-06T11:36:28Z",
-  "previous_lock_id": "chatgpt-standing-approval-20261205T221350Z"
+  "previous_lock_id": "chatgpt-standing-approval-20261205T221350Z",
+  "released_at_utc": "2026-12-06T11:37:52.452Z",
+  "target_head_at_release": "1b90859749e7d8fd41f8dd38cc0bda191916ad2a",
+  "release_reason": "Issue #4 independent audit remediation comment posted and verified; no product or development branch edits."
 }
