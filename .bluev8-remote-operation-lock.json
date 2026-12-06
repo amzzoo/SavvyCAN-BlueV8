@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-afm-quality-20261206T152721Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-afm-soak-review-20261206T170314Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "codex/d2-windows-claude-afm-sim-20261206",
-  "target_head_at_acquisition": "b53f90676d781bdd1ecf61202a5e1b6460e9b0c7",
+  "target_head_at_acquisition": "357797627356d94edb62cc33b921c0a6e0d13f66",
   "scope": [
-    "Submit maintainer-approved quality convergence and software soak task in Issue #4; no product edits"
+    "Post maintainer-approved follow-up on reproducible memory growth and intermittent CI failure in Issue #4; no product edits"
   ],
-  "acquired_at_utc": "2026-12-06T15:27:21Z",
-  "previous_lock_id": "chatgpt-afm-audit-20261206T113628Z",
-  "released_at_utc": "2026-12-06T15:28:30.529Z",
-  "target_head_at_release": "b53f90676d781bdd1ecf61202a5e1b6460e9b0c7",
-  "release_reason": "Issue #4 quality convergence task posted and verified; no product or development branch edits."
+  "acquired_at_utc": "2026-12-06T17:03:14Z",
+  "previous_lock_id": "chatgpt-afm-quality-20261206T152721Z"
 }
