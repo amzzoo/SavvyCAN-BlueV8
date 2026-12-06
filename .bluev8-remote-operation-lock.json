@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "codex-issue4-active-bench-20261206T202237Z-39cfea8e",
   "owner": "Codex",
   "owner_session_id": "01a24cef-c32c-7362-9f6e-9eec39cfea8e",
@@ -11,5 +11,8 @@
     "Issue #4 isolated PCAN active Classic CAN session, targeted verification, requirements and Windows CI on the existing AFM branch"
   ],
   "acquired_at_utc": "2026-12-06T20:22:37Z",
-  "previous_lock_id": "chatgpt-preflight-diagnostics-20261206T200318Z"
+  "previous_lock_id": "chatgpt-preflight-diagnostics-20261206T200318Z",
+  "released_at_utc": "2026-12-06T20:54:25Z",
+  "target_head_at_release": "63bf98ced3f4986a8321a513ebe99790c12aad30",
+  "release_reason": "Paused the Issue #4 branch update while waiting for temporary CLI browser authorization. No task branch ref changed."
 }
