@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-afm-soak-review-20261206T170314Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Post maintainer-approved follow-up on reproducible memory growth and intermittent CI failure in Issue #4; no product edits"
   ],
   "acquired_at_utc": "2026-12-06T17:03:14Z",
-  "previous_lock_id": "chatgpt-afm-quality-20261206T152721Z"
+  "previous_lock_id": "chatgpt-afm-quality-20261206T152721Z",
+  "released_at_utc": "2026-12-06T17:04:24.403Z",
+  "target_head_at_release": "357797627356d94edb62cc33b921c0a6e0d13f66",
+  "release_reason": "Issue #4 soak follow-up posted and verified; no product or development branch edits."
 }
