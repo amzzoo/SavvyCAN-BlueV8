@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-r2-settings-20261206T192102Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Update Issue #2 with maintainer-approved local R2 credential settings; no credentials or product edits"
   ],
   "acquired_at_utc": "2026-12-06T19:21:02Z",
-  "previous_lock_id": "chatgpt-r2-upload-20261206T191343Z"
+  "previous_lock_id": "chatgpt-r2-upload-20261206T191343Z",
+  "released_at_utc": "2026-12-06T19:22:17.480Z",
+  "target_head_at_release": "20f9fc70571420542a5a278ea845c51030f6c69f",
+  "release_reason": "Issue #2 credential settings clarification posted and verified; no credentials or product edits."
 }
