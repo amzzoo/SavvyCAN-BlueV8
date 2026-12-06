@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-field-usability-20261206T211944Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Field usability and release fixes plus aggregate field test evidence in Issue #2; no raw customer data or product edits"
   ],
   "acquired_at_utc": "2026-12-06T21:19:44Z",
-  "previous_lock_id": "codex-issue4-active-bench-20261206T202237Z-39cfea8e"
+  "previous_lock_id": "codex-issue4-active-bench-20261206T202237Z-39cfea8e",
+  "released_at_utc": "2026-12-06T21:21:42.887Z",
+  "target_head_at_release": "20f9fc70571420542a5a278ea845c51030f6c69f",
+  "release_reason": "Issue #2 usability fixes and aggregate field evidence posted and verified; no product edits or raw customer data."
 }
