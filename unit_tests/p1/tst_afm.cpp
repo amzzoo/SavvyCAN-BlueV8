@@ -745,6 +745,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const QJsonObject stop = lastStop(*panel);
         QCOMPARE(stop["reason"].toString(), QStringLiteral("logic fault"));
         QVERIFY(stop["fault"].toString().contains(expected));
+        // Every loaded frame is accounted for, whichever handler faulted: given to onFrame or
+        // unprocessed (a frame whose earlier tick faulted was counted in neither before).
+        QCOMPARE(stop["input"]["processed"].toInteger() + stop["input"]["unprocessed"].toInteger(), qint64(30));
         QVERIFY(panel->startButton->isEnabled()); // the installed logic may be started again
     }
 
@@ -1251,6 +1254,110 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(stop["notes"].toArray(), QJsonArray({"final state ACTIVE, last value 3500"}));
     }
 
+    // 【Claude Code（Opus 5.5）】Issue #4 quality pass: a live backlog larger than one batch is
+    // worked off on its own timeline. Before the fix the run clock ticked to the present after
+    // every batch, ahead of the frames still waiting, so the logic got frames older than a tick
+    // it had already run (for timeout logic, a silence that did not happen).
+    void backlogKeepsTheLogicClock()
+    {
+        auto *manager = CANConManager::getInstance();
+        FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
+        manager->add(&bench);
+        auto cleanup = qScopeGuard([&] { manager->remove(&bench); });
+        const QString script = QStringLiteral(
+            "var lastTick = -1, n = 0, back = 0;\n"
+            "function onTick(ms) { lastTick = ms; }\n"
+            "function onFrame(f) { n++; if (f.t / 1000 < lastTick) back++; }\n"
+            "function onStop() { sim.note('frames ' + n + ', older than a tick ' + back); }\n");
+        auto panel = panelWith(script, {}, Input::Live);
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QTest::qWait(50); // the run clock is ticking
+        // The simulation thread is busy 600 ms while 40 frames arrive every 20 ms: over 1000
+        // frames, more than one batch (ChunkFrames), are waiting when it is free again.
+        QMetaObject::invokeMethod(panel->mWorker, [] { QThread::msleep(600); }, Qt::QueuedConnection);
+        quint64 sent = 0;
+        QElapsedTimer feeding;
+        feeding.start();
+        while (feeding.elapsed() < 600) {
+            QVector<CommFrame> batch;
+            for (int i = 0; i < 40; ++i) {
+                CommFrame f;
+                f.setFrameId(0x100);
+                f.setReceived(true);
+                f.setPayload(QByteArray(1, char(i)));
+                batch.append(f);
+            }
+            emit manager->framesReceived(&bench, batch);
+            sent += 40;
+            QTest::qWait(20);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(processed(*panel), sent, 10000);
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        const QJsonObject stop = lastStop(*panel);
+        QVERIFY2(stop["input"]["maxBacklog"].toInteger() > AfmSimWorker::ChunkFrames,
+                 qPrintable(QString::number(stop["input"]["maxBacklog"].toInteger())));
+        QCOMPARE(stop["input"]["liveFrames"].toInteger(), qint64(sent));
+        QCOMPARE(stop["notes"].toArray(), QJsonArray({QStringLiteral("frames %1, older than a tick 0").arg(sent)}));
+        // The delay is measured instead: every delivered frame is in a latency bucket, and the
+        // ones that waited out the busy thread are over 100 ms (buckets from index 7 on).
+        const QJsonArray counts = stop["input"]["latencyMs"]["counts"].toArray();
+        QCOMPARE(counts.size(), int(AfmSimShared::LatencyBoundsMs.size()) + 1);
+        qint64 total = 0, over100 = 0;
+        for (int i = 0; i < counts.size(); ++i) {
+            total += counts[i].toInteger();
+            if (i >= 7) over100 += counts[i].toInteger();
+        }
+        QCOMPARE(total, qint64(sent));
+        QVERIFY(over100 > 0);
+    }
+
+    // 【Claude Code（Opus 5.5）】Issue #4 quality pass: the start record cannot be written after
+    // the PCAN live-input session was accepted. The run does not start; the session is released
+    // once the backend accepts Stop (not while its Start is in flight), and Start stays refused
+    // until then. Nothing the aborted session hands over reaches a later run.
+    void startRecordFailureReleasesTheSession()
+    {
+        auto *manager = CANConManager::getInstance();
+        FakeConnection pcan(QStringLiteral("capture"), CANCon::NONE);
+        pcan.capture.supported = true;
+        pcan.holdStart = true;
+        manager->add(&pcan);
+        auto cleanup = qScopeGuard([&] { manager->remove(&pcan); });
+        auto panel = panelWith(EchoScript, {}, Input::Live);
+        const QString path = panel->recordPath();
+        QVERIFY(QFile::remove(path));
+        QVERIFY(QDir().mkpath(path)); // a folder in its place: the record cannot be opened
+        panel->startButton->click();
+        QVERIFY2(panel->statusLabel->text().contains("record cannot be written"), qPrintable(panel->statusLabel->text()));
+        QVERIFY(!panel->isBusy());
+        QCOMPARE(pcan.liveStarts, 1);
+        QVERIFY(pcan.capture.startInFlight);
+        pcan.offer(frames(5)); // handed to the aborted run, which takes nothing
+        QVERIFY(QDir().rmdir(path));
+        panel->startSending();
+        QVERIFY2(panel->statusLabel->text().contains("still being released"), qPrintable(panel->statusLabel->text()));
+        QCOMPARE(pcan.liveStarts, 1);
+        QTest::qWait(200);
+        QCOMPARE(pcan.captureStops, 0); // Stop is not accepted while Start is in flight
+        pcan.completeStart();
+        QTRY_COMPARE(pcan.captureStops, 1); // requested again by watch() once it is accepted
+        QVERIFY(!pcan.capture.active && pcan.capture.deviceReleased && !pcan.sink);
+        pcan.holdStart = false;
+        panel->startButton->click(); // the next run starts normally
+        QVERIFY(panel->isBusy());
+        QCOMPARE(pcan.liveStarts, 2);
+        pcan.offer(frames(3));
+        QTRY_COMPARE(processed(*panel), quint64(3));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QStringList events;
+        for (const QJsonObject &record : records(*panel)) events << record["event"].toString();
+        QCOMPARE(events, QStringList({"start", "stop", "pcan-release"})); // no record of a run that did not start
+        QCOMPARE(lastStop(*panel)["input"]["liveFrames"].toInteger(), qint64(3));
+    }
+
     // 【Claude Code（Opus 5.5）】Issue #4 audit P1-6: the run ends only when the logic has
     // stopped, the thread has ended and its PCAN session is confirmed released. Until then it
     // stays busy and Start stays refused; an UNKNOWN release is retried (Stop again).
@@ -1532,9 +1639,19 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     // the same load. Required: no simulation input lost, all frames of the load processed,
     // Stop (logic ended, thread ended, device release confirmed) in under 2 s. Latency,
     // backlog, CPU and memory are measured and printed as an AFM-LOAD line, not judged.
+    //
+    // BLUEV8_AFM_SOAK_SECONDS (at least 60; the opt-in SoakAfm stage of tools/ci, never a normal
+    // run): the same load and checks for that many seconds, the 5 s disturbance pattern at the
+    // start of every minute, an AFM-SOAK sample line every 10 s (counts, waiting input, latency
+    // buckets of those 10 s, CPU, private memory, and the display's frame-list rows, which stay
+    // 0 because the list is not refreshed during a run).
     void sustainedLiveLoad()
     {
-        static constexpr int Rate = 8000, LoadMs = 5000;
+        static constexpr int Rate = 8000;
+        const int soakSeconds = qMax(0, qEnvironmentVariableIntValue("BLUEV8_AFM_SOAK_SECONDS"));
+        QVERIFY2(!soakSeconds || soakSeconds >= 60, "BLUEV8_AFM_SOAK_SECONDS must be at least 60");
+        const qint64 LoadMs = soakSeconds ? qint64(soakSeconds) * 1000 : 5000;
+        const qint64 CycleMs = soakSeconds ? 60000 : 5000, SampleMs = 10000;
         auto api = std::make_shared<FakeApi>();
         PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("pcan-load"), api);
         auto *manager = CANConManager::getInstance();
@@ -1593,13 +1710,39 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QElapsedTimer wall;
         wall.start();
         startInjecting();
-        auto until = [&](qint64 ms) { while (wall.elapsed() < ms) QTest::qWait(10); };
-        until(1000); QThread::msleep(300); // GUI busy
-        until(1500); capture.suspend(true); // display paused
-        until(2000); QThread::msleep(300);
-        until(3500); capture.suspend(false);
-        until(4000); QThread::msleep(300);
-        until(LoadMs);
+        qint64 nextSample = SampleMs;
+        QVector<quint64> latencyBefore(int(AfmSimShared::LatencyBoundsMs.size()) + 1, 0);
+        auto sample = [&] {
+            const AfmSimSummary now = panel->mShared->snapshot();
+            QStringList latency;
+            for (int i = 0; i < now.latency.size() && i < latencyBefore.size(); ++i) {
+                latency << QString::number(now.latency[i] - latencyBefore[i]);
+                latencyBefore[i] = now.latency[i];
+            }
+            const double memoryMB = double(privateBytes()) / 1048576.0;
+            const int rows = window->model->rowCount();
+            qInfo().noquote() << "AFM-SOAK" << QStringLiteral(
+                "t=%1s injected=%2 live=%3 processed=%4 waiting=%5 dropped=%6 maxBacklog=%7 maxLatencyMs=%8 latency10s=[%9] "
+                "ticks=%10 tickGaps=%11 outputs=%12 displayDropped=%13 cpuMs=%14 privateMB=%15 displayRows=%16")
+                .arg(wall.elapsed() / 1000).arg(injected.load()).arg(now.liveFrames).arg(now.inputFrames).arg(now.unprocessed)
+                .arg(now.inputDropped).arg(now.maxBacklog).arg(double(now.maxLatencyUs) / 1000.0).arg(latency.join(','))
+                .arg(now.ticks).arg(now.tickGaps).arg(now.outputs).arg(capture.captureControlState().displayDropped)
+                .arg(cpuMs() - cpuBefore).arg(memoryMB, 0, 'f', 1).arg(rows);
+        };
+        auto until = [&](qint64 ms) {
+            while (wall.elapsed() < ms) {
+                QTest::qWait(10);
+                if (soakSeconds && wall.elapsed() >= nextSample) { sample(); nextSample += SampleMs; }
+            }
+        };
+        for (qint64 cycle = 0; cycle < LoadMs; cycle += CycleMs) {
+            until(cycle + 1000); QThread::msleep(300); // GUI busy
+            until(cycle + 1500); capture.suspend(true); // display paused
+            until(cycle + 2000); QThread::msleep(300);
+            until(cycle + 3500); capture.suspend(false);
+            until(cycle + 4000); QThread::msleep(300);
+            until(qMin(cycle + CycleMs, LoadMs));
+        }
         stopInjecting();
         const quint64 loadFrames = injected;
         QVERIFY(loadFrames >= quint64(Rate) * LoadMs / 1000);
@@ -1626,6 +1769,13 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const QJsonObject stop = lastStop(*panel);
         const QJsonObject in = stop["input"].toObject(), out = stop["output"].toObject();
         QStringList measured;
+        QStringList latencyBounds, latencyCounts;
+        for (const int bound : AfmSimShared::LatencyBoundsMs) latencyBounds << QString::number(bound);
+        qint64 latencyTotal = 0;
+        for (const QJsonValue &count : in["latencyMs"]["counts"].toArray()) {
+            latencyCounts << QString::number(count.toInteger());
+            latencyTotal += count.toInteger();
+        }
         measured << QStringLiteral("rate=%1/s load=%2ms frames=%3 catchUpMs=%4").arg(Rate).arg(LoadMs).arg(loadFrames).arg(catchUpMs)
                  << QStringLiteral("run: live=%1 processed=%2 dropped=%3 unprocessedAtStop=%4 maxBacklog=%5 maxLatencyMs=%6")
                         .arg(in["liveFrames"].toInteger()).arg(in["processed"].toInteger()).arg(in["dropped"].toInteger())
@@ -1633,6 +1783,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                  << QStringLiteral("outputs=%1 ticks=%2 tickGaps=%3 displayDropped=%4 stopMs=%5")
                         .arg(out["produced"].toInteger()).arg(stop["ticks"].toInteger()).arg(stop["tickGaps"].toInteger())
                         .arg(stop["pcan"]["displayDropped"].toInteger()).arg(stopMs)
+                 << QStringLiteral("latency frames per ms bucket <=[%1],over: [%2]").arg(latencyBounds.join(','), latencyCounts.join(','))
                  << QStringLiteral("cpuMs=%1 wallMs=%2 privateMemoryDeltaMB=%3").arg(cpuUsed).arg(wallMs)
                         .arg(memoryBefore < 0 ? QStringLiteral("n/a") : QString::number(double(memoryAfter - memoryBefore) / 1048576.0, 'f', 1));
         qInfo().noquote() << "AFM-LOAD" << measured.join(QStringLiteral("; "));
@@ -1641,6 +1792,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(in["liveFrames"].toInteger(), in["processed"].toInteger() + in["unprocessed"].toInteger());
         QVERIFY(in["processed"].toInteger() >= qint64(loadFrames));
         QCOMPARE(out["produced"].toInteger(), in["processed"].toInteger());
+        QCOMPARE(latencyTotal, in["processed"].toInteger()); // every delivered frame's delay is in a bucket
         QCOMPARE(out["notSent"].toInteger(), out["produced"].toInteger());
         QCOMPARE(out["sent"].toInteger(), qint64(0));
         QCOMPARE(stop["tickGaps"].toInt(), 0);

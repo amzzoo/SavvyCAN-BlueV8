@@ -95,11 +95,14 @@ void AfmSimShared::push(const QVector<CommFrame> &frames)
 void AfmSimShared::enqueue(const CommFrame &frame, int busOffset)
 {
     if (!frame.isReceived() || stopping) return; // a local echo is not bus input
-    Input input{frame, runUs()};
+    Input input{frame, 0};
     if (busOffset) input.frame.setBus(input.frame.getBus() + busOffset);
     QMutexLocker lock(&mInputMutex);
     ++mOffered;
     if (int(mInput.size()) >= mCapacity) { ++mDropped; return; }
+    // Stamped under the lock: queue order is arrival order, and a frame queued after the
+    // worker read the clock and found the queue empty arrived no earlier than that reading.
+    input.arrivalUs = runUs();
     mInput.push_back(std::move(input));
     mMaxBacklog = qMax<quint64>(mMaxBacklog, mInput.size());
     // The worker re-schedules itself while input remains: wake it when the queue fills.
@@ -159,6 +162,13 @@ void AfmSimShared::interrupt()
     if (mEngine) mEngine->setInterrupted(true);
 }
 
+void AfmSimShared::countLatency(qint64 latencyUs)
+{
+    size_t bucket = 0;
+    while (bucket < LatencyBoundsMs.size() && latencyUs > qint64(LatencyBoundsMs[bucket]) * 1000) ++bucket;
+    ++latencyCounts[bucket];
+}
+
 AfmSimSummary AfmSimShared::snapshot() const
 {
     AfmSimSummary summary;
@@ -171,6 +181,7 @@ AfmSimSummary AfmSimShared::snapshot() const
     summary.ticks = ticks;
     summary.tickGaps = tickGaps;
     summary.maxLatencyUs = maxLatencyUs;
+    for (const auto &count : latencyCounts) summary.latency.append(count.load());
     {
         QMutexLocker lock(&mInputMutex);
         summary.liveFrames = mOffered;
@@ -283,9 +294,14 @@ void AfmSimWorker::process()
         if (!deliver(input.frame, input.arrivalUs)) break;
     }
     mDiscarded += quint64(batch.size() - delivered);
-    if (!mFaulted && !mShared->stopping) runTicks(mShared->runUs());
+    // The clock is read before the queue is checked: anything queued after the check arrived
+    // at or after `now`, so ticks up to `now` never pass a frame not yet delivered. With
+    // input still waiting, ticks stay at the delivered frames' arrival times.
+    const qint64 now = mShared->runUs();
+    const bool more = mShared->hasInput();
+    if (!mFaulted && !mShared->stopping && !more) runTicks(now);
     notifyOutputs();
-    if (!mFaulted && !mShared->stopping && mShared->hasInput()) wake();
+    if (!mFaulted && !mShared->stopping && more) wake();
 }
 
 bool AfmSimWorker::deliver(const CommFrame &frame, qint64 arrivalUs)
@@ -301,10 +317,15 @@ bool AfmSimWorker::deliver(const CommFrame &frame, qint64 arrivalUs)
         return true;
     default: ++mShared->invalidFrames; return true;
     }
-    if (mLive) raiseTo(mShared->maxLatencyUs, mShared->runUs() - arrivalUs);
     const qint64 timeUs = mLive ? arrivalUs
                                 : frame.timeStamp().seconds() * 1000000 + frame.timeStamp().microSeconds();
-    if (!runTicks(timeUs)) return false;
+    // A tick due before this frame faulted: the frame was taken but never reached onFrame.
+    if (!runTicks(timeUs)) { ++mDiscarded; return false; }
+    if (mLive) {
+        const qint64 latencyUs = mShared->runUs() - arrivalUs;
+        raiseTo(mShared->maxLatencyUs, latencyUs);
+        mShared->countLatency(latencyUs);
+    }
     ++mShared->inputFrames;
     const QByteArray payload = frame.payload();
     return guarded(QStringLiteral("onFrame"), [&] {

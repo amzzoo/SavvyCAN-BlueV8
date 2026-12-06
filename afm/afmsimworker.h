@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QVector>
+#include <array>
 #include <atomic>
 #include <deque>
 #include <functional>
@@ -43,6 +44,7 @@ struct AfmSimSummary
     quint64 ticks = 0, tickGaps = 0; // tickGaps: clock jumps over MaxTickGapUs, skipped
     quint64 maxBacklog = 0;     // largest live input queue seen
     qint64 maxLatencyUs = 0;    // live: longest arrival-to-onFrame delay
+    QVector<quint64> latency;   // live: onFrame deliveries per AfmSimShared::LatencyBoundsMs bucket
     QStringList insufficient, notes; // reported by the logic, bounded
     QString fault;                   // empty: the logic did not fail
 };
@@ -54,6 +56,10 @@ class AfmSimShared : public CANConnection::LiveInputSink
 {
 public:
     static constexpr int MaxNotes = 50, MaxInsufficient = 20;
+    // Live arrival-to-onFrame delay buckets: up to 1 ms, over 1 up to 2 ms, ... and a last
+    // bucket for over 1000 ms.
+    static constexpr int LatencyBounds = 10;
+    static constexpr std::array<int, LatencyBounds> LatencyBoundsMs{1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
     struct Input
     {
         CommFrame frame;
@@ -64,8 +70,8 @@ public:
     explicit AfmSimShared(int inputCapacity, int outputCapacity = 4096);
 
     // Any thread: one received live frame of this run (local echoes are not input). It is
-    // stamped with the run clock; what does not fit is dropped and counted. Nothing is
-    // taken once the run is stopping.
+    // stamped with the run clock in queue order (so arrival times never go back); what does
+    // not fit is dropped and counted. Nothing is taken once the run is stopping.
     void offer(const CommFrame &frame) override;
     // GUI thread: offer() for each frame of a non-PCAN connection.
     void push(const QVector<CommFrame> &frames);
@@ -90,12 +96,16 @@ public:
     // Any thread: interrupts whatever JavaScript runs now and anything after it.
     void interrupt();
 
+    // Simulation thread: one live frame given to onFrame latencyUs after it arrived.
+    void countLatency(qint64 latencyUs);
+
     AfmSimSummary snapshot() const;
 
     std::atomic<bool> stopping{false};
     std::atomic<quint64> inputFrames{0}, errorFrames{0}, remoteFrames{0}, invalidFrames{0};
     std::atomic<quint64> outputs{0}, outputOverflow{0}, ticks{0}, tickGaps{0};
     std::atomic<qint64> maxLatencyUs{0};
+    std::array<std::atomic<quint64>, LatencyBounds + 1> latencyCounts{};
 
 private:
     friend class AfmSimWorker;
@@ -136,7 +146,10 @@ private:
 //   deterministic, no real-time waits). Nothing live is taken.
 // - live: only frames received for this run (AfmSimShared::offer), on the monotonic run
 //   clock: frame.t is the arrival time and onTick runs every TickUs whether or not frames
-//   arrive, so silence is seen when it happens.
+//   arrive, so silence is seen when it happens. Ticks follow the input: the clock passes
+//   the present only once every frame received before it has been delivered, so the logic
+//   never gets a frame older than a tick it has already run (a backlog is worked off on
+//   its own timeline, and its delay is measured, not mistaken for silence).
 class AfmSimWorker : public QObject
 {
     Q_OBJECT

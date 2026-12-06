@@ -4,7 +4,7 @@
 param(
     [Parameter(Mandatory)][string]$QtRoot,
     [string]$BuildRoot = 'build/d2-windows',
-    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','Finalize','Package','CacheStats')]
+    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','SoakAfm','Finalize','Package','CacheStats')]
     [string]$Stage = 'All',
     [switch]$Focused = ($env:BLUEV8_D2_FOCUSED_VALIDATION -eq 'true')
 )
@@ -323,7 +323,8 @@ try {
                 'startRefusedUntilCaptureEnded(two-pcan)','startRefusedUntilCaptureEnded(live-refused)',
                 'liveInputEndStopsTheRun(start-failed)','liveInputEndStopsTheRun(device-fault)',
                 'liveInputEndStopsTheRun(taken-over)','liveInputEndStopsTheRun(display-dropped)',
-                'mainWindowCaptureExclusion','liveChannelUpdate') } elseif ($case -eq 'afm_isolation') { @(
+                'mainWindowCaptureExclusion','liveChannelUpdate','backlogKeepsTheLogicClock',
+                'startRecordFailureReleasesTheSession','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion',
                 'liveAndReplayNeverMix','frameTypesAreSeparated') } else { @() }
             # Only the afm case downloads the published package from the public update channel (issue #4).
@@ -331,6 +332,29 @@ try {
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
         }
         Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue
+    }
+    # Issue #4: the opt-in long run of sustainedLiveLoad (BLUEV8_AFM_SOAK_SECONDS of load, Fake PCAN
+    # API). Never part of All or of a normal CI run; the workflow runs it only when asked to.
+    if ($Stage -eq 'SoakAfm') {
+        $soakSeconds = [int]$env:BLUEV8_AFM_SOAK_SECONDS
+        if ($soakSeconds -le 0) { throw 'SoakAfm needs BLUEV8_AFM_SOAK_SECONDS greater than 0' }
+        $soakExe = Get-ChildItem -Path $p1Path -Recurse -Filter 'bluev8_p1_afm_isolation.exe' | Select-Object -First 1
+        if (-not $soakExe) { throw 'bluev8_p1_afm_isolation.exe not found; run BuildTests first' }
+        # Qt Test ends a test function after 5 minutes by default.
+        $env:QTEST_FUNCTION_TIMEOUT = [string](($soakSeconds + 600) * 1000)
+        $soakText = Join-Path $logPath 'afm-soak-qt.txt'
+        $soakXml = Join-Path $logPath 'afm-soak-qt.xml'
+        $soakFailure = $null
+        Push-Location $soakExe.DirectoryName
+        try { Invoke-Logged 'test-afm-soak' $soakExe.FullName @('sustainedLiveLoad','-o',"$soakText,txt",'-o',"$soakXml,junitxml") }
+        catch { $soakFailure = $_ }
+        finally { Pop-Location }
+        if (Test-Path $soakText) {
+            $measured = @(Select-String -Path $soakText -Pattern 'AFM-LOAD|AFM-SOAK|FAIL!|QFATAL|Totals' | ForEach-Object { $_.Line.Trim() })
+            $measured | Write-Output
+            if ($measured.Count -and $env:GITHUB_STEP_SUMMARY) { (($measured -join "`n") + "`n") | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+        }
+        if ($soakFailure) { throw $soakFailure }
     }
     if ($Stage -in @('All','Finalize')) {
         # Hash binaries. Only the Package stage ships executables/Qt DLLs; never the PCAN SDK or PCANBasic.dll.

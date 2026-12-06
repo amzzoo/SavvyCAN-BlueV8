@@ -59,7 +59,7 @@
 
 `onTick(ms)` 每 10 ms 调用一次，`ms` 与 `frame.t` 使用同一时钟（毫秒）。
 
-- **实时输入**：模拟线程上的计时器按单调时钟推进 tick，没有帧到达时 tick 照常进行，所以逻辑能及时发现输入中断。帧按到达顺序处理，到达时间不变；先处理积压的帧，再把 tick 推进到当前时间，所以模拟线程一时繁忙不会被误判为输入中断。Stop 后不再有 tick。
+- **实时输入**：模拟线程上的计时器按单调时钟推进 tick，没有帧到达时 tick 照常进行，所以逻辑能及时发现输入中断。帧按到达顺序处理，到达时间不变。有积压时，tick 只推进到已处理帧的到达时间；积压全部处理完（输入队列为空）后，才推进到当前时间。所以逻辑不会收到早于已执行 tick 的帧，模拟线程一时繁忙也不会被误判为输入中断；积压造成的延迟记入 `maxLatencyMs` 和 `latencyMs`。Stop 后不再有 tick。
 - **回放**：按帧时间推进，只由输入帧推进，没有帧就没有 tick；按最快速度执行，不按真实时长等待。
 - 两种输入下，时钟跳跃超过 1 s 时，中间的 tick 跳过不补，并计入 `tickGaps`；时钟倒退超过 1 s 时重新计时。
 - 示例逻辑在输入超过 500 ms 未更新时，不再使用旧值作判断：报告输入不足，若处于 ACTIVE 则输出 `[0, 0xFF, 0xFF]` 回到 IDLE，等新输入到来后重新计时。
@@ -122,7 +122,7 @@ Stop 之后，只有以下三件事都确认完成，本次运行才算结束，
 
 每次运行在 `<AppData>/afm-sim/sessions.jsonl` 写入一条 start 和一条 stop 记录，每次更新写一条 update 记录，不逐帧写入。stop 记录包含：
 
-- `input`：`source`（live / replay）、`loadedFrames`、`liveFrames`、`processed`、`dropped`（输入队列满而丢弃）、`unprocessed`（Stop 或 FAULT 时尚未处理）、`errorFrames`、`remoteFrames`、`invalidFrames`、`maxBacklog`（输入队列最大积压）、`maxLatencyMs`（实时帧从到达到处理的最大延迟），以及 verdict；
+- `input`：`source`（live / replay）、`loadedFrames`、`liveFrames`、`processed`、`dropped`（输入队列满而丢弃）、`unprocessed`（Stop 或 FAULT 时尚未处理）、`errorFrames`、`remoteFrames`、`invalidFrames`、`maxBacklog`（输入队列最大积压）、`maxLatencyMs`（实时帧从到达到处理的最大延迟）、`latencyMs`（实时帧延迟分布：`counts[i]` 为延迟大于 `bounds[i-1]`、不超过 `bounds[i]` 毫秒的帧数，最后一项为超过 1000 ms 的帧数；`bounds` 为 1、2、5、10、20、50、100、200、500、1000），以及 verdict；
 - `output`：`produced`、`overflow`（单次回调超过 64 帧而拒绝）、`queueDropped`、`sent`、`notSent`、`sendFailed`；
 - `ticks`、`tickGaps`、insufficient、notes、fault、逻辑版本和 SHA-256；
 - 使用了 PCAN 实时输入时另有 `pcan` 段：Start 请求号，以及在模拟停止取帧那一刻、属于本次会话的计数（会话目录、显示队列丢帧、是否出错、健康摘要）。设备释放结果见随后的 `pcan-release` 记录。

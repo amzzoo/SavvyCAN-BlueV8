@@ -11,6 +11,11 @@ on:
       - "codex/d2-windows-validation-20261107"
       - "codex/d2-windows-integration-20261110"
   workflow_dispatch:
+    inputs:
+      afm_soak_seconds:
+        description: 'Issue #4: also run the AFM live-input soak for this many seconds of load (Windows job; empty: no soak)'
+        required: false
+        default: ''
 
 jobs:
   buildlinux:
@@ -119,7 +124,7 @@ jobs:
     name: D2 Windows x64 compile and Fake API
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (startsWith(github.ref, 'refs/heads/codex/d2-windows-') || github.ref == 'refs/heads/main') }}
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: ${{ inputs.afm_soak_seconds != '' && 90 || 40 }}
     permissions:
       contents: read
     env:
@@ -209,6 +214,14 @@ jobs:
         if: ${{ !cancelled() && steps.build-d2-tests.outcome == 'success' }}
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestP1
+
+      # Issue #4: opt-in only (workflow_dispatch input afm_soak_seconds); never in a normal run.
+      - name: AFM live-input soak (opt-in)
+        if: ${{ !cancelled() && steps.build-d2-tests.outcome == 'success' && inputs.afm_soak_seconds != '' }}
+        shell: pwsh
+        env:
+          BLUEV8_AFM_SOAK_SECONDS: ${{ inputs.afm_soak_seconds }}
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage SoakAfm
 
       - name: Record binary hashes
         shell: pwsh

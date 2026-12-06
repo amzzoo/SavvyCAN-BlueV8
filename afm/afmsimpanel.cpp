@@ -515,7 +515,7 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
     else if (summary.errorFrames) verdict = QStringLiteral("UNKNOWN: CAN error/status frames received during the run");
     else if (mLiveUsed) verdict = QStringLiteral("UNKNOWN: PCAN live input; no loss counted, completeness not proven");
     else verdict = QStringLiteral("UNKNOWN: live input has no loss counter");
-    const QJsonObject input{{QStringLiteral("source"), mLive ? QStringLiteral("live") : QStringLiteral("replay")},
+    QJsonObject input{{QStringLiteral("source"), mLive ? QStringLiteral("live") : QStringLiteral("replay")},
                             {QStringLiteral("loadedFrames"), qint64(mReplayFrames)},
                             {QStringLiteral("liveFrames"), qint64(summary.liveFrames)},
                             {QStringLiteral("processed"), qint64(summary.inputFrames)},
@@ -527,6 +527,14 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
                             {QStringLiteral("maxBacklog"), qint64(summary.maxBacklog)},
                             {QStringLiteral("maxLatencyMs"), double(summary.maxLatencyUs) / 1000.0},
                             {QStringLiteral("verdict"), verdict}};
+    if (mLive) {
+        // counts[i]: frames given to onFrame within bounds[i] ms of arriving (and over the
+        // bound before); the last count is over the last bound.
+        QJsonArray bounds, counts;
+        for (const int bound : AfmSimShared::LatencyBoundsMs) bounds.append(bound);
+        for (const quint64 count : summary.latency) counts.append(qint64(count));
+        input.insert(QStringLiteral("latencyMs"), QJsonObject{{QStringLiteral("bounds"), bounds}, {QStringLiteral("counts"), counts}});
+    }
     // produced = sent + sendFailed + notSent + queueDropped; overflow calls were refused.
     const QJsonObject output{{QStringLiteral("produced"), qint64(summary.outputs)},
                              {QStringLiteral("overflow"), qint64(summary.outputOverflow)},
