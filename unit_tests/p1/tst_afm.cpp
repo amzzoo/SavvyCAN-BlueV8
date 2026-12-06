@@ -17,6 +17,7 @@
 #include <QThread>
 #include <QUdpSocket>
 #include <atomic>
+#include <cstdio>
 #include <memory>
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
@@ -216,6 +217,38 @@ qint64 cpuMs()
 }
 }
 
+// Qt Test 6.8.3 hands every message, from any thread, to its loggers, and its JUnit logger
+// keeps them in a list without a lock (fixed upstream in qtbase b4d6892ba5 "QTestLib: fix
+// crashes when using qDebug()s from threads with -junitxml", which is not in 6.8.3). The main
+// window's frame sender thread prints a debug line per batch of frames, so a run with
+// -o ...,junitxml could corrupt the heap and crash now and then. Messages from other threads
+// are written to stderr here and never reach Qt Test's loggers; the application itself
+// installs no message handler and is not affected. BLUEV8_TEST_RAW_QT_LOG=1 leaves Qt Test's
+// logging as it is (the opt-in CI repeat uses it to show the difference).
+QtMessageHandler qtTestMessageHandler = nullptr;
+QThread *testThread = nullptr;
+void guardedMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (QThread::currentThread() == testThread) {
+        qtTestMessageHandler(type, context, message);
+        return;
+    }
+    static QMutex mutex;
+    const QByteArray line = qFormatLogMessage(type, context, message).toLocal8Bit();
+    QMutexLocker lock(&mutex);
+    fprintf(stderr, "[other thread] %s\n", line.constData());
+    fflush(stderr);
+}
+
+#ifdef BLUEV8_PCAN_ISOLATION_TESTS
+// PcanDiagnostics opens its sampling to a test class of this name (BLUEV8_PCAN_TEST_HOOKS).
+class PcanTest
+{
+public:
+    static void retainSample(PcanDiagnostics &diagnostics, qint64 nowMs) { diagnostics.retain(diagnostics.sample(nowMs)); }
+};
+#endif
+
 class TestP1Afm : public QObject
 {
     Q_OBJECT
@@ -346,6 +379,11 @@ class TestP1Afm : public QObject
 private slots:
     void initTestCase()
     {
+        // Qt Test installed its own handler when the run began: it stays the one for this thread.
+        if (!qEnvironmentVariableIsSet("BLUEV8_TEST_RAW_QT_LOG")) {
+            testThread = QThread::currentThread();
+            qtTestMessageHandler = qInstallMessageHandler(guardedMessageHandler);
+        }
         QVERIFY(temp.isValid());
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName("BlueV8-AFM-Isolated");
@@ -361,7 +399,11 @@ private slots:
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket *>()) socket->close();
         window->show();
     }
-    void cleanupTestCase() { delete window; }
+    void cleanupTestCase()
+    {
+        delete window; // ends the frame sender thread
+        if (qtTestMessageHandler) qInstallMessageHandler(qtTestMessageHandler);
+    }
 
     void ed25519Rfc8032Vectors()
     {
@@ -1444,6 +1486,96 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY(!panel->isBusy());
     }
 
+    // Issue #4 robustness audit: a simulation thread that is blocked where no interrupt reaches
+    // it never reports the logic's end. The run is still closed: recorded, shown, never Idle
+    // while the thread lives, and the thread's late report changes nothing.
+    void blockedThreadStillEndsTheRun()
+    {
+        // given up on after 2 x 150 ms + 50 ms
+        auto panel = panelWith(EchoScript, frames(5), Input::Replay, [](AfmSimPanel::Config &c) { c.threadEndMs = 50; });
+        panel->startButton->click();
+        QTRY_COMPARE(processed(*panel), quint64(5));
+        auto hold = std::make_shared<QSemaphore>(); // shared: the simulation thread may outlive a failed check
+        auto entered = std::make_shared<QSemaphore>();
+        auto unblock = qScopeGuard([hold] { hold->release(); });
+        // Queued ahead of finish(): the thread is blocked before the logic can be ended.
+        QVERIFY(QMetaObject::invokeMethod(panel->mWorker, [hold, entered] { entered->release(); hold->acquire(); },
+                                          Qt::QueuedConnection));
+        QVERIFY(entered->tryAcquire(1, 5000));
+        const qsizetype before = records(*panel).size();
+        panel->stopButton->click();
+        QVERIFY2(panel->statusLabel->text().startsWith("Stopping"), qPrintable(panel->statusLabel->text()));
+        QCOMPARE(records(*panel).size(), before); // nothing recorded yet: the logic has not answered
+        QTRY_VERIFY2(panel->statusLabel->text().contains("has not ended yet"), qPrintable(panel->statusLabel->text()));
+        QCOMPARE(records(*panel).size(), before + 1);
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["reason"].toString(), QStringLiteral("stopped by the user"));
+        QCOMPARE(stop["fault"].toString(), QStringLiteral("the logic did not end after Stop"));
+        QCOMPARE(stop["input"]["processed"].toInt(), 5);
+        QCOMPARE(stop["input"]["unprocessed"].toInt(), 0);
+        QVERIFY(panel->statusLabel->text().contains("FAULT: the logic did not end after Stop"));
+        QVERIFY(panel->isBusy());
+        QVERIFY(panel->mThread);
+        QVERIFY(!panel->startButton->isEnabled());
+        hold->release();
+        QTRY_VERIFY(!panel->isBusy());
+        QVERIFY(!panel->mThread);
+        QCOMPARE(records(*panel).size(), before + 1); // nothing more is written for that run
+        panel->mConfig.threadEndMs = 5000; // the usual allowance for the run that follows
+        panel->startButton->click(); // the next run starts normally
+        QVERIFY(panel->isBusy());
+        QTRY_COMPARE(processed(*panel), quint64(5));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QVERIFY(lastStop(*panel)["fault"].toString().isEmpty());
+        QCOMPARE(lastStop(*panel)["input"]["processed"].toInt(), 5);
+    }
+
+    // The watchdog's interrupt ends JavaScript; it does not reach inside one long built-in
+    // operation. A call that does not return is not left "Running": the run stops by itself as
+    // a fault, with what was not delivered counted as not processed.
+    void hungCallStopsTheRun()
+    {
+        // given up on after 2 x 150 ms + 50 ms
+        auto panel = panelWith(EchoScript, frames(5), Input::Replay, [](AfmSimPanel::Config &c) { c.threadEndMs = 50; });
+        panel->startButton->click();
+        QTRY_COMPARE(processed(*panel), quint64(5));
+        auto hold = std::make_shared<QSemaphore>(); // shared: the simulation thread may outlive a failed check
+        auto unblock = qScopeGuard([hold] { hold->release(); });
+        AfmSimWorker *worker = panel->mWorker;
+        // The production call path with a body that does not return until it is released.
+        QVERIFY(QMetaObject::invokeMethod(worker, [worker, hold] {
+            worker->guarded(QStringLiteral("onFrame"), [hold] { hold->acquire(); return QJSValue(); });
+        }, Qt::QueuedConnection));
+        QTRY_VERIFY2(panel->statusLabel->text().contains("has not ended yet"), qPrintable(panel->statusLabel->text()));
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["reason"].toString(), QStringLiteral("logic fault"));
+        QCOMPARE(stop["fault"].toString(), QStringLiteral("a logic call did not return after it was interrupted"));
+        QCOMPARE(stop["input"]["processed"].toInt(), 5);
+        QVERIFY(panel->statusLabel->text().startsWith("Stopped (logic fault)"));
+        QVERIFY(panel->isBusy());
+        QVERIFY(!panel->startButton->isEnabled());
+        const qsizetype written = records(*panel).size();
+        hold->release();
+        // The call returns as a fault that is reported late. The worst order for it: the thread
+        // has ended, the panel sees that first and the next run starts before the report arrives.
+        QVERIFY(panel->mThread->wait(5000));
+        panel->watch();
+        QVERIFY(!panel->isBusy());
+        QVERIFY(!panel->mThread);
+        QCOMPARE(records(*panel).size(), written);
+        panel->mConfig.threadEndMs = 5000; // the usual allowance for the run that follows
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QCoreApplication::sendPostedEvents(panel.get(), QEvent::MetaCall); // the late report: not this run's
+        QTRY_COMPARE(processed(*panel), quint64(5));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(lastStop(*panel)["reason"].toString(), QStringLiteral("stopped by the user"));
+        QVERIFY(lastStop(*panel)["fault"].toString().isEmpty());
+        QCOMPARE(lastStop(*panel)["input"]["processed"].toInt(), 5);
+    }
+
     void updateRefusedWhileRunning()
     {
         auto panel = panelWith(EchoScript, frames(1));
@@ -1806,6 +1938,38 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(!api->wrongThread.load());
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
+    }
+
+    // A PCAN session keeps its one-second health snapshots in memory, the newest 3600 (one
+    // hour). That is what makes the private memory of a long live run rise. Measured here with
+    // the session's own sampling code: what one snapshot costs, and that the memory stops rising
+    // once the hour is full. (After sustainedLiveLoad: the memory freed here would hide its rise.)
+    void healthHistoryStopsGrowing()
+    {
+        QTemporaryDir sessionDir;
+        QVERIFY(sessionDir.isValid());
+        auto state = std::make_shared<PcanHealth::State>();
+        const QJsonObject metadata{{"session_id", QStringLiteral("20261207T000000000-00000000-0000-0000-0000-000000000000")}};
+        PcanDiagnostics diagnostics(sessionDir.path(), metadata, state, [] { return 0; }, 1); // its thread is not started
+        const int hour = 3600;
+        qint64 clockMs = 100000;
+        auto retain = [&](int samples) {
+            for (int i = 0; i < samples; ++i, clockMs += 1000) PcanTest::retainSample(diagnostics, clockMs);
+        };
+        const qint64 before = privateBytes();
+        retain(hour);
+        const qint64 full = privateBytes();
+        QCOMPARE(int(diagnostics.history().size()), hour);
+        retain(3 * hour);
+        const qint64 later = privateBytes();
+        QCOMPARE(int(diagnostics.history().size()), hour);
+        if (before < 0) QSKIP("private memory is only measured on Windows");
+        qInfo().noquote() << QStringLiteral("AFM-LOAD health history: kept=%1 bytesEach=%2 firstHourMB=%3 nextThreeHoursMB=%4")
+                                 .arg(hour).arg((full - before) / hour)
+                                 .arg(double(full - before) / 1048576.0, 0, 'f', 1)
+                                 .arg(double(later - full) / 1048576.0, 0, 'f', 1);
+        // Without the bound, three more hours would add three times the first hour.
+        QVERIFY2(later - full < qint64(8) * 1048576, "the health history kept growing past its bound");
     }
 #endif
 };

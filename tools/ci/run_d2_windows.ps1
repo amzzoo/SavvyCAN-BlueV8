@@ -4,7 +4,7 @@
 param(
     [Parameter(Mandatory)][string]$QtRoot,
     [string]$BuildRoot = 'build/d2-windows',
-    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','SoakAfm','Finalize','Package','CacheStats')]
+    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','SoakAfm','RepeatAfm','Finalize','Package','CacheStats')]
     [string]$Stage = 'All',
     [switch]$Focused = ($env:BLUEV8_D2_FOCUSED_VALIDATION -eq 'true')
 )
@@ -318,7 +318,8 @@ try {
                 'longCallsAreInterrupted(onFrame)','longCallsAreInterrupted(caught)','shadowModeNeverSends',
                 'benchVirtualSendsAndIgnoresEcho','liveAndReplayNeverMix','frameTypesAreSeparated',
                 'outputQueueIsBoundedAndCounted','liveClockSeesSilence','stopWaitsForPcanRelease(start-in-flight)',
-                'stopWaitsForPcanRelease(release-unknown)','stuckThreadIsNotIdle','startRefusedUntilCaptureEnded(active)',
+                'stopWaitsForPcanRelease(release-unknown)','stuckThreadIsNotIdle','blockedThreadStillEndsTheRun',
+                'hungCallStopsTheRun','startRefusedUntilCaptureEnded(active)',
                 'startRefusedUntilCaptureEnded(trace-unknown)','startRefusedUntilCaptureEnded(clean)',
                 'startRefusedUntilCaptureEnded(two-pcan)','startRefusedUntilCaptureEnded(live-refused)',
                 'liveInputEndStopsTheRun(start-failed)','liveInputEndStopsTheRun(device-fault)',
@@ -326,7 +327,8 @@ try {
                 'mainWindowCaptureExclusion','liveChannelUpdate','backlogKeepsTheLogicClock',
                 'startRecordFailureReleasesTheSession','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion',
-                'liveAndReplayNeverMix','frameTypesAreSeparated') } else { @() }
+                'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing') } elseif ($case -eq 'ui') { @(
+                'senderGetsCopiesNotTheLiveList') } else { @() }
             # Only the afm case downloads the published package from the public update channel (issue #4).
             if ($case -eq 'afm') { $env:BLUEV8_AFM_LIVE_CHANNEL = '1' } else { Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
@@ -355,6 +357,55 @@ try {
             if ($measured.Count -and $env:GITHUB_STEP_SUMMARY) { (($measured -join "`n") + "`n") | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
         }
         if ($soakFailure) { throw $soakFailure }
+    }
+    # Issue #4 audit: the opt-in repeat of the main-window AFM tests, BLUEV8_AFM_REPEAT runs in each of
+    # three arms, to show where the rare crash of bluev8_p1_afm comes from (Qt Test 6.8.3's JUnit logger
+    # is not safe for qDebug from another thread; see the message handler in tst_afm.cpp):
+    #   raw-junit      Qt Test's own logging with the JUnit logger: failures are counted, not fatal here
+    #   raw-txt        Qt Test's own logging, text logger only: failures are counted, not fatal here
+    #   guarded-junit  what the normal run uses: any failure fails the stage
+    # Output of failed runs is kept. Never part of All or of a normal CI run.
+    if ($Stage -eq 'RepeatAfm') {
+        $repeat = [int]$env:BLUEV8_AFM_REPEAT
+        if ($repeat -le 0) { throw 'RepeatAfm needs BLUEV8_AFM_REPEAT greater than 0' }
+        $repeatExe = Get-ChildItem -Path $p1Path -Recurse -Filter 'bluev8_p1_afm.exe' | Select-Object -First 1
+        if (-not $repeatExe) { throw 'bluev8_p1_afm.exe not found; run BuildTests first' }
+        $repeatCases = @('shadowModeNeverSends','benchVirtualSendsAndIgnoresEcho','connectionChangesStopTheRun')
+        $repeatPath = Join-Path $logPath 'afm-repeat'
+        $null = New-Item -ItemType Directory -Force $repeatPath
+        $guardedFailures = 0
+        $repeatLines = @()
+        $env:QTEST_FUNCTION_TIMEOUT = '60000' # a run that hangs is ended and counted, not waited on for 5 minutes
+        Push-Location $repeatExe.DirectoryName
+        try {
+            foreach ($arm in @('raw-junit','raw-txt','guarded-junit')) {
+                if ($arm -like 'raw-*') { $env:BLUEV8_TEST_RAW_QT_LOG = '1' }
+                else { Remove-Item Env:BLUEV8_TEST_RAW_QT_LOG -ErrorAction SilentlyContinue }
+                $failed = @()
+                $timer = [Diagnostics.Stopwatch]::StartNew()
+                for ($run = 1; $run -le $repeat; $run++) {
+                    $prefix = Join-Path $repeatPath "$arm-$run"
+                    $runArgs = $repeatCases + @('-o',"$prefix.txt,txt")
+                    if ($arm -like '*-junit') { $runArgs += @('-o',"$prefix.xml,junitxml") }
+                    & $repeatExe.FullName @runArgs > "$prefix.log" 2>&1
+                    $runExit = $LASTEXITCODE
+                    if ($runExit -ne 0) { $failed += ('run {0}: exit 0x{1:X8}' -f $run,$runExit) }
+                    else { Remove-Item "$prefix.txt","$prefix.xml","$prefix.log" -ErrorAction SilentlyContinue }
+                }
+                $timer.Stop()
+                $line = "AFM-REPEAT ${arm}: $repeat runs, $($failed.Count) failed, $([int]$timer.Elapsed.TotalSeconds) s"
+                if ($failed.Count) { $line += ' (' + (($failed | Select-Object -First 20) -join '; ') + ')' }
+                $repeatLines += $line
+                Write-Output $line
+                if ($arm -eq 'guarded-junit') { $guardedFailures = $failed.Count }
+            }
+        } finally {
+            Pop-Location
+            Remove-Item Env:BLUEV8_TEST_RAW_QT_LOG,Env:QTEST_FUNCTION_TIMEOUT -ErrorAction SilentlyContinue
+        }
+        $repeatLines | Set-Content -Encoding utf8 (Join-Path $logPath 'afm-repeat-summary.txt')
+        if ($env:GITHUB_STEP_SUMMARY) { (($repeatLines -join "`n") + "`n") | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+        if ($guardedFailures) { throw "RepeatAfm: $guardedFailures guarded run(s) failed; their output is kept in $repeatPath" }
     }
     if ($Stage -in @('All','Finalize')) {
         # Hash binaries. Only the Package stage ships executables/Qt DLLs; never the PCAN SDK or PCANBasic.dll.

@@ -4,6 +4,10 @@
 #include <QTemporaryDir>
 #include <QComboBox>
 #include <QCheckBox>
+#include <QScopeGuard>
+#include <QSemaphore>
+#include <algorithm>
+#include <memory>
 #include "framesenderobject.h"
 #include "frameplaybackobject.h"
 #include "frameplaybackwindow.h"
@@ -153,6 +157,56 @@ private slots:
         delete sender.data();
         QVERIFY(sender.isNull());
         QCOMPARE(finished.count(), 1);
+    }
+
+    // Issue #4 audit. The frame list belongs to the GUI thread, which trims it at the frame limit and
+    // clears it while frames arrive: the sender thread gets copies of what was announced, never the list.
+    void senderGetsCopiesNotTheLiveList() {
+        QVector<CommFrame> frames;
+        FrameSenderObject sender(&frames);
+        sender.initialize();
+        auto cachedIds = [&sender] {
+            QList<int> ids;
+            QMetaObject::invokeMethod(&sender, [&] { ids = sender.frameCache.keys(); }, Qt::BlockingQueuedConnection);
+            std::sort(ids.begin(), ids.end());
+            return ids;
+        };
+        frames.append(frame(0x100));
+        frames.append(frame(0x200));
+        sender.modelFramesChanged(2);
+        frames.clear(); // what Clear Frames or the frame limit does right after a batch was announced
+        frames.append(frame(0x300));
+        QCOMPARE(cachedIds(), QList<int>({0x100, 0x200}));
+        sender.modelFramesChanged(5); // more than the list holds: ignored
+        sender.modelFramesChanged(-1); // all frames deleted: the cache keeps what it saw
+        QCOMPARE(cachedIds(), QList<int>({0x100, 0x200}));
+        sender.modelFramesChanged(-2); // a totally new set: rebuilt from the list as it is now
+        frames.clear();
+        QCOMPARE(cachedIds(), QList<int>({0x300}));
+        QCOMPARE(sender.queuedFrames.loadRelaxed(), 0);
+
+        // a sender thread that is stuck gets a bounded backlog and catches up afterwards
+        sender.maxQueuedFrames = 3;
+        auto entered = std::make_shared<QSemaphore>(); // shared: the sender thread may outlive a failed check
+        auto hold = std::make_shared<QSemaphore>();
+        auto unblock = qScopeGuard([hold] { hold->release(); });
+        QVERIFY(QMetaObject::invokeMethod(&sender, [entered, hold] { entered->release(); hold->acquire(); },
+                                          Qt::QueuedConnection));
+        QVERIFY(entered->tryAcquire(1, 5000));
+        frames.append(frame(0x400));
+        frames.append(frame(0x500));
+        sender.modelFramesChanged(2);
+        frames.append(frame(0x600));
+        frames.append(frame(0x700));
+        QTest::ignoreMessage(QtWarningMsg, "Frame sender is not keeping up; new frames are not handed to it until it does");
+        sender.modelFramesChanged(2); // 2 waiting + 2 new > 3: not handed over
+        sender.modelFramesChanged(2); // reported once
+        QCOMPARE(sender.queuedFrames.loadRelaxed(), 2);
+        hold->release();
+        QCOMPARE(cachedIds(), QList<int>({0x300, 0x400, 0x500}));
+        QCOMPARE(sender.queuedFrames.loadRelaxed(), 0);
+        sender.modelFramesChanged(2); // room again
+        QCOMPARE(cachedIds(), QList<int>({0x300, 0x400, 0x500, 0x600, 0x700}));
     }
 
     void playbackRetainsSequenceAcrossListGrowthAndRemoval() {

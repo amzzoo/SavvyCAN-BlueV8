@@ -98,7 +98,8 @@
 
 - 加载出错、未定义 `onFrame`；
 - 任何回调抛出异常；
-- 单次回调运行超过 250 ms，被中断。
+- 单次回调运行超过 250 ms，被中断；
+- 回调被中断后仍不返回，累计超过 5.5 s（2 × 250 ms + 5 s）。中断只能终止 JavaScript 代码，打断不了单个长时间的内置操作（例如灾难性回溯的正则匹配）。此时运行自行停止，fault 为 `a logic call did not return after it was interrupted`。
 
 逻辑无法用 try/catch 吞掉这种中断，`onStop` 中的死循环同样会被中断。
 
@@ -114,7 +115,7 @@
 
 Stop 之后，只有以下三件事都确认完成，本次运行才算结束，才能再次 Start、开始采集：
 
-1. 逻辑已停止（`onStop` 已执行或已中断），stop 记录已写入；
+1. 逻辑已停止（`onStop` 已执行或已中断），stop 记录已写入。Stop 后 5.5 s 逻辑线程仍无应答时不再等它：按当时的计数写入 stop 记录（fault 为 `the logic did not end after Stop`，已接收而未确认送达逻辑的帧全部计入 `unprocessed`），该线程此后报告的任何结果都被忽略；
 2. 模拟线程已结束。超过 5 s 未结束时，状态显示线程尚未结束，继续等待，不会当作已空闲；
 3. 用了 PCAN 实时输入时，该会话的设备释放已确认。释放仍在进行时显示“等待确认”；释放结果为 UNKNOWN 时，最多每秒重新请求一次 Stop（沿用采集的安全重试），直到确认。结果另写一条 `pcan-release` 记录（`confirmed`；会话已被后续会话接替时为 `confirmed (a later session started)`；PCAN 连接被移除时为 UNKNOWN）。
 

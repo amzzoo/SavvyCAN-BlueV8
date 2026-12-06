@@ -93,6 +93,7 @@ private:
     void sendOutputs();
     void faulted(const QString &error);
     void finished(const AfmSimSummary &summary);
+    void closeRun(const AfmSimSummary &summary, unsigned long threadWaitMs);
     void finishUpdate(const QByteArray &data, const QString &error);
     void requestStop(const QString &reason);
     QString liveInputProblem() const;

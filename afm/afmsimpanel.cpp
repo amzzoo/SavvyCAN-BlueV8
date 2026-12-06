@@ -155,7 +155,7 @@ AfmSimPanel::~AfmSimPanel()
     mTimer.stop();
     if (!mThread) return;
     // Application exit during a run: end it without onStop, keep its record. A ThreadStuck
-    // worker has reported already and may be deleted by now: only a live run's is touched.
+    // run is recorded already and its worker may be deleted by now: only a live run's is touched.
     if (mState == State::Running || mState == State::Stopping) disconnect(mWorker, nullptr, this, nullptr);
     mShared->stopping = true;
     mShared->interrupt();
@@ -298,8 +298,15 @@ void AfmSimPanel::startSending()
     mWorker->moveToThread(mThread);
     connect(mThread, &QThread::finished, mWorker, &QObject::deleteLater);
     connect(mWorker, &AfmSimWorker::outputsReady, this, &AfmSimPanel::sendOutputs);
-    connect(mWorker, &AfmSimWorker::faulted, this, &AfmSimPanel::faulted);
-    connect(mWorker, &AfmSimWorker::finished, this, &AfmSimPanel::finished);
+    // A report is taken only for the run it belongs to: a thread that was given up on (watch())
+    // can still deliver one after a later run has started.
+    const std::shared_ptr<AfmSimShared> run = mShared;
+    connect(mWorker, &AfmSimWorker::faulted, this, [this, run](const QString &error) {
+        if (run == mShared) faulted(error);
+    });
+    connect(mWorker, &AfmSimWorker::finished, this, [this, run](const AfmSimSummary &summary) {
+        if (run == mShared) finished(summary);
+    });
     mThread->start();
     const QString script = mStore.current().script;
     AfmSimWorker *worker = mWorker;
@@ -413,6 +420,13 @@ void AfmSimPanel::faulted(const QString &error)
 void AfmSimPanel::finished(const AfmSimSummary &summary)
 {
     if (mState != State::Stopping && mState != State::Running) return;
+    closeRun(summary, ulong(qMax(0, mConfig.threadEndMs)));
+}
+
+// The logic has ended, or is given up on (watch()): the stop record is written and the run
+// goes on to settle(), which waits for the thread and the PCAN session.
+void AfmSimPanel::closeRun(const AfmSimSummary &summary, unsigned long threadWaitMs)
+{
     sendOutputs(); // the state is Stopping: whatever is left is counted as not sent
     if (!mTransmit) mSuppressed = summary.outputs; // counted only, never handed to the GUI
     QString error;
@@ -431,7 +445,7 @@ void AfmSimPanel::finished(const AfmSimSummary &summary)
     if (!summary.fault.isEmpty()) mStopText += tr("\nFAULT: %1").arg(summary.fault);
     if (!recorded) mStopText += tr("\nWARNING: stop record not written: %1").arg(error);
     mState = State::Releasing; // the logic has ended; the thread and the PCAN session follow
-    if (!endThread(ulong(qMax(0, mConfig.threadEndMs)))) mState = State::ThreadStuck;
+    if (!endThread(threadWaitMs)) mState = State::ThreadStuck;
     settle();
 }
 
@@ -592,6 +606,32 @@ bool AfmSimPanel::appendRecord(QJsonObject record, QString *error) const
 void AfmSimPanel::watch()
 {
     if (mState == State::Running || mState == State::Stopping) mShared->interruptIfOverdue(mConfig.callLimitMs);
+    // The interrupt ends JavaScript. It does not reach inside one long built-in operation, and
+    // nothing reaches a thread blocked elsewhere. Stop is normally answered within the call in
+    // flight plus onStop, each held to the call limit; past that and the usual allowance for
+    // the thread, the run is not left "Running" or "Stopping" for ever: a call that has not
+    // returned stops the run as a fault, and a Stop that is not answered closes the run with
+    // the counts as they stand. The thread is kept and watched (ThreadStuck), and whatever it
+    // reports later is ignored. `ended` set: the answer is already queued for this thread.
+    const qint64 allowanceMs = 2 * qint64(qMax(0, mConfig.callLimitMs)) + qMax(0, mConfig.threadEndMs);
+    const bool callHung = (mState == State::Running || mState == State::Stopping) && mShared->callRunningMs() > allowanceMs;
+    if (mState == State::Running && callHung) {
+        mFault = tr("a logic call did not return after it was interrupted");
+        requestStop(tr("logic fault"));
+    }
+    if (mState == State::Stopping && !mShared->ended
+        && (callHung || AfmSimShared::nowMs() - mStopRequestedMs > allowanceMs)) {
+        mShared->interrupt(); // given up on: whatever the logic would still run ends at once
+        AfmSimSummary summary = mShared->snapshot();
+        // What the thread took and has not delivered is known only to the thread: every frame
+        // accepted for the run and not counted as delivered is taken as not processed. Replay:
+        // an upper bound (a logged Tx frame is skipped without a count), never less.
+        const quint64 accepted = mLive ? summary.liveFrames - summary.inputDropped : mReplayFrames;
+        const quint64 seen = summary.inputFrames + summary.errorFrames + summary.remoteFrames + summary.invalidFrames;
+        summary.unprocessed = accepted > seen ? accepted - seen : 0;
+        if (summary.fault.isEmpty()) summary.fault = mFault.isEmpty() ? tr("the logic did not end after Stop") : mFault;
+        closeRun(summary, 0);
+    }
     if (mState == State::Running) {
         const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
         QString why;

@@ -95,6 +95,8 @@ public:
     bool interruptIfOverdue(qint64 limitMs);
     // Any thread: interrupts whatever JavaScript runs now and anything after it.
     void interrupt();
+    // Any thread: how long the logic call in progress has run so far; 0 when none is.
+    qint64 callRunningMs() const;
 
     // Simulation thread: one live frame given to onFrame latencyUs after it arrived.
     void countLatency(qint64 latencyUs);
@@ -102,6 +104,7 @@ public:
     AfmSimSummary snapshot() const;
 
     std::atomic<bool> stopping{false};
+    std::atomic<bool> ended{false}; // simulation thread: finish() is done, its report is on its way
     std::atomic<quint64> inputFrames{0}, errorFrames{0}, remoteFrames{0}, invalidFrames{0};
     std::atomic<quint64> outputs{0}, outputOverflow{0}, ticks{0}, tickGaps{0};
     std::atomic<qint64> maxLatencyUs{0};
@@ -177,6 +180,7 @@ signals:
     void finished(const AfmSimSummary &summary);
 
 private:
+    friend class TestP1Afm;
     void process();
     bool runTicks(qint64 timeUs);
     bool deliver(const CommFrame &frame, qint64 arrivalUs);

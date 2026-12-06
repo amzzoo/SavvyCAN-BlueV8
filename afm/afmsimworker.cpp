@@ -156,6 +156,12 @@ bool AfmSimShared::interruptIfOverdue(qint64 limitMs)
     return true;
 }
 
+qint64 AfmSimShared::callRunningMs() const
+{
+    const qint64 started = mCallStartedMs.load();
+    return started < 0 ? 0 : nowMs() - started;
+}
+
 void AfmSimShared::interrupt()
 {
     QMutexLocker lock(&mEngineMutex);
@@ -449,6 +455,7 @@ void AfmSimWorker::finish()
     AfmSimSummary summary = mShared->snapshot();
     summary.unprocessed += quint64(mReplay.size() - mReplayIndex) + mDiscarded;
     destroyEngine();
+    mShared->ended = true;
     emit finished(summary);
 }
 

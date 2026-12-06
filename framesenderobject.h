@@ -24,6 +24,14 @@ public:
     bool getSendRecord(int idx, FrameSendData &record);
     void setSendRecordField(int idx, FrameSendData record, RecordField field);
 
+    /**
+     * @brief the frame list changed: -1 = all frames deleted, -2 = totally new set, n > 0 = n frames appended
+     * @note call it on the thread that owns the frame list. That thread appends to the list, trims it at
+     * the frame limit and clears it while frames arrive, so the list is read here and the sender thread
+     * only ever gets copies.
+     */
+    void modelFramesChanged(int numFrames);
+
 public slots:
     /**
      * @brief start the device. This calls piStarted
@@ -47,9 +55,9 @@ signals:
 
 private slots:
     void timerTriggered();
-    void updatedFrames(int);
 
 private:
+    friend class TestP1UI;
     QList<CommFrame> sendingList;
     int currentPosition;
     QTimer *sendingTimer = nullptr;
@@ -59,7 +67,11 @@ private:
     QList<FrameSendData> sendingData;
     QThread*            mThread_p;    
     QHash<int, CommFrame> frameCache; //hash with frame ID as the key and the most recent frame as the value
-    const QVector<CommFrame> *modelFrames;
+    const QVector<CommFrame> *modelFrames; //owned by the GUI thread; read only in modelFramesChanged
+    QMetaObject::Connection modelConnection;
+    QAtomicInt queuedFrames; //frames handed over that the sender thread has not taken yet
+    int maxQueuedFrames = 1000000; //GUI thread only
+    bool queueFullReported = false; //GUI thread only
     bool inhibitChanged = false;
     QMutex mutex;
     DBCHandler *dbcHandler;
@@ -67,7 +79,7 @@ private:
     void doModifiers(int);
     int fetchOperand(int, ModifierOperand);
     CommFrame* lookupFrame(int, int);
-    void buildFrameCache();
+    void updatedFrames(const QVector<CommFrame> &frames);
     void processIncomingFrame(CommFrame *frame);
 
     /**

@@ -16,6 +16,10 @@ on:
         description: 'Issue #4: also run the AFM live-input soak for this many seconds of load (Windows job; empty: no soak)'
         required: false
         default: ''
+      afm_repeat:
+        description: 'Issue #4: also repeat the main-window AFM tests this many times per logging arm (Windows job; empty: no repeat)'
+        required: false
+        default: ''
 
 jobs:
   buildlinux:
@@ -124,7 +128,7 @@ jobs:
     name: D2 Windows x64 compile and Fake API
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (startsWith(github.ref, 'refs/heads/codex/d2-windows-') || github.ref == 'refs/heads/main') }}
     runs-on: windows-2022
-    timeout-minutes: ${{ inputs.afm_soak_seconds != '' && 90 || 40 }}
+    timeout-minutes: ${{ (inputs.afm_soak_seconds != '' || inputs.afm_repeat != '') && 90 || 40 }}
     permissions:
       contents: read
     env:
@@ -222,6 +226,14 @@ jobs:
         env:
           BLUEV8_AFM_SOAK_SECONDS: ${{ inputs.afm_soak_seconds }}
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage SoakAfm
+
+      # Issue #4: opt-in only (workflow_dispatch input afm_repeat); never in a normal run.
+      - name: AFM main-window test repeat (opt-in)
+        if: ${{ !cancelled() && steps.build-d2-tests.outcome == 'success' && inputs.afm_repeat != '' }}
+        shell: pwsh
+        env:
+          BLUEV8_AFM_REPEAT: ${{ inputs.afm_repeat }}
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage RepeatAfm
 
       - name: Record binary hashes
         shell: pwsh

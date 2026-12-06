@@ -13,6 +13,7 @@ FrameSenderObject::FrameSenderObject(const QVector<CommFrame> *frames)
 FrameSenderObject::~FrameSenderObject()
 {
     finalize();
+    disconnect(modelConnection); //after the thread has ended: it made the connection
     delete mThread_p;
 }
 
@@ -50,8 +51,10 @@ void FrameSenderObject::initialize()
     /* set started flag */
     //mStarted = true;
 
-    if (MainWindow::getReference())
-        connect(MainWindow::getReference(), SIGNAL(framesUpdated(int)), this, SLOT(updatedFrames(int)));
+    //the main window is the context object, so the frame list is read on its thread (see modelFramesChanged)
+    if (MainWindow *window = MainWindow::getReference())
+        modelConnection = connect(window, &MainWindow::framesUpdated, window,
+                                  [this](int numFrames) { modelFramesChanged(numFrames); });
 
     /* in multithread case, this will be called before entering thread event loop */
     return piStart();
@@ -231,53 +234,44 @@ void FrameSenderObject::timerTriggered()
     }
 }
 
-void FrameSenderObject::buildFrameCache()
+//remember, negative numbers are special -1 = all frames deleted, -2 = totally new set of frames.
+//Runs on the thread that owns the frame list (the GUI thread), never on the sender thread: the list is
+//appended to, trimmed at the frame limit and cleared while frames arrive, and a reader on another thread
+//could copy frames that were just destroyed. The sender thread gets copies instead.
+void FrameSenderObject::modelFramesChanged(int numFrames)
 {
-    CommFrame thisFrame;
-    frameCache.clear();
-    for (int i = 0; i < modelFrames->count(); i++)
+    if (numFrames == -2) //all new set of frames.
     {
-        thisFrame = modelFrames->at(i);
-        if (!frameCache.contains(thisFrame.frameId()))
-        {
-            frameCache.insert(thisFrame.frameId(), thisFrame);
-        }
-        else
-        {
-            frameCache[thisFrame.frameId()] = thisFrame;
-        }
+        QHash<int, CommFrame> cache;
+        for (const CommFrame &frame : *modelFrames) cache.insert(frame.frameId(), frame);
+        QMetaObject::invokeMethod(this, [this, cache] { frameCache = cache; }, Qt::QueuedConnection);
+        return;
     }
+    if (numFrames <= 0 || numFrames > modelFrames->count()) return; //-1 = all frames deleted: nothing to do
+    if (queuedFrames.loadRelaxed() + numFrames > maxQueuedFrames)
+    {
+        //the sender thread is stuck or far behind; its backlog stays bounded
+        if (!queueFullReported) qWarning() << "Frame sender is not keeping up; new frames are not handed to it until it does";
+        queueFullReported = true;
+        return;
+    }
+    queueFullReported = false;
+    queuedFrames.fetchAndAddRelaxed(numFrames);
+    const QVector<CommFrame> fresh = modelFrames->mid(modelFrames->count() - numFrames);
+    QMetaObject::invokeMethod(this, [this, fresh] { updatedFrames(fresh); }, Qt::QueuedConnection);
 }
 
-//remember, negative numbers are special -1 = all frames deleted, -2 = totally new set of frames.
-void FrameSenderObject::updatedFrames(int numFrames)
+//just got some new frames. See if they are relevant.
+void FrameSenderObject::updatedFrames(const QVector<CommFrame> &frames)
 {
-    CommFrame thisFrame;
-    if (numFrames == -1) //all frames deleted.
+    queuedFrames.fetchAndSubRelaxed(int(frames.count()));
+    qDebug() << "New frames in sender window";
+    //run through the new frames in order
+    for (const CommFrame &frame : frames)
     {
-    }
-    else if (numFrames == -2) //all new set of frames.
-    {
-        buildFrameCache();
-    }
-    else //just got some new frames. See if they are relevant.
-    {
-        if (numFrames > modelFrames->count()) return;
-        qDebug() << "New frames in sender window";
-        //run through the supposedly new frames in order
-        for (int i = modelFrames->count() - numFrames; i < modelFrames->count(); i++)
-        {
-            thisFrame = modelFrames->at(i);
-            if (!frameCache.contains(thisFrame.frameId()))
-            {
-                frameCache.insert(thisFrame.frameId(), thisFrame);
-            }
-            else
-            {
-                frameCache[thisFrame.frameId()] = thisFrame;
-            }
-            processIncomingFrame(&thisFrame);
-        }
+        CommFrame thisFrame = frame;
+        frameCache.insert(thisFrame.frameId(), thisFrame);
+        processIncomingFrame(&thisFrame);
     }
 }
 
