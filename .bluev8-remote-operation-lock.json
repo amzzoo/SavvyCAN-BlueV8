@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-field-usability-20261206T211944Z",
-  "owner": "ChatGPT (browser)",
-  "owner_session_id": "UNKNOWN",
-  "target_branch": "main",
-  "target_head_at_acquisition": "20f9fc70571420542a5a278ea845c51030f6c69f",
+  "status": "ACTIVE",
+  "lock_id": "codex-issue4-gh-20261206T212652Z-39cfea8e",
+  "owner": "Codex",
+  "owner_session_id": "01a24cef-c32c-7362-9f6e-9eec39cfea8e",
+  "target_branch": "codex/d2-windows-claude-afm-sim-20261206",
+  "target_head_at_acquisition": "63bf98ced3f4986a8321a513ebe99790c12aad30",
   "scope": [
-    "Field usability and release fixes plus aggregate field test evidence in Issue #2; no raw customer data or product edits"
+    "Issue #4 isolated active PCAN bench mode, targeted Windows verification and package"
   ],
-  "acquired_at_utc": "2026-12-06T21:19:44Z",
-  "previous_lock_id": "codex-issue4-active-bench-20261206T202237Z-39cfea8e",
-  "released_at_utc": "2026-12-06T21:21:42.887Z",
-  "target_head_at_release": "20f9fc70571420542a5a278ea845c51030f6c69f",
-  "release_reason": "Issue #2 usability fixes and aggregate field evidence posted and verified; no product edits or raw customer data."
+  "acquired_at_utc": "2026-12-06T21:26:52Z",
+  "previous_lock_id": "chatgpt-field-usability-20261206T211944Z"
 }
