@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-issue4-gh-20261206T212652Z-39cfea8e",
-  "owner": "Codex",
-  "owner_session_id": "01a24cef-c32c-7362-9f6e-9eec39cfea8e",
-  "target_branch": "codex/d2-windows-claude-afm-sim-20261206",
-  "target_head_at_acquisition": "63bf98ced3f4986a8321a513ebe99790c12aad30",
+  "status": "ACTIVE",
+  "lock_id": "claude-issue2-20261206T222411Z-9331c036",
+  "owner": "Claude Code",
+  "owner_session_id": "45fcd466-f4e8-4ab4-965b-4bb9b296858c",
+  "target_branch": "codex/d2-windows-claude-issue2-preflight-20261207",
+  "target_head_at_acquisition": null,
   "scope": [
-    "Issue #4 isolated active PCAN bench mode, targeted Windows verification and package"
+    "Issue #2 preflight/usability: push new branch, one Windows validation run"
   ],
-  "acquired_at_utc": "2026-12-06T21:26:52Z",
-  "previous_lock_id": "chatgpt-field-usability-20261206T211944Z",
-  "released_at_utc": "2026-12-06T21:30:10.768367+00:00",
-  "target_head_at_release": "8f9fa2033e7789d0594b98394e03bdf07d46a66b",
-  "release_reason": "Issue #4 branch updated and verified. A single Windows validation and packaging run was confirmed."
+  "acquired_at_utc": "2026-12-06T22:24:11Z",
+  "previous_lock_id": "codex-issue4-gh-20261206T212652Z-39cfea8e"
 }
