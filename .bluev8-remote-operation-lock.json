@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-afm-active-mode-20261206T194806Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Post maintainer-approved independent active CAN communication mode development requirement in Issue #4; preserve passive capture; no product edits"
   ],
   "acquired_at_utc": "2026-12-06T19:48:06Z",
-  "previous_lock_id": "chatgpt-r2-settings-20261206T192102Z"
+  "previous_lock_id": "chatgpt-r2-settings-20261206T192102Z",
+  "released_at_utc": "2026-12-06T19:49:27.349Z",
+  "target_head_at_release": "63bf98ced3f4986a8321a513ebe99790c12aad30",
+  "release_reason": "Issue #4 active communication requirement and maintainer-approved task posted and verified; no product edits."
 }
