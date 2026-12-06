@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-r2-upload-20261206T191343Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Submit maintainer-approved R2 private capture upload implementation task in Issue #2; no product edits"
   ],
   "acquired_at_utc": "2026-12-06T19:13:43Z",
-  "previous_lock_id": "chatgpt-afm-soak-review-20261206T170314Z"
+  "previous_lock_id": "chatgpt-afm-soak-review-20261206T170314Z",
+  "released_at_utc": "2026-12-06T19:15:11.423Z",
+  "target_head_at_release": "20f9fc70571420542a5a278ea845c51030f6c69f",
+  "release_reason": "Issue #2 R2 requirement and maintainer-approved implementation comment posted and verified; no product or development branch edits."
 }
