@@ -1,6 +1,6 @@
 {
  "script": "threshold-example.js",
- "version": "1.0.0",
+ "version": "1.1.0",
  "note": "Synthetic input. input: [time ms, id, data]. Below, then above the threshold (ACTIVE after the 100 ms hold at 160 ms), inside the hysteresis band, below it (IDLE), then only other frames until the input is reported missing.",
  "input": [
   [0, "0x100", [3, 232]], [20, "0x100", [3, 232]], [40, "0x100", [3, 232]],
@@ -14,7 +14,7 @@
  "expect": {
   "outputs": [["0x200", [1, 13, 172]], ["0x200", [0, 10, 140]]],
   "insufficient": ["input 0x100 missing for more than 500 ms"],
-  "notes": ["final state IDLE, last value 2700"],
+  "notes": ["final state IDLE, last value 2700 (stale)"],
   "ticks": 80,
   "fault": ""
  }

@@ -109,6 +109,14 @@ function Invoke-QtTest {
     if ($ctestFailure -and (Test-Path $textFile)) {
         Select-String -Path $textFile -Pattern 'FAIL!|QFATAL|SKIP' -Context 2,6 | Write-Output
     }
+    # Measured load figures (issue #4 AFM-LOAD lines) are shown whether or not the run passed.
+    if (Test-Path $textFile) {
+        $measured = @(Select-String -Path $textFile -Pattern 'AFM-LOAD' | ForEach-Object { $_.Line.Trim() })
+        $measured | Write-Output
+        if ($measured.Count -and $env:GITHUB_STEP_SUMMARY) {
+            (($measured -join "`n") + "`n") | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+        }
+    }
     $summaryArgs = @('tools/ci/qt_test_results.py',(Join-Path $logPath "$Name-qt.xml"),'--quiet',
         '--json-output',(Join-Path $logPath "$Name-qt-summary.json"))
     foreach ($caseName in $RequiredPass) { $summaryArgs += @('--required-pass',$caseName) }
@@ -278,7 +286,7 @@ try {
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)','liveInputSession',
         'liveInputSessionFault(busoff-read)','liveInputSessionFault(busoff-status)','liveInputSessionFault(read-error)',
-        'liveInputRefusesTraceAlreadyOn') }
+        'liveInputRefusesTraceAlreadyOn','liveInputSinkIndependentOfDisplay') }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         $p1Cases = if ($Focused) { @('logging','isolation','afm','afm_isolation') }
@@ -305,15 +313,19 @@ try {
                 'multipleCSVFailuresAcknowledgement(new-C-during-confirmation)',
                 'multipleCSVFailuresAcknowledgement(same-file-during-confirmation)') } elseif ($case -eq 'afm') { @(
                 'ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
-                'replayVectors(threshold-example.test.json)','offlineReplayRecordsAndCounts','repeatedStartStop',
+                'replayVectors(threshold-example.test.json)','replayVectors(threshold-example-stale.test.json)',
+                'offlineReplayRecordsAndCounts','repeatedStartStop',
                 'longCallsAreInterrupted(onFrame)','longCallsAreInterrupted(caught)','shadowModeNeverSends',
-                'benchVirtualSendsAndIgnoresEcho','startRefusedUntilCaptureEnded(active)',
+                'benchVirtualSendsAndIgnoresEcho','liveAndReplayNeverMix','frameTypesAreSeparated',
+                'outputQueueIsBoundedAndCounted','liveClockSeesSilence','stopWaitsForPcanRelease(start-in-flight)',
+                'stopWaitsForPcanRelease(release-unknown)','stuckThreadIsNotIdle','startRefusedUntilCaptureEnded(active)',
                 'startRefusedUntilCaptureEnded(trace-unknown)','startRefusedUntilCaptureEnded(clean)',
                 'startRefusedUntilCaptureEnded(two-pcan)','startRefusedUntilCaptureEnded(live-refused)',
                 'liveInputEndStopsTheRun(start-failed)','liveInputEndStopsTheRun(device-fault)',
                 'liveInputEndStopsTheRun(taken-over)','liveInputEndStopsTheRun(display-dropped)',
                 'mainWindowCaptureExclusion','liveChannelUpdate') } elseif ($case -eq 'afm_isolation') { @(
-                'pcanCaptureAndSimulationExclusive','shadowModeNeverSends','mainWindowCaptureExclusion') } else { @() }
+                'pcanCaptureAndSimulationExclusive','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion',
+                'liveAndReplayNeverMix','frameTypesAreSeparated') } else { @() }
             # Only the afm case downloads the published package from the public update channel (issue #4).
             if ($case -eq 'afm') { $env:BLUEV8_AFM_LIVE_CHANNEL = '1' } else { Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"

@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
+#include <QComboBox>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPointer>
@@ -112,8 +113,6 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
       mConfig(std::move(config)),
       mStore(QDir(mConfig.dataDirectory).filePath(QStringLiteral("logic")), mConfig.keys)
 {
-    qRegisterMetaType<AfmSimOutput>();
-    qRegisterMetaType<QVector<AfmSimOutput>>();
     qRegisterMetaType<AfmSimSummary>();
 
     versionLabel = new QLabel(this);
@@ -123,18 +122,22 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
         label->setWordWrap(true);
         label->setTextFormat(Qt::PlainText);
     }
+    inputBox = new QComboBox(this);
+    inputBox->addItem(tr("Input: live (frames received during the run)")); // Input::Live
+    inputBox->addItem(tr("Input: replay the loaded frames"));             // Input::Replay
     updateButton = new QPushButton(tr("Update AFM Logic"), this);
     startButton = new QPushButton(tr("Start Sending"), this);
     stopButton = new QPushButton(tr("Stop Sending"), this);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
-    for (QWidget *widget : std::initializer_list<QWidget *>{versionLabel, modeLabel, updateButton, startButton,
-                                                            stopButton, statusLabel})
+    for (QWidget *widget : std::initializer_list<QWidget *>{versionLabel, modeLabel, inputBox, updateButton,
+                                                            startButton, stopButton, statusLabel})
         layout->addWidget(widget);
 
     connect(updateButton, &QPushButton::clicked, this, &AfmSimPanel::updateLogic);
     connect(startButton, &QPushButton::clicked, this, &AfmSimPanel::startSending);
     connect(stopButton, &QPushButton::clicked, this, &AfmSimPanel::stopSending);
+    connect(inputBox, &QComboBox::currentIndexChanged, this, &AfmSimPanel::refresh);
     connect(CANConManager::getInstance(), &CANConManager::framesReceived, this, &AfmSimPanel::framesReceived);
     connect(&mTimer, &QTimer::timeout, this, &AfmSimPanel::watch);
     mTimer.start(100);
@@ -151,16 +154,19 @@ AfmSimPanel::~AfmSimPanel()
 {
     mTimer.stop();
     if (!mThread) return;
-    // Application exit during a run: end it without onStop, keep its record.
-    disconnect(mWorker, nullptr, this, nullptr);
+    // Application exit during a run: end it without onStop, keep its record. A ThreadStuck
+    // worker has reported already and may be deleted by now: only a live run's is touched.
+    if (mState == State::Running || mState == State::Stopping) disconnect(mWorker, nullptr, this, nullptr);
     mShared->stopping = true;
     mShared->interrupt();
     const AfmSimSummary summary = mShared->snapshot();
     // The live-input session is released by the connection's own shutdown, not here.
     if (mState == State::Running && mLiveUsed && mLiveSource) mLiveAtStop = mLiveSource->captureControlState();
-    endThread(5000);
+    const bool ended = endThread(5000);
+    if (mState != State::Running && mState != State::Stopping) return; // its stop record is written
     QString error;
     appendRecord(stopRecord(summary, mState == State::Stopping ? mStopReason : tr("application closed")), &error);
+    if (!ended) qWarning() << "AFM simulation thread still running at exit";
 }
 
 QString AfmSimPanel::recordPath() const
@@ -214,29 +220,39 @@ void AfmSimPanel::startSending()
 {
     if (mState != State::Idle) return;
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
+    const bool live = inputBox->currentIndex() == int(Input::Live);
     QString why = mUpdating ? tr("an update is in progress")
                 : !mStore.hasLogic() ? tr("no verified AFM logic is installed")
                 : mLiveReleasePending ? tr("the previous run's PCAN live input is still being released")
                                       : startBlocker(connections);
+    if (why.isEmpty() && live && connections.isEmpty())
+        why = tr("live input needs a connection (to run on the loaded frames, choose replay)");
     if (!why.isEmpty()) {
         statusLabel->setText(tr("Not started: %1").arg(why));
         return;
     }
     const Mode mode = modeFor(connections);
-    const QVector<CommFrame> offline = mConfig.offlineFrames ? mConfig.offlineFrames() : QVector<CommFrame>();
+    // Replay takes the loaded frames as they are now; live takes none of them.
+    const QVector<CommFrame> replay = !live && mConfig.offlineFrames ? mConfig.offlineFrames() : QVector<CommFrame>();
+    auto shared = std::make_shared<AfmSimShared>(mConfig.inputCapacity, mConfig.outputCapacity);
     CANConnection *pcan = nullptr; // startBlocker allows at most one capture backend
     QString captureDirectory;
+    int busBase = 0, pcanBusBase = 0;
     for (CANConnection *connection : connections) {
         const auto state = connection->captureControlState();
-        if (!state.supported) continue;
-        pcan = connection;
-        captureDirectory = state.directory;
+        if (state.supported) {
+            pcan = connection;
+            captureDirectory = state.directory;
+            pcanBusBase = busBase;
+        }
+        busBase += connection->getNumBuses();
     }
+    if (!live) pcan = nullptr; // a replay never opens a session; capture stays excluded while it runs
     quint64 liveRequest = 0;
     if (pcan) {
-        // Frames still queued from an earlier session are not this run's input.
-        pcan->getQueue().discardPending();
-        if (!pcan->startLiveInput()) {
+        shared->setBusOffset(pcanBusBase);
+        // The session's reader hands its frames to `shared` directly, not via the display queue.
+        if (!pcan->startLiveInput(shared)) {
             statusLabel->setText(tr("Not started: the PCAN live-input session was refused (see the capture status)"));
             return;
         }
@@ -244,7 +260,8 @@ void AfmSimPanel::startSending()
     }
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("start")},
                        {QStringLiteral("mode"), modeName(mode)},
-                       {QStringLiteral("loadedFrames"), offline.size()},
+                       {QStringLiteral("input"), live ? QStringLiteral("live") : QStringLiteral("replay")},
+                       {QStringLiteral("loadedFrames"), replay.size()},
                        {QStringLiteral("pcanLiveInput"), pcan ? QStringLiteral("listen-only session, Trace OFF, nothing recorded")
                                                               : QStringLiteral("n/a")},
                        {QStringLiteral("lastCaptureDirectory"), captureDirectory}};
@@ -254,33 +271,40 @@ void AfmSimPanel::startSending()
     mLiveReleasePending = pcan != nullptr;
     QString error;
     if (!appendRecord(record, &error)) {
+        shared->stopping = true;
         releaseLiveInput(); // retried by watch() while its Start is still in flight
         statusLabel->setText(tr("Not started: the simulation record cannot be written (%1)").arg(error));
         return;
     }
 
     mMode = mode;
+    mLive = live;
+    mTransmit = mode == Mode::BenchVirtual;
     mConnectionSet = connections;
     mStopReason.clear();
     mFault.clear();
+    mStopText.clear();
+    mStopRequestedMs = -1;
     mLiveUsed = pcan != nullptr;
+    mLiveRetryMs = -1;
     mLiveAtStop = {};
-    mOfflineFrames = quint64(offline.size());
-    mLiveFrames = mSent = mSuppressed = mSendFailed = 0;
+    mReplayFrames = quint64(replay.size());
+    mSent = mSuppressed = mSendFailed = 0;
     mStarted = QDateTime::currentDateTimeUtc();
-    mShared = std::make_shared<AfmSimShared>(mConfig.inputCapacity);
+    mShared = shared;
     mThread = new QThread;
     mThread->setObjectName(QStringLiteral("AFM simulation"));
     mWorker = new AfmSimWorker(mShared);
     mWorker->moveToThread(mThread);
     connect(mThread, &QThread::finished, mWorker, &QObject::deleteLater);
-    connect(mWorker, &AfmSimWorker::outputsReady, this, &AfmSimPanel::outputsReady);
+    connect(mWorker, &AfmSimWorker::outputsReady, this, &AfmSimPanel::sendOutputs);
     connect(mWorker, &AfmSimWorker::faulted, this, &AfmSimPanel::faulted);
     connect(mWorker, &AfmSimWorker::finished, this, &AfmSimPanel::finished);
     mThread->start();
     const QString script = mStore.current().script;
     AfmSimWorker *worker = mWorker;
-    QMetaObject::invokeMethod(worker, [worker, script, offline] { worker->begin(script, offline); },
+    const bool transmit = mTransmit;
+    QMetaObject::invokeMethod(worker, [worker, script, replay, live, transmit] { worker->begin(script, replay, live, transmit); },
                               Qt::QueuedConnection);
     mState = State::Running;
     emit busyChanged(true);
@@ -297,8 +321,9 @@ void AfmSimPanel::requestStop(const QString &reason)
     if (mState != State::Running) return;
     mState = State::Stopping;
     mStopReason = reason;
-    mShared->stopping = true; // from here on no output is sent
-    // No more input is taken from here on: these are the counters the verdict uses.
+    mStopRequestedMs = AfmSimShared::nowMs();
+    mShared->stopping = true; // from here on no input is taken and no output is sent
+    // No more input is taken from here on: these are the counters the record uses.
     if (mLiveUsed && mLiveSource) mLiveAtStop = mLiveSource->captureControlState();
     releaseLiveInput();
     AfmSimWorker *worker = mWorker;
@@ -333,23 +358,42 @@ void AfmSimPanel::releaseLiveInput()
     mLiveReleasePending = false; // it already ended and released itself
 }
 
-void AfmSimPanel::framesReceived(CANConnection *, QVector<CommFrame> &frames)
+// Whether this run's PCAN session is over and its device confirmed released.
+AfmSimPanel::Release AfmSimPanel::liveRelease() const
 {
-    if (mState != State::Running) return;
-    mLiveFrames += quint64(mShared->push(frames));
-    mWorker->wake();
+    if (!mLiveSource) return Release::Removed;
+    const auto s = mLiveSource->captureControlState();
+    // A later Start is accepted only after a confirmed release of the session before it.
+    if (s.startRequest != mLiveStartRequest) return Release::Superseded;
+    if (mLiveReleasePending || s.startInFlight || s.stopInFlight || s.active || s.stopPending) return Release::Pending;
+    if (s.releaseUnknown || !s.deviceReleased || s.retirementInFlight
+        || (s.traceClosure != CANConnection::TraceClosure::NotStarted
+            && s.traceClosure != CANConnection::TraceClosure::ConfirmedOff))
+        return Release::Unknown;
+    return Release::Confirmed;
 }
 
-void AfmSimPanel::outputsReady(const QVector<AfmSimOutput> &outputs)
+void AfmSimPanel::framesReceived(CANConnection *connection, QVector<CommFrame> &frames)
 {
+    // Replay takes no live frame; the PCAN session's frames come through its sink instead.
+    if (mState != State::Running || !mLive || (mLiveUsed && connection == mLiveSource.data())) return;
+    mShared->push(frames);
+}
+
+// Bench virtualcan: send what the logic asked for, once, to bus 0. Anything taken while the
+// run may not send (stopping, or the connections changed) is counted as not sent.
+void AfmSimPanel::sendOutputs()
+{
+    if (!mShared) return;
+    const QVector<AfmSimOutput> outputs = mShared->takeOutputs();
+    if (outputs.isEmpty()) return;
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
-    if (mState != State::Running || mMode != Mode::BenchVirtual || connections != mConnectionSet
+    if (mState != State::Running || !mTransmit || connections != mConnectionSet
         || modeFor(connections) != Mode::BenchVirtual) {
-        mSuppressed += quint64(outputs.size()); // Shadow, offline or stopping: never transmitted
+        mSuppressed += quint64(outputs.size());
         return;
     }
-    // Bus 0: the first virtualcan connection. The manager marks the Tx echo so it is not
-    // taken back as input.
+    // The manager marks the Tx echo so it is not taken back as input.
     for (const AfmSimOutput &output : outputs) {
         CommFrame frame;
         frame.setFrameId(output.id);
@@ -368,38 +412,91 @@ void AfmSimPanel::faulted(const QString &error)
 
 void AfmSimPanel::finished(const AfmSimSummary &summary)
 {
-    if (mState == State::Idle) return;
-    endThread(5000);
+    if (mState != State::Stopping && mState != State::Running) return;
+    sendOutputs(); // the state is Stopping: whatever is left is counted as not sent
+    if (!mTransmit) mSuppressed = summary.outputs; // counted only, never handed to the GUI
     QString error;
     const QJsonObject record = stopRecord(summary, mStopReason);
     const bool recorded = appendRecord(record, &error);
-    mState = State::Idle;
-    QString text = tr("Stopped (%1). Input %2: %3 frames processed. Outputs %4: sent %5, not sent %6.")
-                       .arg(mStopReason, record.value(QStringLiteral("input")).toObject()
-                                             .value(QStringLiteral("verdict")).toString())
-                       .arg(summary.inputFrames)
-                       .arg(summary.outputs).arg(mSent).arg(mSuppressed + mSendFailed);
+    mStopText = tr("Stopped (%1). Input %2: %3 frames processed. Outputs %4: sent %5, not sent %6.")
+                    .arg(mStopReason, record.value(QStringLiteral("input")).toObject()
+                                          .value(QStringLiteral("verdict")).toString())
+                    .arg(summary.inputFrames)
+                    .arg(summary.outputs).arg(mSent).arg(mSuppressed + mSendFailed + summary.outputDropped);
+    if (summary.errorFrames || summary.remoteFrames || summary.invalidFrames)
+        mStopText += tr("\nNot given to the logic: %1 error/status, %2 remote request, %3 invalid frames")
+                         .arg(summary.errorFrames).arg(summary.remoteFrames).arg(summary.invalidFrames);
     if (!summary.insufficient.isEmpty())
-        text += tr("\nINSUFFICIENT INPUT (logic): %1").arg(summary.insufficient.join(QStringLiteral("; ")));
-    if (!summary.fault.isEmpty()) text += tr("\nFAULT: %1").arg(summary.fault);
-    if (!recorded) text += tr("\nWARNING: stop record not written: %1").arg(error);
-    statusLabel->setText(text);
+        mStopText += tr("\nINSUFFICIENT INPUT (logic): %1").arg(summary.insufficient.join(QStringLiteral("; ")));
+    if (!summary.fault.isEmpty()) mStopText += tr("\nFAULT: %1").arg(summary.fault);
+    if (!recorded) mStopText += tr("\nWARNING: stop record not written: %1").arg(error);
+    mState = State::Releasing; // the logic has ended; the thread and the PCAN session follow
+    if (!endThread(ulong(qMax(0, mConfig.threadEndMs)))) mState = State::ThreadStuck;
+    settle();
+}
+
+// Ends the run once its thread has ended and its PCAN session is confirmed released. Until
+// then it stays busy: Start and capture stay refused, and an UNKNOWN release is retried.
+void AfmSimPanel::settle()
+{
+    if (mThread) {
+        if (!mThread->isFinished()) {
+            mState = State::ThreadStuck;
+            statusLabel->setText(mStopText + tr("\nThe simulation thread has not ended yet; Start stays disabled until it does"));
+            return;
+        }
+        delete mThread; // the worker was deleted on its own thread as it finished
+        mThread = nullptr;
+        mWorker = nullptr;
+    }
+    mState = State::Releasing;
+    QString release;
+    if (mLiveUsed) {
+        switch (liveRelease()) {
+        case Release::Pending:
+            statusLabel->setText(mStopText + tr("\nPCAN live input: Stop requested; waiting for the device release to be confirmed"));
+            return;
+        case Release::Unknown: {
+            // The existing safe retry: Stop again (serialized in the backend), at most once a second.
+            const qint64 now = AfmSimShared::nowMs();
+            const auto s = mLiveSource->captureControlState();
+            if (!s.startInFlight && !s.stopInFlight && (mLiveRetryMs < 0 || now - mLiveRetryMs >= 1000)) {
+                mLiveRetryMs = now;
+                mLiveSource->requestCaptureStop();
+            }
+            statusLabel->setText(mStopText + tr("\nPCAN release UNKNOWN: retrying; Start stays disabled until it is confirmed"));
+            return;
+        }
+        case Release::Confirmed: release = QStringLiteral("confirmed"); break;
+        case Release::Superseded: release = QStringLiteral("confirmed (a later session started)"); break;
+        case Release::Removed: release = QStringLiteral("UNKNOWN: the PCAN connection was removed"); break;
+        }
+        QJsonObject record{{QStringLiteral("event"), QStringLiteral("pcan-release")},
+                           {QStringLiteral("startRequest"), qint64(mLiveStartRequest)},
+                           {QStringLiteral("result"), release},
+                           {QStringLiteral("afterStopMs"), mStopRequestedMs < 0 ? qint64(-1) : AfmSimShared::nowMs() - mStopRequestedMs}};
+        QString error;
+        if (!appendRecord(record, &error)) release += tr(" (WARNING: record not written: %1)").arg(error);
+    }
+    mState = State::Idle;
+    statusLabel->setText(release.isEmpty() ? mStopText : mStopText + tr("\nPCAN live input released: %1").arg(release));
     emit busyChanged(false);
     refresh();
 }
 
-void AfmSimPanel::endThread(unsigned long timeoutMs)
+// False: the thread did not end in time. It is kept (never dropped while it may still run)
+// and settle() checks it again.
+bool AfmSimPanel::endThread(unsigned long timeoutMs)
 {
     mThread->quit();
     if (!mThread->wait(timeoutMs)) {
-        qWarning() << "AFM simulation thread did not end; leaving it allocated";
-        mThread = nullptr;
-        mWorker = nullptr;
-        return;
+        qWarning() << "AFM simulation thread did not end in" << timeoutMs << "ms";
+        return false;
     }
     delete mThread; // the worker was deleted on its own thread as it finished
     mThread = nullptr;
     mWorker = nullptr;
+    return true;
 }
 
 QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString &reason) const
@@ -408,25 +505,32 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
     const bool pcanCounters = mLiveUsed && mLiveAtStop.supported && mLiveAtStop.startRequest == mLiveStartRequest;
     QString verdict;
     if (summary.inputFrames == 0) verdict = QStringLiteral("INSUFFICIENT: no input frames");
-    else if (summary.inputDropped) verdict = QStringLiteral("INCOMPLETE: live frames dropped (simulation queue full)");
-    else if (pcanCounters && mLiveAtStop.displayDropped)
-        verdict = QStringLiteral("INCOMPLETE: PCAN frames dropped before the simulation (display queue full or suspended)");
+    else if (summary.inputDropped) verdict = QStringLiteral("INCOMPLETE: live frames dropped (simulation input queue full)");
     else if (summary.unprocessed) verdict = QStringLiteral("PARTIAL: stopped before all input was processed");
+    else if (!mLive) verdict = QStringLiteral("LOADED FRAMES PROCESSED (the source log's completeness is not verified)");
     else if (mLiveUsed && !pcanCounters) verdict = QStringLiteral("UNKNOWN: PCAN live-input counters unavailable");
     else if (mLiveUsed && !mLiveAtStop.startSucceeded) verdict = QStringLiteral("UNKNOWN: PCAN live input did not start");
     else if (mLiveUsed && mLiveAtStop.failed)
         verdict = QStringLiteral("UNKNOWN: PCAN reported errors during live input (see pcan.health)");
+    else if (summary.errorFrames) verdict = QStringLiteral("UNKNOWN: CAN error/status frames received during the run");
     else if (mLiveUsed) verdict = QStringLiteral("UNKNOWN: PCAN live input; no loss counted, completeness not proven");
-    else if (mLiveFrames) verdict = QStringLiteral("UNKNOWN: live input has no loss counter");
-    else verdict = QStringLiteral("LOADED FRAMES PROCESSED (the source log's completeness is not verified)");
-    const QJsonObject input{{QStringLiteral("loadedFrames"), qint64(mOfflineFrames)},
-                            {QStringLiteral("liveFrames"), qint64(mLiveFrames)},
+    else verdict = QStringLiteral("UNKNOWN: live input has no loss counter");
+    const QJsonObject input{{QStringLiteral("source"), mLive ? QStringLiteral("live") : QStringLiteral("replay")},
+                            {QStringLiteral("loadedFrames"), qint64(mReplayFrames)},
+                            {QStringLiteral("liveFrames"), qint64(summary.liveFrames)},
                             {QStringLiteral("processed"), qint64(summary.inputFrames)},
                             {QStringLiteral("dropped"), qint64(summary.inputDropped)},
                             {QStringLiteral("unprocessed"), qint64(summary.unprocessed)},
+                            {QStringLiteral("errorFrames"), qint64(summary.errorFrames)},
+                            {QStringLiteral("remoteFrames"), qint64(summary.remoteFrames)},
+                            {QStringLiteral("invalidFrames"), qint64(summary.invalidFrames)},
+                            {QStringLiteral("maxBacklog"), qint64(summary.maxBacklog)},
+                            {QStringLiteral("maxLatencyMs"), double(summary.maxLatencyUs) / 1000.0},
                             {QStringLiteral("verdict"), verdict}};
+    // produced = sent + sendFailed + notSent + queueDropped; overflow calls were refused.
     const QJsonObject output{{QStringLiteral("produced"), qint64(summary.outputs)},
                              {QStringLiteral("overflow"), qint64(summary.outputOverflow)},
+                             {QStringLiteral("queueDropped"), qint64(summary.outputDropped)},
                              {QStringLiteral("sent"), qint64(mSent)},
                              {QStringLiteral("notSent"), qint64(mSuppressed)},
                              {QStringLiteral("sendFailed"), qint64(mSendFailed)}};
@@ -434,18 +538,22 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
                        {QStringLiteral("mode"), modeName(mMode)},
                        {QStringLiteral("reason"), reason},
                        {QStringLiteral("durationMs"), mStarted.msecsTo(QDateTime::currentDateTimeUtc())},
+                       {QStringLiteral("stopMs"), mStopRequestedMs < 0 ? qint64(-1) : AfmSimShared::nowMs() - mStopRequestedMs},
                        {QStringLiteral("input"), input},
                        {QStringLiteral("output"), output},
                        {QStringLiteral("ticks"), qint64(summary.ticks)},
+                       {QStringLiteral("tickGaps"), qint64(summary.tickGaps)},
                        {QStringLiteral("insufficient"), toArray(summary.insufficient)},
                        {QStringLiteral("notes"), toArray(summary.notes)},
                        {QStringLiteral("fault"), summary.fault}};
     if (mLiveUsed) {
         QJsonObject pcan{{QStringLiteral("startRequest"), qint64(mLiveStartRequest)},
-                         {QStringLiteral("countersAvailable"), pcanCounters}};
+                         {QStringLiteral("countersAvailable"), pcanCounters},
+                         {QStringLiteral("release"), QStringLiteral("see the pcan-release record")}};
         if (pcanCounters) {
             pcan.insert(QStringLiteral("started"), mLiveAtStop.startSucceeded);
             pcan.insert(QStringLiteral("sessionDirectory"), mLiveAtStop.directory);
+            // Display only: the simulation's input does not pass through the display queue.
             pcan.insert(QStringLiteral("displayDropped"), qint64(mLiveAtStop.displayDropped));
             pcan.insert(QStringLiteral("failed"), mLiveAtStop.failed);
             pcan.insert(QStringLiteral("health"), mLiveAtStop.health);
@@ -475,7 +583,7 @@ bool AfmSimPanel::appendRecord(QJsonObject record, QString *error) const
 
 void AfmSimPanel::watch()
 {
-    if (mState != State::Idle) mShared->interruptIfOverdue(mConfig.callLimitMs);
+    if (mState == State::Running || mState == State::Stopping) mShared->interruptIfOverdue(mConfig.callLimitMs);
     if (mState == State::Running) {
         const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
         QString why;
@@ -485,13 +593,16 @@ void AfmSimPanel::watch()
         if (!why.isEmpty()) requestStop(why);
     }
     releaseLiveInput();
+    if (mState == State::Releasing || mState == State::ThreadStuck) settle();
     refresh();
 }
 
 void AfmSimPanel::refresh()
 {
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
-    const Mode mode = mState == State::Idle ? modeFor(connections) : mMode;
+    const bool idle = mState == State::Idle;
+    const Mode mode = idle ? modeFor(connections) : mMode;
+    const bool live = idle ? inputBox->currentIndex() == int(Input::Live) : mLive;
     QString text;
     switch (mode) {
     case Mode::Shadow:
@@ -504,25 +615,27 @@ void AfmSimPanel::refresh()
         text = tr("BENCH (offline): no connection; outputs are counted, not sent");
         break;
     }
-    if (hasCaptureBackend(connections))
+    if (live && hasCaptureBackend(connections))
         text += tr("\nPCAN live input: Start opens a listen-only session with Trace OFF (nothing recorded); Stop releases it");
     modeLabel->setText(text);
     versionLabel->setText(tr("Logic: %1").arg(mStore.describe()));
-    const bool idle = mState == State::Idle;
+    inputBox->setEnabled(idle);
     updateButton->setEnabled(idle && !mUpdating);
     startButton->setEnabled(idle && !mUpdating && mStore.hasLogic());
     stopButton->setEnabled(mState == State::Running);
     if (mState == State::Running) {
         const AfmSimSummary now = mShared->snapshot();
-        QString live;
+        QString pcan;
         if (mLiveUsed && mLiveSource) {
             const auto s = mLiveSource->captureControlState();
-            live = s.startInFlight ? tr("\nPCAN live input: opening") : s.active ? tr("\nPCAN live input: active")
+            pcan = s.startInFlight ? tr("\nPCAN live input: opening") : s.active ? tr("\nPCAN live input: active")
                                                                                : tr("\nPCAN live input: not active");
         }
-        statusLabel->setText(tr("RUNNING: %1 frames processed (%2 loaded, %3 live, %4 dropped); %5 outputs, sent %6, not sent %7")
-                                 .arg(now.inputFrames).arg(mOfflineFrames).arg(mLiveFrames).arg(now.inputDropped)
-                                 .arg(now.outputs).arg(mSent).arg(mSuppressed + mSendFailed) + live);
+        const QString input = mLive ? tr("live: %1 received, %2 dropped, %3 waiting").arg(now.liveFrames).arg(now.inputDropped).arg(now.unprocessed)
+                                    : tr("replay of %1 loaded frames").arg(mReplayFrames);
+        statusLabel->setText(tr("RUNNING (%1): %2 frames processed; %3 outputs, sent %4, not sent %5")
+                                 .arg(input).arg(now.inputFrames).arg(now.outputs).arg(mSent)
+                                 .arg((mTransmit ? mSuppressed + mSendFailed + now.outputDropped : now.outputs)) + pcan);
     } else if (mState == State::Stopping) {
         statusLabel->setText(tr("Stopping (%1); waiting for the logic to end…").arg(mStopReason));
     }

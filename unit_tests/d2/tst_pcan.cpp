@@ -134,9 +134,17 @@ class PcanTest : public QObject
         const auto state = connection.captureControlState();
         return !state.startInFlight && state.startSucceeded && state.startCompleted == state.startRequest;
     }
+    // 【Claude Code（Opus 5.5）】Issue #4: what a live-input session hands to its sink (the
+    // AFM simulation's input), recorded on the reader thread.
+    struct RecordingSink : CANConnection::LiveInputSink {
+        void offer(const CommFrame& frame) override { QMutexLocker lock(&mutex); frames.append(frame); }
+        QVector<CommFrame> taken() { QMutexLocker lock(&mutex); return frames; }
+        QMutex mutex; QVector<CommFrame> frames;
+    };
     // 【Claude Code（Opus 5.5）】Issue #4 plan 2: the AFM simulation's live-input session.
-    static bool liveStartAndWait(PCANBasicConnection& connection) {
-        if (!connection.startLiveInput()) return false;
+    static bool liveStartAndWait(PCANBasicConnection& connection,
+                                 std::shared_ptr<RecordingSink> sink = std::make_shared<RecordingSink>()) {
+        if (!connection.startLiveInput(sink)) return false;
         if (!QTest::qWaitFor([&] { return !connection.captureControlState().startInFlight; },4000)) return false;
         const auto state = connection.captureControlState();
         return state.startSucceeded && state.startCompleted == state.startRequest && state.liveInput;
@@ -628,6 +636,45 @@ private slots:
         worker(c,[&] { QVERIFY(!c.mReading); QVERIFY(traceSets(*api).isEmpty()); });
         QVERIFY(!api->wrongThread.load());
     }
+    // 【Claude Code（Opus 5.5）】Issue #4 audit P0-1: the sink gets every frame of its session in
+    // order, with its type, while the display queue (4 slots here) is full or paused; nothing
+    // before the session or after its release; a capture session has no sink.
+    void liveInputSinkIndependentOfDisplay() {
+        QTemporaryDir dir; auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
+        auto finish=qScopeGuard([&] { c.prepareForDestruction(); });
+        auto sink = std::make_shared<RecordingSink>();
+        QVERIFY(liveStartAndWait(c,sink));
+        worker(c,[&] {
+            api->data(10); c.drain();          // more than the display queue holds
+            c.piSuspend(true);                 // display paused
+            api->data(5);
+            FakeApi::Record rtr; rtr.msg.ID=0x321; rtr.msg.MSGTYPE=PCAN_MESSAGE_RTR; rtr.msg.LEN=0;
+            api->records.push_back(rtr);
+            c.drain();
+            c.piSuspend(false);
+        });
+        const QVector<CommFrame> frames = sink->taken();
+        QCOMPARE(frames.size(),16);
+        for (int i=0;i<15;++i) {
+            QCOMPARE(frames[i].frameType(),CommFrame::CANDataFrame);
+            QCOMPARE(frames[i].frameId(),quint32(0x321));
+            QCOMPARE(quint8(frames[i].payload().at(0)),quint8(i<10 ? i : i-10));
+            QVERIFY(frames[i].isReceived());
+        }
+        QCOMPARE(frames[15].frameType(),CommFrame::RemoteRequestFrame);
+        QVERIFY(c.captureControlState().displayDropped >= 6); // the display lost frames, the sink none
+        QVERIFY(c.requestCaptureStop());
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3000);
+        QVERIFY(c.captureControlState().deviceReleased);
+        worker(c,[&] { QVERIFY(!c.mLiveSink); api->data(3); c.drain(); api->records.clear(); });
+        QCOMPARE(sink->taken().size(),16);
+        QVERIFY(startAndWait(c,"capture after live"));  // a capture never feeds the old sink
+        worker(c,[&] { QVERIFY(!c.mLiveSink); api->data(2); c.drain(); });
+        QCOMPARE(sink->taken().size(),16);
+        QVERIFY(c.stopCapture());
+        QVERIFY(!api->wrongThread.load());
+    }
     // Trace found ON at a live start is not ours to keep: the start fails, release turns it
     // OFF and verifies, and the connection is left safe for a later session.
     void liveInputRefusesTraceAlreadyOn() {
@@ -635,7 +682,8 @@ private slots:
         api->values[PCAN_TRACE_STATUS]=PCAN_PARAMETER_ON;
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);
         auto finish=qScopeGuard([&] { c.prepareForDestruction(); });
-        QVERIFY(c.startLiveInput());
+        QVERIFY(!c.startLiveInput(nullptr)); // a live session always has a sink
+        QVERIFY(c.startLiveInput(std::make_shared<RecordingSink>()));
         QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().startInFlight,3000);
         const auto state = c.captureControlState();
         QVERIFY(!state.startSucceeded); QVERIFY(!state.active); QVERIFY(state.failed); QVERIFY(state.liveInput);

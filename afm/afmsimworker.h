@@ -2,6 +2,7 @@
 #define AFMSIMWORKER_H
 
 #include "can_structs.h"
+#include "connections/canconnection.h"
 
 #include <QJSValue>
 #include <QMetaType>
@@ -15,9 +16,11 @@
 #include <memory>
 
 class QJSEngine;
+class QTimer;
 
-// One output the logic produced. Never transmitted to a vehicle: in Shadow mode it is
-// only counted; in Bench mode the GUI may send it to a Qt virtualcan bus.
+// One output the logic produced with sim.output. Never transmitted to a vehicle: in Shadow
+// and offline Bench modes it is only counted; in Bench virtualcan mode the GUI sends it to
+// a Qt virtualcan bus.
 struct AfmSimOutput
 {
     quint32 id = 0;
@@ -27,47 +30,92 @@ struct AfmSimOutput
 
 struct AfmSimSummary
 {
-    quint64 inputFrames = 0;  // frames delivered to onFrame
-    quint64 inputDropped = 0; // live frames lost because the input queue was full
-    quint64 unprocessed = 0;  // frames received but not delivered before Stop or a fault
-    quint64 outputs = 0, outputOverflow = 0, ticks = 0;
+    quint64 inputFrames = 0;   // data frames delivered to onFrame
+    quint64 liveFrames = 0;    // live frames received for this run (not local echoes)
+    quint64 inputDropped = 0;  // live frames lost because the input queue was full
+    quint64 unprocessed = 0;   // frames received but not delivered before Stop or a fault
+    // Received but never given to onFrame: CAN error/status frames, remote requests, and
+    // frames that are not a valid Classic CAN data frame (FD, over 8 bytes, invalid).
+    quint64 errorFrames = 0, remoteFrames = 0, invalidFrames = 0;
+    quint64 outputs = 0;        // sim.output calls accepted
+    quint64 outputOverflow = 0; // sim.output calls refused: over MaxOutputsPerCall in one call
+    quint64 outputDropped = 0;  // accepted for sending, lost because the output queue was full
+    quint64 ticks = 0, tickGaps = 0; // tickGaps: clock jumps over MaxTickGapUs, skipped
+    quint64 maxBacklog = 0;     // largest live input queue seen
+    qint64 maxLatencyUs = 0;    // live: longest arrival-to-onFrame delay
     QStringList insufficient, notes; // reported by the logic, bounded
     QString fault;                   // empty: the logic did not fail
 };
 
-// State shared by the GUI thread and the simulation thread. Everything here is atomic or
-// guarded by its own mutex, so the GUI never waits for JavaScript.
-class AfmSimShared
+// State shared by the GUI thread, the simulation thread and (as the live-input sink) a
+// PCAN reader thread. Everything here is atomic or guarded by its own mutex, so neither the
+// GUI nor the reader ever waits for JavaScript.
+class AfmSimShared : public CANConnection::LiveInputSink
 {
 public:
     static constexpr int MaxNotes = 50, MaxInsufficient = 20;
+    struct Input
+    {
+        CommFrame frame;
+        qint64 arrivalUs = 0; // run clock when it was received
+    };
 
-    explicit AfmSimShared(int inputCapacity) : mCapacity(inputCapacity) {}
+    // Created at Start: the run clock starts here.
+    explicit AfmSimShared(int inputCapacity, int outputCapacity = 4096);
 
-    // GUI thread: queue received frames (local echoes are not input); what does not fit
-    // is dropped and counted. Returns how many received frames were offered.
-    int push(const QVector<CommFrame> &frames);
-    QVector<CommFrame> take(int maximum);
+    // Any thread: one received live frame of this run (local echoes are not input). It is
+    // stamped with the run clock; what does not fit is dropped and counted. Nothing is
+    // taken once the run is stopping.
+    void offer(const CommFrame &frame) override;
+    // GUI thread: offer() for each frame of a non-PCAN connection.
+    void push(const QVector<CommFrame> &frames);
+    // Before the session starts: global bus number of the sink's bus 0.
+    void setBusOffset(int offset) { mBusOffset = offset; }
+    std::deque<Input> take(int maximum);
     bool hasInput() const;
+
+    // Bench virtualcan only. Simulation thread: queue an output to send; false (and
+    // counted) when the queue is full. GUI thread: take what is queued.
+    bool pushOutput(const AfmSimOutput &output);
+    QVector<AfmSimOutput> takeOutputs();
+
+    // Microseconds since this run started, on a monotonic clock.
+    qint64 runUs() const { return nowUs() - mStartUs; }
+    static qint64 nowUs();
+    static qint64 nowMs() { return nowUs() / 1000; }
 
     // Watchdog, any thread: interrupts the JavaScript call in progress when it has run
     // longer than limitMs. True when it interrupted.
     bool interruptIfOverdue(qint64 limitMs);
     // Any thread: interrupts whatever JavaScript runs now and anything after it.
     void interrupt();
-    static qint64 nowMs();
 
     AfmSimSummary snapshot() const;
 
     std::atomic<bool> stopping{false};
-    std::atomic<quint64> inputFrames{0}, outputs{0}, outputOverflow{0}, ticks{0};
+    std::atomic<quint64> inputFrames{0}, errorFrames{0}, remoteFrames{0}, invalidFrames{0};
+    std::atomic<quint64> outputs{0}, outputOverflow{0}, ticks{0}, tickGaps{0};
+    std::atomic<qint64> maxLatencyUs{0};
 
 private:
     friend class AfmSimWorker;
+    // Simulation thread: called (under the input lock) when input arrives; empty to detach.
+    void setWaker(std::function<void()> waker);
+    void enqueue(const CommFrame &frame, int busOffset);
+
+    const qint64 mStartUs;
+    std::atomic<int> mBusOffset{0};
+
     mutable QMutex mInputMutex;
-    std::deque<CommFrame> mInput;
+    std::deque<Input> mInput;
     int mCapacity;
-    quint64 mDropped = 0;
+    quint64 mOffered = 0, mDropped = 0, mMaxBacklog = 0;
+    std::function<void()> mWaker;
+
+    mutable QMutex mOutputMutex;
+    QVector<AfmSimOutput> mOutput;
+    int mOutputCapacity;
+    quint64 mOutputDropped = 0;
 
     QMutex mEngineMutex;
     QJSEngine *mEngine = nullptr;
@@ -82,50 +130,61 @@ private:
 // Qt objects and no extensions: frames in (onFrame/onTick) and one frozen `sim` object out
 // (output, flagInsufficient, note). One worker serves one Start..Stop run and is deleted
 // on its thread when that thread finishes.
+//
+// A run has exactly one input (issue #4):
+// - replay: the frames given to begin(), in order, on their own timestamps (frame clock:
+//   deterministic, no real-time waits). Nothing live is taken.
+// - live: only frames received for this run (AfmSimShared::offer), on the monotonic run
+//   clock: frame.t is the arrival time and onTick runs every TickUs whether or not frames
+//   arrive, so silence is seen when it happens.
 class AfmSimWorker : public QObject
 {
     Q_OBJECT
 public:
     static constexpr int ChunkFrames = 500;
     static constexpr int MaxOutputsPerCall = 64;
-    static constexpr qint64 TickUs = 10000;         // onTick every 10 ms of frame time
+    static constexpr qint64 TickUs = 10000;         // onTick every 10 ms
     static constexpr qint64 MaxTickGapUs = 1000000; // larger gaps are skipped, not filled
 
     explicit AfmSimWorker(std::shared_ptr<AfmSimShared> shared);
     ~AfmSimWorker() override;
 
-    // Thread-safe: asks the simulation thread to process newly pushed input.
+    // Thread-safe: asks the simulation thread to process newly offered input.
     void wake();
 
-    // Simulation thread only (queued from the GUI).
-    void begin(const QString &script, const QVector<CommFrame> &offline);
+    // Simulation thread only (queued from the GUI). live: take live input on the run
+    // clock, else replay `replay`. transmit: queue outputs for the GUI to send (Bench
+    // virtualcan); otherwise outputs are only counted.
+    void begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit);
     void finish();
 
 signals:
-    void outputsReady(const QVector<AfmSimOutput> &outputs);
+    void outputsReady(); // transmit: the shared output queue has outputs
     void faulted(const QString &error);
     void finished(const AfmSimSummary &summary);
 
 private:
     void process();
     bool runTicks(qint64 timeUs);
-    bool deliver(const CommFrame &frame);
+    bool deliver(const CommFrame &frame, qint64 arrivalUs);
     // Runs body (which may run logic code) and collects what the logic produced, under
     // the watchdog. body returns a string to report an exception, undefined otherwise.
     bool guarded(const QString &what, const std::function<QJSValue()> &body);
     QString collect();
     bool fault(const QString &error);
-    void flushOutputs();
+    void notifyOutputs();
     void destroyEngine();
 
     std::shared_ptr<AfmSimShared> mShared;
     QJSEngine *mEngine = nullptr;
+    QTimer *mClock = nullptr; // live: the run clock's tick
     QJSValue mTake, mCall, mOnFrame, mOnTick, mOnStop;
-    QVector<CommFrame> mOffline;
-    int mOfflineIndex = 0;
+    bool mLive = false, mTransmit = false;
+    QVector<CommFrame> mReplay;
+    int mReplayIndex = 0;
     quint64 mDiscarded = 0;
     qint64 mNextTickUs = -1;
-    QVector<AfmSimOutput> mPending;
+    bool mOutputsQueued = false;
     std::atomic<bool> mScheduled{false};
     bool mFaulted = false;
 };

@@ -146,9 +146,13 @@ bool PCANBasicConnection::startCapture(const QString& input)
 
 // Issue #4 plan 2: the same session, reader and release path as a capture, with Trace
 // never enabled. The capture scenario is left untouched; nothing is recorded.
-bool PCANBasicConnection::startLiveInput() { return requestStart(QString(), true); }
+bool PCANBasicConnection::startLiveInput(std::shared_ptr<LiveInputSink> sink)
+{
+    if (!sink) return false;
+    return requestStart(QString(), true, std::move(sink));
+}
 
-bool PCANBasicConnection::requestStart(const QString& scenario, bool liveInput)
+bool PCANBasicConnection::requestStart(const QString& scenario, bool liveInput, std::shared_ptr<LiveInputSink> sink)
 {
     quint64 request = 0;
     bool previousLive = false;
@@ -168,12 +172,14 @@ bool PCANBasicConnection::requestStart(const QString& scenario, bool liveInput)
         }
     }
 
-    const bool accepted = QMetaObject::invokeMethod(this, [this, request, liveInput] {
+    const bool accepted = QMetaObject::invokeMethod(this, [this, request, liveInput, sink] {
         if (mStartRequest.load() == request && !mRetired && !mStopInFlight &&
             !mCaptureStopPending && !mReleaseUnknown && traceClosureSafe()) {
             mStartLiveInput = liveInput;
+            mStartLiveSink = sink;
             start(); // runs on the existing Worker; SDK initialization never blocks the GUI
             mStartLiveInput = false;
+            mStartLiveSink.reset();
         } else {
             emit error("PCAN Start request canceled by lifecycle state; no new session was started");
         }
@@ -591,6 +597,7 @@ void PCANBasicConnection::piStarted()
     // Only the queued live-input Start sets this; every other start() is a capture.
     const bool live = mStartLiveInput;
     mLiveSession = live; mLiveInput = live;
+    mLiveSink = live ? mStartLiveSink : nullptr; // frames of this session only
     // A live session never enables Trace: NotStarted ("not enabled") is its true state,
     // and stays a confirmed-safe closure for every existing check.
     if (live) mTraceClosure = TraceClosure::NotStarted;
@@ -761,6 +768,9 @@ void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stam
     frame.setPayload(QByteArray(reinterpret_cast<const char*>(msg.DATA),health ? 8 : msg.LEN));
     frame.setTimeStamp(CommFrame::TimeStamp(0, qint64(us)));
     frame.setReceived(true); frame.setBus(0);
+    // Issue #4: the live-input sink takes every frame of its session first; the display
+    // queue below may be paused or full without affecting it.
+    if (mLiveSink) mLiveSink->offer(frame);
     CommFrame* slot = isCapSuspended() ? nullptr : getQueue().get();
     if (slot) { *slot = frame; getQueue().queue(); }
     else {
@@ -960,6 +970,7 @@ void PCANBasicConnection::release(const char* reason)
     const auto endedMono = PcanHealth::nowMs();
     mClosing = true;
     mReading = false; // the session is over for the reader even if release stays UNKNOWN
+    mLiveSink.reset(); // the simulation gets no frame after its session ends
     if (mHealth) { ++mHealth->traceSequence; mHealth->traceChecked = -1; }
     ++mGeneration;
     mContinuation = false;

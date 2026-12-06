@@ -15,12 +15,16 @@
 - 每次 Start 都新建一个 QJSEngine，脚本顶层代码执行一次。引擎不提供扩展：没有 console、定时器、文件、网络或 Qt 对象。
 - 一次 Start 到 Stop 之间，全局变量会保留。Stop 后引擎销毁，下次 Start 从头开始。
 - 逻辑在独立线程中运行，不阻塞界面。不保存 TRC，不逐帧写盘，运行期间不刷新帧列表。
+- 每次运行只有一种输入，Start 前在面板的输入选择框中指定，运行中不能更改，两种输入从不混合：
+  - **实时（Live，默认）**：只送入本次 Start 之后、Stop 之前收到的帧。帧列表里已有的帧、上一次运行的帧都不会送入。没有任何连接时拒绝 Start。
+  - **回放（Replay）**：只送入 Start 那一刻帧列表的快照，按列表顺序和帧时间戳回放。不开 PCAN 会话，运行期间收到的实时帧不会送入。
+  - start 记录的 `input` 和 stop 记录的 `input.source` 写明本次是 `live` 还是 `replay`。
 
 ## 回调（全局函数）
 
 | 回调 | 必需 | 调用时机 |
 |---|---|---|
-| `onFrame(frame)` | 是，缺少时为 FAULT | 每个接收帧调用一次 |
+| `onFrame(frame)` | 是，缺少时为 FAULT | 每个有效的 Classic CAN 接收数据帧调用一次 |
 | `onTick(ms)` | 否 | 见下文“定时” |
 | `onStart()` | 否 | 脚本加载后、第一帧前 |
 | `onStop()` | 否 | 用户 Stop 或连接变化而停止时。FAULT 后和程序退出时不调用 |
@@ -30,29 +34,35 @@
 - `id`：数字
 - `ext`：是否扩展帧
 - `bus`：总线编号
-- `t`：帧时间戳，微秒
+- `t`：微秒。回放时是帧时间戳；实时输入时是该帧到达本程序的时间，从本次 Start 起算（单调时钟，不受系统时间调整影响）
 - `data`：字节数组，每个元素 0..255
 
-只送入接收帧，本机发送帧及其回显不会送入。
+**哪些帧送入 `onFrame`**
 
-**输入顺序**
-1. 先送入 Start 时帧列表里已有的帧（离线回放，按列表顺序）。
-2. 再送入运行期间各连接实时收到的帧。
+- 只送入接收帧。本机发送帧及其回显、日志中记录的发送帧都不送入。
+- 只送入有效的 Classic CAN 数据帧（最多 8 字节）。以下帧不送入，分别计数，写入 stop 记录和停止状态：
+  - CAN 错误帧、PCAN 状态帧：`errorFrames`；
+  - 远程帧（RTR）：`remoteFrames`，即使它与数据帧同 ID；
+  - CAN FD 帧、无效帧：`invalidFrames`。
+- 长度不够的数据帧仍然送入，由逻辑判断是否输入不足（例如调用 `sim.flagInsufficient`）。
 
-**PCAN 实时输入**（PCAN-Basic 连接，最多一个）：
+**PCAN 实时输入**（PCAN-Basic 连接，最多一个；只用于实时输入）：
 
-- Start 时，模拟为它打开一次“实时输入会话”，Stop 时释放。会话沿用采集的同一套流程：只听（listen-only）初始化并回读校验、同一个读取者、同一套释放流程。
+- Start 时，模拟为它打开一次“实时输入会话”，Stop 时释放。会话沿用采集的同一套流程：只听（listen-only）初始化并回读校验、同一个读取者（唯一的 `CAN_Read` 调用方）、同一套释放流程。
 - 与采集的区别：Trace 从不开启，启动时确认 Trace 为 OFF，不写 TRC 文件。会话目录里仍有 `session.json`、`events.txt`、`health.jsonl` 诊断文件。
+- 读取者把会话的每一帧直接交给模拟的有界输入队列（`CANConnection::LiveInputSink`），不经过显示队列。显示暂停或显示队列满时，丢失的只是显示（记入 `pcan.displayDropped`），模拟输入不受影响。模拟输入队列满时丢弃的帧记入 `input.dropped`。同一会话的帧不会经显示路径再送入一次。
 - 会话打开期间，“开始采集”按钮显示“AFM实时输入中”并禁用，状态写明 Trace 未使用、不记录。
 - 会话启动失败、出错释放（例如 BUSOFF、读取错误）或被其他操作结束时，模拟会自动停止。
 - 这只是 Fake PCAN 测试过的软件路径。真实设备上的被动接收、实时性能都还没有验证。
 
 ## 定时
 
-- `onTick(ms)` 按帧时间每 10 ms 调用一次，`ms` 是该 tick 的帧时间（毫秒），不是墙钟。
-- tick 只由输入帧推进：没有帧就没有 tick。
-- 帧间隔超过 1 s 时，中间的 tick 跳过不补；时钟倒退超过 1 s 时重新计时。
-- 离线回放按最快速度执行，不按真实时长等待。真实时间性能需另行测试。
+`onTick(ms)` 每 10 ms 调用一次，`ms` 与 `frame.t` 使用同一时钟（毫秒）。
+
+- **实时输入**：模拟线程上的计时器按单调时钟推进 tick，没有帧到达时 tick 照常进行，所以逻辑能及时发现输入中断。帧按到达顺序处理，到达时间不变；先处理积压的帧，再把 tick 推进到当前时间，所以模拟线程一时繁忙不会被误判为输入中断。Stop 后不再有 tick。
+- **回放**：按帧时间推进，只由输入帧推进，没有帧就没有 tick；按最快速度执行，不按真实时长等待。
+- 两种输入下，时钟跳跃超过 1 s 时，中间的 tick 跳过不补，并计入 `tickGaps`；时钟倒退超过 1 s 时重新计时。
+- 示例逻辑在输入超过 500 ms 未更新时，不再使用旧值作判断：报告输入不足，若处于 ACTIVE 则输出 `[0, 0xFF, 0xFF]` 回到 IDLE，等新输入到来后重新计时。
 - 不支持：墙钟定时器、延时发送、按输出指定时间。
 
 ## 输出与状态
@@ -74,6 +84,11 @@
 | BENCH（离线） | 没有连接 | 只计数，不发送 |
 | BENCH（虚拟总线） | 只有 Qt virtualcan 连接 | 发送到虚拟总线 0 |
 | SHADOW ONLY | 存在任何实车或硬件连接 | 只计数，从不发送 |
+
+- 只发送逻辑用 `sim.output` 要求的帧，每帧一次，按顺序；输入帧本身从不转发。
+- 只计数的模式下，输出在模拟线程上计数，不交给界面线程。
+- BENCH（虚拟总线）下，输出先进入有界队列（4096 帧），界面线程取出发送。界面繁忙导致队列满时，超出的帧计入 `queueDropped`；Stop 时队列里尚未发送的帧计入 `notSent`。
+- 每次运行都满足：`produced = sent + sendFailed + notSent + queueDropped`，没有不计数的丢失。
 
 不支持：CAN FD、远程帧、选择总线、向实车发送。实车拒发由程序强制执行，逻辑无法改变。
 
@@ -97,21 +112,28 @@
 
 模拟运行期间不能开始采集。采集未确认结束（包括 Trace OFF 或设备释放未确认）时不能 Start；有多个 PCAN 连接时也不能 Start。Stop 后不再发送任何输出。
 
+Stop 之后，只有以下三件事都确认完成，本次运行才算结束，才能再次 Start、开始采集：
+
+1. 逻辑已停止（`onStop` 已执行或已中断），stop 记录已写入；
+2. 模拟线程已结束。超过 5 s 未结束时，状态显示线程尚未结束，继续等待，不会当作已空闲；
+3. 用了 PCAN 实时输入时，该会话的设备释放已确认。释放仍在进行时显示“等待确认”；释放结果为 UNKNOWN 时，最多每秒重新请求一次 Stop（沿用采集的安全重试），直到确认。结果另写一条 `pcan-release` 记录（`confirmed`；会话已被后续会话接替时为 `confirmed (a later session started)`；PCAN 连接被移除时为 UNKNOWN）。
+
 ## 记录
 
 每次运行在 `<AppData>/afm-sim/sessions.jsonl` 写入一条 start 和一条 stop 记录，每次更新写一条 update 记录，不逐帧写入。stop 记录包含：
 
-- 输入：加载帧、实时帧、已处理、丢弃、未处理数量，以及 verdict；
-- 输出：产生、溢出、已发送、未发送数量；
-- tick 数、insufficient、notes、fault、逻辑版本和 SHA-256；
-- 使用了 PCAN 实时输入时另有 `pcan` 段：Start 请求号，以及在模拟停止取帧那一刻、属于本次会话的计数（会话目录、显示队列丢帧、是否出错、健康摘要）。
+- `input`：`source`（live / replay）、`loadedFrames`、`liveFrames`、`processed`、`dropped`（输入队列满而丢弃）、`unprocessed`（Stop 或 FAULT 时尚未处理）、`errorFrames`、`remoteFrames`、`invalidFrames`、`maxBacklog`（输入队列最大积压）、`maxLatencyMs`（实时帧从到达到处理的最大延迟），以及 verdict；
+- `output`：`produced`、`overflow`（单次回调超过 64 帧而拒绝）、`queueDropped`、`sent`、`notSent`、`sendFailed`；
+- `ticks`、`tickGaps`、insufficient、notes、fault、逻辑版本和 SHA-256；
+- 使用了 PCAN 实时输入时另有 `pcan` 段：Start 请求号，以及在模拟停止取帧那一刻、属于本次会话的计数（会话目录、显示队列丢帧、是否出错、健康摘要）。设备释放结果见随后的 `pcan-release` 记录。
 
 verdict 不会把输入写成可靠：
 
-- 有实时输入时为 `UNKNOWN`：非 PCAN 实时输入没有丢失计数；PCAN 实时输入即使没有计到丢失，也不能证明完整；
-- 有丢帧时为 `INCOMPLETE`，包括 PCAN 帧在送入模拟前因显示队列满或暂停显示而丢弃；
 - 没有输入时为 `INSUFFICIENT`；
-- 只有加载帧时，注明源日志的完整性未经验证。
+- 模拟输入队列满而丢帧时为 `INCOMPLETE`；
+- Stop 时还有帧未处理为 `PARTIAL`；
+- 只有加载帧时，注明源日志的完整性未经验证；
+- 实时输入一律为 `UNKNOWN`：非 PCAN 实时输入没有丢失计数；PCAN 计数不可用、会话未启动、PCAN 报告错误、收到 CAN 错误/状态帧时写明原因；PCAN 实时输入即使没有计到丢失，也不能证明完整。显示队列丢帧不影响模拟输入，不算模拟丢帧。
 
 ## 离线测试（修改逻辑无需重新编译 EXE）
 
@@ -123,7 +145,7 @@ verdict 不会把输入写成可靠：
  "expect": {"outputs": [["0x200", [bytes]]], "insufficient": [], "notes": [], "ticks": 80, "fault": ""}}
 ```
 
-测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。`fault` 非空时，只断言 FAULT 包含该文本。
+测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。`fault` 非空时，只断言 FAULT 包含该文本。示例有两组向量：`threshold-example.test.json`（正常判定）和 `threshold-example-stale.test.json`（输入中断、恢复）。
 
 向量在运行时读取，因此修改 `.js` 或 `.test.json` 后不需要重新编译。
 
@@ -153,7 +175,7 @@ verdict 不会把输入写成可靠：
 ### 密钥和已发布的包
 
 - 内置可信公钥（`AfmLogic::builtInKeys()`）：`bluev8-afm-1` = `4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3`。2026-12-06 由 Claude Code 应维护者要求生成。
-- 已发布：`amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，内容是 `examples/threshold-example.js` v1.0.0，脚本 SHA-256 为 `b131cd11…f397ba`。
+- 已发布：`amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，内容是 `examples/threshold-example.js` v1.1.0（输入中断时不用旧值），脚本 SHA-256 为 `8ef2fe8a…aa5d55`。此前为 v1.0.0（`b131cd11…f397ba`）。
 - 以后修改逻辑只需重新签名并发布，不需要重新编译。只有换密钥（例如私钥遗失或泄露）时，才要修改 `builtInKeys()` 并重新编译。
 
 ### 一键更新的自动验证

@@ -4,6 +4,7 @@
 #include <Qt>
 #include <QObject>
 #include <QMutex>
+#include <memory>
 #include "utils/lfqueue.h"
 #include "can_structs.h"
 #include "canbus.h"
@@ -71,9 +72,19 @@ public:
     virtual CaptureControlState captureControlState() const { return {}; }
     // True means the asynchronous Start request was accepted; captureStartFinished reports its outcome.
     virtual bool startCapture(const QString&) { return false; }
+    // Issue #4: receives a live-input session's frames on the reader's thread, before and
+    // independent of the display queue (display pause or overflow never reaches it).
+    // offer() must be thread-safe and must not block.
+    class LiveInputSink
+    {
+    public:
+        virtual ~LiveInputSink() = default;
+        virtual void offer(const CommFrame& frame) = 0;
+    };
     // Issue #4: as startCapture, but Trace stays OFF (nothing recorded). The AFM simulation owns
-    // this session: it starts it at Start and ends it with requestCaptureStop at Stop.
-    virtual bool startLiveInput() { return false; }
+    // this session: it starts it at Start and ends it with requestCaptureStop at Stop. Every
+    // frame the session reads also goes to sink, which the session holds until it is released.
+    virtual bool startLiveInput(std::shared_ptr<LiveInputSink> sink) { (void)sink; return false; }
     // Legacy synchronous control for non-GUI callers.
     virtual bool stopCapture() { return false; }
     // True means accepted only. Completion is reported by the snapshot IDs.

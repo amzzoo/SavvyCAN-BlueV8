@@ -366,7 +366,7 @@ if(BLUEV8_P1_TESTS)
     endforeach()
     # Replay vectors are read at run time: changing the logic or its vectors needs no rebuild.
     target_compile_definitions(bluev8_p1_afm PRIVATE BLUEV8_AFM_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/afm/examples")
-    set_tests_properties(bluev8_p1_afm PROPERTIES TIMEOUT 120)
+    set_tests_properties(bluev8_p1_afm PROPERTIES TIMEOUT 240)
     option(BLUEV8_PCAN_ISOLATION_TESTS "Test CSV failures with the production PCAN reader and injected SDK API" OFF)
     if(BLUEV8_PCAN_ISOLATION_TESTS)
         if(NOT EXISTS "${PCAN_BASIC_INCLUDE_DIR}/PCANBasic.h")
@@ -396,7 +396,8 @@ if(BLUEV8_P1_TESTS)
         endif()
         add_test(NAME bluev8_p1_afm_isolation COMMAND bluev8_p1_afm_isolation
             -o "afm_isolation-qt.txt,txt" -o "afm_isolation-qt.xml,junitxml")
-        set_tests_properties(bluev8_p1_afm_isolation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+        # Includes the sustained live-load test (about 8 s of Fake PCAN input).
+        set_tests_properties(bluev8_p1_afm_isolation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
     endif()
     option(BLUEV8_PCAN_SOAK_TESTS "Build the opt-in macOS 20-minute software soak executable" OFF)
     if(BLUEV8_PCAN_SOAK_TESTS)

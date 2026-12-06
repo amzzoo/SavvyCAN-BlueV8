@@ -2,6 +2,7 @@
 
 #include <QJSEngine>
 #include <QMutexLocker>
+#include <QTimer>
 #include <chrono>
 
 namespace {
@@ -60,39 +61,57 @@ void appendBounded(QStringList &list, const QString &value, int maximum, bool un
     if (list.size() >= maximum || (unique && list.contains(value))) return;
     list.append(value);
 }
+
+void raiseTo(std::atomic<qint64> &value, qint64 candidate)
+{
+    qint64 current = value.load();
+    while (candidate > current && !value.compare_exchange_weak(current, candidate)) {}
+}
 }
 
 // ---- AfmSimShared ----------------------------------------------------------------------
 
-qint64 AfmSimShared::nowMs()
+AfmSimShared::AfmSimShared(int inputCapacity, int outputCapacity)
+    : mStartUs(nowUs()), mCapacity(inputCapacity), mOutputCapacity(outputCapacity)
+{
+}
+
+qint64 AfmSimShared::nowUs()
 {
     using namespace std::chrono;
-    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+    return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
-int AfmSimShared::push(const QVector<CommFrame> &frames)
+void AfmSimShared::offer(const CommFrame &frame)
 {
-    QMutexLocker lock(&mInputMutex);
-    int offered = 0;
-    for (const CommFrame &frame : frames) {
-        if (!frame.isReceived()) continue; // our own Tx echo, not bus input
-        ++offered;
-        if (int(mInput.size()) >= mCapacity) { ++mDropped; continue; }
-        mInput.push_back(frame);
-    }
-    return offered;
+    enqueue(frame, mBusOffset.load());
 }
 
-QVector<CommFrame> AfmSimShared::take(int maximum)
+void AfmSimShared::push(const QVector<CommFrame> &frames)
+{
+    for (const CommFrame &frame : frames) enqueue(frame, 0); // the manager numbers buses globally
+}
+
+void AfmSimShared::enqueue(const CommFrame &frame, int busOffset)
+{
+    if (!frame.isReceived() || stopping) return; // a local echo is not bus input
+    Input input{frame, runUs()};
+    if (busOffset) input.frame.setBus(input.frame.getBus() + busOffset);
+    QMutexLocker lock(&mInputMutex);
+    ++mOffered;
+    if (int(mInput.size()) >= mCapacity) { ++mDropped; return; }
+    mInput.push_back(std::move(input));
+    mMaxBacklog = qMax<quint64>(mMaxBacklog, mInput.size());
+    // The worker re-schedules itself while input remains: wake it when the queue fills.
+    if (mInput.size() == 1 && mWaker) mWaker();
+}
+
+std::deque<AfmSimShared::Input> AfmSimShared::take(int maximum)
 {
     QMutexLocker lock(&mInputMutex);
-    const int count = qMin(maximum, int(mInput.size()));
-    QVector<CommFrame> frames;
-    frames.reserve(count);
-    for (int i = 0; i < count; ++i) {
-        frames.append(std::move(mInput.front()));
-        mInput.pop_front();
-    }
+    const size_t count = qMin(size_t(qMax(0, maximum)), mInput.size());
+    std::deque<Input> frames(std::make_move_iterator(mInput.begin()), std::make_move_iterator(mInput.begin() + count));
+    mInput.erase(mInput.begin(), mInput.begin() + count);
     return frames;
 }
 
@@ -100,6 +119,28 @@ bool AfmSimShared::hasInput() const
 {
     QMutexLocker lock(&mInputMutex);
     return !mInput.empty();
+}
+
+void AfmSimShared::setWaker(std::function<void()> waker)
+{
+    QMutexLocker lock(&mInputMutex);
+    mWaker = std::move(waker);
+}
+
+bool AfmSimShared::pushOutput(const AfmSimOutput &output)
+{
+    QMutexLocker lock(&mOutputMutex);
+    if (mOutput.size() >= mOutputCapacity) { ++mOutputDropped; return false; }
+    mOutput.append(output);
+    return true;
+}
+
+QVector<AfmSimOutput> AfmSimShared::takeOutputs()
+{
+    QMutexLocker lock(&mOutputMutex);
+    QVector<AfmSimOutput> outputs;
+    outputs.swap(mOutput);
+    return outputs;
 }
 
 bool AfmSimShared::interruptIfOverdue(qint64 limitMs)
@@ -122,13 +163,24 @@ AfmSimSummary AfmSimShared::snapshot() const
 {
     AfmSimSummary summary;
     summary.inputFrames = inputFrames;
+    summary.errorFrames = errorFrames;
+    summary.remoteFrames = remoteFrames;
+    summary.invalidFrames = invalidFrames;
     summary.outputs = outputs;
     summary.outputOverflow = outputOverflow;
     summary.ticks = ticks;
+    summary.tickGaps = tickGaps;
+    summary.maxLatencyUs = maxLatencyUs;
     {
         QMutexLocker lock(&mInputMutex);
+        summary.liveFrames = mOffered;
         summary.inputDropped = mDropped;
         summary.unprocessed = mInput.size();
+        summary.maxBacklog = mMaxBacklog;
+    }
+    {
+        QMutexLocker lock(&mOutputMutex);
+        summary.outputDropped = mOutputDropped;
     }
     QMutexLocker lock(&mInfoMutex);
     summary.insufficient = mInsufficient;
@@ -154,14 +206,16 @@ void AfmSimWorker::wake()
         QMetaObject::invokeMethod(this, [this] { process(); }, Qt::QueuedConnection);
 }
 
-void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &offline)
+void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit)
 {
+    mLive = live;
+    mTransmit = transmit;
     mEngine = new QJSEngine; // no extensions: no console, timers, translation or Qt objects
     {
         QMutexLocker lock(&mShared->mEngineMutex);
         mShared->mEngine = mEngine;
     }
-    mOffline = offline;
+    if (!live) mReplay = replay;
     const QJSValue runtime = mEngine->evaluate(QString::fromLatin1(Bootstrap), QStringLiteral("afm-sim-runtime.js"))
                                  .call({mEngine->globalObject(), MaxOutputsPerCall});
     mTake = runtime.property(QStringLiteral("take"));
@@ -191,7 +245,16 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &offlin
     if (onStart.isCallable()
         && !guarded(QStringLiteral("onStart"), [&] { return mCall.call({onStart}); }))
         return;
-    flushOutputs();
+    notifyOutputs();
+    if (live) {
+        // The run clock ticks on its own: silence is seen without waiting for a frame.
+        runTicks(mShared->runUs());
+        mClock = new QTimer(this);
+        mClock->setTimerType(Qt::PreciseTimer);
+        connect(mClock, &QTimer::timeout, this, [this] { process(); });
+        mClock->start(int(TickUs / 1000));
+        mShared->setWaker([this] { wake(); });
+    }
     wake();
 }
 
@@ -199,31 +262,48 @@ void AfmSimWorker::process()
 {
     mScheduled = false;
     if (!mEngine || mFaulted || mShared->stopping) return;
-    int budget = ChunkFrames;
-    while (budget > 0 && mOfflineIndex < mOffline.size() && !mShared->stopping) {
-        if (!deliver(mOffline.at(mOfflineIndex++))) break;
-        --budget;
-    }
-    if (mOfflineIndex >= mOffline.size() && !mOffline.isEmpty()) {
-        mOffline = {};
-        mOfflineIndex = 0;
-    }
-    if (budget > 0 && mOffline.isEmpty() && !mFaulted && !mShared->stopping) {
-        const QVector<CommFrame> frames = mShared->take(budget);
-        int delivered = 0;
-        while (delivered < frames.size() && !mShared->stopping) {
-            if (!deliver(frames.at(delivered++))) break;
+    if (!mLive) {
+        int budget = ChunkFrames;
+        while (budget > 0 && mReplayIndex < mReplay.size() && !mShared->stopping) {
+            if (!deliver(mReplay.at(mReplayIndex++), 0)) break;
+            --budget;
         }
-        mDiscarded += quint64(frames.size() - delivered);
+        if (mReplayIndex >= mReplay.size()) { // all replayed: release the copy
+            mReplay = {};
+            mReplayIndex = 0;
+        }
+        notifyOutputs();
+        if (!mFaulted && !mShared->stopping && mReplayIndex < mReplay.size()) wake();
+        return;
     }
-    flushOutputs();
-    if (!mFaulted && !mShared->stopping && (!mOffline.isEmpty() || mShared->hasInput())) wake();
+    const std::deque<AfmSimShared::Input> batch = mShared->take(ChunkFrames);
+    size_t delivered = 0;
+    while (delivered < batch.size() && !mShared->stopping) {
+        const AfmSimShared::Input &input = batch[delivered++];
+        if (!deliver(input.frame, input.arrivalUs)) break;
+    }
+    mDiscarded += quint64(batch.size() - delivered);
+    if (!mFaulted && !mShared->stopping) runTicks(mShared->runUs());
+    notifyOutputs();
+    if (!mFaulted && !mShared->stopping && mShared->hasInput()) wake();
 }
 
-bool AfmSimWorker::deliver(const CommFrame &frame)
+bool AfmSimWorker::deliver(const CommFrame &frame, qint64 arrivalUs)
 {
-    if (!frame.isReceived()) return true; // a logged Tx frame is not bus input
-    const qint64 timeUs = frame.timeStamp().seconds() * 1000000 + frame.timeStamp().microSeconds();
+    if (!frame.isReceived()) return true; // a logged Tx frame or local echo is not bus input
+    // Only valid Classic CAN data frames are data to the logic; the rest is counted apart.
+    switch (frame.frameType()) {
+    case CommFrame::ErrorFrame: ++mShared->errorFrames; return true;
+    case CommFrame::RemoteRequestFrame: ++mShared->remoteFrames; return true;
+    case CommFrame::CANDataFrame:
+        if (frame.isValid() && frame.payload().size() <= 8) break;
+        ++mShared->invalidFrames;
+        return true;
+    default: ++mShared->invalidFrames; return true;
+    }
+    if (mLive) raiseTo(mShared->maxLatencyUs, mShared->runUs() - arrivalUs);
+    const qint64 timeUs = mLive ? arrivalUs
+                                : frame.timeStamp().seconds() * 1000000 + frame.timeStamp().microSeconds();
     if (!runTicks(timeUs)) return false;
     ++mShared->inputFrames;
     const QByteArray payload = frame.payload();
@@ -247,7 +327,10 @@ bool AfmSimWorker::runTicks(qint64 timeUs)
         mNextTickUs = timeUs + TickUs; // first frame, or the clock went back: restart ticks
         return true;
     }
-    if (timeUs - mNextTickUs > MaxTickGapUs) mNextTickUs = timeUs; // a gap is skipped, not replayed
+    if (timeUs - mNextTickUs > MaxTickGapUs) { // a gap is skipped, not replayed
+        mNextTickUs = timeUs;
+        ++mShared->tickGaps;
+    }
     while (mNextTickUs <= timeUs && !mShared->stopping) {
         const double ms = double(mNextTickUs) / 1000.0;
         if (!guarded(QStringLiteral("onTick"), [&] { return mCall.call({mOnTick, ms}); })) return false;
@@ -296,8 +379,10 @@ QString AfmSimWorker::collect()
             if (!(value >= 0 && value <= 255) || value != double(int(value))) return QStringLiteral("invalid output");
             output.data.append(char(int(value)));
         }
-        mPending.append(output);
         ++mShared->outputs;
+        // Only what the logic asked for is ever sent, and only in Bench virtualcan mode;
+        // otherwise it is counted, not handed to the GUI.
+        if (mTransmit && mShared->pushOutput(output)) mOutputsQueued = true;
     }
     mShared->outputOverflow += batch.property(QStringLiteral("overflow")).toUInt();
     const QJSValue flags = batch.property(QStringLiteral("flags"));
@@ -326,26 +411,30 @@ bool AfmSimWorker::fault(const QString &error)
     return false;
 }
 
-void AfmSimWorker::flushOutputs()
+void AfmSimWorker::notifyOutputs()
 {
-    if (mPending.isEmpty()) return;
-    emit outputsReady(mPending);
-    mPending.clear();
+    if (!mOutputsQueued) return;
+    mOutputsQueued = false;
+    emit outputsReady(); // at most one per batch: the GUI takes the whole queue
 }
 
 void AfmSimWorker::finish()
 {
+    if (mClock) mClock->stop();
+    mShared->setWaker({});
     if (mEngine && !mFaulted && mOnStop.isCallable())
         guarded(QStringLiteral("onStop"), [&] { return mCall.call({mOnStop}); });
-    flushOutputs();
+    notifyOutputs();
     AfmSimSummary summary = mShared->snapshot();
-    summary.unprocessed += quint64(mOffline.size() - mOfflineIndex) + mDiscarded;
+    summary.unprocessed += quint64(mReplay.size() - mReplayIndex) + mDiscarded;
     destroyEngine();
     emit finished(summary);
 }
 
 void AfmSimWorker::destroyEngine()
 {
+    if (mClock) mClock->stop();
+    mShared->setWaker({}); // nothing may wake a worker that is going away
     if (!mEngine) return;
     mTake = mCall = mOnFrame = mOnTick = mOnStop = QJSValue();
     {
@@ -354,6 +443,6 @@ void AfmSimWorker::destroyEngine()
     }
     delete mEngine;
     mEngine = nullptr;
-    mOffline = {};
-    mOfflineIndex = 0;
+    mReplay = {};
+    mReplayIndex = 0;
 }

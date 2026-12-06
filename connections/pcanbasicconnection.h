@@ -44,7 +44,7 @@ public:
     ~PCANBasicConnection() override;
     CaptureControlState captureControlState() const override;
     bool startCapture(const QString& scenario) override;
-    bool startLiveInput() override;
+    bool startLiveInput(std::shared_ptr<LiveInputSink> sink) override;
     bool stopCapture() override;
     bool requestCaptureStop() override;
     bool requestCaptureRetirement() override;
@@ -75,7 +75,7 @@ private:
 #ifdef BLUEV8_PCAN_TEST_HOOKS
     friend class PcanTest;
 #endif
-    bool requestStart(const QString& scenario, bool liveInput);
+    bool requestStart(const QString& scenario, bool liveInput, std::shared_ptr<LiveInputSink> sink = {});
     bool queueStop(bool retire, bool allowUnconfirmedTraceShutdown = false, bool allowIncompleteFiles = false);
     bool traceClosureSafe() const;
     void drain();
@@ -123,6 +123,8 @@ private:
     bool mInitialized = false, mReading = false, mTrace = false, mDraining = false, mContinuation = false;
     bool mStartLiveInput = false; // worker only: set by the queued Start around start()
     bool mLiveSession = false;    // worker only: the current/latest session runs without Trace
+    // Worker only: the live-input session's frame sink, set by its Start and dropped on release.
+    std::shared_ptr<LiveInputSink> mStartLiveSink, mLiveSink;
     std::atomic<bool> mLiveInput{false}; // GUI snapshot: accepted Start or latest session is live input
     bool mClosing = false;
     bool mRetired = false;

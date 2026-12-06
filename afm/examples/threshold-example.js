@@ -9,8 +9,9 @@ var CONFIG = {
     threshold: 3000,  // ACTIVE once the value stays above this ...
     holdMs: 100,      // ... for this long
     hysteresis: 200,  // back to IDLE below threshold - hysteresis
-    timeoutMs: 500,   // no input frame for this long: report insufficient input
-    outputId: 0x200   // status frame: [1 ACTIVE / 0 IDLE, value high byte, value low byte]
+    timeoutMs: 500,   // no input frame for this long: the value is stale, not used
+    outputId: 0x200   // status frame: [1 ACTIVE / 0 IDLE, value high byte, value low byte];
+                      // [0, 0xFF, 0xFF]: back to IDLE because the input went stale
 };
 
 // Decision, separate from the engine: a pure function of (previous state, value, time).
@@ -28,10 +29,10 @@ function decide(previous, value, nowMs, cfg) {
 
 // Engine binding: state lives in these variables for one Start..Stop run.
 var state = { active: false, aboveSince: -1 };
-var lastValue = -1, lastInputMs = -1, reportedMissing = false;
+var lastValue = -1, lastInputMs = -1, stale = false;
 
 function update(nowMs) {
-    if (lastValue < 0) return;
+    if (lastValue < 0 || stale) return; // no valid current value: no decision
     var next = decide(state, lastValue, nowMs, CONFIG);
     if (next.active !== state.active)
         sim.output(CONFIG.outputId, [next.active ? 1 : 0, (lastValue >> 8) & 0xFF, lastValue & 0xFF]);
@@ -39,20 +40,25 @@ function update(nowMs) {
 }
 
 function onFrame(frame) {
+    // Too short to hold the value: not a valid input (the value goes stale if nothing better comes).
     if (frame.id !== CONFIG.inputId || frame.data.length < CONFIG.valueByte + 2) return;
     lastValue = (frame.data[CONFIG.valueByte] << 8) | frame.data[CONFIG.valueByte + 1];
     lastInputMs = frame.t / 1000;
+    stale = false;
     update(lastInputMs);
 }
 
 function onTick(nowMs) {
-    if (lastInputMs >= 0 && nowMs - lastInputMs > CONFIG.timeoutMs && !reportedMissing) {
-        reportedMissing = true;
+    if (lastInputMs >= 0 && !stale && nowMs - lastInputMs > CONFIG.timeoutMs) {
+        // The last value is too old to act on: report it, fall back to IDLE, restart the hold.
+        stale = true;
         sim.flagInsufficient("input 0x" + CONFIG.inputId.toString(16) + " missing for more than " + CONFIG.timeoutMs + " ms");
+        if (state.active) sim.output(CONFIG.outputId, [0, 0xFF, 0xFF]);
+        state = { active: false, aboveSince: -1 };
     }
     update(nowMs);
 }
 
 function onStop() {
-    sim.note("final state " + (state.active ? "ACTIVE" : "IDLE") + ", last value " + lastValue);
+    sim.note("final state " + (state.active ? "ACTIVE" : "IDLE") + ", last value " + lastValue + (stale ? " (stale)" : ""));
 }
