@@ -749,8 +749,9 @@ private slots:
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         window->ui->cbCaptureScenario->setCurrentIndex(0);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
-        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
-        QVERIFY(capture.captureControlState().active);
+        // Start first runs the asynchronous pre-Start check (issue #2), so startInFlight is
+        // still false right after the click: wait for the capture itself.
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight,4000);
         QVERIFY(worker([&] { api->data(2); }));
         QTRY_VERIFY(headline().startsWith("Trace Ready"));
         QVERIFY(worker([&] { FakeApi::Record r; r.result = PCAN_ERROR_QOVERRUN; api->records.push_back(r); api->data(1); }));
