@@ -4,10 +4,13 @@
 #include <QtTest>
 #include <QApplication>
 #include <QCryptographicHash>
+#include <QCanBus>
+#include <QCanBusDevice>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QLabel>
 #include <QPushButton>
 #include <QScopeGuard>
@@ -25,6 +28,7 @@
 #include "afm/afmsimpanel.h"
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
+#include "connections/serialbusconnection.h"
 #include "third_party/monocypher/monocypher-ed25519.h"
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
 #include "fake_pcan_api.h"
@@ -917,6 +921,40 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(stop["input"]["liveFrames"].toInt(), 3);
     }
 
+    void benchVirtualPluginRoundTrip()
+    {
+        QString error;
+        std::unique_ptr<QCanBusDevice> peer(QCanBus::instance()->createDevice("virtualcan", "can1", &error));
+        QVERIFY2(peer, qPrintable(error));
+        QVERIFY2(peer->connectDevice(), qPrintable(peer->errorString()));
+        QTRY_COMPARE(peer->state(), QCanBusDevice::ConnectedState);
+
+        SerialBusConnection bus("can1", "virtualcan", 500000, 0, false, false, true);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&bus);
+        const auto cleanup = qScopeGuard([&] { manager->remove(&bus); });
+        bus.start();
+        QTRY_COMPARE(bus.getStatus(), CANCon::CONNECTED);
+
+        auto panel = panelWith(EchoScript, frames(5), Input::Live);
+        panel->startButton->click();
+        QVERIFY(panel->modeLabel->text().startsWith("BENCH: Qt virtualcan only"));
+        QVERIFY(!panel->activeBenchBox->isEnabled());
+        const QCanBusFrame input(0x321, QByteArray(1, char(0x02)));
+        QVERIFY(peer->writeFrame(input));
+        QTRY_COMPARE(peer->framesAvailable(), 1);
+        const QCanBusFrame output = peer->readFrame();
+        QCOMPARE(output.frameId(), quint32(0x102));
+        QCOMPARE(output.payload(), input.payload());
+
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QVERIFY(peer->writeFrame(input));
+        QTest::qWait(200);
+        QCOMPARE(peer->framesAvailable(), 0);
+        QCOMPARE(lastStop(*panel)["output"]["sent"].toInt(), 1);
+    }
+
     void connectionChangesStopTheRun_data()
     {
         QTest::addColumn<bool>("addVehicle");
@@ -1659,6 +1697,157 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     }
 
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
+    void pcanActiveBench_data()
+    {
+        QTest::addColumn<QString>("scenario");
+        for (const auto* name : {"normal", "write-failure", "stop-during-write", "disconnect", "release-unknown"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void pcanActiveBench()
+    {
+        QFETCH(QString, scenario);
+        class ActiveApi : public FakeApi
+        {
+        public:
+            bool supportsWrite() const override { return true; }
+            TPCANStatus write(TPCANHandle channel, TPCANMsg* message) override
+            {
+                checkThread();
+                lastChannel = channel;
+                sent.append(*message);
+                ++writes;
+                if (holdWrite && !releaseWrite.tryAcquire(1, 6000)) return PCAN_ERROR_RESOURCE;
+                if (result != PCAN_ERROR_OK) return result;
+                Record echo;
+                echo.msg = *message;
+                echo.msg.MSGTYPE |= PCAN_MESSAGE_ECHO;
+                records.push_back(echo);
+                return PCAN_ERROR_OK;
+            }
+            TPCANStatus read(TPCANHandle channel, TPCANMsg* message, TPCANTimestamp* stamp) override
+            {
+                const auto status = FakeApi::read(channel, message, stamp);
+                if (status == PCAN_ERROR_OK && (message->MSGTYPE & PCAN_MESSAGE_ECHO)) ++echoesRead;
+                return status;
+            }
+            TPCANStatus uninitialize(TPCANHandle channel) override
+            {
+                const auto status = FakeApi::uninitialize(channel);
+                if (status == PCAN_ERROR_OK) records.clear(); // the driver frees this session's receive queue
+                return status;
+            }
+            QList<TPCANMsg> sent;
+            TPCANHandle lastChannel = PCAN_NONEBUS;
+            std::atomic<int> writes{0}, echoesRead{0};
+            QSemaphore releaseWrite;
+            bool holdWrite = false;
+            TPCANStatus result = PCAN_ERROR_OK;
+        };
+
+        const auto api = std::make_shared<ActiveApi>();
+        api->holdWrite = scenario == "stop-during-write";
+        if (scenario == "write-failure") api->result = PCAN_ERROR_QXMTFULL;
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("active-pcan"), api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        const auto cleanup = qScopeGuard([&] {
+            api->releaseWrite.release();
+            QMetaObject::invokeMethod(&capture, [&] { api->uninitResult = PCAN_ERROR_OK; },
+                                      Qt::BlockingQueuedConnection);
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+        });
+        const QString script = QStringLiteral(
+            "function onFrame(f) { sim.output(0x123,[f.data[1]]); sim.output(0x12345,[],true); }"
+            "function onStop() { sim.output(0x234,[0x99]); }");
+        auto panel = panelWith(script, frames(20), Input::Live);
+        auto* original = window->afmPanel;
+        window->afmPanel = panel.get();
+        const auto restore = qScopeGuard([&] { window->afmPanel = original; });
+        QVERIFY(!panel->activeBenchBox->isChecked());
+        panel->activeBenchBox->setChecked(true);
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QVERIFY(!panel->activeBenchBox->isChecked());
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().startSucceeded, 4000);
+        QVERIFY(panel->modeLabel->text().startsWith("ACTIVE PCAN"));
+        QCOMPARE(capture.captureControlState().traceClosure, CANConnection::TraceClosure::NotStarted);
+        QVERIFY(!capture.startCapture("excluded by active bench"));
+        CommFrame unrelated;
+        QVERIFY(!capture.sendFrame(unrelated));
+        QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
+
+        QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection));
+        const int expectedWrites = (api->holdWrite || scenario == "write-failure") ? 1 : 2;
+        QTRY_COMPARE(api->writes.load(), expectedWrites);
+        if (expectedWrites == 2) QTRY_COMPARE(api->echoesRead.load(), 2);
+        if (api->holdWrite) {
+            panel->stopButton->click();
+            QVERIFY(panel->isBusy());
+            QTRY_VERIFY(panel->mStopAwaitingActiveOutput.has_value());
+            QVERIFY(!capture.startCapture("excluded while driver write is in progress"));
+            api->releaseWrite.release();
+        } else if (scenario == "normal" || scenario == "release-unknown") {
+            if (scenario == "release-unknown")
+                QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->uninitResult = PCAN_ERROR_RESOURCE; },
+                                                  Qt::BlockingQueuedConnection));
+            panel->stopButton->click();
+            if (scenario == "release-unknown") {
+                QTRY_VERIFY(capture.captureControlState().releaseUnknown);
+                QVERIFY(panel->isBusy());
+                QVERIFY(!capture.startCapture("excluded until device release is confirmed"));
+                QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->uninitResult = PCAN_ERROR_OK; },
+                                                  Qt::BlockingQueuedConnection));
+            }
+        } else if (scenario == "disconnect") {
+            QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->currentStatus = PCAN_ERROR_ILLHW; },
+                                              Qt::BlockingQueuedConnection));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        const auto state = capture.captureControlState();
+        QVERIFY(state.deviceReleased && !state.active);
+        QVERIFY(QDir(state.directory).entryList({QStringLiteral("*.trc")}, QDir::Files).isEmpty());
+        QVERIFY(!api->listenBeforeInit);
+        QVERIFY(!api->wrongThread.load());
+        QCOMPARE(api->lastChannel, TPCANHandle(PCAN_USBBUS1));
+        QCOMPARE(api->writes.load(), expectedWrites);
+        QCOMPARE(api->sent.first().ID, DWORD(0x123));
+        QCOMPARE(api->sent.first().MSGTYPE, BYTE(PCAN_MESSAGE_STANDARD));
+        QCOMPARE(api->sent.first().LEN, BYTE(1));
+        QCOMPARE(api->sent.first().DATA[0], BYTE(0x55));
+        if (expectedWrites == 2) {
+            QCOMPARE(api->sent.last().ID, DWORD(0x12345));
+            QCOMPARE(api->sent.last().MSGTYPE, BYTE(PCAN_MESSAGE_EXTENDED));
+            QCOMPARE(api->sent.last().LEN, BYTE(0));
+        }
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["mode"].toString(), QStringLiteral("bench-pcan-active"));
+        QCOMPARE(stop["input"]["processed"].toInt(), 1); // neither loaded input nor driver echo
+        const int failures = scenario == "write-failure" ? 1 : 0;
+        QCOMPARE(stop["output"]["sent"].toInt(), expectedWrites - failures);
+        QCOMPARE(stop["output"]["sendFailed"].toInt(), failures);
+        QCOMPARE(stop["output"]["produced"].toInt(), expectedWrites + stop["output"]["notSent"].toInt());
+
+        // Starting again without re-arming goes back to the listen-only mode.
+        QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->currentStatus = PCAN_ERROR_OK; },
+                                          Qt::BlockingQueuedConnection));
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().startSucceeded, 4000);
+        QVERIFY(panel->modeLabel->text().startsWith("SHADOW ONLY"));
+        QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection));
+        QTRY_COMPARE(processed(*panel), quint64(1));
+        panel->stopButton->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        QVERIFY(api->listenBeforeInit);
+        QCOMPARE(api->writes.load(), expectedWrites);
+    }
+
     void pcanCaptureAndSimulationExclusive()
     {
         // Production PCAN reader and capture controls with the injected SDK API (Fake PCAN,
@@ -1693,6 +1882,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         window->ui->cbCaptureScenario->setCurrentIndex(0);
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
 
+        QVERIFY(!panel->activeBenchBox->isEnabled()); // the legacy SDK seam has no write capability
         panel->startButton->click();
         QVERIFY(panel->isBusy());
         QVERIFY(panel->modeLabel->text().startsWith("SHADOW ONLY"));

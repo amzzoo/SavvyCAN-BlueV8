@@ -48,7 +48,7 @@
 
 **PCAN 实时输入**（PCAN-Basic 连接，最多一个；只用于实时输入）：
 
-- Start 时，模拟为它打开一次“实时输入会话”，Stop 时释放。会话沿用采集的同一套流程：只听（listen-only）初始化并回读校验、同一个读取者（唯一的 `CAN_Read` 调用方）、同一套释放流程。
+- Start 时，模拟为它打开一次“实时输入会话”，Stop 时释放。默认按只听（listen-only）初始化并回读校验。会话复用采集的读取者（唯一的 `CAN_Read` 调用方）和释放流程；独立主动台架模式见下文。
 - 与采集的区别：Trace 从不开启，启动时确认 Trace 为 OFF，不写 TRC 文件。会话目录里仍有 `session.json`、`events.txt`、`health.jsonl` 诊断文件。
 - 读取者把会话的每一帧直接交给模拟的有界输入队列（`CANConnection::LiveInputSink`），不经过显示队列。显示暂停或显示队列满时，丢失的只是显示（记入 `pcan.displayDropped`），模拟输入不受影响。模拟输入队列满时丢弃的帧记入 `input.dropped`。同一会话的帧不会经显示路径再送入一次。
 - 会话打开期间，“开始采集”按钮显示“AFM实时输入中”并禁用，状态写明 Trace 未使用、不记录。
@@ -83,14 +83,17 @@
 |---|---|---|
 | BENCH（离线） | 没有连接 | 只计数，不发送 |
 | BENCH（虚拟总线） | 只有 Qt virtualcan 连接 | 发送到虚拟总线 0 |
-| SHADOW ONLY | 存在任何实车或硬件连接 | 只计数，从不发送 |
+| SHADOW ONLY | 硬件连接的默认模式 | 只计数，从不发送 |
+| ACTIVE PCAN（隔离台架） | Live、只有一条支持写入的 PCAN-Basic 连接、当次显式勾选 | PCAN 设备线程提交到该通道 |
 
 - 只发送逻辑用 `sim.output` 要求的帧，每帧一次，按顺序；输入帧本身从不转发。
 - 只计数的模式下，输出在模拟线程上计数，不交给界面线程。
 - BENCH（虚拟总线）下，输出先进入有界队列（4096 帧），界面线程取出发送。界面繁忙导致队列满时，超出的帧计入 `queueDropped`；Stop 时队列里尚未发送的帧计入 `notSent`。
 - 每次运行都满足：`produced = sent + sendFailed + notSent + queueDropped`，没有不计数的丢失。
 
-不支持：CAN FD、远程帧、选择总线、向实车发送。实车拒发由程序强制执行，逻辑无法改变。
+**ACTIVE PCAN** 只用于物理隔离且不连接车辆的台架。勾选只授权本次 Start，下一次 Start 默认回到只听。软件无法识别总线是否物理隔离。该模式使用同一有界输出队列和设备线程，启动时回读验证主动配置及 Trace OFF。它仅发送逻辑明确产生的 Classic CAN 数据帧，忽略驱动发送回显，驱动写入出错后停止会话且不重试该帧。通用发送入口、回放和被动采集无法向 PCAN 发送。CAN FD、远程帧和多通道发送不在此接口范围。
+
+主动模式的 `sent` 表示 `CAN_Write` 接受进入驱动队列，实际总线交付由另一个台架节点验证。Stop 关闭应用提交并等待在途 SDK 调用与设备释放；PEAK 驱动可能在释放期间继续发送已入队的帧。应从释放确认时刻验证总线无该会话的输出。[PEAK Write](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/2fa5aaec-7451-e977-697b-4316bbeeadc8.htm) · [PEAK Uninitialize](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/3bafa30a-5574-a93b-bc7e-3ec6f395c961.htm)
 
 ## 异常与停止
 
@@ -111,7 +114,7 @@
 - 采集开始或采集状态 UNKNOWN；
 - PCAN 实时输入未能启动，或会话已结束（含出错释放）。
 
-模拟运行期间不能开始采集。采集未确认结束（包括 Trace OFF 或设备释放未确认）时不能 Start；有多个 PCAN 连接时也不能 Start。Stop 后不再发送任何输出。
+模拟运行期间不能开始采集。采集未确认结束（包括 Trace OFF 或设备释放未确认）时不能 Start；有多个 PCAN 连接时也不能 Start。Stop 后关闭应用发送入口；主动 PCAN 的设备队列和释放语义见上一节。
 
 Stop 之后，只有以下三件事都确认完成，本次运行才算结束，才能再次 Start、开始采集：
 

@@ -9,6 +9,7 @@
 #include <QThread>
 #include <QScopeGuard>
 #include <QRegularExpression>
+#include <algorithm>
 #ifdef Q_OS_WIN
 #include <QWinEventNotifier>
 #endif
@@ -53,6 +54,7 @@ class NativeApi final : public PCANBasicApi
     decltype(&CAN_Initialize) init = nullptr;
     decltype(&CAN_Uninitialize) uninit = nullptr;
     decltype(&CAN_Read) receive = nullptr;
+    decltype(&CAN_Write) transmit = nullptr;
     decltype(&CAN_GetStatus) state = nullptr;
     decltype(&CAN_GetValue) getValue = nullptr;
     decltype(&CAN_SetValue) setValue = nullptr;
@@ -62,6 +64,7 @@ public:
         init = reinterpret_cast<decltype(init)>(dll.resolve("CAN_Initialize"));
         uninit = reinterpret_cast<decltype(uninit)>(dll.resolve("CAN_Uninitialize"));
         receive = reinterpret_cast<decltype(receive)>(dll.resolve("CAN_Read"));
+        transmit = reinterpret_cast<decltype(transmit)>(dll.resolve("CAN_Write"));
         state = reinterpret_cast<decltype(state)>(dll.resolve("CAN_GetStatus"));
         getValue = reinterpret_cast<decltype(getValue)>(dll.resolve("CAN_GetValue"));
         setValue = reinterpret_cast<decltype(setValue)>(dll.resolve("CAN_SetValue"));
@@ -72,6 +75,8 @@ public:
     TPCANStatus uninitialize(TPCANHandle c) override { return uninit(c); }
     TPCANStatus read(TPCANHandle c, TPCANMsg* m, TPCANTimestamp* t) override { return receive(c,m,t); }
     TPCANStatus status(TPCANHandle c) override { return state(c); }
+    bool supportsWrite() const override { return transmit != nullptr; }
+    TPCANStatus write(TPCANHandle c, TPCANMsg* m) override { return transmit(c,m); }
     TPCANStatus get(TPCANHandle c, TPCANParameter p, void* v, DWORD n) override { return getValue(c,p,v,n); }
     TPCANStatus set(TPCANHandle c, TPCANParameter p, void* v, DWORD n) override { return setValue(c,p,v,n); }
 };
@@ -141,7 +146,7 @@ bool PCANBasicConnection::startCapture(const QString& input)
     if (scenario.isEmpty() || scenario.size() > 80) {
         emit error("Capture scenario must contain 1 to 80 characters"); return false;
     }
-    return requestStart(scenario, false);
+    return requestStart(scenario);
 }
 
 // Issue #4 plan 2: the same session, reader and release path as a capture, with Trace
@@ -149,11 +154,65 @@ bool PCANBasicConnection::startCapture(const QString& input)
 bool PCANBasicConnection::startLiveInput(std::shared_ptr<LiveInputSink> sink)
 {
     if (!sink) return false;
-    return requestStart(QString(), true, std::move(sink));
+    return requestStart(QString(), std::move(sink));
 }
 
-bool PCANBasicConnection::requestStart(const QString& scenario, bool liveInput, std::shared_ptr<LiveInputSink> sink)
+bool PCANBasicConnection::supportsActiveLiveInput() const
 {
+    return mApi && mApi->available() && mApi->supportsWrite();
+}
+
+bool PCANBasicConnection::startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink> sink)
+{
+    if (!sink || !sink->writesAllowed() || !supportsActiveLiveInput()) return false;
+    return requestStart(QString(), sink, sink);
+}
+
+bool PCANBasicConnection::requestActiveOutput(quint64 request)
+{
+    if (request != mStartRequest || !mLiveInput || mCaptureStopPending) return false;
+    if (mOutputQueued.exchange(true)) return true;
+    if (QMetaObject::invokeMethod(this, [this, request] {
+        mOutputQueued = false;
+        if (!mActiveSink || request != mStartRequest || mCaptureStopPending || !mReading) return;
+        // A failed SDK write can release the session inside this batch.
+        const auto sink = mActiveSink;
+        sink->flushOutputs([this, request](const CommFrame& frame) { return writeActiveFrame(request, frame); });
+    }, Qt::QueuedConnection)) return true;
+    mOutputQueued = false;
+    return false;
+}
+
+CANConnection::LiveWriteResult PCANBasicConnection::writeActiveFrame(quint64 request, const CommFrame& frame)
+{
+    if (!mActiveSink || !mActiveSink->writesAllowed() || request != mStartRequest ||
+        !mInitialized || !mReading || mClosing || mCaptureStopPending || mFailure)
+        return LiveWriteResult::Closed;
+
+    const QByteArray payload = frame.payload();
+    if (!frame.isValid() || frame.frameType() != CommFrame::CANDataFrame ||
+        frame.hasFlexibleDataRateFormat() || frame.getBus() != 0 || payload.size() > 8) {
+        fail("Invalid active Classic CAN output", PCAN_ERROR_ILLPARAMVAL);
+        return LiveWriteResult::Failed;
+    }
+
+    TPCANMsg message{};
+    message.ID = frame.frameId();
+    message.MSGTYPE = frame.hasExtendedFrameFormat() ? PCAN_MESSAGE_EXTENDED : PCAN_MESSAGE_STANDARD;
+    message.LEN = static_cast<BYTE>(payload.size());
+    std::copy(payload.cbegin(), payload.cend(), message.DATA);
+    // Stop can close admission from the GUI while this worker prepares the message.
+    if (mCaptureStopPending || !mActiveSink->writesAllowed()) return LiveWriteResult::Closed;
+    const auto status = mApi->write(mChannel, &message);
+    if (status == PCAN_ERROR_OK) return LiveWriteResult::Accepted;
+    fail("CAN_Write (active isolated bench)", status);
+    return LiveWriteResult::Failed;
+}
+
+bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<LiveInputSink> sink,
+                                       std::shared_ptr<ActiveLiveInputSink> activeSink)
+{
+    const bool liveInput = bool(sink);
     quint64 request = 0;
     bool previousLive = false;
     {
@@ -172,13 +231,14 @@ bool PCANBasicConnection::requestStart(const QString& scenario, bool liveInput, 
         }
     }
 
-    const bool accepted = QMetaObject::invokeMethod(this, [this, request, liveInput, sink] {
+    const bool accepted = QMetaObject::invokeMethod(this, [this, request, sink, activeSink] {
         if (mStartRequest.load() == request && !mRetired && !mStopInFlight &&
-            !mCaptureStopPending && !mReleaseUnknown && traceClosureSafe()) {
-            mStartLiveInput = liveInput;
+            !mCaptureStopPending && !mReleaseUnknown && traceClosureSafe() &&
+            (!activeSink || activeSink->writesAllowed())) {
             mStartLiveSink = sink;
+            mStartActiveSink = activeSink;
             start(); // runs on the existing Worker; SDK initialization never blocks the GUI
-            mStartLiveInput = false;
+            mStartActiveSink.reset();
             mStartLiveSink.reset();
         } else {
             emit error("PCAN Start request canceled by lifecycle state; no new session was started");
@@ -595,9 +655,11 @@ void PCANBasicConnection::piStarted()
     if (mInitialized || mEvents.isOpen()) return; // no duplicate start/session ownership
     if (!finishDiagnostics()) { emit error("Previous PCAN diagnostics still closing; Start deferred"); return; }
     // Only the queued live-input Start sets this; every other start() is a capture.
-    const bool live = mStartLiveInput;
+    const bool live = bool(mStartLiveSink);
+    const bool active = bool(mStartActiveSink);
     mLiveSession = live; mLiveInput = live;
-    mLiveSink = live ? mStartLiveSink : nullptr; // frames of this session only
+    mLiveSink = mStartLiveSink;
+    mActiveSink = mStartActiveSink;
     // A live session never enables Trace: NotStarted ("not enabled") is its true state,
     // and stays a confirmed-safe closure for every existing check.
     if (live) mTraceClosure = TraceClosure::NotStarted;
@@ -623,7 +685,8 @@ void PCANBasicConnection::piStarted()
         {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"},
         {"event_preservation", "latest sampled text only; intermediate events not journalled; Status/Error raw text not saved"}};
     if (live) {
-        metadata.insert("mode", "passive Classic CAN live input for the AFM simulation (issue #4)");
+        metadata.insert("mode", active ? "active Classic CAN isolated bench (AFM)"
+                                       : "passive Classic CAN live input for the AFM simulation (issue #4)");
         metadata.insert("trace", "not used: Trace never enabled; no TRC file is recorded");
         metadata.insert("coverage", "live input only: frames read from session start to the first accepted Stop request "
                                     "go to the display queue and the AFM simulation; nothing is recorded; completeness=UNKNOWN");
@@ -656,8 +719,9 @@ void PCANBasicConnection::piStarted()
     if (!mEvents.open(QIODevice::WriteOnly | QIODevice::NewOnly | QIODevice::Text)) {
         mFailure = true; mHealth->captureFailure = true; mDiagnostics->markEnded("startup_failure"); mDiagnostics->requestStop(); emit error("Cannot open PCAN events.txt: " + mEvents.errorString()); return;
     }
-    if (!event(QString(live ? "session begin; passive Classic CAN live input (AFM simulation); Trace not used"
-                            : "session begin; passive Classic CAN; Trace 1.1 100us") +
+    if (!event(QString(active ? "session begin; active Classic CAN isolated bench; Trace not used"
+                              : live ? "session begin; passive Classic CAN live input (AFM simulation); Trace not used"
+                                     : "session begin; passive Classic CAN; Trace 1.1 100us") +
                "; completeness UNKNOWN; port=" + getPort())) { release(); return; }
     mRuntimeLogging = true; // all subsequent event() calls are memory-only, including startup/fatal release
     if (!mApi || !mApi->available()) { fail(mApi ? mApi->loadError() : "No PCAN API",PCAN_ERROR_NODRIVER); return; }
@@ -669,15 +733,18 @@ void PCANBasicConnection::piStarted()
     if (s != PCAN_ERROR_OK || condition != PCAN_CHANNEL_AVAILABLE) {
         fail("PCAN-USB channel unavailable or already occupied",s); return;
     }
-    if (!setChecked(PCAN_LISTEN_ONLY,PCAN_PARAMETER_ON,"listen-only BEFORE initialize")) return;
+    const DWORD listenOnly = active ? PCAN_PARAMETER_OFF : PCAN_PARAMETER_ON;
+    if (!setChecked(PCAN_LISTEN_ONLY, listenOnly, "listen-only BEFORE initialize")) return;
+    if (active && !mActiveSink->writesAllowed()) { release("active_start_canceled"); return; }
     s = mApi->initialize(mChannel,baudrate(mBusData[0].mBus.getSpeed()));
     // CAUTION can mean initialization succeeded with an irregularity (e.g. bitrate).
     // Refuse capture, but still release that newly initialized channel.
     if (s == PCAN_ERROR_OK || s == PCAN_ERROR_CAUTION) { mInitialized = true; mDeviceReleased = false; }
     if (s != PCAN_ERROR_OK) { fail("CAN_Initialize",s); return; }
-    DWORD listen = 0;
+    DWORD listen = active ? PCAN_PARAMETER_ON : PCAN_PARAMETER_OFF;
     s = mApi->get(mChannel,PCAN_LISTEN_ONLY,&listen,sizeof(listen));
-    if (s != PCAN_ERROR_OK || listen != PCAN_PARAMETER_ON) { fail("listen-only AFTER initialize verification",s); return; }
+    if (s != PCAN_ERROR_OK || listen != listenOnly) { fail("listen-only AFTER initialize verification",s); return; }
+    if (active && !mActiveSink->writesAllowed()) { release("active_start_canceled"); return; }
     // RECEIVE_STATUS gates all message kinds and is pre-initializable. Do not
     // assume its documented ON default (or the RTR default) still holds.
     if (!setChecked(PCAN_RECEIVE_STATUS,PCAN_PARAMETER_ON,"receive status") ||
@@ -719,6 +786,7 @@ void PCANBasicConnection::piStarted()
         ++mHealth->traceSequence;
         mHealth->traceReadyAt = mHealth->traceChecked.load(); // SDK readiness, not GUI paint time or durability
     }
+    if (active && !mActiveSink->writesAllowed()) { release("active_start_canceled"); return; }
     mReading = true;
     mHealth->readerActive = true;
     const QString bitrate = QString::number(mBusData[0].mBus.getSpeed());
@@ -739,6 +807,7 @@ void PCANBasicConnection::piStarted()
 
 void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stamp, TPCANStatus rc)
 {
+    if (mActiveSink && (msg.MSGTYPE & PCAN_MESSAGE_ECHO)) return;
     const quint64 us = quint64(stamp.micros) + quint64(stamp.millis)*1000ULL + quint64(stamp.millis_overflow)*0x100000000ULL*1000ULL;
     ++mHealth->received; // accepted API output, including health/RTR; not proof of Trace completeness
     // Exclusive classification matches the existing Status-before-Error handling.
@@ -970,6 +1039,7 @@ void PCANBasicConnection::release(const char* reason)
     const auto endedMono = PcanHealth::nowMs();
     mClosing = true;
     mReading = false; // the session is over for the reader even if release stays UNKNOWN
+    mActiveSink.reset();
     mLiveSink.reset(); // the simulation gets no frame after its session ends
     if (mHealth) { ++mHealth->traceSequence; mHealth->traceChecked = -1; }
     ++mGeneration;

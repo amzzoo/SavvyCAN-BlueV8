@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QMutex>
 #include <memory>
+#include <functional>
 #include "utils/lfqueue.h"
 #include "can_structs.h"
 #include "canbus.h"
@@ -81,6 +82,20 @@ public:
         virtual ~LiveInputSink() = default;
         virtual void offer(const CommFrame& frame) = 0;
     };
+    enum class LiveWriteResult { Accepted, Failed, Closed };
+    // An explicitly armed session. The device worker drains the owner's bounded output
+    // queue through write; writesAllowed is polled across threads to close admission.
+    class ActiveLiveInputSink : public LiveInputSink
+    {
+    public:
+        virtual bool writesAllowed() const = 0;
+        virtual void flushOutputs(const std::function<LiveWriteResult(const CommFrame&)>& write) = 0;
+    };
+    virtual bool supportsActiveLiveInput() const { return false; }
+    virtual bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink>) { return false; }
+    // Request a coalesced flush on the device worker, bound to the accepted Start ID.
+    virtual bool requestActiveOutput(quint64) { return false; }
+
     // Issue #4: as startCapture, but Trace stays OFF (nothing recorded). The AFM simulation owns
     // this session: it starts it at Start and ends it with requestCaptureStop at Stop. Every
     // frame the session reads also goes to sink, which the session holds until it is released.

@@ -13,7 +13,9 @@
 #include <QTimer>
 #include <functional>
 #include <memory>
+#include <optional>
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QPushButton;
@@ -24,24 +26,21 @@ class QThread;
 //
 // A run has one input, chosen explicitly (inputBox) and never mixed:
 // - Live: only frames received during this run. With a PCAN capture backend present (only
-//   one is allowed), Start opens its live-input session (listen-only, Trace OFF, nothing
-//   recorded) whose reader hands every frame straight to the simulation, independent of
+//   one is allowed), Start opens a Trace-off session. The reader hands frames straight
+//   to the simulation, independent of
 //   the display queue; Stop releases it and the run counts as ended only once the release
 //   is confirmed. The run stops if that session fails or ends.
 // - Replay: the loaded frame list as it is at Start, on its own timestamps.
 //
 // Simulation and capture exclude each other. A run starts only when every capture is
-// confirmed ended and its device released, and capture cannot start until the run has
-// confirmed its end. With any vehicle or hardware connection present the run is SHADOW
-// ONLY: outputs are counted and never transmitted. Outputs the logic asks for are sent
-// only in BENCH mode, where every connection is a Qt virtualcan bus (to bus 0, the first
-// of them), through a bounded queue whose losses are counted. Nothing is written per
-// frame: one start and one stop record per run (and one PCAN release record).
+// confirmed ended and its device released. Capture waits until that run has ended.
+// The hardware default is Shadow. Virtualcan and explicitly armed PCAN bench modes
+// consume a bounded output queue. Records summarize each run without storing frames.
 class AfmSimPanel : public QGroupBox
 {
     Q_OBJECT
 public:
-    enum class Mode { BenchOffline, BenchVirtual, Shadow };
+    enum class Mode { BenchOffline, BenchVirtual, Shadow, BenchPcanActive };
     using Fetch = std::function<void(std::function<void(const QByteArray &data, const QString &error)>)>;
 
     struct Config
@@ -51,7 +50,7 @@ public:
         Fetch fetch;            // downloads the logic package
         std::function<QVector<CommFrame>()> offlineFrames; // the loaded frame list, replayed at Start
         int inputCapacity = 100000;
-        int outputCapacity = 4096; // Bench virtualcan outputs waiting for the GUI to send
+        int outputCapacity = 4096; // queued outputs for the selected bench transport
         int callLimitMs = 250;  // longer JavaScript calls are interrupted
         int threadEndMs = 5000; // longer and the thread is reported stuck (retried, never dropped)
     };
@@ -76,6 +75,7 @@ public:
     void stopSending();
 
     QComboBox *inputBox;
+    QCheckBox *activeBenchBox;
     QPushButton *updateButton, *startButton, *stopButton;
     QLabel *versionLabel, *modeLabel, *statusLabel;
 
@@ -120,10 +120,12 @@ private:
     QDateTime mStarted;
     qint64 mStopRequestedMs = -1;
     bool mLive = false, mTransmit = false; // this run's input and output
+    std::optional<AfmSimSummary> mStopAwaitingActiveOutput;
     QString mStopText; // the stop summary shown once the run has fully ended
     quint64 mReplayFrames = 0, mSent = 0, mSuppressed = 0, mSendFailed = 0;
     // The PCAN live-input session this run opened (issue #4 plan 2).
     bool mLiveUsed = false;           // this run asked for one
+    QPointer<CANConnection> mArmedPcan;
     QPointer<CANConnection> mLiveSource;
     quint64 mLiveStartRequest = 0;    // its Start request id: a different id is not ours
     bool mLiveReleasePending = false; // Stop not yet accepted by the backend; retried by watch()

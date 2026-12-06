@@ -1,4 +1,4 @@
-// BlueV8 D2; Codex-assisted. Native PCAN-Basic, Classic CAN, passive only.
+// BlueV8 D2; Codex-assisted. Native PCAN-Basic, Classic CAN. Capture is always passive.
 #ifndef PCANBASICCONNECTION_H
 #define PCANBASICCONNECTION_H
 #include "canconnection.h"
@@ -19,7 +19,6 @@
 #include <PCANBasic.h> // Supplied separately by PEAK; never copy the SDK into the source tree.
 
 // Small injection seam: both the DLL adapter and Fake use the official SDK types.
-// No write/reset/filter API is exposed to this passive backend.
 class PCANBasicApi
 {
 public:
@@ -30,6 +29,8 @@ public:
     virtual TPCANStatus uninitialize(TPCANHandle) = 0;
     virtual TPCANStatus read(TPCANHandle, TPCANMsg*, TPCANTimestamp*) = 0;
     virtual TPCANStatus status(TPCANHandle) = 0;
+    virtual bool supportsWrite() const { return false; }
+    virtual TPCANStatus write(TPCANHandle, TPCANMsg*) { return PCAN_ERROR_ILLOPERATION; }
     virtual TPCANStatus get(TPCANHandle, TPCANParameter, void*, DWORD) = 0;
     virtual TPCANStatus set(TPCANHandle, TPCANParameter, void*, DWORD) = 0;
 };
@@ -45,6 +46,9 @@ public:
     CaptureControlState captureControlState() const override;
     bool startCapture(const QString& scenario) override;
     bool startLiveInput(std::shared_ptr<LiveInputSink> sink) override;
+    bool supportsActiveLiveInput() const override;
+    bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink> sink) override;
+    bool requestActiveOutput(quint64 request) override;
     bool stopCapture() override;
     bool requestCaptureStop() override;
     bool requestCaptureRetirement() override;
@@ -75,7 +79,9 @@ private:
 #ifdef BLUEV8_PCAN_TEST_HOOKS
     friend class PcanTest;
 #endif
-    bool requestStart(const QString& scenario, bool liveInput, std::shared_ptr<LiveInputSink> sink = {});
+    bool requestStart(const QString& scenario, std::shared_ptr<LiveInputSink> sink = {},
+                      std::shared_ptr<ActiveLiveInputSink> activeSink = {});
+    LiveWriteResult writeActiveFrame(quint64 request, const CommFrame& frame);
     bool queueStop(bool retire, bool allowUnconfirmedTraceShutdown = false, bool allowIncompleteFiles = false);
     bool traceClosureSafe() const;
     void drain();
@@ -121,10 +127,11 @@ private:
     // mReading: the session is active and the sole reader may run. mTrace: this session
     // enabled Trace and must disable it on release. A live-input session reads without Trace.
     bool mInitialized = false, mReading = false, mTrace = false, mDraining = false, mContinuation = false;
-    bool mStartLiveInput = false; // worker only: set by the queued Start around start()
     bool mLiveSession = false;    // worker only: the current/latest session runs without Trace
     // Worker only: the live-input session's frame sink, set by its Start and dropped on release.
     std::shared_ptr<LiveInputSink> mStartLiveSink, mLiveSink;
+    std::shared_ptr<ActiveLiveInputSink> mStartActiveSink, mActiveSink;
+    std::atomic<bool> mOutputQueued{false};
     std::atomic<bool> mLiveInput{false}; // GUI snapshot: accepted Start or latest session is live input
     bool mClosing = false;
     bool mRetired = false;

@@ -19,9 +19,8 @@
 class QJSEngine;
 class QTimer;
 
-// One output the logic produced with sim.output. Never transmitted to a vehicle: in Shadow
-// and offline Bench modes it is only counted; in Bench virtualcan mode the GUI sends it to
-// a Qt virtualcan bus.
+// One output from sim.output. Shadow and offline count it. Virtual and active PCAN
+// bench modes consume the same bounded output queue.
 struct AfmSimOutput
 {
     quint32 id = 0;
@@ -52,7 +51,7 @@ struct AfmSimSummary
 // State shared by the GUI thread, the simulation thread and (as the live-input sink) a
 // PCAN reader thread. Everything here is atomic or guarded by its own mutex, so neither the
 // GUI nor the reader ever waits for JavaScript.
-class AfmSimShared : public CANConnection::LiveInputSink
+class AfmSimShared : public CANConnection::ActiveLiveInputSink
 {
 public:
     static constexpr int MaxNotes = 50, MaxInsufficient = 20;
@@ -80,10 +79,14 @@ public:
     std::deque<Input> take(int maximum);
     bool hasInput() const;
 
-    // Bench virtualcan only. Simulation thread: queue an output to send; false (and
-    // counted) when the queue is full. GUI thread: take what is queued.
+    // Simulation thread: enqueue the output, counting overflow. The GUI consumes
+    // virtualcan output, and the device worker consumes active PCAN output.
     bool pushOutput(const AfmSimOutput &output);
     QVector<AfmSimOutput> takeOutputs();
+    bool writesAllowed() const override { return !stopping && !mOutputDisarmed; }
+    void flushOutputs(const std::function<CANConnection::LiveWriteResult(const CommFrame&)>& write) override;
+    std::atomic<bool> activeFlushRunning{false};
+    std::atomic<quint64> driverAccepted{0}, driverFailed{0};
 
     // Microseconds since this run started, on a monotonic clock.
     qint64 runUs() const { return nowUs() - mStartUs; }
@@ -129,6 +132,7 @@ private:
     QVector<AfmSimOutput> mOutput;
     int mOutputCapacity;
     quint64 mOutputDropped = 0;
+    std::atomic<bool> mOutputDisarmed{false};
 
     QMutex mEngineMutex;
     QJSEngine *mEngine = nullptr;
@@ -169,8 +173,8 @@ public:
     void wake();
 
     // Simulation thread only (queued from the GUI). live: take live input on the run
-    // clock, else replay `replay`. transmit: queue outputs for the GUI to send (Bench
-    // virtualcan); otherwise outputs are only counted.
+    // clock, else replay `replay`. transmit: queue outputs for the chosen bench
+    // transport; otherwise outputs are only counted.
     void begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit);
     void finish();
 

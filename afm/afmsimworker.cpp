@@ -2,6 +2,7 @@
 
 #include <QJSEngine>
 #include <QMutexLocker>
+#include <QScopeGuard>
 #include <QTimer>
 #include <chrono>
 
@@ -144,6 +145,28 @@ QVector<AfmSimOutput> AfmSimShared::takeOutputs()
     QVector<AfmSimOutput> outputs;
     outputs.swap(mOutput);
     return outputs;
+}
+
+void AfmSimShared::flushOutputs(const std::function<CANConnection::LiveWriteResult(const CommFrame&)>& write)
+{
+    using Result = CANConnection::LiveWriteResult;
+    activeFlushRunning = true;
+    const auto finish = qScopeGuard([this] { activeFlushRunning = false; });
+    if (!writesAllowed()) return;
+    for (const AfmSimOutput& output : takeOutputs()) {
+        if (!writesAllowed()) break;
+        CommFrame frame;
+        frame.setFrameId(output.id);
+        frame.setExtendedFrameFormat(output.extended);
+        frame.setPayload(output.data);
+        frame.setBus(0);
+        const auto result = write(frame);
+        if (result == Result::Accepted) ++driverAccepted;
+        else {
+            if (result == Result::Failed) ++driverFailed;
+            break;
+        }
+    }
 }
 
 bool AfmSimShared::interruptIfOverdue(qint64 limitMs)
@@ -430,6 +453,7 @@ bool AfmSimWorker::fault(const QString &error)
 {
     if (mFaulted) return false;
     mFaulted = true;
+    mShared->mOutputDisarmed = true;
     {
         QMutexLocker lock(&mShared->mInfoMutex);
         mShared->mFault = error;
@@ -442,7 +466,7 @@ void AfmSimWorker::notifyOutputs()
 {
     if (!mOutputsQueued) return;
     mOutputsQueued = false;
-    emit outputsReady(); // at most one per batch: the GUI takes the whole queue
+    emit outputsReady(); // the selected transport consumes the bounded queue
 }
 
 void AfmSimWorker::finish()
