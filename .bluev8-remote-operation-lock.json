@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "codex-issue4-gh-20261206T212652Z-39cfea8e",
   "owner": "Codex",
   "owner_session_id": "01a24cef-c32c-7362-9f6e-9eec39cfea8e",
@@ -11,5 +11,8 @@
     "Issue #4 isolated active PCAN bench mode, targeted Windows verification and package"
   ],
   "acquired_at_utc": "2026-12-06T21:26:52Z",
-  "previous_lock_id": "chatgpt-field-usability-20261206T211944Z"
+  "previous_lock_id": "chatgpt-field-usability-20261206T211944Z",
+  "released_at_utc": "2026-12-06T21:30:10.768367+00:00",
+  "target_head_at_release": "8f9fa2033e7789d0594b98394e03bdf07d46a66b",
+  "release_reason": "Issue #4 branch updated and verified. A single Windows validation and packaging run was confirmed."
 }
