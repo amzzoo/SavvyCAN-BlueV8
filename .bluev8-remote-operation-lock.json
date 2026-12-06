@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-issue4-active-bench-20261206T202237Z-39cfea8e",
-  "owner": "Codex",
-  "owner_session_id": "01a24cef-c32c-7362-9f6e-9eec39cfea8e",
-  "target_branch": "codex/d2-windows-claude-afm-sim-20261206",
-  "target_head_at_acquisition": "63bf98ced3f4986a8321a513ebe99790c12aad30",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-field-usability-20261206T211944Z",
+  "owner": "ChatGPT (browser)",
+  "owner_session_id": "UNKNOWN",
+  "target_branch": "main",
+  "target_head_at_acquisition": "20f9fc70571420542a5a278ea845c51030f6c69f",
   "scope": [
-    "Issue #4 isolated PCAN active Classic CAN session, targeted verification, requirements and Windows CI on the existing AFM branch"
+    "Field usability and release fixes plus aggregate field test evidence in Issue #2; no raw customer data or product edits"
   ],
-  "acquired_at_utc": "2026-12-06T20:22:37Z",
-  "previous_lock_id": "chatgpt-preflight-diagnostics-20261206T200318Z",
-  "released_at_utc": "2026-12-06T20:54:25Z",
-  "target_head_at_release": "63bf98ced3f4986a8321a513ebe99790c12aad30",
-  "release_reason": "Paused the Issue #4 branch update while waiting for temporary CLI browser authorization. No task branch ref changed."
+  "acquired_at_utc": "2026-12-06T21:19:44Z",
+  "previous_lock_id": "codex-issue4-active-bench-20261206T202237Z-39cfea8e"
 }
