@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "claude-issue2-20261206T222411Z-9331c036",
   "owner": "Claude Code",
   "owner_session_id": "45fcd466-f4e8-4ab4-965b-4bb9b296858c",
@@ -11,5 +11,8 @@
     "Issue #2 preflight/usability: push new branch, one Windows validation run"
   ],
   "acquired_at_utc": "2026-12-06T22:24:11Z",
-  "previous_lock_id": "codex-issue4-gh-20261206T212652Z-39cfea8e"
+  "previous_lock_id": "codex-issue4-gh-20261206T212652Z-39cfea8e",
+  "released_at_utc": "2026-12-06T22:24:39.527213+00:00",
+  "target_head_at_release": "e97c4d0050b9347b6dd49aecc54de75530cd9df9",
+  "release_reason": "Issue #2 branch pushed and read back; one Windows validation run dispatched."
 }
