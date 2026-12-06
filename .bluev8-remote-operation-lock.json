@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-afm-quality-20261206T152721Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Submit maintainer-approved quality convergence and software soak task in Issue #4; no product edits"
   ],
   "acquired_at_utc": "2026-12-06T15:27:21Z",
-  "previous_lock_id": "chatgpt-afm-audit-20261206T113628Z"
+  "previous_lock_id": "chatgpt-afm-audit-20261206T113628Z",
+  "released_at_utc": "2026-12-06T15:28:30.529Z",
+  "target_head_at_release": "b53f90676d781bdd1ecf61202a5e1b6460e9b0c7",
+  "release_reason": "Issue #4 quality convergence task posted and verified; no product or development branch edits."
 }
