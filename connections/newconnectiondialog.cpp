@@ -2,6 +2,14 @@
 #include "newconnectiondialog.h"
 #include "ui_newconnectiondialog.h"
 #include "picoflexray.h"
+#include <QDesktopServices>
+#include <QLabel>
+#include <QUrl>
+#include <QThread>
+#include <memory>
+#ifdef BLUEV8_NATIVE_PCAN
+#include "pcanruntime.h"
+#endif
 
 NewConnectionDialog::NewConnectionDialog(QVector<QString>* gvretips, QVector<QString>* kayakhosts, QWidget *parent) :
     QDialog(parent),
@@ -52,6 +60,19 @@ NewConnectionDialog::NewConnectionDialog(QVector<QString>* gvretips, QVector<QSt
     ui->lblDataRate->setHidden(true);
 
     connect(ui->rbPCANBasic, &QAbstractButton::clicked, this, &NewConnectionDialog::handleConnTypeChanged);
+    // Issue #2: dependency/device state is shown as soon as PCAN-Basic is selected.
+    mPcanStatus = new QLabel(this);
+    mPcanStatus->setObjectName(QStringLiteral("lblPcanCheck"));
+    mPcanStatus->setWordWrap(true);
+    mPcanStatus->setTextFormat(Qt::RichText);
+    mPcanStatus->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    mPcanStatus->setOpenExternalLinks(false);
+    mPcanStatus->setHidden(true);
+    connect(mPcanStatus, &QLabel::linkActivated, this, [this](const QString& link) {
+        if (link == QLatin1String("recheck")) checkPcan(true);
+        else QDesktopServices::openUrl(QUrl(link));
+    });
+    ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnOK), mPcanStatus);
 #ifndef BLUEV8_NATIVE_PCAN
     ui->rbPCANBasic->setEnabled(false);
     ui->rbPCANBasic->setToolTip(tr("Requires a Windows x64 build with the PCAN-Basic SDK"));
@@ -75,6 +96,9 @@ void NewConnectionDialog::handleCreateButton()
 void NewConnectionDialog::handleConnTypeChanged()
 {
     ui->cbPort->setEditable(true);
+    mPcanStatus->setHidden(true);
+    mPcanBlocks = false;
+    ui->btnOK->setText(tr("Create New Connection"));
     if (ui->rbPCANBasic->isChecked()) selectPCANBasic();
     if (ui->rbGVRET->isChecked()) selectSerial();
     if (ui->rbSocketCAN->isChecked()) selectSocketCan();
@@ -143,6 +167,57 @@ void NewConnectionDialog::selectPCANBasic()
     ui->lblCANSpeed->setHidden(false);
     ui->cbCanFd->setChecked(false);
     fillBusSpeedLists();
+    checkPcan(false);
+}
+
+QString NewConnectionDialog::pcanCheckText() const
+{
+    return mPcanStatus->isHidden() ? QString() : mPcanStatus->text();
+}
+
+void NewConnectionDialog::checkPcan(bool refresh)
+{
+    mPcanStatus->setHidden(false);
+    mPcanStatus->setText(tr("Checking PCAN-Basic runtime, PEAK driver and adapter…"));
+#ifdef BLUEV8_NATIVE_PCAN
+    ++mPcanChecks;
+    // Read-only and off the GUI thread: a slow driver never freezes the dialog.
+    auto result = std::make_shared<QList<Readiness::Item>>();
+    QThread* thread = QThread::create([result, refresh] { *result = PcanRuntime::check(refresh); });
+    connect(thread, &QThread::finished, this, [this, result] {
+        --mPcanChecks;
+        if (!ui->rbPCANBasic->isChecked()) return;
+        QString text;
+        bool dependency = false, device = false;
+        for (const auto& item : *result) {
+            const char* color = item.level == Readiness::Level::ActionRequired ? "#b00020" :
+                                item.level >= Readiness::Level::Warning ? "#a06000" :
+                                item.level == Readiness::Level::Ok ? "#1b7a1b" : "#555555";
+            text += QStringLiteral("<b style='color:%1'>%2</b> %3: %4").arg(QLatin1String(color),
+                Readiness::levelText(item.level).toHtmlEscaped(), item.title.toHtmlEscaped(), item.detail.toHtmlEscaped());
+            if (!item.action.isEmpty()) text += QStringLiteral("<br><i>%1</i>").arg(item.action.toHtmlEscaped());
+            text += QStringLiteral("<br>");
+            if (item.level == Readiness::Level::ActionRequired) dependency = true;
+            else if (PcanRuntime::blocksStart(item)) device = true;
+        }
+        if (dependency)
+            text.prepend(tr("<b style='color:#b00020'>Dependency missing: capture cannot start until this is fixed.</b><br>"));
+        else if (device)
+            text.prepend(tr("<b style='color:#a06000'>Device not ready: the connection can be saved, capture cannot start yet.</b><br>"));
+        text += QStringLiteral("<a href='%1'>PEAK Device Driver Setup</a> · <a href='recheck'>%2</a>")
+                    .arg(QLatin1String(PcanRuntime::driverSetupUrl()), tr("Recheck"));
+        mPcanStatus->setText(text);
+        mPcanBlocks = dependency || device;
+        ui->btnOK->setText(dependency ? tr("Create Connection (dependency missing)")
+                         : device ? tr("Create Connection (device not detected)")
+                                  : tr("Create New Connection"));
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start(QThread::LowPriority);
+#else
+    Q_UNUSED(refresh);
+    mPcanStatus->setText(tr("PCAN-Basic is only available in the Windows x64 build."));
+#endif
 }
 
 void NewConnectionDialog::selectSerial()

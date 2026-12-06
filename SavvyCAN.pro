@@ -48,6 +48,8 @@ SOURCES += main.cpp\
     qcpaxistickerhex.cpp \
     re/dbccomparatorwindow.cpp \
     mainwindow.cpp \
+    readinesspanel.cpp \
+    systemreadiness.cpp \
     canframemodel.cpp \
     simplecrypt.cpp \
     triggerdialog.cpp \
@@ -126,6 +128,9 @@ SOURCES += main.cpp\
     pcaplite.cpp
 
 HEADERS  += mainwindow.h \
+    readinesspanel.h \
+    systemreadiness.h \
+    connections/capturelocation.h \
     captureerrorslot.h \
     can_structs.h \
     canbridgewindow.h \

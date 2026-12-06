@@ -24,6 +24,17 @@
 #include "ui_connectionwindow.h"
 
 #include "fake_pcan_api.h"
+// Issue #2 preflight (Claude Code): runtime discovery, system checks, panel and dialog.
+#include "connections/pcanruntime.h"
+#include "connections/capturelocation.h"
+#include "connections/newconnectiondialog.h"
+#include "systemreadiness.h"
+#include "readinesspanel.h"
+#include <QLabel>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QtEndian>
+#include <utility>
 // Configuration-only substitute for another backend; no device I/O is performed.
 class SavedBusConnection final : public CANConnection
 {
@@ -106,6 +117,62 @@ private:
     QSemaphore* mEntered;
     QSemaphore* mResume;
 };
+
+// Issue #2: read-only probe double. Records every GetValue; Initialize/Set are counted by FakeApi.
+class ProbeApi : public FakeApi
+{
+public:
+    TPCANStatus countStatus = PCAN_ERROR_OK, conditionStatus = PCAN_ERROR_OK, versionStatus = PCAN_ERROR_OK;
+    DWORD count = 1, condition = PCAN_CHANNEL_AVAILABLE;
+    QList<std::pair<TPCANHandle, TPCANParameter>> gets;
+    TPCANStatus get(TPCANHandle h, TPCANParameter p, void* v, DWORD n) override {
+        gets.append({h, p});
+        switch (p) {
+        case PCAN_API_VERSION:
+        case PCAN_CHANNEL_VERSION: {
+            if (p == PCAN_CHANNEL_VERSION && versionStatus != PCAN_ERROR_OK) return versionStatus;
+            qstrncpy(static_cast<char*>(v), p == PCAN_API_VERSION ? "5.1.0.1194" : "PCAN-USB fake driver 1.2.3", n);
+            return PCAN_ERROR_OK;
+        }
+        case PCAN_ATTACHED_CHANNELS_COUNT:
+            if (countStatus != PCAN_ERROR_OK) return countStatus;
+            *static_cast<DWORD*>(v) = count; return PCAN_ERROR_OK;
+        case PCAN_ATTACHED_CHANNELS: {
+            if (n < count * sizeof(TPCANChannelInformation)) return PCAN_ERROR_ILLPARAMVAL;
+            auto* channels = static_cast<TPCANChannelInformation*>(v);
+            for (DWORD i = 0; i < count; ++i) {
+                channels[i] = TPCANChannelInformation{};
+                channels[i].channel_handle = PCAN_USBBUS1 + i;
+                qstrncpy(channels[i].device_name, "PCAN-USB", MAX_LENGTH_HARDWARE_NAME);
+                channels[i].device_id = 7;
+                channels[i].channel_condition = condition;
+            }
+            return PCAN_ERROR_OK;
+        }
+        case PCAN_CHANNEL_CONDITION:
+            if (conditionStatus != PCAN_ERROR_OK) return conditionStatus;
+            *static_cast<DWORD*>(v) = condition; return PCAN_ERROR_OK;
+        default: return FakeApi::get(h, p, v, n);
+        }
+    }
+};
+static void writePe(const QString& path, quint16 machine)
+{
+    QByteArray bytes(0x100, '\0');
+    bytes[0] = 'M'; bytes[1] = 'Z';
+    qToLittleEndian<quint32>(0x80, bytes.data() + 0x3C);
+    std::memcpy(bytes.data() + 0x80, "PE\0\0", 4);
+    qToLittleEndian<quint16>(machine, bytes.data() + 0x84);
+    QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes), qint64(bytes.size()));
+}
+static Readiness::Item item(const QString& key, Readiness::Level level)
+{
+    return {key, key, level, QStringLiteral("detail of ") + key, level >= Readiness::Level::Warning ? QStringLiteral("fix ") + key : QString()};
+}
+static QList<Readiness::Item> pcanItems(Readiness::Level runtime, Readiness::Level device)
+{
+    return {item("pcan_runtime", runtime), item("pcan_driver", Readiness::Level::Ok), item("pcan_device", device)};
+}
 
 class PcanTest : public QObject
 {
@@ -2640,6 +2707,393 @@ private slots:
         QSKIP("Windows HANDLE/QWinEventNotifier requires a Windows x64 runtime");
 #endif
     }
+
+private slots:
+    // ---- Issue #2: Windows start/connection/pre-capture preflight (Claude Code) ----
+    void preflightPeMachineAndSearchOrder() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString x64 = dir.filePath("x64.dll"), x86 = dir.filePath("x86.dll"), arm = dir.filePath("arm.dll"), text = dir.filePath("text.dll");
+        writePe(x64, 0x8664); writePe(x86, 0x014c); writePe(arm, 0xAA64);
+        { QFile f(text); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("not a dll"); }
+        QCOMPARE(PcanRuntime::peMachine(x64), quint16(0x8664));
+        QCOMPARE(PcanRuntime::peMachine(x86), quint16(0x014c));
+        QCOMPARE(PcanRuntime::peMachine(arm), quint16(0xAA64));
+        QString error;
+        QCOMPARE(PcanRuntime::peMachine(text, &error), quint16(0)); QVERIFY(error.contains("MZ"));
+        QCOMPARE(PcanRuntime::peMachine(dir.filePath("missing.dll"), &error), quint16(0));
+        // Application folder first, then System32; never PATH or the current directory.
+        QCOMPARE(PcanRuntime::candidatePaths("C:/BlueV8", "C:/Windows/System32"),
+                 QStringList({"C:/BlueV8/PCANBasic.dll", "C:/Windows/System32/PCANBasic.dll"}));
+        QCOMPARE(PcanRuntime::candidatePaths("C:/Windows/system32", "C:/Windows/System32"),
+                 QStringList({"C:/Windows/system32/PCANBasic.dll"}));
+        QCOMPARE(PcanRuntime::candidatePaths("C:/BlueV8", QString()), QStringList({"C:/BlueV8/PCANBasic.dll"}));
+        QCOMPARE(PcanRuntime::classifyLoadError(126), PcanRuntime::Problem::DependencyMissing);
+        QCOMPARE(PcanRuntime::classifyLoadError(193), PcanRuntime::Problem::WrongArchitecture);
+        QCOMPARE(PcanRuntime::classifyLoadError(2), PcanRuntime::Problem::NotFound);
+        QCOMPARE(PcanRuntime::classifyLoadError(5), PcanRuntime::Problem::LoadFailed);
+    }
+    void preflightLocateClassifiesEveryFailure() {
+        using PcanRuntime::Problem;
+        QTemporaryDir app, system; QVERIFY(app.isValid() && system.isValid());
+        const QStringList candidates = PcanRuntime::candidatePaths(app.path(), system.path());
+        QStringList loaded;
+        PcanRuntime::LoadAttempt result{true, 0, {}};
+        const auto loader = [&](const QString& path) { loaded << path; return result; };
+        // Missing everywhere (the field failure): both locations reported.
+        auto report = PcanRuntime::locate(candidates, loader);
+        QCOMPARE(report.problem, Problem::NotFound); QCOMPARE(report.searched.size(), 2); QVERIFY(loaded.isEmpty());
+        QVERIFY(PcanRuntime::describe(report).contains("System32") || PcanRuntime::describe(report).contains(QDir::toNativeSeparators(system.path())));
+        // Installed by PEAK in System32 only: used, no manual copy needed.
+        writePe(candidates[1], 0x8664);
+        report = PcanRuntime::locate(candidates, loader);
+        QCOMPARE(report.problem, Problem::None); QCOMPARE(report.path, candidates[1]); QCOMPARE(loaded, QStringList{candidates[1]});
+        // A 32-bit copy beside the exe is skipped (never loaded) and named; System32 x64 still used.
+        loaded.clear(); writePe(candidates[0], 0x014c);
+        report = PcanRuntime::locate(candidates, loader);
+        QCOMPARE(report.problem, Problem::None); QCOMPARE(report.path, candidates[1]); QCOMPARE(loaded, QStringList{candidates[1]});
+        QVERIFY(report.searched.first().contains("32-bit x86"));
+        // Only the wrong-architecture file: WrongArchitecture, with its path.
+        QVERIFY(QFile::remove(candidates[1]));
+        report = PcanRuntime::locate(candidates, loader);
+        QCOMPARE(report.problem, Problem::WrongArchitecture); QCOMPARE(report.path, candidates[0]);
+        // x64 file whose dependency is missing / other load failures / missing exports.
+        writePe(candidates[0], 0x8664);
+        result = {false, 126, {}};
+        report = PcanRuntime::locate(candidates, loader);
+        QCOMPARE(report.problem, Problem::DependencyMissing); QCOMPARE(report.osError, 126u); QCOMPARE(report.path, candidates[0]);
+        result = {false, 193, {}};
+        QCOMPARE(PcanRuntime::locate(candidates, loader).problem, Problem::WrongArchitecture);
+        result = {false, 5, {}};
+        QCOMPARE(PcanRuntime::locate(candidates, loader).problem, Problem::LoadFailed);
+        result = {true, 0, {"CAN_Read", "CAN_SetValue"}};
+        report = PcanRuntime::locate(candidates, loader);
+        QCOMPARE(report.problem, Problem::MissingExports); QCOMPARE(report.missingExports, QStringList({"CAN_Read", "CAN_SetValue"}));
+        // Operator-placed x64 copy beside the exe wins; System32 is not touched.
+        writePe(candidates[1], 0x8664); loaded.clear(); result = {true, 0, {}};
+        report = PcanRuntime::locate(candidates, loader);
+        QCOMPARE(report.problem, Problem::None); QCOMPARE(report.path, candidates[0]); QCOMPARE(loaded, QStringList{candidates[0]});
+        QCOMPARE(PcanRuntime::requiredExports().size(), 6);
+#ifndef Q_OS_WIN
+        QCOMPARE(PcanRuntime::dll().problem, Problem::NotSupported);
+#endif
+    }
+    void preflightProbeIsReadOnlyAndClassifies() {
+        using Readiness::Level;
+        PcanRuntime::DllReport loaded; loaded.problem = PcanRuntime::Problem::None; loaded.path = "C:/Windows/System32/PCANBasic.dll";
+        const QSet<TPCANParameter> readOnly{PCAN_API_VERSION, PCAN_ATTACHED_CHANNELS_COUNT, PCAN_ATTACHED_CHANNELS,
+                                            PCAN_CHANNEL_CONDITION, PCAN_CHANNEL_VERSION};
+        auto run = [&](ProbeApi& api) {
+            const auto items = PcanRuntime::probe(&api, loaded);
+            [&] {
+                QCOMPARE(api.initializes.load(), 0); QVERIFY(api.sets.isEmpty());
+                for (const auto& get : api.gets) QVERIFY2(readOnly.contains(get.second), qPrintable(QString::number(get.second)));
+            }();
+            return items;
+        };
+        { // Adapter plugged in and free.
+            ProbeApi api; const auto items = run(api);
+            QCOMPARE(items.size(), 3);
+            QCOMPARE(items[0].level, Level::Ok); QVERIFY(items[0].detail.contains("5.1.0.1194"));
+            QCOMPARE(items[1].level, Level::Ok); QVERIFY(items[1].detail.contains("PCAN-USB")); QVERIFY(items[1].detail.contains("1.2.3"));
+            QCOMPARE(items[2].level, Level::Ok);
+            for (const auto& i : items) QVERIFY(!PcanRuntime::blocksStart(i));
+        }
+        { // Not plugged in: saveable, but Start is blocked before a session folder exists.
+            ProbeApi api; api.count = 0; api.condition = PCAN_CHANNEL_UNAVAILABLE;
+            const auto items = run(api);
+            QCOMPARE(items[1].level, Level::Ok); QCOMPARE(items[2].level, Level::Warning);
+            QVERIFY(items[2].action.contains("Plug in")); QVERIFY(PcanRuntime::blocksStart(items[2]));
+        }
+        { // Occupied by PCAN-View or another program.
+            ProbeApi api; api.condition = PCAN_CHANNEL_PCANVIEW;
+            auto items = run(api); QCOMPARE(items[2].level, Level::Warning); QVERIFY(items[2].detail.contains("PCAN-View"));
+            ProbeApi other; other.condition = PCAN_CHANNEL_OCCUPIED;
+            items = run(other); QCOMPARE(items[2].level, Level::Warning); QVERIFY(PcanRuntime::blocksStart(items[2]));
+        }
+        { // Driver not installed/loaded: dependency, not a device problem.
+            ProbeApi api; api.countStatus = PCAN_ERROR_NODRIVER; api.conditionStatus = PCAN_ERROR_NODRIVER;
+            const auto items = run(api);
+            QCOMPARE(items[1].level, Level::ActionRequired); QVERIFY(items[1].action.contains(PcanRuntime::driverSetupUrl()));
+            QCOMPARE(items[2].level, Level::Unknown);
+        }
+        { // Older runtime without the attached-channel query; version unknown: no false alarm.
+            ProbeApi api; api.countStatus = PCAN_ERROR_ILLPARAMTYPE; api.versionStatus = PCAN_ERROR_ILLPARAMTYPE;
+            const auto items = run(api);
+            QCOMPARE(items[1].level, Level::Ok); QVERIFY(items[1].detail.contains("UNKNOWN")); QCOMPARE(items[2].level, Level::Ok);
+            ProbeApi none; none.countStatus = PCAN_ERROR_ILLPARAMTYPE; none.conditionStatus = PCAN_ERROR_ILLPARAMTYPE;
+            const auto unknown = run(none);
+            QCOMPARE(unknown[1].level, Level::Unknown); QCOMPARE(unknown[2].level, Level::Unknown);
+            QVERIFY(!PcanRuntime::blocksStart(unknown[2]));
+        }
+        { // DLL missing: no SDK call at all, exact reason and the PEAK download.
+            ProbeApi api; PcanRuntime::DllReport missing; missing.problem = PcanRuntime::Problem::DependencyMissing;
+            missing.path = "C:/BlueV8/PCANBasic.dll"; missing.searched = {"C:\\BlueV8\\PCANBasic.dll: dependency missing"};
+            const auto items = PcanRuntime::probe(&api, missing);
+            QVERIFY(api.gets.isEmpty()); QCOMPARE(api.initializes.load(), 0);
+            QCOMPARE(items[0].level, Level::ActionRequired); QVERIFY(items[0].detail.contains("depends on"));
+            QVERIFY(items[0].action.contains("Device Driver Setup")); QVERIFY(PcanRuntime::blocksStart(items[0]));
+            QCOMPARE(items[1].level, Level::Unknown); QCOMPARE(items[2].level, Level::Unknown);
+            PcanRuntime::DllReport arch; arch.problem = PcanRuntime::Problem::WrongArchitecture; arch.path = "C:/BlueV8/PCANBasic.dll";
+            QVERIFY(PcanRuntime::probe(&api, arch)[0].action.contains("not the x64 library"));
+            // A loaded report but an adapter that could not resolve its functions.
+            api.loadOK = false;
+            QCOMPARE(PcanRuntime::probe(&api, loaded)[0].level, Level::ActionRequired);
+        }
+    }
+    void preflightSystemThresholdsAndFolder() {
+        using namespace Readiness;
+        QCOMPARE(spaceItem(lowSpaceBytes, "C:\\").level, Level::Ok);
+        QCOMPARE(spaceItem(lowSpaceBytes - 1, "C:\\").level, Level::Warning);
+        QCOMPARE(spaceItem(criticalSpaceBytes, "C:\\").level, Level::Warning);
+        QCOMPARE(spaceItem(criticalSpaceBytes - 1, "C:\\").level, Level::Severe);
+        QCOMPARE(spaceItem(0, "C:\\").level, Level::Severe);
+        QCOMPARE(spaceItem(-1, "C:\\").level, Level::Unknown);
+        QVERIFY(spaceItem(lowSpaceBytes - 1, "C:\\").detail.contains(QString::number(lowSpaceBytes - 1))); // actual bytes shown
+        QCOMPARE(spaceItem(2 * lowSpaceBytes, "C:\\", lowSpaceBytes + 1).level, Level::Warning); // ZIP reserve counted
+        QCOMPARE(spaceAlert(lowSpaceBytes - 1), Level::Warning); QCOMPARE(spaceAlert(-1), Level::Unknown);
+
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        auto folder = checkCaptureFolder(dir.path());
+        QCOMPARE(folder.level, Level::Ok);
+        QCOMPARE(QDir(dir.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList()); // probe removed
+        const QString later = dir.filePath("not/yet/captures");
+        folder = checkCaptureFolder(later);
+        QCOMPARE(folder.level, Level::Ok); QVERIFY(folder.detail.contains("will be created")); QVERIFY(!QFileInfo::exists(later));
+        { QFile f(dir.filePath("file")); QVERIFY(f.open(QIODevice::WriteOnly)); }
+        QCOMPARE(checkCaptureFolder(dir.filePath("file")).level, Level::ActionRequired);
+        QCOMPARE(checkCaptureFolder(QString()).level, Level::ActionRequired);
+#ifndef Q_OS_WIN
+        const QString locked = dir.filePath("locked"); QVERIFY(QDir().mkdir(locked));
+        QVERIFY(QFile::setPermissions(locked, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        auto restore = qScopeGuard([&] { QFile::setPermissions(locked, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); });
+        QTemporaryFile probe(QDir(locked).filePath("x-XXXXXX"));
+        if (probe.open()) QSKIP("running with privileges that ignore folder permissions");
+        folder = checkCaptureFolder(locked);
+        QCOMPARE(folder.level, Level::ActionRequired); QVERIFY(folder.action.contains("Change"));
+        QCOMPARE(checkCaptureFolder(QDir(locked).filePath("captures")).level, Level::ActionRequired);
+#endif
+        QCOMPARE(checkDiskSpace(dir.filePath("missing/sub")).key, QStringLiteral("disk_space"));
+        QVERIFY(checkDiskSpace(dir.filePath("missing/sub")).level != Level::ActionRequired);
+    }
+    void preflightPowerRules() {
+        using namespace Readiness;
+        auto power = [](int battery, int percent, int ac, bool charging = false) {
+            Power p; p.supported = true; p.queried = true; p.battery = battery; p.percent = percent; p.ac = ac; p.charging = charging; return p;
+        };
+        QCOMPARE(powerItem(Power{}).level, Level::NotApplicable);
+        Power failed; failed.supported = true;
+        QCOMPARE(powerItem(failed).level, Level::Unknown); QCOMPARE(powerAlert(failed), Level::Ok);
+        QCOMPARE(powerItem(power(0, -1, 1)).level, Level::NotApplicable); // desktop: N/A, no error
+        QVERIFY(powerItem(power(0, -1, 1)).detail.contains("desktop"));
+        QCOMPARE(powerItem(power(1, 100, 1)).level, Level::Ok);
+        QCOMPARE(powerItem(power(1, 80, 0)).level, Level::Warning);  // before Start: on battery asks
+        QCOMPARE(powerAlert(power(1, 80, 0)), Level::Ok);            // during capture: only < 30%
+        QCOMPARE(powerItem(power(1, 30, 0)).level, Level::Warning); QCOMPARE(powerAlert(power(1, 30, 0)), Level::Ok);
+        QCOMPARE(powerAlert(power(1, 29, 0)), Level::Warning);
+        QCOMPARE(powerItem(power(1, 15, 0)).level, Level::Warning); QCOMPARE(powerAlert(power(1, 15, 0)), Level::Warning);
+        QCOMPARE(powerItem(power(1, 14, 0)).level, Level::Severe); QCOMPARE(powerAlert(power(1, 14, 0)), Level::Severe);
+        QCOMPARE(powerItem(power(1, 20, 1, true)).level, Level::Warning); QCOMPARE(powerAlert(power(1, 20, 1, true)), Level::Ok);
+        QVERIFY(powerItem(power(1, 20, 1, true)).detail.contains("charging"));
+        QCOMPARE(powerItem(power(-1, -1, -1)).level, Level::Unknown); QCOMPARE(powerAlert(power(-1, -1, -1)), Level::Ok);
+        QCOMPARE(powerItem(power(1, 50, -1)).level, Level::Unknown); // unknown AC alone never warns
+        QCOMPARE(powerItem(power(1, 10, -1)).level, Level::Warning);
+#ifndef Q_OS_WIN
+        QVERIFY(!queryPower().supported);
+#endif
+    }
+    void preflightPanelBeforeStart() {
+        using Readiness::Level;
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        CaptureLocation::setRoot(dir.path());
+        auto cleanup = qScopeGuard([] { CaptureLocation::setRoot(QString()); PcanRuntime::setCheckForTest({}); });
+        QList<Readiness::Item> pcan = pcanItems(Level::Ok, Level::Ok), system{item("capture_folder", Level::Ok), item("disk_space", Level::Ok), item("power", Level::NotApplicable)};
+        std::atomic<int> refreshes{0};
+        PcanRuntime::setCheckForTest([&](bool refresh) { if (refresh) ++refreshes; return pcan; });
+        ReadinessPanel panel;
+        QStringList shown; int answer = QMessageBox::No;
+        panel.messageForTest = [&](const QString& title, const QString& text, bool question) { shown << title + "|" + text; return question ? answer : 0; };
+        QString folderSeen;
+        panel.systemChecksForTest = [&](const QString& folder) { folderSeen = folder; return system; };
+        auto start = [&](CANConnection* connection = nullptr) {
+            int result = -1; shown.clear();
+            panel.checkBeforeStart(connection, [&](bool go) { result = go; });
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(result >= 0, 4000); }();
+            return result;
+        };
+        QCOMPARE(start(), 1); QVERIFY(shown.isEmpty()); QCOMPARE(folderSeen, dir.path()); QVERIFY(refreshes.load() >= 1);
+        QCOMPARE(panel.items().size(), 6);
+        pcan = pcanItems(Level::ActionRequired, Level::Unknown);
+        QCOMPARE(start(), 0); QCOMPARE(shown.size(), 1); QVERIFY(shown[0].startsWith("Capture not started")); QVERIFY(shown[0].contains("fix pcan_runtime"));
+        pcan = pcanItems(Level::Ok, Level::Warning); // adapter not plugged in
+        QCOMPARE(start(), 0); QVERIFY(shown[0].contains("pcan_device"));
+        pcan = pcanItems(Level::Ok, Level::Unknown); // unknown condition: Start's own checks decide
+        QCOMPARE(start(), 1); QVERIFY(shown.isEmpty());
+        pcan = pcanItems(Level::Ok, Level::Ok);
+        system[1] = item("disk_space", Level::Warning); system[2] = item("power", Level::Severe);
+        answer = QMessageBox::No;
+        QCOMPARE(start(), 0); QCOMPARE(shown.size(), 1); QVERIFY(shown[0].startsWith("Start capture?"));
+        QVERIFY(shown[0].contains("fix disk_space")); QVERIFY(shown[0].contains("fix power"));
+        answer = QMessageBox::Yes;
+        QCOMPARE(start(), 1);
+        system[0] = item("capture_folder", Level::ActionRequired); // not writable: no question, refused
+        QCOMPARE(start(), 0); QVERIFY(shown[0].startsWith("Capture not started"));
+        // A connection whose adapter could not load PCANBasic.dll at creation is refused even
+        // when the runtime is installed now: it asks for a restart instead of failing at Start.
+        system = {item("capture_folder", Level::Ok), item("disk_space", Level::Ok), item("power", Level::Ok)};
+        auto api = std::make_shared<FakeApi>(); api->loadOK = false;
+        PCANBasicConnection connection("PCAN_USBBUS1", 500000, dir.path(), api);
+        QCOMPARE(start(&connection), 0); QVERIFY(shown[0].contains("Close and reopen BlueV8"));
+        api->loadOK = true;
+        QCOMPARE(start(&connection), 1); QCOMPARE(api->initializes.load(), 0); QVERIFY(api->sets.isEmpty());
+        QVERIFY(QDir(dir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty()); // no session folder
+        // The startup summary never opens a dialog.
+        shown.clear(); panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
+        QVERIFY(shown.isEmpty());
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("OK"));
+        QVERIFY(panel.findChild<QLabel*>("lblCaptureFolder")->text().contains(QDir::toNativeSeparators(dir.path())));
+    }
+    void preflightMonitorAlertsOnlyOnChange() {
+        using Readiness::Level;
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        CaptureLocation::setRoot(dir.path());
+        auto cleanup = qScopeGuard([] { CaptureLocation::setRoot(QString()); });
+        ReadinessPanel panel;
+        QStringList alerts;
+        panel.messageForTest = [&](const QString&, const QString& text, bool) { alerts << text; return 0; };
+        bool active = true; qint64 space = 10 * Readiness::lowSpaceBytes;
+        Readiness::Power power; power.supported = power.queried = true; power.battery = 1; power.percent = 90; power.ac = 1;
+        panel.captureActiveForTest = [&] { return active; };
+        panel.spaceForTest = [&](const QString&) { return space; };
+        panel.powerForTest = [&] { return power; };
+        auto tick = [&] {
+            const int before = alerts.size();
+            panel.monitorTick();
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(!panel.monitoring(), 4000); }();
+            return alerts.size() - before;
+        };
+        QCOMPARE(tick(), 0);
+        space = Readiness::lowSpaceBytes - 1;                   // crosses 1 GiB: one alert
+        QCOMPARE(tick(), 1); QVERIFY(alerts.last().contains(QString::number(Readiness::lowSpaceBytes - 1)));
+        QVERIFY(alerts.last().contains("no data is deleted"));
+        space = Readiness::lowSpaceBytes / 2;                   // same level: quiet
+        QCOMPARE(tick(), 0);
+        space = Readiness::criticalSpaceBytes - 1;              // crosses 256 MiB: one more
+        QCOMPARE(tick(), 1);
+        QCOMPARE(tick(), 0);
+        power.ac = 0; power.percent = 80;                       // on battery but above 30%: quiet while capturing
+        QCOMPARE(tick(), 0);
+        power.percent = 29; QCOMPARE(tick(), 1); QVERIFY(alerts.last().contains("29%"));
+        power.percent = 20; QCOMPARE(tick(), 0);
+        power.percent = 14; QCOMPARE(tick(), 1);
+        space = -1; QCOMPARE(tick(), 0);                        // a failed query is not an alert
+        active = false; QCOMPARE(tick(), 0);                    // capture ended: alerts reset
+        active = true; QCOMPARE(tick(), 1);                     // next capture alerts again
+    }
+    void preflightConnectionDialogShowsDependencyState() {
+        using Readiness::Level;
+        auto cleanup = qScopeGuard([] { PcanRuntime::setCheckForTest({}); });
+        QList<Readiness::Item> pcan = pcanItems(Level::ActionRequired, Level::Unknown);
+        PcanRuntime::setCheckForTest([&](bool) { return pcan; });
+        QVector<QString> gvret, kayak;
+        NewConnectionDialog dialog(&gvret, &kayak);
+        auto* radio = dialog.findChild<QRadioButton*>("rbPCANBasic");
+        auto* ok = dialog.findChild<QPushButton*>("btnOK");
+        QVERIFY(radio && ok); QVERIFY(radio->isEnabled());
+        QVERIFY(dialog.pcanCheckText().isEmpty());
+        radio->click(); // shown immediately on selection, not at Start
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.pcanCheckRunning(), 4000);
+        QVERIFY(dialog.pcanCheckText().contains("Dependency missing"));
+        QVERIFY(dialog.pcanCheckText().contains("fix pcan_runtime"));
+        QVERIFY(dialog.pcanCheckText().contains(PcanRuntime::driverSetupUrl()));
+        QVERIFY(dialog.pcanCheckBlocksStart()); QVERIFY(ok->text().contains("dependency missing"));
+        QCOMPARE(dialog.getConnectionType(), CANCon::PCAN_BASIC); QVERIFY(ok->isEnabled()); // config can still be saved
+        pcan = pcanItems(Level::Ok, Level::Warning);
+        dialog.findChild<QLabel*>("lblPcanCheck")->linkActivated("recheck");
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.pcanCheckRunning(), 4000);
+        QVERIFY(dialog.pcanCheckText().contains("Device not ready")); QVERIFY(ok->text().contains("device not detected"));
+        pcan = pcanItems(Level::Ok, Level::Ok);
+        dialog.findChild<QLabel*>("lblPcanCheck")->linkActivated("recheck");
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.pcanCheckRunning(), 4000);
+        QVERIFY(!dialog.pcanCheckBlocksStart()); QCOMPARE(ok->text(), QStringLiteral("Create New Connection"));
+        dialog.findChild<QRadioButton*>("rbGVRET")->click();
+        QVERIFY(dialog.pcanCheckText().isEmpty()); QCOMPARE(ok->text(), QStringLiteral("Create New Connection"));
+    }
+    void preflightFieldDefaultsAndCaptureFolder() {
+        QSettings cfg;
+        const auto saved = cfg.value("Main/SaveRestoreConnections");
+        auto restore = qScopeGuard([&] {
+            QSettings s; s.setValue("Main/SaveRestoreConnections", saved); s.remove("Main/FieldDefaultsVersion");
+            s.remove("LogNotes/AskOnCapture"); CaptureLocation::setRoot(QString());
+        });
+        // Values written by an earlier build's first start are switched once ...
+        cfg.remove("Main/FieldDefaultsVersion");
+        cfg.setValue("Main/SaveRestoreConnections", false); cfg.setValue("LogNotes/AskOnCapture", true);
+        CaptureLocation::applyFieldDefaults();
+        QCOMPARE(cfg.value("Main/SaveRestoreConnections").toBool(), true);
+        QCOMPARE(cfg.value("LogNotes/AskOnCapture").toBool(), false);
+        // ... and a later explicit choice is kept.
+        cfg.setValue("Main/SaveRestoreConnections", false); cfg.setValue("LogNotes/AskOnCapture", true);
+        CaptureLocation::applyFieldDefaults();
+        QCOMPARE(cfg.value("Main/SaveRestoreConnections").toBool(), false);
+        QCOMPARE(cfg.value("LogNotes/AskOnCapture").toBool(), true);
+        // Default capture folder beside the executable; a chosen one persists; empty resets.
+        QCOMPARE(CaptureLocation::root(), QDir::cleanPath(QCoreApplication::applicationDirPath() + "/captures"));
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        CaptureLocation::setRoot(dir.path() + "/x/../chosen");
+        QCOMPARE(CaptureLocation::root(), QDir::cleanPath(dir.path() + "/chosen"));
+        // A connection created without an explicit root writes its session there.
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection connection("PCAN_USBBUS1", 500000, QString(), api);
+        QVERIFY(startAndWait(connection, "Cruise"));
+        QVERIFY(connection.sessionDirectory().startsWith(QDir::cleanPath(dir.path() + "/chosen") + "/"));
+        QVERIFY(connection.stopCapture());
+        CaptureLocation::setRoot(QString());
+        QCOMPARE(CaptureLocation::root(), CaptureLocation::defaultRoot());
+    }
+    void preflightConnectionsSavedImmediately() {
+        guiApis.clear();
+        QSettings cfg;
+        auto restore = qScopeGuard([] { QSettings s; s.setValue("Main/SaveRestoreConnections", false); s.remove("connections"); });
+        cfg.remove("connections");
+        cfg.setValue("Main/SaveRestoreConnections", true);
+        guiApiFactory = [] { return std::make_shared<FakeApi>(); };
+        guiCaptureRoot = QString();
+        QVariantMap saved;
+        {
+            ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+            QCOMPARE(window.connModel->rowCount(), 0);
+            auto* connection = window.create(CANCon::PCAN_BASIC, "PCAN_USBBUS1", "", 0, 250000, false, 0, true, true, false);
+            QVERIFY(connection);
+            window.connModel->add(connection);
+            window.persistConnections(); // what handleNewConn does after add
+            QCOMPARE(QSettings().value("connections/portNames").toStringList(), QStringList{"PCAN_USBBUS1"});
+            QCOMPARE(QSettings().value("connections/busSpeeds").toList().value(0).toInt(), 250000);
+            // Restored configuration is not started: no SDK initialization, no capture.
+            QCOMPARE(connection->captureControlState().active, false);
+            clearConnections(window);
+            QCOMPARE(QSettings().value("connections/portNames").toStringList(), QStringList());
+            window.connModel->add(window.create(CANCon::PCAN_BASIC, "PCAN_USBBUS1", "", 0, 500000, false, 0, true, true, false));
+            window.persistConnections();
+            // Keep what was saved, as after a crash or a killed process, then release the
+            // fixture's global connection so the next window starts from the settings alone.
+            saved = savedConnectionSettings();
+            clearConnections(window);
+        } // the closing window saves its (now empty) list, as before issue #2
+        {
+            QSettings writer; writer.beginGroup("connections");
+            for (auto it = saved.begin(); it != saved.end(); ++it) writer.setValue(it.key(), it.value());
+        }
+        ConnectionWindow restored; restored.rxBroadcastGVRET->close(); restored.rxBroadcastKayak->close();
+        QCOMPARE(restored.connModel->rowCount(), 1);
+        auto* connection = restored.connModel->getAtIdx(0);
+        QCOMPARE(connection->getType(), CANCon::PCAN_BASIC);
+        QCOMPARE(static_cast<PCANBasicConnection*>(connection)->requestedBitrate(), 500000);
+        QVERIFY(!connection->captureControlState().active);
+        for (const auto& api : guiApis) QCOMPARE(api->initializes.load(), 0);
+        clearConnections(restored);
+    }
+
 };
 int main(int argc, char** argv)
 {

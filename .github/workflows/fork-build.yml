@@ -218,15 +218,14 @@ jobs:
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Package
 
-      - name: Preserve portable ZIP
+      # Issue #2: the artifact download is already a ZIP, so it carries the verified folder
+      # (one ZIP, unzip once), not the ZIP made for the start check.
+      - name: Preserve portable package (single ZIP download)
         uses: actions/upload-artifact@v4
         with:
           name: BlueV8-SavvyCAN-win64-${{ github.sha }}
-          path: |
-            build/d2-windows/package/*.zip
-            build/d2-windows/package/*.zip.sha256
+          path: build/d2-windows/package-artifact/
           if-no-files-found: error
-          compression-level: 0
 
       - name: Report compiler cache statistics
         if: always() && env.QT_ROOT_DIR != ''

@@ -4,6 +4,8 @@
 #endif
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
+#include "readinesspanel.h"
+#include "connections/capturelocation.h"
 #include "can_structs.h"
 #include <QDateTime>
 #include <QFileDialog>
@@ -30,6 +32,9 @@
 #include "captureerrorslot.h"
 #include <QLineEdit>
 #include <QUrl>
+#include <QDesktopServices>
+#include <QDir>
+#include <QMessageBox>
 #include <memory>
 /*
 Some notes on things I'd like to put into the program but haven't put on github (yet)
@@ -181,9 +186,22 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->lblTraceCaptureStatus->setSizePolicy(captureStatusPolicy);
     ui->lblTraceCaptureStatus->setTextFormat(Qt::PlainText);
     ui->cbCaptureScenario->lineEdit()->setMaxLength(80);
+    // Issue #2: readiness summary and capture folder; checked at startup without blocking.
+    readinessPanel = new ReadinessPanel(this);
+    ui->verticalLayout_2->insertWidget(1, readinessPanel);
+    readinessPanel->refresh();
+    // The session link is opened here so a failure is reported with the real path.
+    connect(ui->lblTraceCaptureDirectory, &QLabel::linkActivated, this, [this](const QString& link) {
+        const QString path = QUrl(link).toLocalFile();
+        if (!QDesktopServices::openUrl(QUrl(link)))
+            QMessageBox::warning(this, tr("Cannot open folder"),
+                                 tr("Windows could not open the folder. Its full path is:\n%1").arg(QDir::toNativeSeparators(path)));
+    });
     auto captureUi = std::make_shared<CaptureUiState>();
     connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi); });
-    connect(ui->btnTraceCapture, &QPushButton::clicked, this, [this, captureUi] {
+    auto captureClicked = std::make_shared<std::function<void(bool)>>();
+    connect(ui->btnTraceCapture, &QPushButton::clicked, this, [captureClicked] { (*captureClicked)(false); });
+    *captureClicked = [this, captureUi, again = std::weak_ptr<std::function<void(bool)>>(captureClicked)](bool preflightPassed) {
         if (captureUi->busy) return;
         int count = 0; auto* connection = captureConnection(count);
         if (!connection) { refreshCaptureControls(ui, *captureUi); return; }
@@ -194,6 +212,21 @@ MainWindow::MainWindow(QWidget *parent) :
         const QString scenario = ui->cbCaptureScenario->currentText().simplified();
         if (!stopping && scenario.isEmpty()) {
             captureUi->error = tr("请输入采集场景"); refreshCaptureControls(ui, *captureUi); return;
+        }
+        if (!stopping && !preflightPassed) {
+            // Issue #2: capture folder, disk, power and PCAN runtime/adapter before any session
+            // folder is made. Read-only on the PCAN side; Stop is never delayed by this.
+            captureUi->busy = true; captureUi->error = tr("Checking the PC and the PCAN adapter before Start…");
+            ui->btnTraceCapture->setEnabled(false); ui->cbCaptureScenario->setEnabled(false);
+            ui->lblTraceCaptureStatus->setText(captureUi->error);
+            readinessPanel->checkBeforeStart(connection, [this, captureUi, again, checked = QPointer<CANConnection>(connection)](bool go) {
+                captureUi->busy = false; captureUi->error.clear();
+                int count = 0;
+                const auto self = again.lock();
+                if (go && self && checked && captureConnection(count) == checked) (*self)(true);
+                else refreshCaptureControls(ui, *captureUi);
+            });
+            return;
         }
         captureUi->busy = true; captureUi->error.clear();
         bindCaptureErrors(*captureUi, connection);
@@ -208,7 +241,7 @@ MainWindow::MainWindow(QWidget *parent) :
         const bool ok = stopping ? connection->requestCaptureStop() : connection->startCapture(scenario);
         if (!ok) captureUi->error = stopping ? tr("停止未完成，请重试停止") : tr("启动失败，请检查连接状态");
         captureUi->busy = false; refreshCaptureControls(ui, *captureUi);
-    });
+    };
 #if QT_VERSION < QT_VERSION_CHECK( 6, 0, 0 )
     qRegisterMetaTypeStreamOperators<QVector<QString>>();
     qRegisterMetaTypeStreamOperators<QVector<int>>();
@@ -227,6 +260,7 @@ MainWindow::MainWindow(QWidget *parent) :
 
     ui->canFramesView->setModel(proxyModel);
 
+    CaptureLocation::applyFieldDefaults(); // before any settings are read or written below
     settingsDialog = new MainSettingsDialog(); //instantiate the settings dialog so it can initialize settings if this is the first run or the config file was deleted.
     settingsDialog->updateSettings(); //write out all the settings. If this is the first run it'll write defaults out.
 

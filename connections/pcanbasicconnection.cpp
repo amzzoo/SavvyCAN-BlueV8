@@ -1,4 +1,6 @@
 #include "pcanbasicconnection.h"
+#include "capturelocation.h"
+#include "pcanruntime.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -48,8 +50,9 @@ TPCANBaudrate baudrate(int speed)
 #ifdef Q_OS_WIN
 class NativeApi final : public PCANBasicApi
 {
-    // Absolute application-local DLL path. No PATH/current-directory DLL search.
-    QLibrary dll{QDir(QCoreApplication::applicationDirPath()).filePath("PCANBasic.dll")};
+    // Absolute path verified by PcanRuntime: beside SavvyCAN.exe, else the System32 copy
+    // installed by PEAK Device Driver Setup. No PATH/current-directory DLL search.
+    QLibrary dll{PcanRuntime::dll().path};
     decltype(&CAN_Initialize) init = nullptr;
     decltype(&CAN_Uninitialize) uninit = nullptr;
     decltype(&CAN_Read) receive = nullptr;
@@ -67,7 +70,11 @@ public:
         setValue = reinterpret_cast<decltype(setValue)>(dll.resolve("CAN_SetValue"));
     }
     bool available() const override { return init && uninit && receive && state && getValue && setValue; }
-    QString loadError() const override { return "PCANBasic.dll: " + dll.errorString() + "; all six native exports required"; }
+    QString loadError() const override {
+        const auto report = PcanRuntime::dll();
+        return report.problem != PcanRuntime::Problem::None ? PcanRuntime::describe(report)
+            : "PCANBasic.dll: " + dll.errorString() + "; all six native exports required";
+    }
     TPCANStatus initialize(TPCANHandle c, TPCANBaudrate b) override { return init(c,b,0,0,0); }
     TPCANStatus uninitialize(TPCANHandle c) override { return uninit(c); }
     TPCANStatus read(TPCANHandle c, TPCANMsg* m, TPCANTimestamp* t) override { return receive(c,m,t); }
@@ -75,6 +82,15 @@ public:
     TPCANStatus get(TPCANHandle c, TPCANParameter p, void* v, DWORD n) override { return getValue(c,p,v,n); }
     TPCANStatus set(TPCANHandle c, TPCANParameter p, void* v, DWORD n) override { return setValue(c,p,v,n); }
 };
+#endif
+}
+
+std::shared_ptr<PCANBasicApi> PcanRuntime::nativeApi()
+{
+#ifdef Q_OS_WIN
+    return std::make_shared<NativeApi>();
+#else
+    return {};
 #endif
 }
 
@@ -547,7 +563,7 @@ void PCANBasicConnection::piStarted()
     ++mGeneration;
     mClock.start(); mFailure = false; mDisplayDropped = 0; mReportedDisplayDropped = 0; mLastStatus = PCAN_ERROR_OK;
     QString root = mCaptureRoot;
-    if (root.isEmpty()) root = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("captures");
+    if (root.isEmpty()) root = CaptureLocation::root(); // captures/ beside the exe unless the user chose a folder
     QDir dir(root);
     const QString name = QDateTime::currentDateTimeUtc().toString("yyyyMMddTHHmmsszzz") + "-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (!dir.mkpath(".") || !dir.mkdir(name)) {

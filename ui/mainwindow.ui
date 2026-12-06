@@ -250,8 +250,8 @@
           <property name="text"><string/></property>
           <property name="wordWrap"><bool>true</bool></property>
           <property name="textFormat"><enum>Qt::TextFormat::RichText</enum></property>
-          <property name="openExternalLinks"><bool>true</bool></property>
-          <property name="textInteractionFlags"><set>Qt::TextInteractionFlag::TextSelectableByMouse</set></property>
+          <property name="openExternalLinks"><bool>false</bool></property>
+          <property name="textInteractionFlags"><set>Qt::TextInteractionFlag::TextSelectableByMouse|Qt::TextInteractionFlag::LinksAccessibleByMouse</set></property>
           <property name="maximumSize"><size><width>240</width><height>100</height></size></property>
          </widget>
         </item>

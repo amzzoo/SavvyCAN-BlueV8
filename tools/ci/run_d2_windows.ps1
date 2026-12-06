@@ -341,15 +341,23 @@ CI run: $run
 What it is
 - SavvyCAN with the BlueV8 native PEAK PCAN-Basic backend for passive (listen-only) CAN capture,
   recorded with the official PEAK Trace (.trc). It does not transmit on the bus.
-- No installer: unzip anywhere and run SavvyCAN.exe. Nothing is written outside the user's profile.
+- No installer: unzip once and run SavvyCAN.exe. Captures are saved in the "captures" folder next to
+  SavvyCAN.exe; "Change..." in the main window picks another folder (remembered). If this folder is not
+  writable (e.g. under C:\Program Files), BlueV8 says so before any capture starts.
+- At start the main window shows "System Readiness": PCAN driver/DLL, adapter, capture folder, free disk
+  space and battery/AC. "Details..." explains each item and what to do.
+- Connections are saved as soon as they are added or changed, and restored at the next start (not
+  started automatically: press Start to capture).
 
 Requirements
 - Windows 10 or 11, 64-bit.
-- A PEAK PCAN USB interface with the official PEAK device driver installed (from peak-system.com).
-- PCANBasic.dll (x64) is NOT included. Copy the official 64-bit PCANBasic.dll from PEAK's PCAN-Basic
-  package (or the one installed by the PEAK driver) into this folder, next to SavvyCAN.exe. The
-  application loads it only from this folder. Without it, the native PCAN backend reports a load error;
-  the rest of SavvyCAN still starts.
+- A PEAK PCAN USB interface and the official PEAK "Device Driver Setup" installed:
+  https://www.peak-system.com/quick/DrvSetup (it installs the driver and the PCAN-Basic API).
+- PCANBasic.dll is NOT included and does not need to be copied: BlueV8 uses the x64 PCANBasic.dll that
+  PEAK's setup installs in Windows\System32 (a copy placed next to SavvyCAN.exe takes precedence). If it is
+  missing, the wrong architecture, missing a dependency or a required function, the System Readiness
+  line and the Add Connection dialog say so, with the path that was checked; the rest of SavvyCAN still
+  starts.
 
 Not yet verified (state as of this build)
 - Capture with real PCAN hardware, and the integrity and durability of real Trace files, have not been
@@ -377,6 +385,8 @@ Integrity
                 [IO.Path]::GetRelativePath($stageDir, $_.FullName).Replace('\','/')
         } | Set-Content -Encoding ascii (Join-Path $stageDir 'SHA256SUMS.txt')
         $zip = Join-Path $pkgRoot "$name.zip"
+        # This ZIP is verified below. The customer download is the GitHub artifact, which is itself a ZIP:
+        # it carries the verified folder (package-artifact/), never this ZIP, so there is no ZIP inside a ZIP.
         Compress-Archive -Path $stageDir -DestinationPath $zip -CompressionLevel Optimal
         $zipHash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
         "$zipHash  $name.zip" | Set-Content -Encoding ascii "$zip.sha256"
@@ -427,6 +437,18 @@ Integrity
                 Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
         }
         if (-not $ok) { throw 'Portable package start check failed; see package-start-check.json' }
+        # Customer artifact (issue #2): the folder expanded from the verified ZIP, checked again
+        # against SHA256SUMS. GitHub zips it once for download: one ZIP, one folder inside.
+        $artifactRoot = Join-Path $buildPath 'package-artifact'
+        if (Test-Path $artifactRoot) { Remove-Item -Recurse -Force $artifactRoot }
+        Expand-Archive -Path $zip -DestinationPath $artifactRoot
+        $artifactDir = Join-Path $artifactRoot $name
+        $bad = Get-Content (Join-Path $artifactDir 'SHA256SUMS.txt') | Where-Object {
+            $h, $rel = $_ -split '  ', 2
+            (Get-FileHash -Algorithm SHA256 (Join-Path $artifactDir $rel)).Hash.ToLowerInvariant() -ne $h
+        }
+        if ($bad) { throw "Artifact folder does not match SHA256SUMS: $($bad -join '; ')" }
+        if (Get-ChildItem -Recurse -File $artifactRoot -Include '*.zip') { throw 'The customer artifact must not contain a ZIP' }
     }
 } finally {
     Pop-Location

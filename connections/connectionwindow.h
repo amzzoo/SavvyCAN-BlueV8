@@ -78,6 +78,7 @@ private:
     void populateBusDetails(int offset);
     void loadConnections();
     void saveConnections();
+    void persistConnections();
     void blockConnectionSave();
     void showEvent(QShowEvent *);
     void closeEvent(QCloseEvent *event);

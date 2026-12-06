@@ -61,6 +61,8 @@ public:
     // Immutable requested setting, available even when initialization failed.
     // This says nothing about device/Trace readiness; use getStatus() for that.
     int requestedBitrate() const { return mBusData[0].mBus.getSpeed(); }
+    // Whether this connection's SDK adapter loaded (fixed at construction).
+    bool runtimeAvailable() const { return mApi && mApi->available(); }
     QString sessionDirectory() const { QMutexLocker lock(&mCaptureMetadataMutex); return mSessionDirectory; }
 protected:
     void piStarted() override;

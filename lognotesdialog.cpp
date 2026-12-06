@@ -335,7 +335,7 @@ void LogNotesDialog::setAskOnSave(bool ask)
 
 bool LogNotesDialog::askOnCapture()
 {
-    return QSettings().value(askOnCaptureKey, true).toBool();
+    return QSettings().value(askOnCaptureKey, false).toBool(); // issue #2: opt-in
 }
 
 void LogNotesDialog::setAskOnCapture(bool ask)

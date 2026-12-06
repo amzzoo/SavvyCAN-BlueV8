@@ -34,8 +34,17 @@ public slots:
     void handleDeviceTypeChanged();
     void handleCreateButton();
 
+    // Issue #2: the PCAN-Basic check shown when PCAN is selected ("" while checking).
+    QString pcanCheckText() const;
+    bool pcanCheckBlocksStart() const { return mPcanBlocks; }
+    bool pcanCheckRunning() const { return mPcanChecks > 0; }
+
 private:
     Ui::NewConnectionDialog *ui;
+    class QLabel *mPcanStatus = nullptr;
+    int mPcanChecks = 0;
+    bool mPcanBlocks = false;
+    void checkPcan(bool refresh);
     QList<QSerialPortInfo> ports;
     QList<QCanBusDeviceInfo> canDevices;
     QVector<QString>* remoteDeviceIPGVRET;
