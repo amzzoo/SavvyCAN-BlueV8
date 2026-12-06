@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-standing-approval-20261205T221350Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-afm-audit-20261206T113628Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
-  "target_branch": "codex/bluev8-dev-lite-20261107",
-  "target_head_at_acquisition": "d28d2ca828f5a989216325e06b5c5022bb704c24",
+  "target_branch": "codex/d2-windows-claude-afm-sim-20261206",
+  "target_head_at_acquisition": "1b90859749e7d8fd41f8dd38cc0bda191916ad2a",
   "scope": [
-    "Persist explicit maintainer standing authorization; notify #3/#4/#5 for coordinated rule synchronization"
+    "Post approved independent audit findings to Issue #4; no product code or branch changes"
   ],
-  "acquired_at_utc": "2026-12-05T22:13:50Z",
-  "previous_lock_id": "chatgpt-cc-toolkit-20261205T213511Z",
-  "released_at_utc": "2026-12-05T22:15:17.755Z",
-  "target_head_at_release": "3920d03ada42ec4908e17d6cc3e4dbded289889d",
-  "release_reason": "Standing authorization persisted and verified in canonical AGENTS.md; maintainer's exact instructions relayed to #3 and #4 and verified. Active copies and source migration coordinated with CC; no main push."
+  "acquired_at_utc": "2026-12-06T11:36:28Z",
+  "previous_lock_id": "chatgpt-standing-approval-20261205T221350Z"
 }
