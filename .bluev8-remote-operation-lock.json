@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-preflight-diagnostics-20261206T200318Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Add maintainer-approved Windows startup/PCAN connection preflight diagnostics to Issue #2; no product edits or credentials"
   ],
   "acquired_at_utc": "2026-12-06T20:03:18Z",
-  "previous_lock_id": "chatgpt-afm-active-mode-20261206T194806Z"
+  "previous_lock_id": "chatgpt-afm-active-mode-20261206T194806Z",
+  "released_at_utc": "2026-12-06T20:12:02.929Z",
+  "target_head_at_release": "20f9fc70571420542a5a278ea845c51030f6c69f",
+  "release_reason": "Issue #2 startup/connection preflight requirement and maintainer instruction posted and verified; no product edits."
 }
