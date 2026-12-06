@@ -1543,6 +1543,13 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         std::atomic<quint64> injected{0};
         QElapsedTimer injectClock;
         quint64 injectBase = 0;
+        // Kept out of the QVERIFY argument below: a preprocessor directive inside a macro
+        // argument is undefined behaviour (MSVC C2121).
+        auto wakeReader = [&] {
+#ifdef Q_OS_WIN
+            if (api->receiveEvent) SetEvent(api->receiveEvent);
+#endif
+        };
         auto startInjecting = [&] {
             QVERIFY(worker([&] {
                 injectBase = injected;
@@ -1554,9 +1561,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                     if (due <= injected) return;
                     api->data(int(due - injected));
                     injected = due;
-#ifdef Q_OS_WIN
-                    if (api->receiveEvent) SetEvent(api->receiveEvent);
-#endif
+                    wakeReader();
                 });
                 injector->start(2);
             }));
