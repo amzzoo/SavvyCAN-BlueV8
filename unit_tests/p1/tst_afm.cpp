@@ -1521,6 +1521,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
         QCOMPARE(api->uninitializes.load(), 3);
         QVERIFY(!api->wrongThread.load());
+        QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
+        window->model->clearFrames();
+    }
 
     // 【Claude Code（Opus 5.5）】Issue #4 audit item 7: sustained live input through the
     // production PCAN reader (Fake PCAN API, not a device or the native SDK): 8000 frames/s
