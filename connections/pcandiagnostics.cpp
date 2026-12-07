@@ -167,6 +167,9 @@ void PcanDiagnostics::requestStop()
     { QMutexLocker lock(&mStorageMutex); mStorageEnabled = false; }
     QMutexLocker lock(&mMutex);
     if (!mStop) {
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+        if (mStopRequestedHookForTest) mStopRequestedHookForTest();
+#endif
         mStopRequestedAt = PcanHealth::nowMs();
         if (mEndedUtc.isEmpty()) {
             mEndedUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
@@ -312,11 +315,25 @@ namespace {
 // fails and keeps the error inside the file engine, so a failed query would look like
 // a real empty volume.
 struct VolumeSize { qint64 bytes = -1; QString failure; };
+#ifdef Q_OS_WIN
+// Win32 file APIs stop at MAX_PATH unless the process is long-path aware (not this
+// app) or the path is in extended-length form. Qt's directory scan already uses that
+// form, so without it a long session path listed volumes whose size query then
+// failed. This is the Win32 probe's limit, separate from any SDK Trace path limit.
+QString win32ProbePath(const QString& path)
+{
+    QString native = QDir::toNativeSeparators(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
+    if (native.size() < MAX_PATH || native.startsWith(QStringLiteral("\\\\?\\"))) return native;
+    return native.startsWith(QStringLiteral("\\\\")) ? QStringLiteral("\\\\?\\UNC\\") + native.mid(2) // \\server\share
+                                                : QStringLiteral("\\\\?\\") + native;
+}
+#endif
 VolumeSize probeVolumeSize(const QString& path)
 {
 #ifdef Q_OS_WIN
     // Same access and sharing as QFile::open(ReadOnly); the SDK writer is unaffected.
-    const HANDLE handle = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()),
+    const QString probe = win32ProbePath(path);
+    const HANDLE handle = CreateFileW(reinterpret_cast<const wchar_t*>(probe.utf16()),
         GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) return {-1, QStringLiteral("open error %1").arg(GetLastError())};
     BY_HANDLE_FILE_INFORMATION info{};

@@ -1174,7 +1174,9 @@ private slots:
         const auto sample=c.mDiagnostics->history().last();
         QCOMPARE(sample["data_frames"].toInteger(),qint64(2)); QCOMPARE(sample["status_frames"].toInteger(),qint64(1));
         QCOMPARE(sample["error_frames"].toInteger(),qint64(1)); QCOMPARE(sample["rtr_frames"].toInteger(),qint64(1));
-        QVERIFY(sample["last_successful_read_ms"].toInteger()>=0); QVERIFY(sample["last_error_ms"].toInteger()>=0);
+        QVERIFY(sample["last_successful_read_ms"].toInteger()>=0);
+        // #2 F2: the error frame arrived with CAN_Read OK, so it is no SDK error: last_error stays unset.
+        QCOMPARE(sample["last_error"].toInteger(),qint64(0)); QCOMPARE(sample["last_error_ms"].toInteger(),qint64(-1));
         QVERIFY(sample["error_fields_stable"].toBool()); QVERIFY(sample["max_drain_ms"].toInteger()>=5);
         QCOMPARE(sample["queue_observed_peak_approx"].toInt(),3);
         c.getQueue().discardPending();
@@ -2096,7 +2098,7 @@ private slots:
         QTest::addColumn<QString>("fault");
         for (auto name : {"dll","occupied","listen_set","listen_get","listen_mismatch","post_listen","initialize","initialize_caution",
                           "receive_set","receive_get","receive_mismatch","rtr_set","rtr_get","rtr_mismatch",
-                          "error_get","error_mismatch","status_get","status_mismatch","error_frames","status_frames","trace_location","trace_location_get","trace_location_mismatch","trace_size","trace_configure","trace_enable","trace_verify"})
+                          "error_get","error_mismatch","status_get","status_mismatch","error_frames","status_frames","trace_location","trace_location_get","trace_location_mismatch","trace_location_unterminated","trace_location_full","trace_size","trace_configure","trace_enable","trace_verify"})
             QTest::newRow(name)<<QString(name);
     }
     void startFailures() {
@@ -2115,6 +2117,8 @@ private slots:
         if(fault=="trace_location") api->failSet=PCAN_TRACE_LOCATION;
         if(fault=="trace_location_get") api->failGet=PCAN_TRACE_LOCATION;
         if(fault=="trace_location_mismatch") api->mismatch=PCAN_TRACE_LOCATION;
+        if(fault=="trace_location_unterminated") api->locationTerminator=FakeApi::LocationUnterminated;
+        if(fault=="trace_location_full") api->locationTerminator=FakeApi::LocationFillsBuffer;
         if(fault=="trace_size") api->failSet=PCAN_TRACE_SIZE;
         if(fault=="trace_configure") api->failSet=PCAN_TRACE_CONFIGURE;
         if(fault=="trace_enable") api->failSet=PCAN_TRACE_STATUS;
@@ -2128,7 +2132,23 @@ private slots:
             if (fault==entry.first+"_mismatch") api->mismatch=entry.second;
         }
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        QStringList errors; QMutex mutex;
+        QObject::connect(&c,&CANConnection::error,[&](const QString& m) { QMutexLocker l(&mutex); errors<<m; });
         c.start(); QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED); QVERIFY(c.hasCaptureFailure());
+        { // #2 F2: an SDK error keeps its real code; an application check (SDK returned OK, or no
+          // SDK call) is labelled as such and never stored or shown as a PCAN status code.
+            const bool appCheck=fault=="dll" || fault=="occupied" || fault.endsWith("_mismatch") ||
+                                fault=="post_listen" || fault=="trace_verify" ||
+                                fault=="trace_location_unterminated" || fault=="trace_location_full";
+            QString failure; { QMutexLocker l(&c.mHealth->textMutex); failure=c.mHealth->lastFailure; }
+            QCOMPARE(failure.contains("application check failed"),appCheck);
+            if (appCheck) QCOMPARE(quint32(c.mHealth->lastError.load()),quint32(PCAN_ERROR_OK));
+            else QVERIFY(quint32(c.mHealth->lastError.load())!=quint32(PCAN_ERROR_OK));
+            QMutexLocker l(&mutex);
+            QVERIFY(!errors.isEmpty());
+            QCOMPARE(errors.first().contains("(PCAN 0x"),!appCheck);
+            QVERIFY(!errors.first().contains("(PCAN 0x00000000)"));
+        }
         c.stop(); QVERIFY(!api->wrongThread);
         const bool before=fault=="dll" || fault=="occupied" || fault.startsWith("listen_");
         QCOMPARE(api->initializes.load(),before ? 0 : 1);
@@ -2146,6 +2166,9 @@ private slots:
         if (fault.startsWith("trace_location_")) {
             QVERIFY(!api->sets.contains(PCAN_TRACE_SIZE)); // refused before any further Trace setup
             QVERIFY(c.mHealth->lastFailure.contains("Verify Trace location"));
+            // #2 F4: only an SDK-written terminator ends the readback (sentinel-filled buffer).
+            if (fault=="trace_location_unterminated" || fault=="trace_location_full")
+                QVERIFY(c.mHealth->lastFailure.contains("actual=<unterminated>"));
         }
     }
     // ---- Issue #2 session check (sessionacceptance.*, acceptancepanel.*). Synthetic data only.
@@ -2237,6 +2260,15 @@ private slots:
         QCOMPARE(saved["trc_total_records"].toInteger(), qint64(4));
         QVERIFY(saved["completeness"].toString().startsWith("UNKNOWN"));
         QCOMPARE(sha(one), oneHash); QCOMPARE(sha(two), twoHash); // originals only read
+        { // #2 F5: a failed/unrun storage query (-1) is UNKNOWN, never a byte count.
+            auto edited = QJsonDocument::fromJson(contents(dir.filePath("session.json"))).object();
+            auto fin = edited["final_state"].toObject(); fin["trace_total_bytes"] = -1; edited["final_state"] = fin;
+            writeFile(dir.filePath("session.json"), QJsonDocument(edited).toJson());
+            const auto u = Acceptance::checkSession(dir.path());
+            const QString detail = row(u, "Size recorded during capture")->detail;
+            QVERIFY(detail.contains("UNKNOWN")); QVERIFY(!detail.contains("-1 bytes"));
+            writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        }
 
         // A missing middle volume, a foreign TRC and a count mismatch are reported, never repaired.
         QVERIFY(QFile::rename(two, dir.filePath(prefix + "PCAN_USBBUS1_3.trc")));
@@ -2618,6 +2650,82 @@ private slots:
         QCOMPARE(evidence["final_drain_exit"].toString(),exit);
         QCOMPARE(evidence["final_drain_reads"].toInt(),reads);
     }
+    void finalDrainReleasePublishedBeforeStopRequest() {
+        // A BUSOFF inside the final drain releases the device there. Diagnostics must see
+        // the final-drain outcome before its stop request, not rely on a later refresh.
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,6002); c.start();
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED);
+        int exitAtStop=-1, readsAtStop=-1, stopRequests=0;
+        c.mDiagnostics->mStopRequestedHookForTest=[&] {
+            ++stopRequests; exitAtStop=c.mHealth->finalDrainExit.load(); readsAtStop=c.mHealth->finalDrainReads.load();
+        };
+        int drainReads=0;
+        worker(c,[&] {
+            c.mMonitor->stop();
+            api->data(5);
+            FakeApi::Record busoff; busoff.result=PCAN_ERROR_BUSOFF; busoff.msg.MSGTYPE=PCAN_MESSAGE_STATUS;
+            api->records.push_back(busoff);
+            api->data(5); // after the BUSOFF: must stay unread
+            const int before=api->reads.load();
+            c.stop();
+            drainReads=api->reads.load()-before;
+        });
+        QCOMPARE(drainReads,6);
+        QCOMPARE(api->records.size(),size_t(5));
+        QCOMPARE(stopRequests,1);
+        QCOMPARE(exitAtStop,3);
+        QCOMPARE(readsAtStop,drainReads);
+        QCOMPARE(QString(PcanHealth::finalDrainName(c.mHealth->finalDrainExit.load())),QString("ended_by_error_or_release"));
+        QCOMPARE(c.mHealth->finalDrainReads.load(),drainReads);
+        QVERIFY(c.hasCaptureFailure());
+        QVERIFY(c.mDiagnostics->wait(2000));
+        const auto session=QJsonDocument::fromJson(contents(QDir(c.sessionDirectory()).filePath("session.json"))).object();
+        const auto evidence=session["runtime_evidence"].toObject();
+        QCOMPARE(evidence["final_drain_exit"].toString(),QString("ended_by_error_or_release"));
+        QCOMPARE(evidence["final_drain_reads"].toInt(),drainReads);
+        // final_state carries no final-drain fields; its read counters must match the Fake's calls.
+        const auto fs=session["final_state"].toObject();
+        QVERIFY(!fs.contains("final_drain_exit") && !fs.contains("final_drain_reads"));
+        QCOMPARE(fs["read_errors"].toInt(),1);
+        QCOMPARE(fs["read_ok"].toInt()+fs["read_empty"].toInt()+fs["read_errors"].toInt(),api->reads.load());
+    }
+    void applicationCheckKeepsEarlierSdkError() {
+        // #2 F2: a later readback mismatch (SDK returned OK) must not overwrite the earlier real SDK error.
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start();
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED);
+        quint32 code=0; qint64 at=-1, atAfter=-2; QString failure;
+        worker(c,[&] {
+            c.fail("injected SDK status",PCAN_ERROR_BUSHEAVY,false);
+            at=c.mHealth->lastErrorAt.load();
+            c.fail("injected readback mismatch",PCAN_ERROR_OK,false);
+            code=quint32(c.mHealth->lastError.load()); atAfter=c.mHealth->lastErrorAt.load();
+            QMutexLocker l(&c.mHealth->textMutex); failure=c.mHealth->lastFailure;
+        });
+        QCOMPARE(code,quint32(PCAN_ERROR_BUSHEAVY));
+        QCOMPARE(atAfter,at);
+        QVERIFY(failure.contains("injected readback mismatch") && failure.contains("application check failed"));
+        QVERIFY(c.hasCaptureFailure());
+        c.stop();
+    }
+    void healthSummaryStorageUnknownNotPartial() {
+        // #2 F5: storage state 3 (query failed) may hold a partial volume count; the GUI
+        // summary must show UNKNOWN like the JSON contract (null count, -1 bytes).
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        auto state=std::make_shared<PcanHealth::State>();
+        state->storageChecked=PcanHealth::nowMs(); state->storageSpaceState=1; state->storageBytesAvailable=-1;
+        state->storageFileState=3; state->traceVolumes=2; state->traceBytes=-1;
+        QString text=c.healthSummary(state);
+        QVERIFY(text.contains("分卷UNKNOWN / UNKNOWN字节")); QVERIFY(text.contains("可用UNKNOWN；"));
+        QVERIFY(!text.contains("分卷2")); QVERIFY(!text.contains("-1字节"));
+        state->storageFileState=0; // not observed yet
+        QVERIFY(c.healthSummary(state).contains("分卷UNKNOWN"));
+        state->storageFileState=1; state->traceBytes=4096; state->storageBytesAvailable=qint64(512)*1024*1024;
+        text=c.healthSummary(state);
+        QVERIFY(text.contains("分卷2 / 4096字节")); QVERIFY(text.contains("可用512MiB"));
+    }
     void storageSuspectInCaptureState() {
         // A latched storage advisory must reach the capture snapshot so the GUI never
         // keeps showing an unqualified "Trace Ready" while raw storage is suspect.
@@ -2637,6 +2745,49 @@ private slots:
         worker(c,[&] { c.mMonitor->stop(); api->data(5000); c.stop(); });
         QMutexLocker l(&mutex);
         QVERIFY(std::any_of(errors.cbegin(),errors.cend(),[](const QString& m) { return m.contains("read-call limit"); }));
+    }
+    void traceStorageLongPathProbe_data() {
+        QTest::addColumn<bool>("unc");
+        QTest::newRow("drive")<<false; QTest::newRow("unc_localhost")<<true;
+    }
+    void traceStorageLongPathProbe() {
+        // #2 F3: a session path past MAX_PATH. Qt's scan lists the volume; the Win32 size
+        // probe must not turn that into a storage query failure (state 3). SDK Trace path
+        // limits are a separate, hardware-side question and are not exercised here.
+#ifndef Q_OS_WIN
+        QSKIP("Win32 MAX_PATH probe behaviour is Windows-only");
+#else
+        QFETCH(bool,unc);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QString dirPath=QFileInfo(root.path()).absoluteFilePath();
+        while (dirPath.size()<280) dirPath+='/'+QString(60,QChar('d'));
+        QVERIFY(QDir().mkpath(dirPath));
+        { QFile f(QDir(dirPath).filePath("PCAN_USBBUS1_1.trc")); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write("0123456789"),qint64(10)); }
+        QString probeDir=dirPath;
+        if (unc) { // C:/x -> //localhost/C$/x
+            probeDir=QStringLiteral("//localhost/")+dirPath.left(1)+QStringLiteral("$")+dirPath.mid(2);
+            if (!QFileInfo(QDir(probeDir).filePath("PCAN_USBBUS1_1.trc")).isFile())
+                QSKIP("administrative share //localhost/<drive>$ not reachable here; UNC unverified");
+        }
+        const QString file=QDir::toNativeSeparators(QDir(probeDir).filePath("PCAN_USBBUS1_1.trc"));
+        QVERIFY(file.size()>=MAX_PATH);
+        { // Evidence only: what the unprefixed Win32 call does on this machine.
+            const HANDLE h=CreateFileW(reinterpret_cast<const wchar_t*>(file.utf16()),GENERIC_READ,
+                FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            const DWORD error=h==INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+            if (h!=INVALID_HANDLE_VALUE) CloseHandle(h);
+            qInfo("F3 %s length=%d unprefixed CreateFileW=%s (Win32 error %lu)", unc ? "unc" : "drive",
+                  int(file.size()), error==ERROR_SUCCESS ? "ok" : "failed", ulong(error));
+        }
+        auto state=std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(probeDir, QJsonObject{{"session_id","long-path"},{"trace_filename_prefix","scenario_"}},
+                          state, [] { return 0; }, 8);
+        d.monitorStorage(PcanHealth::nowMs());
+        QCOMPARE(state->traceSizeQueryFailures.load(),quint64(0));
+        QCOMPARE(state->storageFileState.load(),1);
+        QCOMPARE(state->traceBytes.load(),qint64(10));
+        QCOMPARE(state->traceVolumes.load(),quint64(1));
+#endif
     }
     void traceStorageRegressionLatched() {
         QTemporaryDir root; QVERIFY(root.isValid());
