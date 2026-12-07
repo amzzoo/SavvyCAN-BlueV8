@@ -287,12 +287,12 @@ void R2UploadDialog::markRunning(bool upload)
 {
     mRunning = true;
     mUploading = upload;
-    SystemLoad::networkStarted(upload); // upload state for System Load and health.jsonl
+    BlueV8Load::networkStarted(upload); // upload state for System Load and health.jsonl
 }
 
 void R2UploadDialog::operationEnded()
 {
-    if (mRunning) SystemLoad::networkEnded();
+    if (mRunning) BlueV8Load::networkEnded();
     mRunning = false;
     mUploading = false;
     if (gActive == this) gActive = nullptr;
@@ -364,7 +364,7 @@ R2UploadDialog::~R2UploadDialog()
     openDialogs().removeAll(QPointer<R2UploadDialog>(this));
     openDialogs().removeAll(QPointer<R2UploadDialog>());
     if (gActive == this) gActive = nullptr;
-    if (mRunning) SystemLoad::networkEnded();
+    if (mRunning) BlueV8Load::networkEnded();
     if (mThread) {
         if (mUploader) mUploader->requestCancel(); // the record keeps every confirmed part
         mThread->quit();

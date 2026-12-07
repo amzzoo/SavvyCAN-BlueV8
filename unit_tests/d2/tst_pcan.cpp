@@ -3713,7 +3713,7 @@ private slots:
 private slots:
     // ---- Issue #2: System Load monitor (Claude Code) ----
     void systemLoadUnknownIsNeverSafe() {
-        using namespace SystemLoad;
+        using namespace BlueV8Load;
         QCOMPARE(diskNumberOfInstance("1 D: E:"), 1); QCOMPARE(diskNumberOfInstance("0 C:"), 0);
         QCOMPARE(diskNumberOfInstance("10 X:"), 10); QCOMPARE(diskNumberOfInstance("_Total"), -1);
         QCOMPARE(diskNumberOfInstance(""), -1);
@@ -3733,7 +3733,7 @@ private slots:
         QCOMPARE(level(Metric{}, cpuThresholds()), Level::Unknown);
         QCOMPARE(level(Metric::na(), writeLatencyThresholds()), Level::Unknown);
 
-        auto& shared = SystemLoad::shared();
+        auto& shared = BlueV8Load::shared();
         auto reset = qScopeGuard([&] { shared.enabled = false; publish(Snapshot{}); });
         shared.enabled = false;
         QCOMPARE(healthJson(nowMs()).value("state").toString(), QString("off"));
@@ -3783,7 +3783,7 @@ private slots:
         QVERIFY(!summaryHtml(Snapshot{}, false, nowMs(), {}, false).contains("#2e7d32"));
     }
     void systemLoadSamplerMapsCaptureDisk() {
-        using namespace SystemLoad;
+        using namespace BlueV8Load;
         QTemporaryDir dir; QVERIFY(dir.isValid());
         auto reset = qScopeGuard([] { shared().enabled = false; publish(Snapshot{}); });
         shared().enabled = true; publish(Snapshot{});
@@ -3863,8 +3863,8 @@ private slots:
             r.stopMs = stop.elapsed();
             r.cpuMs = processCpuMs() - cpu0;
             r.wallMs = wall.elapsed();
-            SystemLoad::Snapshot s;
-            if (monitor && SystemLoad::tryLatest(&s)) r.samplerCpuMs = s.samplerCpuMs;
+            BlueV8Load::Snapshot s;
+            if (monitor && BlueV8Load::tryLatest(&s)) r.samplerCpuMs = s.samplerCpuMs;
             bar.setMonitoring(false);
             r.produced = produced; r.left = api->records.size();
             const auto final = QJsonDocument::fromJson(journal(c)).object().value("final_state").toObject();

@@ -10,7 +10,7 @@
 #include <atomic>
 #include <chrono>
 
-namespace SystemLoad {
+namespace BlueV8Load {
 // Same steady clock as PcanHealth::nowMs(), so mono_ms values in health.jsonl compare directly.
 inline qint64 nowMs()
 {

@@ -274,9 +274,9 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] {
         int count = 0;
         bool captureBusy = captureUi->busy; // the pre-Start check counts as capture
-        SystemLoad::Capture load;
+        BlueV8Load::Capture load;
         static QString savedRoot; static qint64 savedRootAt = -1; // QSettings read at most every 2 s
-        if (savedRootAt < 0 || SystemLoad::nowMs() - savedRootAt > 2000) { savedRoot = CaptureLocation::root(); savedRootAt = SystemLoad::nowMs(); }
+        if (savedRootAt < 0 || BlueV8Load::nowMs() - savedRootAt > 2000) { savedRoot = CaptureLocation::root(); savedRootAt = BlueV8Load::nowMs(); }
         QString loadFolder = readinessPanel->sessionRoot().isEmpty() ? savedRoot : readinessPanel->sessionRoot();
         if (auto* connection = captureConnection(count)) {
             const auto info = connection->captureControlState();

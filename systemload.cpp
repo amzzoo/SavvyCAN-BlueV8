@@ -18,9 +18,9 @@
 #include <time.h>
 #endif
 
-using namespace SystemLoad;
+using namespace BlueV8Load;
 
-int SystemLoad::diskNumberOfInstance(const QString& instance)
+int BlueV8Load::diskNumberOfInstance(const QString& instance)
 {
     const auto head = instance.section(QLatin1Char(' '), 0, 0);
     bool ok = false;
@@ -28,7 +28,7 @@ int SystemLoad::diskNumberOfInstance(const QString& instance)
     return ok && n >= 0 ? n : -1;
 }
 
-Metric SystemLoad::busyPercent(quint64 idle0, quint64 total0, quint64 idle1, quint64 total1)
+Metric BlueV8Load::busyPercent(quint64 idle0, quint64 total0, quint64 idle1, quint64 total1)
 {
     if (total1 <= total0 || idle1 < idle0) return {};
     const quint64 total = total1 - total0, idle = idle1 - idle0;
@@ -36,7 +36,7 @@ Metric SystemLoad::busyPercent(quint64 idle0, quint64 total0, quint64 idle1, qui
     return Metric::of(100.0 * double(total - idle) / double(total));
 }
 
-Metric SystemLoad::latencyMs(double secondsPerOperation, double bytesPerSecond)
+Metric BlueV8Load::latencyMs(double secondsPerOperation, double bytesPerSecond)
 {
     if (!(bytesPerSecond > 0)) return Metric::na();
     if (!(secondsPerOperation >= 0)) return {};
@@ -334,7 +334,7 @@ QString span(const Metric& m, const QString& number, const Thresholds* t)
 QString mbps(double bytes) { return QString::number(bytes / (1024.0 * 1024.0), 'f', 1); }
 }
 
-QString SystemLoad::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now, const Capture& capture, bool uploadActive)
+QString BlueV8Load::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now, const Capture& capture, bool uploadActive)
 {
     Snapshot v = s;
     QString note;
@@ -402,7 +402,7 @@ void SystemLoadBar::startSampler()
 {
     if (mSampler) return;
     mHaveLast = false;
-    mSampler = new SystemLoad::Sampler(mIntervalMs);
+    mSampler = new BlueV8Load::Sampler(mIntervalMs);
     mSampler->setFolder(mFolder);
     shared().enabled = true;
     mSampler->start(QThread::LowestPriority);
@@ -446,7 +446,7 @@ void SystemLoadBar::refresh()
         mText->setText(tr("<b>系统负载</b> 已关闭（不采样）"));
         return;
     }
-    SystemLoad::Snapshot s;
+    BlueV8Load::Snapshot s;
     if (tryLatest(&s)) { mLast = s; mHaveLast = true; } // busy: keep the previous copy this second
     mText->setText(summaryHtml(mLast, mHaveLast, nowMs(), mCapture, shared().networkActive.load()));
 }

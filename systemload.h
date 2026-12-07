@@ -16,7 +16,7 @@
 class QCheckBox;
 class QLabel;
 
-namespace SystemLoad {
+namespace BlueV8Load {
 // Pure helpers, public for tests.
 // "1 D: E:" -> 1; "_Total" or anything without a leading disk number -> -1.
 int diskNumberOfInstance(const QString& pdhInstance);
@@ -58,7 +58,7 @@ public:
     explicit SystemLoadBar(QWidget* parent = nullptr, int intervalMs = 2000);
     ~SystemLoadBar() override;
     void setCaptureFolder(const QString& folder);
-    void setCapture(const SystemLoad::Capture& capture) { mCapture = capture; }
+    void setCapture(const BlueV8Load::Capture& capture) { mCapture = capture; }
     void setMonitoring(bool on); // saved; off stops the sampler thread entirely
     bool monitoring() const;
     void refresh();
@@ -70,10 +70,10 @@ private:
     QCheckBox* mToggle = nullptr;
     QLabel* mText = nullptr;
     QTimer mTimer;
-    SystemLoad::Sampler* mSampler = nullptr;
+    BlueV8Load::Sampler* mSampler = nullptr;
     QString mFolder;
-    SystemLoad::Capture mCapture;
-    SystemLoad::Snapshot mLast;
+    BlueV8Load::Capture mCapture;
+    BlueV8Load::Snapshot mLast;
     bool mHaveLast = false;
     const int mIntervalMs;
 };
