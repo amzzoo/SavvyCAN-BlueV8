@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-issue4-release-fix-20261207T080721Z-39cfea8e",
+  "status": "ACTIVE",
+  "lock_id": "codex-issue4-ci-20261207T091930Z-39cfea8e",
   "owner": "Codex",
   "owner_session_id": "01a24cef-c32c-7362-9f6e-9eec39cfea8e",
   "target_branch": "codex/d2-windows-claude-afm-sim-20261206",
-  "target_head_at_acquisition": "8f9fa2033e7789d0594b98394e03bdf07d46a66b",
+  "target_head_at_acquisition": "2affe7ce94c1a7396b137b6756b404a19b0e6180",
   "scope": [
-    "Issue #4 AFM device release retry state fix; no compile or CI"
+    "One Windows validation and package run for Issue #4 release retry fix"
   ],
-  "acquired_at_utc": "2026-12-07T08:07:21Z",
-  "previous_lock_id": "chatgpt-installer-upload-20261207T080008Z",
-  "released_at_utc": "2026-12-07T08:09:20Z",
-  "target_head_at_release": "2affe7ce94c1a7396b137b6756b404a19b0e6180",
-  "release_reason": "Single-file AFM release retry fix published and read back. No local compile or additional CI."
+  "acquired_at_utc": "2026-12-07T09:19:30Z",
+  "previous_lock_id": "codex-issue4-release-fix-20261207T080721Z-39cfea8e"
 }
