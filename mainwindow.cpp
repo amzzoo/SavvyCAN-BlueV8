@@ -9,6 +9,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "readinesspanel.h"
+#include "systemload.h"
 #include "acceptancepanel.h"
 #include "connections/capturelocation.h"
 #include "can_structs.h"
@@ -257,6 +258,9 @@ MainWindow::MainWindow(QWidget *parent) :
     // Issue #2: each stopped session is checked once, in the background, after its files are final.
     acceptancePanel = new AcceptancePanel(this);
     ui->verticalLayout_2->insertWidget(2, acceptancePanel);
+    // Issue #2: System Load beside the capture controls; its own low-priority sampler thread.
+    systemLoadBar = new SystemLoadBar(this);
+    ui->verticalLayout_2->insertWidget(2, systemLoadBar);
     // The session link is opened here so a failure is reported with the real path.
     connect(ui->lblTraceCaptureDirectory, &QLabel::linkActivated, this, [this](const QString& link) {
         const QString path = QUrl(link).toLocalFile();
@@ -270,11 +274,22 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] {
         int count = 0;
         bool captureBusy = captureUi->busy; // the pre-Start check counts as capture
+        SystemLoad::Capture load;
+        static QString savedRoot; static qint64 savedRootAt = -1; // QSettings read at most every 2 s
+        if (savedRootAt < 0 || SystemLoad::nowMs() - savedRootAt > 2000) { savedRoot = CaptureLocation::root(); savedRootAt = SystemLoad::nowMs(); }
+        QString loadFolder = readinessPanel->sessionRoot().isEmpty() ? savedRoot : readinessPanel->sessionRoot();
         if (auto* connection = captureConnection(count)) {
             const auto info = connection->captureControlState();
             acceptancePanel->observe(info);
             captureBusy = captureBusy || info.active || info.startInFlight || info.stopInFlight || info.stopPending || info.releaseUnknown;
+            if (info.active && !info.directory.isEmpty()) loadFolder = info.directory; // the disk actually written
+            load.valid = info.rxOverruns >= 0;
+            load.overruns = info.rxOverruns; load.queueOverruns = info.rxQueueOverruns;
+            load.queueDepth = info.queueDepth; load.queueCapacity = info.queueCapacity;
+            load.displayDropped = qint64(info.displayDropped);
         }
+        systemLoadBar->setCaptureFolder(loadFolder);
+        systemLoadBar->setCapture(load);
         R2UploadDialog::setCaptureBusy(captureBusy); // capture first: uploads pause, resume after Stop
     });
     connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi); });

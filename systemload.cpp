@@ -1,0 +1,454 @@
+// BlueV8 issue #2 (System Load); Claude Code. See systemload.h.
+#include "systemload.h"
+#include <QCheckBox>
+#include <QDir>
+#include <QFile>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QSettings>
+#include <vector>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <pdh.h>
+#include <pdhmsg.h>
+#include <winioctl.h>
+#pragma comment(lib, "pdh.lib")
+#else
+#include <time.h>
+#endif
+
+using namespace SystemLoad;
+
+int SystemLoad::diskNumberOfInstance(const QString& instance)
+{
+    const auto head = instance.section(QLatin1Char(' '), 0, 0);
+    bool ok = false;
+    const int n = head.toInt(&ok);
+    return ok && n >= 0 ? n : -1;
+}
+
+Metric SystemLoad::busyPercent(quint64 idle0, quint64 total0, quint64 idle1, quint64 total1)
+{
+    if (total1 <= total0 || idle1 < idle0) return {};
+    const quint64 total = total1 - total0, idle = idle1 - idle0;
+    if (idle > total) return {};
+    return Metric::of(100.0 * double(total - idle) / double(total));
+}
+
+Metric SystemLoad::latencyMs(double secondsPerOperation, double bytesPerSecond)
+{
+    if (!(bytesPerSecond > 0)) return Metric::na();
+    if (!(secondsPerOperation >= 0)) return {};
+    return Metric::of(secondsPerOperation * 1000.0);
+}
+
+namespace {
+qint64 threadCpuMs()
+{
+#ifdef Q_OS_WIN
+    FILETIME created, exited, kernel, user;
+    if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) return -1;
+    const auto ticks = [](const FILETIME& f) { return (quint64(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+    return qint64((ticks(kernel) + ticks(user)) / 10000);
+#else
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return -1;
+    return qint64(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+#endif
+}
+
+// Whole-machine CPU and memory, and the capture disk's counters. One per sampler thread.
+class Probe
+{
+public:
+    ~Probe() { close(); }
+    bool sample(const QString& folder, Snapshot* s);
+private:
+    bool cpu(Snapshot* s);
+    bool memory(Snapshot* s);
+    void disk(const QString& folder, Snapshot* s);
+    void map(const QString& folder);
+    void close();
+    quint64 mIdle = 0, mTotal = 0;
+    bool mHaveCpu = false;
+    QString mFolder;
+    bool mMapped = false;
+    int mDisk = -1;
+    QString mDiskLabel, mDiskWhy;
+#ifdef Q_OS_WIN
+    bool openQuery();
+    PDH_HQUERY mQuery = nullptr;
+    PDH_HCOUNTER mIdlePct = nullptr, mReadSec = nullptr, mWriteSec = nullptr;
+    PDH_HCOUNTER mReadBytes = nullptr, mWriteBytes = nullptr, mQueue = nullptr;
+    bool mQueryFailed = false, mCollected = false;
+    std::vector<unsigned char> mBuffer;
+    bool value(PDH_HCOUNTER counter, double* out);
+#endif
+};
+
+bool Probe::sample(const QString& folder, Snapshot* s)
+{
+    const bool c = cpu(s);
+    const bool m = memory(s);
+    disk(folder, s);
+    return c && m;
+}
+
+#ifdef Q_OS_WIN
+bool Probe::cpu(Snapshot* s)
+{
+    FILETIME idle, kernel, user;
+    if (!GetSystemTimes(&idle, &kernel, &user)) { mHaveCpu = false; return false; }
+    const auto ticks = [](const FILETIME& f) { return (quint64(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+    const quint64 i = ticks(idle), total = ticks(kernel) + ticks(user); // kernel time includes idle
+    if (mHaveCpu) s->cpu = busyPercent(mIdle, mTotal, i, total);
+    mIdle = i; mTotal = total; mHaveCpu = true;
+    return true;
+}
+
+bool Probe::memory(Snapshot* s)
+{
+    MEMORYSTATUSEX m{};
+    m.dwLength = sizeof(m);
+    if (!GlobalMemoryStatusEx(&m) || m.ullTotalPhys == 0) return false;
+    s->memory = Metric::of(100.0 * double(m.ullTotalPhys - m.ullAvailPhys) / double(m.ullTotalPhys));
+    return true;
+}
+
+void Probe::map(const QString& folder)
+{
+    mFolder = folder; mMapped = true; mDisk = -1; mDiskLabel.clear(); mDiskWhy.clear();
+    if (folder.isEmpty()) { mDiskWhy = QStringLiteral("no capture folder"); return; }
+    const auto native = QDir::toNativeSeparators(QDir::cleanPath(QDir(folder).absolutePath())).toStdWString();
+    wchar_t mount[MAX_PATH + 1] = {};
+    if (!GetVolumePathNameW(native.c_str(), mount, MAX_PATH)) {
+        mDiskWhy = QStringLiteral("volume of the capture folder not found (%1)").arg(GetLastError()); return;
+    }
+    const QString volume = QString::fromWCharArray(mount);
+    if (GetDriveTypeW(mount) == DRIVE_REMOTE) { mDiskWhy = QStringLiteral("network drive %1").arg(volume); return; }
+    wchar_t name[64] = {};
+    if (!GetVolumeNameForVolumeMountPointW(mount, name, 64)) {
+        mDiskWhy = QStringLiteral("%1 is not a local volume (%2)").arg(volume).arg(GetLastError()); return;
+    }
+    std::wstring device(name);
+    if (!device.empty() && device.back() == L'\\') device.pop_back(); // the volume, not its root folder
+    HANDLE h = CreateFileW(device.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) { mDiskWhy = QStringLiteral("%1: volume not opened (%2)").arg(volume).arg(GetLastError()); return; }
+    union { VOLUME_DISK_EXTENTS extents; unsigned char bytes[sizeof(VOLUME_DISK_EXTENTS) + 7 * sizeof(DISK_EXTENT)]; } out{};
+    DWORD returned = 0;
+    const BOOL ok = DeviceIoControl(h, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, nullptr, 0, &out, sizeof(out), &returned, nullptr);
+    const DWORD error = GetLastError();
+    CloseHandle(h);
+    if (!ok) { mDiskWhy = QStringLiteral("%1: disk not identified (%2)").arg(volume).arg(error); return; }
+    if (out.extents.NumberOfDiskExtents != 1) {
+        mDiskWhy = QStringLiteral("%1 spans %2 disks").arg(volume).arg(out.extents.NumberOfDiskExtents); return;
+    }
+    mDisk = int(out.extents.Extents[0].DiskNumber);
+    QString shown = volume;
+    if (shown.endsWith(QLatin1Char('\\'))) shown.chop(1);
+    mDiskLabel = QStringLiteral("%1 (PhysicalDisk %2)").arg(shown).arg(mDisk);
+}
+
+bool Probe::openQuery()
+{
+    if (mQuery) return true;
+    if (mQueryFailed) return false;
+    if (PdhOpenQueryW(nullptr, 0, &mQuery) != ERROR_SUCCESS) { mQuery = nullptr; mQueryFailed = true; return false; }
+    // English names work on every display language. Wildcard instances: the capture disk is
+    // picked by number at each sample, so a changed folder needs no new query.
+    const struct { const wchar_t* path; PDH_HCOUNTER* counter; } counters[] = {
+        {L"\\PhysicalDisk(*)\\% Idle Time", &mIdlePct},
+        {L"\\PhysicalDisk(*)\\Avg. Disk sec/Read", &mReadSec},
+        {L"\\PhysicalDisk(*)\\Avg. Disk sec/Write", &mWriteSec},
+        {L"\\PhysicalDisk(*)\\Disk Read Bytes/sec", &mReadBytes},
+        {L"\\PhysicalDisk(*)\\Disk Write Bytes/sec", &mWriteBytes},
+        {L"\\PhysicalDisk(*)\\Current Disk Queue Length", &mQueue},
+    };
+    for (const auto& c : counters)
+        if (PdhAddEnglishCounterW(mQuery, c.path, 0, c.counter) != ERROR_SUCCESS) *c.counter = nullptr;
+    if (!mIdlePct && !mReadSec && !mWriteSec && !mReadBytes && !mWriteBytes && !mQueue) {
+        PdhCloseQuery(mQuery); mQuery = nullptr; mQueryFailed = true; return false;
+    }
+    return true;
+}
+
+bool Probe::value(PDH_HCOUNTER counter, double* out)
+{
+    if (!counter) return false;
+    DWORD size = 0, count = 0;
+    PDH_STATUS status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &size, &count, nullptr);
+    if (status != PDH_MORE_DATA || size == 0) return false;
+    mBuffer.resize(size);
+    auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(mBuffer.data());
+    status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &size, &count, items);
+    if (status != ERROR_SUCCESS) return false;
+    for (DWORD i = 0; i < count; ++i) {
+        if (diskNumberOfInstance(QString::fromWCharArray(items[i].szName)) != mDisk) continue;
+        const auto& v = items[i].FmtValue;
+        if (v.CStatus != PDH_CSTATUS_VALID_DATA && v.CStatus != PDH_CSTATUS_NEW_DATA) return false;
+        *out = v.doubleValue;
+        return true;
+    }
+    return false; // the disk has no instance (removed, or counters disabled)
+}
+
+void Probe::disk(const QString& folder, Snapshot* s)
+{
+    if (!mMapped || folder != mFolder) map(folder);
+    s->disk = mDiskLabel;
+    s->diskWhy = mDiskWhy;
+    if (mDisk < 0) return;
+    if (!openQuery()) { s->diskWhy = QStringLiteral("disk performance counters unavailable"); return; }
+    if (PdhCollectQueryData(mQuery) != ERROR_SUCCESS) { s->diskWhy = QStringLiteral("disk counters not collected"); mCollected = false; return; }
+    if (!mCollected) { mCollected = true; s->diskWhy = QStringLiteral("first sample"); return; } // rates need two
+    double idle = 0, readSec = 0, writeSec = 0, readBytes = 0, writeBytes = 0, queue = 0;
+    if (value(mIdlePct, &idle)) s->diskActive = Metric::of(qBound(0.0, 100.0 - idle, 100.0));
+    const bool haveRead = value(mReadBytes, &readBytes), haveWrite = value(mWriteBytes, &writeBytes);
+    if (haveRead) s->readBytesPerSec = Metric::of(readBytes);
+    if (haveWrite) s->writeBytesPerSec = Metric::of(writeBytes);
+    if (haveRead && value(mReadSec, &readSec)) s->readLatencyMs = latencyMs(readSec, readBytes);
+    if (haveWrite && value(mWriteSec, &writeSec)) s->writeLatencyMs = latencyMs(writeSec, writeBytes);
+    if (value(mQueue, &queue)) s->queueLength = Metric::of(queue);
+}
+
+void Probe::close()
+{
+    if (mQuery) PdhCloseQuery(mQuery);
+    mQuery = nullptr;
+}
+#else
+// Other platforms: CPU and memory from /proc where present; the disk is not measured here.
+bool Probe::cpu(Snapshot* s)
+{
+    QFile f(QStringLiteral("/proc/stat"));
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const auto fields = QString::fromLatin1(f.readLine()).simplified().split(QLatin1Char(' '));
+    if (fields.size() < 5 || fields[0] != QLatin1String("cpu")) return false;
+    quint64 total = 0, idle = 0;
+    for (int i = 1; i < fields.size() && i <= 8; ++i) {
+        const quint64 v = fields[i].toULongLong();
+        total += v;
+        if (i == 4 || i == 5) idle += v; // idle, iowait
+    }
+    if (mHaveCpu) s->cpu = busyPercent(mIdle, mTotal, idle, total);
+    mIdle = idle; mTotal = total; mHaveCpu = true;
+    return true;
+}
+
+bool Probe::memory(Snapshot* s)
+{
+    QFile f(QStringLiteral("/proc/meminfo"));
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    double total = -1, available = -1;
+    for (const auto& line : f.readAll().split('\n')) { // /proc files report size 0: no atEnd()
+        const auto fields = QString::fromLatin1(line).simplified().split(QLatin1Char(' '));
+        if (fields.size() < 2) continue;
+        if (fields[0] == QLatin1String("MemTotal:")) total = fields[1].toDouble();
+        else if (fields[0] == QLatin1String("MemAvailable:")) available = fields[1].toDouble();
+    }
+    if (total <= 0 || available < 0) return false;
+    s->memory = Metric::of(100.0 * (total - available) / total);
+    return true;
+}
+
+void Probe::map(const QString& folder) { mFolder = folder; mMapped = true; }
+
+void Probe::disk(const QString& folder, Snapshot* s)
+{
+    if (!mMapped || folder != mFolder) map(folder);
+    s->diskWhy = QStringLiteral("disk counters are read on Windows only");
+}
+
+void Probe::close() {}
+#endif
+}
+
+Sampler::Sampler(int intervalMs) : mIntervalMs(qMax(100, intervalMs)) {}
+Sampler::~Sampler() = default;
+
+void Sampler::setFolder(const QString& folder)
+{
+    QMutexLocker lock(&mMutex);
+    mFolder = folder;
+}
+
+void Sampler::requestStop()
+{
+    QMutexLocker lock(&mMutex);
+    mStop = true;
+    mWake.wakeAll();
+}
+
+void Sampler::run()
+{
+    Probe probe;
+    quint64 sequence = 0, failures = 0;
+    qint64 next = nowMs();
+    for (;;) {
+        QString folder;
+        { QMutexLocker lock(&mMutex); if (mStop) break; folder = mFolder; }
+        const qint64 started = nowMs();
+        Snapshot s;
+        s.intervalMs = mIntervalMs;
+        if (!probe.sample(folder, &s)) ++failures;
+        s.observedMs = nowMs();
+        s.sampleMs = s.observedMs - started;
+        s.sequence = ++sequence;
+        s.failures = failures;
+        s.samplerCpuMs = threadCpuMs();
+        publish(s);
+        // A slow sample skips the samples it overran: none are queued or taken late in a burst.
+        const qint64 now = nowMs();
+        next += mIntervalMs;
+        if (next <= now) next = now + mIntervalMs - (now - next) % mIntervalMs;
+        QMutexLocker lock(&mMutex);
+        if (!mStop) mWake.wait(&mMutex, static_cast<unsigned long>(qMax<qint64>(1, next - now)));
+    }
+}
+
+namespace {
+QString color(Level level)
+{
+    switch (level) {
+    case Level::Ok: return QStringLiteral("#2e7d32");
+    case Level::Warn: return QStringLiteral("#ef6c00");
+    case Level::High: return QStringLiteral("#c62828");
+    default: return QStringLiteral("#757575");
+    }
+}
+QString shown(const Metric& m, const QString& number)
+{
+    if (m.state == State::NotApplicable) return QStringLiteral("N/A");
+    if (m.state != State::Value) return QStringLiteral("UNKNOWN");
+    return number;
+}
+// Colored when a threshold applies; grey whenever the value is not known; plain otherwise.
+QString span(const Metric& m, const QString& number, const Thresholds* t)
+{
+    const QString text = shown(m, number).toHtmlEscaped();
+    if (!m.known()) return QStringLiteral("<span style=\"color:%1\">%2</span>").arg(color(Level::Unknown), text);
+    if (!t) return text;
+    return QStringLiteral("<span style=\"color:%1\">%2</span>").arg(color(level(m, *t)), text);
+}
+QString mbps(double bytes) { return QString::number(bytes / (1024.0 * 1024.0), 'f', 1); }
+}
+
+QString SystemLoad::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now, const Capture& capture, bool uploadActive)
+{
+    Snapshot v = s;
+    QString note;
+    if (!haveSnapshot || s.sequence == 0) { v = Snapshot{}; note = QObject::tr("（等待第一次采样）"); }
+    else if (now - s.observedMs > staleAfterMs(s.intervalMs)) { // never show old values as current
+        v = Snapshot{}; v.disk = s.disk;
+        note = QObject::tr("（采样过期 %1 s）").arg((now - s.observedMs) / 1000);
+    }
+    const auto cpuT = cpuThresholds(), memT = memoryThresholds(), diskT = diskActiveThresholds(), wlT = writeLatencyThresholds();
+    QStringList parts;
+    parts << QObject::tr("CPU %1").arg(span(v.cpu, QString::number(v.cpu.value, 'f', 0) + '%', &cpuT));
+    parts << QObject::tr("内存 %1").arg(span(v.memory, QString::number(v.memory.value, 'f', 0) + '%', &memT));
+    const QString disk = v.disk.isEmpty() ? QStringLiteral("UNKNOWN") : v.disk;
+    parts << QObject::tr("采集盘 %1 活动 %2").arg(disk.toHtmlEscaped(),
+        span(v.diskActive, QString::number(v.diskActive.value, 'f', 0) + '%', &diskT));
+    parts << QObject::tr("读/写延迟 %1 / %2 ms").arg(span(v.readLatencyMs, QString::number(v.readLatencyMs.value, 'f', 1), nullptr),
+        span(v.writeLatencyMs, QString::number(v.writeLatencyMs.value, 'f', 1), &wlT));
+    parts << QObject::tr("读/写 %1 / %2 MB/s").arg(span(v.readBytesPerSec, mbps(v.readBytesPerSec.value), nullptr),
+        span(v.writeBytesPerSec, mbps(v.writeBytesPerSec.value), nullptr));
+    parts << QObject::tr("队列 %1").arg(span(v.queueLength, QString::number(v.queueLength.value, 'f', 1), nullptr));
+    if (capture.valid) {
+        parts << QObject::tr("接收 OVERRUN %1 / QOVERRUN %2").arg(capture.overruns).arg(capture.queueOverruns);
+        if (capture.queueDepth >= 0)
+            parts << QObject::tr("积压 %1/%2").arg(capture.queueDepth).arg(capture.queueCapacity);
+    }
+    if (uploadActive) parts << QObject::tr("R2 上传/网络操作进行中");
+    return QObject::tr("<b>系统负载</b> ") + parts.join(QStringLiteral(" · ")) + note;
+}
+
+SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent), mIntervalMs(intervalMs)
+{
+    setObjectName(QStringLiteral("systemLoadBar"));
+    auto* layout = new QHBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    mToggle = new QCheckBox(tr("监控"), this);
+    mToggle->setObjectName(QStringLiteral("systemLoadToggle"));
+    mToggle->setToolTip(tr("Turn the System Load monitor on or off. Off stops its sampling thread."));
+    mText = new QLabel(this);
+    mText->setObjectName(QStringLiteral("systemLoadText"));
+    mText->setTextFormat(Qt::RichText);
+    mText->setWordWrap(true);
+    mText->setToolTip(tr(
+        "Whole-machine load, sampled every %1 s on a low-priority thread; the capture never waits for it.\n"
+        "Colors are hints only: CPU 60/85%, memory 70/90%, disk activity 70/90%, write latency 15/50 ms.\n"
+        "Disk: the physical disk holding the capture folder. Queue length is for reference only.\n"
+        "N/A: no I/O in that direction. UNKNOWN: not measured (no counter, disk not mapped, stale).\n"
+        "Neither means the system is fine.").arg(intervalMs / 1000.0));
+    layout->addWidget(mToggle);
+    layout->addWidget(mText, 1);
+    connect(&mTimer, &QTimer::timeout, this, &SystemLoadBar::refresh);
+    mTimer.start(1000);
+    const bool on = QSettings().value(settingKey(), true).toBool();
+    mToggle->setChecked(on);
+    connect(mToggle, &QCheckBox::toggled, this, &SystemLoadBar::setMonitoring);
+    if (on) startSampler();
+    refresh();
+}
+
+SystemLoadBar::~SystemLoadBar()
+{
+    stopSampler(1500);
+}
+
+void SystemLoadBar::startSampler()
+{
+    if (mSampler) return;
+    mHaveLast = false;
+    mSampler = new SystemLoad::Sampler(mIntervalMs);
+    mSampler->setFolder(mFolder);
+    shared().enabled = true;
+    mSampler->start(QThread::LowestPriority);
+}
+
+void SystemLoadBar::stopSampler(unsigned long waitMs)
+{
+    shared().enabled = false;
+    if (!mSampler) return;
+    auto* sampler = mSampler;
+    mSampler = nullptr;
+    sampler->requestStop();
+    if (waitMs && sampler->wait(waitMs)) { delete sampler; return; }
+    if (sampler->isFinished()) { delete sampler; return; }
+    // Still inside a slow system call: never block the GUI for it. Deleted once it returns;
+    // at exit the process ends without waiting.
+    QObject::connect(sampler, &QThread::finished, sampler, &QObject::deleteLater);
+    if (sampler->isFinished()) sampler->deleteLater();
+}
+
+void SystemLoadBar::setMonitoring(bool on)
+{
+    QSettings().setValue(settingKey(), on);
+    if (mToggle->isChecked() != on) { QSignalBlocker block(mToggle); mToggle->setChecked(on); }
+    if (on) startSampler(); else stopSampler(0);
+    refresh();
+}
+
+bool SystemLoadBar::monitoring() const { return mSampler != nullptr; }
+
+void SystemLoadBar::setCaptureFolder(const QString& folder)
+{
+    if (folder == mFolder) return;
+    mFolder = folder;
+    if (mSampler) mSampler->setFolder(folder);
+}
+
+void SystemLoadBar::refresh()
+{
+    if (!mSampler) {
+        mText->setText(tr("<b>系统负载</b> 已关闭（不采样）"));
+        return;
+    }
+    SystemLoad::Snapshot s;
+    if (tryLatest(&s)) { mLast = s; mHaveLast = true; } // busy: keep the previous copy this second
+    mText->setText(summaryHtml(mLast, mHaveLast, nowMs(), mCapture, shared().networkActive.load()));
+}
+
+QString SystemLoadBar::text() const { return mText->text(); }

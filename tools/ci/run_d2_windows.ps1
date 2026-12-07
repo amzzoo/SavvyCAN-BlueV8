@@ -313,6 +313,7 @@ try {
         'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
+        'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadOnOffSyntheticCapture',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).

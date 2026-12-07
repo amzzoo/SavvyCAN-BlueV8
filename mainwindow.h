@@ -198,6 +198,7 @@ private:
     bool allowCapture;
     class ReadinessPanel *readinessPanel = nullptr; // issue #2: System Readiness and capture folder
     class AcceptancePanel *acceptancePanel = nullptr; // issue #2: session check after Stop
+    class SystemLoadBar *systemLoadBar = nullptr; // issue #2: System Load (CPU, memory, capture disk)
     bool ignoreDBCColors;
     bool CSVAbsTime;
     bool bDirty; //have frames been added or subtracted since the last save/load?

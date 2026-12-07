@@ -128,6 +128,11 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
     const auto health = std::atomic_load(&mHealth); // lifetime survives worker session replacement
     info.health = healthSummary(health);
     if (health) {
+        info.rxOverruns = qint64(health->overruns.load());
+        info.rxQueueOverruns = qint64(health->queueOverruns.load());
+        auto& queue = const_cast<PCANBasicConnection*>(this)->getQueue(); // read-only telemetry
+        info.queueDepth = queue.approximateDepth();
+        info.queueCapacity = queue.capacity();
         const auto traceSequence = health->traceSequence.load();
         const auto checked = health->traceChecked.load();
         const bool on = health->traceActive.load() && health->traceStatus.load() == PCAN_ERROR_OK;
