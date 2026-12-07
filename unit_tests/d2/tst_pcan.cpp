@@ -2571,6 +2571,49 @@ private slots:
         QMutexLocker l(&mutex);
         QVERIFY(std::any_of(errors.cbegin(),errors.cend(),[](const QString& m) { return m.contains("read-call limit"); }));
     }
+    void traceStorageLongPathProbe_data() {
+        QTest::addColumn<bool>("unc");
+        QTest::newRow("drive")<<false; QTest::newRow("unc_localhost")<<true;
+    }
+    void traceStorageLongPathProbe() {
+        // #2 F3: a session path past MAX_PATH. Qt's scan lists the volume; the Win32 size
+        // probe must not turn that into a storage query failure (state 3). SDK Trace path
+        // limits are a separate, hardware-side question and are not exercised here.
+#ifndef Q_OS_WIN
+        QSKIP("Win32 MAX_PATH probe behaviour is Windows-only");
+#else
+        QFETCH(bool,unc);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QString dirPath=QFileInfo(root.path()).absoluteFilePath();
+        while (dirPath.size()<280) dirPath+='/'+QString(60,QChar('d'));
+        QVERIFY(QDir().mkpath(dirPath));
+        { QFile f(QDir(dirPath).filePath("PCAN_USBBUS1_1.trc")); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write("0123456789"),qint64(10)); }
+        QString probeDir=dirPath;
+        if (unc) { // C:/x -> //localhost/C$/x
+            probeDir=QStringLiteral("//localhost/")+dirPath.left(1)+QStringLiteral("$")+dirPath.mid(2);
+            if (!QFileInfo(QDir(probeDir).filePath("PCAN_USBBUS1_1.trc")).isFile())
+                QSKIP("administrative share //localhost/<drive>$ not reachable here; UNC unverified");
+        }
+        const QString file=QDir::toNativeSeparators(QDir(probeDir).filePath("PCAN_USBBUS1_1.trc"));
+        QVERIFY(file.size()>=MAX_PATH);
+        { // Evidence only: what the unprefixed Win32 call does on this machine.
+            const HANDLE h=CreateFileW(reinterpret_cast<const wchar_t*>(file.utf16()),GENERIC_READ,
+                FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            const DWORD error=h==INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+            if (h!=INVALID_HANDLE_VALUE) CloseHandle(h);
+            qInfo("F3 %s length=%d unprefixed CreateFileW=%s (Win32 error %lu)", unc ? "unc" : "drive",
+                  int(file.size()), error==ERROR_SUCCESS ? "ok" : "failed", ulong(error));
+        }
+        auto state=std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(probeDir, QJsonObject{{"session_id","long-path"},{"trace_filename_prefix","scenario_"}},
+                          state, [] { return 0; }, 8);
+        d.monitorStorage(PcanHealth::nowMs());
+        QCOMPARE(state->traceSizeQueryFailures.load(),quint64(0));
+        QCOMPARE(state->storageFileState.load(),1);
+        QCOMPARE(state->traceBytes.load(),qint64(10));
+        QCOMPARE(state->traceVolumes.load(),quint64(1));
+#endif
+    }
     void traceStorageRegressionLatched() {
         QTemporaryDir root; QVERIFY(root.isValid());
         auto state = std::make_shared<PcanHealth::State>();

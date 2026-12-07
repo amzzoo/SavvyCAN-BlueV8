@@ -314,7 +314,10 @@ try {
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
-        'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)') '^bluev8_d2_fake$'
+        'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)',
+        'finalDrainReleasePublishedBeforeStopRequest','applicationCheckKeepsEarlierSdkError',
+        'startFailures(trace_location_unterminated)','startFailures(trace_location_full)',
+        'healthSummaryStorageUnknownNotPartial','traceStorageLongPathProbe(drive)') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
         Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
