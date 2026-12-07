@@ -2606,6 +2606,39 @@ private slots:
         writeFile(foreign, QByteArray(static_cast<const char*>(buffer), qsizetype(size)));
         mz_zip_writer_end(&zip);
         QVERIFY(!SessionZip::isFinalZip(foreign, &why)); QVERIFY(why.contains("manifest.json"));
+        // Audit 7488363509 item 5: the manifest's structure must match the central directory.
+        const auto makeZip = [&](const QString& name, const QList<QPair<QByteArray, QByteArray>>& entries) {
+            mz_zip_archive z; mz_zip_zero_struct(&z);
+            if (!mz_zip_writer_init_heap(&z, 0, 0)) return QString();
+            for (const auto& e : entries)
+                if (!mz_zip_writer_add_mem(&z, e.first.constData(), e.second.constData(), size_t(e.second.size()), 0)) return QString();
+            void* b = nullptr; size_t n = 0;
+            if (!mz_zip_writer_finalize_heap_archive(&z, &b, &n)) return QString();
+            const QString path = root.filePath(name);
+            writeFile(path, QByteArray(static_cast<const char*>(b), qsizetype(n)));
+            mz_zip_writer_end(&z);
+            return path;
+        };
+        const QByteArray sessionJson = "{}", sha(64, 'a');
+        const auto manifestOf = [&](int schema, qint64 bytes) {
+            return QJsonDocument(QJsonObject{{"schema", schema}, {"tool", "BlueV8 session ZIP (issue #2)"}, {"session_folder", "S"},
+                {"files", QJsonArray{QJsonObject{{"name", "session.json"}, {"bytes", bytes}, {"sha256", QString::fromLatin1(sha)}}}}}).toJson();
+        };
+        const QByteArray sums = sha + "  session.json\n";
+        QString z = makeZip("bad-json.zip", {{"manifest.json", "{not json"}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}});
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("not valid JSON"), qPrintable(why));
+        z = makeZip("schema.zip", {{"manifest.json", manifestOf(2, 2)}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}});
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("schema"), qPrintable(why));
+        z = makeZip("extra.zip", {{"manifest.json", manifestOf(1, 2)}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}, {"x.trc", "x"}});
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("ZIP holds"), qPrintable(why));
+        z = makeZip("size.zip", {{"manifest.json", manifestOf(1, 3)}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}});
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("size in the ZIP differs"), qPrintable(why));
+        z = makeZip("nosums.zip", {{"manifest.json", manifestOf(1, 2)}, {"session.json", sessionJson}});
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("SHA256SUMS"), qPrintable(why));
+        // Structure only: a well-formed ZIP whose hashes are wrong passes here and fails verify().
+        z = makeZip("structure-ok.zip", {{"manifest.json", manifestOf(1, 2)}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}});
+        QVERIFY2(SessionZip::isFinalZip(z, &why), qPrintable(why));
+        QVERIFY(!SessionZip::verify(z, &why));
     }
     // The panel: the new report comes before the buttons, a ZIP of another folder is not this
     // report's ZIP, and a new session is still checked when an earlier ZIP was winding down.

@@ -11,6 +11,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QStorageInfo>
 #include <memory>
 #include "third_party/miniz/miniz.h"
@@ -299,10 +301,61 @@ bool isFinalZip(const QString& zipPath, QString* why)
     zip.m_pRead = readFromFile;
     zip.m_pIO_opaque = &in;
     if (!mz_zip_reader_init(&zip, mz_uint64(in.size()), 0)) return no(QStringLiteral("not a readable ZIP: ") + mzError(zip));
+    const auto end = qScopeGuard([&zip] { mz_zip_reader_end(&zip); });
     const int manifest = mz_zip_reader_locate_file(&zip, manifestJson.toUtf8().constData(), nullptr, 0);
-    mz_zip_reader_end(&zip);
     if (manifest < 0)
         return no(QStringLiteral("not a BlueV8 session ZIP (no manifest.json): only ZIPs made by Pack ZIP after Stop are uploaded"));
+    // Issue #2 audit (7488363509 item 5): the manifest's structure and the central directory must
+    // agree. Bounded: only manifest.json (at most 4 MiB) is decompressed, no data entry is read, and
+    // nothing here says the content is correct: verify() and acceptance do that.
+    mz_zip_archive_file_stat stat;
+    if (!mz_zip_reader_file_stat(&zip, mz_uint(manifest), &stat)) return no(QStringLiteral("manifest.json unreadable: ") + mzError(zip));
+    if (stat.m_uncomp_size == 0 || stat.m_uncomp_size > 4 * 1024 * 1024)
+        return no(QStringLiteral("manifest.json size %1 is not that of a session manifest").arg(stat.m_uncomp_size));
+    size_t length = 0;
+    void* raw = mz_zip_reader_extract_to_heap(&zip, mz_uint(manifest), &length, 0);
+    if (!raw) return no(QStringLiteral("manifest.json unreadable: ") + mzError(zip));
+    const QByteArray data(static_cast<const char*>(raw), qsizetype(length));
+    mz_free(raw);
+    QJsonParseError parse{};
+    const QJsonObject index = QJsonDocument::fromJson(data, &parse).object();
+    if (parse.error != QJsonParseError::NoError) return no(QStringLiteral("manifest.json is not valid JSON: ") + parse.errorString());
+    if (index.value(QStringLiteral("schema")).toInt(-1) != 1) return no(QStringLiteral("manifest.json: unknown schema"));
+    if (!index.value(QStringLiteral("tool")).toString().startsWith(QStringLiteral("BlueV8 session ZIP")))
+        return no(QStringLiteral("manifest.json: not written by BlueV8 Pack ZIP"));
+    if (index.value(QStringLiteral("session_folder")).toString().isEmpty()) return no(QStringLiteral("manifest.json: no session_folder"));
+    const QJsonArray files = index.value(QStringLiteral("files")).toArray();
+    if (files.isEmpty()) return no(QStringLiteral("manifest.json lists no files"));
+    QHash<QString, qint64> listed;
+    for (const auto& v : files) {
+        const QJsonObject o = v.toObject();
+        const QString name = o.value(QStringLiteral("name")).toString();
+        const qint64 bytes = o.value(QStringLiteral("bytes")).toInteger(-1);
+        const QString sha = o.value(QStringLiteral("sha256")).toString();
+        if (name.isEmpty() || name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\')) || name == manifestJson ||
+            name == manifestSums || name == QStringLiteral(".") || name == QStringLiteral(".."))
+            return no(QStringLiteral("manifest.json: bad file name '%1'").arg(name));
+        if (bytes < 0) return no(QStringLiteral("manifest.json: %1 has no size").arg(name));
+        static const QRegularExpression hex(QStringLiteral("^[0-9a-f]{64}$"));
+        if (!hex.match(sha).hasMatch()) return no(QStringLiteral("manifest.json: %1 has no SHA-256").arg(name));
+        if (listed.contains(name)) return no(QStringLiteral("manifest.json lists %1 twice").arg(name));
+        listed.insert(name, bytes);
+    }
+    if (!listed.contains(QStringLiteral("session.json"))) return no(QStringLiteral("manifest.json does not list session.json"));
+    if (mz_zip_reader_locate_file(&zip, manifestSums.toUtf8().constData(), nullptr, 0) < 0)
+        return no(QStringLiteral("no SHA256SUMS.txt"));
+    const mz_uint count = mz_zip_reader_get_num_files(&zip);
+    if (count != mz_uint(listed.size() + 2))
+        return no(QStringLiteral("manifest.json lists %1 files, the ZIP holds %2").arg(listed.size()).arg(qint64(count) - 2));
+    for (mz_uint i = 0; i < count; ++i) {
+        if (!mz_zip_reader_file_stat(&zip, i, &stat)) return no(QStringLiteral("central directory unreadable: ") + mzError(zip));
+        const QString name = QString::fromUtf8(stat.m_filename);
+        if (name == manifestJson || name == manifestSums) continue;
+        const auto it = listed.constFind(name);
+        if (it == listed.constEnd()) return no(QStringLiteral("%1 is in the ZIP but not in manifest.json").arg(name));
+        if (qint64(stat.m_uncomp_size) != it.value())
+            return no(QStringLiteral("%1: size in the ZIP differs from manifest.json").arg(name));
+    }
     return true;
 }
 
