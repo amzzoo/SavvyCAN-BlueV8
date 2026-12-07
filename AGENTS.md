@@ -25,7 +25,8 @@
 
 ## 协作与Git保护
 - 本机共享文件系统上的文件写入、测试和本地Git操作，检查分支/工作区差异、登记任务负责人和范围，并取得主工作区共享锁；只读不加锁。纯远程GitHub API写入不使用本机共享锁，遵守下述远程规则。
-- GitHub远程写入按下述现有协作锁实行单写入者；其他会话只读等待。
+- **远程协作锁只给浏览器版用（维护者 2026-12-07）：** 下述远程协作锁和 GitHub API 写入流程（锁、Blob→Tree→Commit→Update Ref、禁止逐文件 Contents API）只适用于没有本机 git、只能通过 GitHub API 写入的浏览器版 AI（如浏览器 ChatGPT），在这类写入者之间实行单写入者，其他会话只读等待。
+- 有本机 git 工具的终端版用普通 `git push`（单 ref、不 force）和 `gh` 写入，不取远程协作锁；仍按本节核对规则版本、检查提交范围、推送后回读。
 - GitHub远程规则版本使用规则源 `AGENTS.md` 的原生Git Blob SHA；规则源自身不记录自己的SHA，其他在用开发分支的 `AGENTS.md` 记录规则源路径和最后实际同步完成的源Blob SHA。
 - 每次准备对非规则源开发分支执行GitHub远程写入前，读取规则源当前Blob SHA并与目标记录值比较：一致正常继续；不一致、缺失或无法确认时暂停普通开发写入，仅允许经协调的规则同步。须完整核对和同步适用通用条款、保留目标分支专有规则，确认实际内容正确后才更新记录SHA；不得只改SHA冒充同步。同步期间规则源变化则重新核对，规则源自身更新按原有HEAD/Tree保护执行。
 - 远程 GitHub API 写入沿用 `codex/remote-operation-lock` 分支的 `.bluev8-remote-operation-lock.json` 协作锁（`ACTIVE`/`RELEASED`），与本机主工作区共享锁分开；它不是 GitHub Branch Protection，不能阻止不遵守协议的写入者。
