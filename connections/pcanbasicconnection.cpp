@@ -686,6 +686,10 @@ void PCANBasicConnection::piStarted()
     { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory.clear(); }
     mClock.start(); mFailure = false; mDisplayDropped = 0; mReportedDisplayDropped = 0; mLastStatus = PCAN_ERROR_OK;
     QString root = mCaptureRoot;
+    if (!live && root.isEmpty()) {
+        QMutexLocker lock(&mCaptureMetadataMutex);
+        root = mNextSessionRoot; // the Trace capture root checked before Start
+    }
     if (root.isEmpty()) root = CaptureLocation::root(); // captures/ beside the exe unless the user chose a folder
     QDir dir(root);
     const QString name = QDateTime::currentDateTimeUtc().toString("yyyyMMddTHHmmsszzz") + "-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -831,6 +835,12 @@ void PCANBasicConnection::piStarted()
     mCaptureStarted = true;
     publishStatus(CANCon::CONNECTED);
     drain(); // catches frames queued before event registration
+}
+
+void PCANBasicConnection::setNextSessionRoot(const QString& root)
+{
+    QMutexLocker lock(&mCaptureMetadataMutex);
+    mNextSessionRoot = root;
 }
 
 void PCANBasicConnection::setCaptureLabels(const QString& trialId, const QString& videoName)

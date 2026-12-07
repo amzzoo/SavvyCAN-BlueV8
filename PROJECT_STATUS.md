@@ -1,6 +1,14 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#2 独立审计四项已修并合并 main；System Load 监控在分支上验证（2026-12-07）
+
+- 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：#2 维护者要求（审计 issuecomment-7482197401、System Load issuecomment-7482359758）；长期授权「验证、审查后可合并 main」。
+- 已合 main（快进 e03a45a→4f47902）：审计 1 会话检查缺证据不算通过、优先最终 runtime_evidence 5bbc2ad；审计 2 采集目录从预检到停止定稿固定、空间监控看实际会话目录 9eb42c0；审计 3 acceptance.json 输入 SHA-256、ZIP manifest 标验收 current/stale/missing、解压循环内可取消、面板竞态 5be83dc；审计 4 采集优先：采集中暂停上传、停止后按原授权续传、全局一次一个网络操作、只传定稿 ZIP 4f47902。
+- 验证：Windows CI [Run 47824290234](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/47824290234)（覆盖四项）D2 Windows x64 编译与 Fake API 全过；第 1、2 项另有 Run 47822435153、47822957060 通过。本机只做单文件语法检查。
+- 待验证（未做，不宣称）：真实分段 TRC 格式反例需真实文件；真实 R2（#7）；采集中并行上传的收益测量（要真实负载，本机 3.8 GB 跑不了）。
+- 进行中：System Load 监控，分支 `codex/d2-windows-claude-issue2-sysload-20261207` 提交 8f392ce，Windows CI Run 47826290915。
+
 ## 当前 Checkpoint：#2 第二批（安装版、Start 失败、验收面板、ZIP、会话元数据、R2、NSIS）已合并 main（2026-12-07）
 
 - 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：#2 维护者要求；长期授权「验证、审查后可合并 main」。终端版不取远程锁（AGENTS.md）。

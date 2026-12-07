@@ -30,7 +30,8 @@ public:
     // Called with the capture state on every UI tick. Starts one check per session folder
     // once the session has fully ended (device released, diagnostics and naming done).
     void observe(const CANConnection::CaptureControlState& info);
-    void checkFolder(const QString& folder);
+    // true when the check started or was queued; false when refused (capture or ZIP busy).
+    bool checkFolder(const QString& folder);
     void chooseFolder();
     void showDetails();
     // Packs the checked session folder into a verified ZIP beside it (sessionzip.h).

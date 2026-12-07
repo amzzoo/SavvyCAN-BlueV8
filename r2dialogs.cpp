@@ -13,6 +13,8 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QThread>
+#include <QTimer>
+#include <QPointer>
 #include <QVBoxLayout>
 
 namespace {
@@ -207,6 +209,85 @@ void R2SettingsDialog::testConnection()
 // ================================================================ upload
 
 std::function<R2::Uploader::Options()> R2UploadDialog::optionsForTest;
+std::function<bool(const QString&, QString*)> R2UploadDialog::finalZipCheck;
+
+namespace {
+bool gCaptureBusy = false;
+QPointer<R2UploadDialog> gActive;           // the window whose operation is running
+QList<QPointer<R2UploadDialog>>& openDialogs()
+{
+    static QList<QPointer<R2UploadDialog>> dialogs;
+    return dialogs;
+}
+}
+
+bool R2UploadDialog::captureBusy() { return gCaptureBusy; }
+R2UploadDialog* R2UploadDialog::activeDialog() { return gActive && gActive->running() ? gActive.data() : nullptr; }
+
+void R2UploadDialog::setCaptureBusy(bool busy)
+{
+    if (busy == gCaptureBusy) return;
+    gCaptureBusy = busy;
+    const auto dialogs = openDialogs(); // copy: resuming may change the list
+    for (const auto& d : dialogs) {
+        if (!d) continue;
+        if (busy) d->pauseForCapture();
+        else d->resumeAfterCapture();
+        d->refreshButtons();
+    }
+}
+
+void R2UploadDialog::pauseForCapture()
+{
+    if (!mRunning || !mUploader) return;
+    // Verify-by-download stops too (it would read the disk and the network); only an upload resumes.
+    mPausedForCapture = mUploading;
+    mUploader->requestCancel();
+    QMetaObject::invokeMethod(mUploader, "requestCancel", Qt::QueuedConnection);
+    setStatus(mUploading ? tr("Paused: a capture has priority. Parts already confirmed are kept; the upload continues after Stop.")
+                         : tr("Stopped: a capture has priority. Check again after Stop."));
+}
+
+void R2UploadDialog::resumeAfterCapture()
+{
+    if (!mPausedForCapture || mRunning) return; // still winding down: finished() resumes
+    mPausedForCapture = false;
+    const R2::Settings s = R2::Settings::load();
+    const auto credentials = R2::CredentialStore::load(s.credentialTarget());
+    if (!credentials || (gActive && gActive != this && gActive->running())) {
+        setStatus(tr("The capture has stopped. Press Resume upload to send the rest."));
+        refreshButtons();
+        return;
+    }
+    if (!beginOperation()) return;
+    ensureUploader(*credentials);
+    mRunning = true; mUploading = true;
+    mResult = {};
+    setStatus(tr("The capture has stopped: resuming the upload…"));
+    refreshButtons();
+    QMetaObject::invokeMethod(mUploader, "start", Qt::QueuedConnection, Q_ARG(QString, mZipPath), Q_ARG(QString, mSessionId));
+}
+
+bool R2UploadDialog::beginOperation()
+{
+    if (gCaptureBusy) {
+        setStatus(tr("A capture is being checked, running or stopped: uploads wait until it has stopped."), true);
+        return false;
+    }
+    if (gActive && gActive != this && gActive->running()) {
+        setStatus(tr("Another upload window is busy (%1): one upload at a time.").arg(QFileInfo(gActive->mZipPath).fileName()), true);
+        return false;
+    }
+    gActive = this;
+    return true;
+}
+
+void R2UploadDialog::operationEnded()
+{
+    mRunning = false;
+    mUploading = false;
+    if (gActive == this) gActive = nullptr;
+}
 
 R2UploadDialog::R2UploadDialog(const QString& zipPath, const QString& sessionId, QWidget* parent)
     : QDialog(parent), mZipPath(zipPath), mSessionId(sessionId)
@@ -264,12 +345,16 @@ R2UploadDialog::R2UploadDialog(const QString& zipPath, const QString& sessionId,
         dialog->open();
     });
     connect(mClose, &QPushButton::clicked, this, &QDialog::close);
+    openDialogs().append(this);
     loadRecord();
     resize(680, sizeHint().height());
 }
 
 R2UploadDialog::~R2UploadDialog()
 {
+    openDialogs().removeAll(QPointer<R2UploadDialog>(this));
+    openDialogs().removeAll(QPointer<R2UploadDialog>());
+    if (gActive == this) gActive = nullptr;
     if (mThread) {
         if (mUploader) mUploader->requestCancel(); // the record keeps every confirmed part
         mThread->quit();
@@ -315,10 +400,12 @@ void R2UploadDialog::refreshButtons()
 {
     bool ok = false;
     const R2::UploadState state = R2::UploadState::load(mZipPath, &ok);
-    mUpload->setEnabled(!mRunning);
-    mCancel->setEnabled(mRunning && mResult.outcome == R2::Uploader::Outcome::None);
-    mVerify->setEnabled(!mRunning && ok && !state.completedUtc.isEmpty());
-    mDiscard->setEnabled(!mRunning && ok && state.completedUtc.isEmpty() && (!state.uploadId.isEmpty() || !state.parts.isEmpty()));
+    mUpload->setEnabled(!mRunning && !gCaptureBusy);
+    // Cancel also withdraws a pause: the upload then waits for Resume upload.
+    mCancel->setEnabled((mRunning && mResult.outcome == R2::Uploader::Outcome::None) || (!mRunning && mPausedForCapture));
+    mVerify->setEnabled(!mRunning && !gCaptureBusy && ok && !state.completedUtc.isEmpty());
+    mDiscard->setEnabled(!mRunning && !gCaptureBusy && ok && state.completedUtc.isEmpty() &&
+                         (!state.uploadId.isEmpty() || !state.parts.isEmpty()));
     mSettings->setEnabled(!mRunning);
 }
 
@@ -370,13 +457,13 @@ void R2UploadDialog::ensureUploader(const R2::Credentials& credentials)
         connect(mUploader, &R2::Uploader::progressChanged, this, &R2UploadDialog::showProgress);
         connect(mUploader, &R2::Uploader::finished, this, &R2UploadDialog::finished);
         connect(mUploader, &R2::Uploader::downloadVerified, this, [this](bool ok, const QString& message) {
-            mRunning = false;
+            operationEnded();
             setStatus(message, !ok);
             refreshButtons();
             emit operationFinished(ok, message);
         });
         connect(mUploader, &R2::Uploader::abandoned, this, [this](bool ok, const QString& message) {
-            mRunning = false;
+            operationEnded();
             loadRecord();
             setStatus(message, !ok);
             mBar->setValue(0);
@@ -392,10 +479,16 @@ void R2UploadDialog::ensureUploader(const R2::Credentials& credentials)
 void R2UploadDialog::startUpload()
 {
     if (mRunning) return;
+    if (finalZipCheck) {
+        QString why;
+        if (!finalZipCheck(mZipPath, &why)) { setStatus(tr("Not uploaded: %1.").arg(why), true); return; }
+    }
+    if (!beginOperation()) return;
     const auto credentials = credentialsOrAsk();
-    if (!credentials) return;
+    if (!credentials) { operationEnded(); return; }
+    mPausedForCapture = false;
     ensureUploader(*credentials);
-    mRunning = true;
+    mRunning = true; mUploading = true;
     mResult = {};
     setStatus(tr("Reading the ZIP…"));
     refreshButtons();
@@ -404,6 +497,13 @@ void R2UploadDialog::startUpload()
 
 void R2UploadDialog::cancelUpload()
 {
+    if (!mRunning && mPausedForCapture) { // the operator withdraws the automatic resume
+        mPausedForCapture = false;
+        setStatus(tr("Canceled: it will not continue by itself. Press Resume upload to send the rest later."));
+        refreshButtons();
+        return;
+    }
+    mPausedForCapture = false; // an operator's cancel is never undone by the end of a capture
     if (mRunning && mUploader) {
         mUploader->requestCancel(); // now: stops a running SHA-256 read at once
         // and after anything already queued for the upload thread (a start() not begun yet).
@@ -416,8 +516,9 @@ void R2UploadDialog::cancelUpload()
 void R2UploadDialog::verifyByDownload()
 {
     if (mRunning) return;
+    if (!beginOperation()) return;
     const auto credentials = credentialsOrAsk();
-    if (!credentials) return;
+    if (!credentials) { operationEnded(); return; }
     ensureUploader(*credentials);
     mRunning = true;
     mResult = {};
@@ -432,8 +533,9 @@ void R2UploadDialog::discardUnfinished()
     if (mRunning) return;
     if (!confirm(tr("Remove the parts of this ZIP already sent to R2? The local ZIP is kept and can be uploaded again later.")))
         return;
+    if (!beginOperation()) return;
     const auto credentials = credentialsOrAsk();
-    if (!credentials) return;
+    if (!credentials) { operationEnded(); return; }
     ensureUploader(*credentials);
     mRunning = true;
     mResult = {};
@@ -476,7 +578,7 @@ void R2UploadDialog::showProgress(const R2::Uploader::Progress& p)
 void R2UploadDialog::finished(const R2::Uploader::Result& r)
 {
     using O = R2::Uploader::Outcome;
-    mRunning = false;
+    operationEnded();
     mResult = r;
     const double avg = r.seconds > 0 ? double(r.bytes) / r.seconds : 0;
     switch (r.outcome) {
@@ -493,8 +595,11 @@ void R2UploadDialog::finished(const R2::Uploader::Result& r)
         setStatus(tr("Already on R2 and verified: %1. Nothing was sent again. %2").arg(r.key, r.verification));
         break;
     case O::Canceled:
-        mPhase->setText(tr("Stopped."));
-        setStatus(r.error);
+        mPhase->setText(mPausedForCapture ? tr("Paused for the capture.") : tr("Stopped."));
+        if (mPausedForCapture)
+            setStatus(tr("Paused: a capture has priority. Parts already confirmed are kept; the upload continues after Stop."));
+        else
+            setStatus(r.error);
         break;
     default:
         mPhase->setText(tr("Stopped."));
@@ -503,8 +608,11 @@ void R2UploadDialog::finished(const R2::Uploader::Result& r)
     }
     mUpload->setText(r.outcome == O::Uploaded || r.outcome == O::AlreadyUploaded ? tr("Check again") : tr("Resume upload"));
     mSpeed->clear();
+    if (r.outcome != O::Canceled) mPausedForCapture = false;
     refreshButtons();
     emit uploadFinished(r);
+    // A capture that ended before this upload had finished pausing: continue now.
+    if (mPausedForCapture && !gCaptureBusy) QTimer::singleShot(0, this, &R2UploadDialog::resumeAfterCapture);
 }
 
 void R2UploadDialog::closeEvent(QCloseEvent* event)

@@ -55,6 +55,17 @@ public:
 
     void startUpload();
     void cancelUpload();
+    // Issue #2 audit, capture first. While a capture is being checked, started, running or
+    // stopped, no upload window sends anything: a running upload is paused (confirmed parts are
+    // kept) and resumes after Stop only if the operator started it and has not canceled since,
+    // with the saved key (never by asking). Called by the main window; Start is never delayed.
+    static void setCaptureBusy(bool busy);
+    static bool captureBusy();
+    // One network operation at a time across every upload window.
+    static R2UploadDialog* activeDialog();
+    bool pausedForCapture() const { return mPausedForCapture; }
+    // Only finished session ZIPs are uploaded; set by the application (SessionZip::isFinalZip).
+    static std::function<bool(const QString& zipPath, QString* why)> finalZipCheck;
     void verifyByDownload();
     void discardUnfinished();
     bool running() const { return mRunning; }
@@ -82,6 +93,10 @@ private:
     void setStatus(const QString& text, bool error = false);
     bool confirm(const QString& question);
     void loadRecord();
+    bool beginOperation();
+    void operationEnded();
+    void pauseForCapture();
+    void resumeAfterCapture();
     QLabel* mNote;
 
     QString mZipPath, mSessionId;
@@ -92,6 +107,8 @@ private:
     R2::Uploader* mUploader = nullptr; // lives on mThread
     R2::Settings mUploaderSettings;
     bool mRunning = false;
+    bool mUploading = false;        // the running operation is an upload (not verify/discard)
+    bool mPausedForCapture = false; // canceled by a capture; resumes after it
     R2::Uploader::Result mResult;
 };
 #endif

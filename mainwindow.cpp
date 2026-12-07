@@ -37,6 +37,7 @@
 #include "captureerrorslot.h"
 #include "afm/afmsimpanel.h"
 #include "r2dialogs.h"
+#include "sessionzip.h"
 #include "connections/capturelocation.h"
 #include <QFileDialog>
 #include <QLineEdit>
@@ -280,12 +281,18 @@ MainWindow::MainWindow(QWidget *parent) :
                                  tr("Windows could not open the folder. Its full path is:\n%1").arg(QDir::toNativeSeparators(path)));
     });
     auto captureUi = std::make_shared<CaptureUiState>();
-    connect(&updateTimer, &QTimer::timeout, this, [this] {
+    // Issue #2 audit: only finished session ZIPs are uploaded, from every entry point.
+    R2UploadDialog::finalZipCheck = [](const QString& zip, QString* why) { return SessionZip::isFinalZip(zip, why); };
+    connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] {
         int count = 0;
+        bool captureBusy = captureUi->busy; // the pre-Start check counts as capture
         if (auto* connection = captureConnection(count)) {
-            const auto state = connection->captureControlState();
-            if (!state.liveInput) acceptancePanel->observe(state);
+            const auto info = connection->captureControlState();
+            if (!info.liveInput) acceptancePanel->observe(info);
+            captureBusy = captureBusy || info.active || info.startInFlight || info.stopInFlight ||
+                          info.stopPending || info.releaseUnknown;
         }
+        R2UploadDialog::setCaptureBusy(captureBusy); // capture first: uploads pause, resume after Stop
     });
     connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); });
     auto captureClicked = std::make_shared<std::function<void(bool)>>();
@@ -311,6 +318,8 @@ MainWindow::MainWindow(QWidget *parent) :
             captureUi->error = tr("请输入采集场景"); refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
         }
         if (!stopping && !preflightPassed) {
+            // Capture first (issue #2 audit): any upload pauses now, before the check; nothing waits for it.
+            R2UploadDialog::setCaptureBusy(true);
             // Issue #2: capture folder, disk, power and PCAN runtime/adapter before any session
             // folder is made. Read-only on the PCAN side; Stop is never delayed by this.
             captureUi->busy = true; captureUi->error = tr("Checking the PC and the PCAN adapter before Start…");
@@ -341,6 +350,7 @@ MainWindow::MainWindow(QWidget *parent) :
             const auto* video = findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName"));
             static_cast<PCANBasicConnection*>(connection)->setCaptureLabels(trial ? trial->text() : QString(),
                                                                              video ? video->text() : QString());
+            static_cast<PCANBasicConnection*>(connection)->setNextSessionRoot(readinessPanel->sessionRoot());
         }
 #endif
         const bool ok = stopping ? connection->requestCaptureStop() : connection->startCapture(scenario);

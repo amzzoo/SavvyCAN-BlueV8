@@ -28,6 +28,12 @@ struct Result {
     qint64 zipBytes = 0;
     QList<Entry> entries;   // session files, in ZIP order (manifest files not listed)
     QString error;          // what failed; the session's own files are untouched either way
+    QString folder;         // the session folder packed
+    // Issue #2 audit: whether acceptance.json was made from exactly the bytes in this ZIP.
+    // "current" only then; "stale" when any checked file differs or a packed TRC/record was not
+    // checked; "missing" without acceptance.json. A ZIP is made either way (evidence is kept).
+    QString acceptance;
+    QString acceptanceDetail;
 };
 
 // The session files that go into the ZIP, in order. Missing optional files are skipped;
@@ -42,6 +48,10 @@ QString targetPath(const QString& folder);
 using Progress = std::function<void(qint64 done, qint64 total)>;
 Result pack(const QString& folder, const Progress& progress = {}, const std::atomic_bool* cancel = nullptr,
             std::function<qint64(const QString&)> freeBytesForTest = {});
+// Issue #2 audit: a finished session ZIP, ready to upload: an existing .zip whose central
+// directory lists manifest.json (pack() renames the .partial only after verifying it). Reads
+// only the central directory, not the data.
+bool isFinalZip(const QString& zipPath, QString* why = nullptr);
 // Re-reads an existing ZIP: every entry's CRC (by miniz) and SHA-256 against manifest.json.
 bool verify(const QString& zipPath, QString* error = nullptr, QList<Entry>* entries = nullptr,
             const std::atomic_bool* cancel = nullptr);

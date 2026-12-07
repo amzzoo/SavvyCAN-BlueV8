@@ -33,6 +33,7 @@
 #include "sessionacceptance.h"
 #include "acceptancepanel.h"
 #include "sessionzip.h"
+#include "third_party/miniz/miniz.h"
 #include "r2dialogs.h"
 #include <QCryptographicHash>
 #include <QLabel>
@@ -2210,6 +2211,8 @@ private slots:
         QJsonObject session{{"session_id", "s-1"}, {"trace_filename_prefix", prefix}, {"end_reason", "normal_stop"},
             {"started_utc", "2026-12-07T10:00:00.000Z"}, {"ended_utc", "2026-12-07T10:01:00.000Z"},
             {"trace_final", QJsonObject{{"state", "confirmed_off"}}}, {"diagnostic_incomplete", false},
+            {"startup_timed_out", false}, {"write_errors", 0}, {"closed_normally", true},
+            {"runtime_evidence", QJsonObject{{"read_overrun_occurrences", 0}, {"read_qoverrun_occurrences", 0}}},
             {"final_state", QJsonObject{{"received", 4}, {"capture_failure", false}, {"resource_release_unknown", false},
                                         {"error_frames", 0}, {"trace_total_bytes", 10}}}};
         writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
@@ -2221,6 +2224,9 @@ private slots:
         auto r = Acceptance::checkSession(dir.path());
         QVERIFY(r.sessionJsonRead); QCOMPARE(r.sessionId, QString("s-1"));
         QCOMPARE(r.trace.volumes.size(), 2); QCOMPARE(r.trace.totalRecords(), qint64(4)); QCOMPARE(r.failures(), 0);
+        for (const char* title : {"Ended", "Trace closed", "Device released", "Diagnostics", "Driver overruns", "Bus errors"})
+            QCOMPARE(row(r, title)->mark, Acceptance::Mark::Pass);
+        QVERIFY(row(r, "Driver overruns")->detail.contains("session.json final"));
         QCOMPARE(row(r, "Records vs frames received")->mark, Acceptance::Mark::Pass);
         QCOMPARE(row(r, "Between volumes")->mark, Acceptance::Mark::Unknown); // SDK seam semantics not verified
         QCOMPARE(row(r, "Size recorded during capture")->mark, Acceptance::Mark::Info);
@@ -2245,7 +2251,8 @@ private slots:
 
         // Received frames but no TRC at all is a failure; an overrun is a failure.
         for (const auto& f : QDir(dir.path()).entryList({"*.trc"})) QVERIFY(QFile::remove(dir.filePath(f)));
-        writeFile(dir.filePath("health.jsonl"), "{\"runtime_evidence\":{\"read_overrun_occurrences\":0,\"read_qoverrun_occurrences\":2}}\n");
+        session["runtime_evidence"] = QJsonObject{{"read_overrun_occurrences", 0}, {"read_qoverrun_occurrences", 2}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
         r = Acceptance::checkSession(dir.path());
         QCOMPARE(row(r, "TRC volumes")->mark, Acceptance::Mark::Fail);
         QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Fail);
@@ -2253,6 +2260,106 @@ private slots:
         QVERIFY(QFile::remove(dir.filePath("session.json")));
         r = Acceptance::checkSession(dir.path());
         QVERIFY(!r.sessionJsonRead); QCOMPARE(row(r, "Session record")->mark, Acceptance::Mark::Unknown);
+    }
+    // Audit of issue #2: a field that is missing or of the wrong type is never read as a pass.
+    void acceptanceMissingFieldsNotPass() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString prefix = "20261207T110000000_cruise_";
+        QJsonObject session{{"session_id", "s-2"}, {"trace_filename_prefix", prefix}, {"end_reason", "normal_stop"},
+            {"trace_final", QJsonObject{{"state", "confirmed_off"}}},
+            {"final_state", QJsonObject{{"received", "2"}, {"resource_release_unknown", "false"}}}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        writeFile(dir.filePath(prefix + "PCAN_USBBUS1.trc"), trcHeader() + trcRecord(1, 0.0) + trcRecord(2, 1.0));
+        auto r = Acceptance::checkSession(dir.path());
+        QVERIFY(r.sessionJsonRead); QCOMPARE(r.failures(), 0);
+        QCOMPARE(row(r, "Ended")->mark, Acceptance::Mark::Unknown);           // capture_failure absent
+        QCOMPARE(row(r, "Device released")->mark, Acceptance::Mark::Unknown); // a string, not a bool
+        QCOMPARE(row(r, "Diagnostics")->mark, Acceptance::Mark::Unknown);
+        QVERIFY(row(r, "Diagnostics")->detail.contains("diagnostic_incomplete"));
+        QCOMPARE(row(r, "Bus errors")->mark, Acceptance::Mark::Unknown);      // error_frames absent
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Unknown); // neither file has counters
+        QVERIFY(!row(r, "Records vs frames received"));                       // "2" is not a count
+        // Zero overruns in the last periodic sample do not cover the end of the capture.
+        writeFile(dir.filePath("health.jsonl"), "{\"runtime_evidence\":{\"read_overrun_occurrences\":0,\"read_qoverrun_occurrences\":0}}\n");
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Unknown);
+        QVERIFY(row(r, "Driver overruns")->detail.contains("no final runtime evidence"));
+        // session.json written at Start (closed_normally false) is not final evidence either.
+        session["closed_normally"] = false;
+        session["runtime_evidence"] = QJsonObject{{"read_overrun_occurrences", 0}, {"read_qoverrun_occurrences", 0}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Unknown);
+        // The final record wins over an older clean sample: the overrun came after it.
+        session["closed_normally"] = true;
+        session["runtime_evidence"] = QJsonObject{{"read_overrun_occurrences", 1}, {"read_qoverrun_occurrences", 0}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Fail);
+        QVERIFY(row(r, "Driver overruns")->detail.contains("session.json final"));
+        // Final record with a counter of the wrong type: UNKNOWN, not a pass.
+        session["runtime_evidence"] = QJsonObject{{"read_overrun_occurrences", 0}, {"read_qoverrun_occurrences", "0"}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Unknown);
+        QVERIFY(r.headline().contains("Completeness not proven"));
+    }
+    // The Version 1.1 example of PEAK's "PEAK CAN TRC File Format" (2025-08-04), p. 6, verbatim.
+    void acceptanceVolumePeakExample() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QByteArray data =
+            ";$FILEVERSION=1.1\r\n;$STARTTIME=37704.5364870833\r\n;\r\n;   C:\\TraceFile.trc\r\n"
+            ";---+--   ----+----  --+--  ----+---  +  -+ -- -- -- -- -- -- --\r\n"
+            "     1)      1059.9  Rx         0300  7  00 00 00 00 04 00 00  \r\n"
+            "     2)      1283.2  Rx         0300  7  00 00 00 00 04 00 00  \r\n"
+            "     3)      1298.9  Tx         0400  2  00 00  \r\n"
+            "     4)      1323.0  Rx         0300  7  00 00 00 00 06 00 00  \r\n"
+            "     5)      1346.8  Warng  FFFFFFFF  4  00 00 00 04  BUSLIGHT \r\n"
+            "     6)      1349.2  Error      0008  4  00 19 08 08 \r\n"
+            "     7)      1352.7  Rx         0100  3  RTR \r\n";
+        const QString path = dir.filePath("PCAN_USBBUS1.trc"); writeFile(path, data);
+        auto v = Acceptance::checkVolume(path);
+        QCOMPARE(v.records, qint64(7)); QCOMPARE(v.malformed, qint64(0)); QCOMPARE(v.issueCount, qint64(0));
+        QCOMPARE(v.dataFrames, qint64(3 + 1)); QCOMPARE(v.warningRecords, qint64(1)); QCOMPARE(v.errorRecords, qint64(1));
+        QCOMPARE(v.remoteFrames, qint64(1)); QCOMPARE(v.overrunWarnings, qint64(0)); // BUSLIGHT is not OVERRUN
+        // OVERRUN (0x00000002, p. 4): the controller lost frames, a failure of the session check.
+        writeFile(path, data + "     8)      1360.0  Warng  FFFFFFFF  4  00 00 00 06  BUSLIGHT OVERRUN\r\n");
+        v = Acceptance::checkVolume(path);
+        QCOMPARE(v.overrunWarnings, qint64(1)); QCOMPARE(v.issueCount, qint64(1));
+        const auto r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Overrun warnings in TRC")->mark, Acceptance::Mark::Fail);
+    }
+    // Damaged or non-1.1 record lines: each is counted as malformed where it is, never as a record.
+    void acceptanceCorruptRecords_data() {
+        QTest::addColumn<QByteArray>("line");
+        QTest::addColumn<QString>("why");
+        QTest::newRow("zero-filled block") << QByteArray(64, '\0') << "too few fields";
+        QTest::newRow("binary garbage") << QByteArray("\xff\xfe\x01\x02 \x80\x81 \x90 \xa0 \xb0 \xc0") << "message number";
+        QTest::newRow("record cut short") << QByteArray("     7)      1352.7  Rx         0300  7  00 00") << "fewer data bytes";
+        QTest::newRow("no parenthesis") << QByteArray("     7       1352.7  Rx         0300  0") << "no ')'";
+        QTest::newRow("11-bit ID above 07FF") << QByteArray("     7)      1352.7  Rx         0800  0") << "ID is neither";
+        QTest::newRow("3-digit ID") << QByteArray("     7)      1352.7  Rx          300  0") << "ID is neither";
+        QTest::newRow("Warng with a CAN ID") << QByteArray("     7)      1352.7  Warng      0300  4  00 00 00 04") << "Warng ID";
+        QTest::newRow("Error frame as RTR") << QByteArray("     7)      1352.7  Error      0008  4  RTR") << "bad status record";
+        QTest::newRow("unknown type") << QByteArray("     7)      1352.7  Xx         0300  0") << "unknown record type";
+        QTest::newRow("version 1.0 ERROR word") << QByteArray("     7)      1352.7      0008  4  ERROR 00 19 08 08") << "unknown record type";
+        QTest::newRow("comma decimal") << QByteArray("     7)      1352,7  Rx         0300  0") << "time offset";
+    }
+    void acceptanceCorruptRecords() {
+        QFETCH(QByteArray, line); QFETCH(QString, why);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString prefix = "20261207T120000000_cruise_";
+        const QString path = dir.filePath(prefix + "PCAN_USBBUS1.trc");
+        writeFile(path, trcHeader() + trcRecord(6, 1.0) + line + "\r\n" + trcRecord(7, 2.0));
+        const auto v = Acceptance::checkVolume(path);
+        QCOMPARE(v.records, qint64(2)); QCOMPARE(v.malformed, qint64(1));
+        QVERIFY(!v.issues.isEmpty()); QCOMPARE(v.issues.first().line, qint64(7));
+        QVERIFY2(v.issues.first().what.contains(why), qPrintable(v.issues.first().what));
+        writeFile(dir.filePath("session.json"), QJsonDocument(QJsonObject{{"trace_filename_prefix", prefix}}).toJson());
+        const auto r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Record format")->mark, Acceptance::Mark::Fail);
+        QVERIFY(r.headline().contains("problem"));
+        QVERIFY(QFile::exists(path)); // reported, never repaired
     }
     void acceptancePanelAfterStop() {
         // End to end with the Fake backend: the panel checks a session once, only after it has fully ended.
@@ -2361,6 +2468,109 @@ private slots:
         QVERIFY(zip.seek(2000)); char b = 0; QVERIFY(zip.getChar(&b)); QVERIFY(zip.seek(2000)); QVERIFY(zip.putChar(char(b ^ 0x5a))); zip.close();
         QVERIFY(!SessionZip::verify(r.zipPath, &error)); QVERIFY(!error.isEmpty());
         QCOMPARE(sha(trc), original);
+    }
+    // Audit of issue #2: a small checked session folder (no capture needed).
+    static QString makeCheckedSession(const QString& root, const QString& name) {
+        const QString folder = QDir(root).filePath(name);
+        if (!QDir().mkpath(folder)) return {};
+        const QString prefix = QStringLiteral("20261207T130000000_cruise_");
+        writeFile(QDir(folder).filePath("session.json"), QJsonDocument(QJsonObject{{"session_id", name}, {"trace_filename_prefix", prefix}}).toJson());
+        writeFile(QDir(folder).filePath("health.jsonl"), "{}\n");
+        writeFile(QDir(folder).filePath(prefix + "PCAN_USBBUS1_1.trc"), trcHeader() + trcRecord(1, 0.0) + trcRecord(2, 1.0));
+        writeFile(QDir(folder).filePath(prefix + "PCAN_USBBUS1_2.trc"), trcHeader() + trcRecord(1, 0.0));
+        return folder;
+    }
+    // The ZIP says whether its session check was made from exactly the packed bytes.
+    void sessionZipAcceptanceLink() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = makeCheckedSession(root.path(), "linked"); QVERIFY(!folder.isEmpty());
+        const QString prefix = QStringLiteral("20261207T130000000_cruise_");
+        auto check = [&] { const auto report = Acceptance::checkSession(folder); QVERIFY(Acceptance::save(report)); };
+        auto pack = [&] { const auto r = SessionZip::pack(folder); [&] { QVERIFY2(r.ok, qPrintable(r.error)); }(); return r; };
+        // No check yet: the ZIP is still made (evidence), marked missing.
+        auto r = pack(); QCOMPARE(r.acceptance, QString("missing")); QCOMPARE(r.folder, folder);
+        check();
+        const auto saved = QJsonDocument::fromJson(contents(QDir(folder).filePath("acceptance.json"))).object();
+        QCOMPARE(saved["schema"].toInt(), 2); QCOMPARE(saved["inputs"].toArray().size(), 4); // 2 TRC + session.json + health.jsonl
+        r = pack(); QCOMPARE(r.acceptance, QString("current")); QVERIFY(r.acceptanceDetail.contains("completeness UNKNOWN"));
+        // The manifest inside the ZIP carries the same verdict.
+        { const QByteArray bytes = contents(r.zipPath);
+          mz_zip_archive zip; mz_zip_zero_struct(&zip);
+          QVERIFY(mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0));
+          size_t size = 0; void* data = mz_zip_reader_extract_file_to_heap(&zip, "manifest.json", &size, 0); QVERIFY(data);
+          const auto manifest = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(data), qsizetype(size))).object();
+          mz_free(data); mz_zip_reader_end(&zip);
+          QCOMPARE(manifest["acceptance"].toObject()["status"].toString(), QString("current")); }
+        // A TRC volume changed after the check: stale, named.
+        const QString one = QDir(folder).filePath(prefix + "PCAN_USBBUS1_1.trc");
+        writeFile(one, contents(one) + trcRecord(3, 2.0));
+        r = pack(); QCOMPARE(r.acceptance, QString("stale")); QVERIFY(r.acceptanceDetail.contains("PCAN_USBBUS1_1.trc"));
+        check(); r = pack(); QCOMPARE(r.acceptance, QString("current"));
+        // A volume that appeared after the check was never checked.
+        writeFile(QDir(folder).filePath(prefix + "PCAN_USBBUS1_3.trc"), trcHeader() + trcRecord(1, 0.0));
+        r = pack(); QCOMPARE(r.acceptance, QString("stale")); QVERIFY(r.acceptanceDetail.contains("not checked"));
+        // A check by an older version (no hashes) is not taken as this ZIP's check.
+        check(); writeFile(QDir(folder).filePath("acceptance.json"), "{\"schema\":1,\"failures\":0}\n");
+        r = pack(); QCOMPARE(r.acceptance, QString("stale")); QVERIFY(r.acceptanceDetail.contains("no file hashes"));
+        QVERIFY(QFile::remove(QDir(folder).filePath("acceptance.json")));
+        r = pack(); QCOMPARE(r.acceptance, QString("missing"));
+    }
+    // Only finished session ZIPs are uploaded (issue #2 audit): read from the central directory.
+    void sessionZipFinalOnly() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = makeCheckedSession(root.path(), "final");
+        const auto r = SessionZip::pack(folder); QVERIFY2(r.ok, qPrintable(r.error));
+        QString why;
+        QVERIFY2(SessionZip::isFinalZip(r.zipPath, &why), qPrintable(why));
+        const QString partial = r.zipPath + ".partial";
+        QVERIFY(QFile::copy(r.zipPath, partial));
+        QVERIFY(!SessionZip::isFinalZip(partial, &why)); QVERIFY(why.contains(".partial"));
+        QVERIFY(!SessionZip::isFinalZip(root.filePath("none.zip"), &why)); QVERIFY(why.contains("does not exist"));
+        const QString notZip = root.filePath("random.zip"); writeFile(notZip, QByteArray(4096, 'x'));
+        QVERIFY(!SessionZip::isFinalZip(notZip, &why)); QVERIFY(why.contains("not a readable ZIP"));
+        // A ZIP without manifest.json was not made by Pack ZIP.
+        mz_zip_archive zip; mz_zip_zero_struct(&zip);
+        QVERIFY(mz_zip_writer_init_heap(&zip, 0, 0));
+        QVERIFY(mz_zip_writer_add_mem(&zip, "PCAN_USBBUS1.trc", "x", 1, 0));
+        void* buffer = nullptr; size_t size = 0;
+        QVERIFY(mz_zip_writer_finalize_heap_archive(&zip, &buffer, &size));
+        const QString foreign = root.filePath("foreign.zip");
+        writeFile(foreign, QByteArray(static_cast<const char*>(buffer), qsizetype(size)));
+        mz_zip_writer_end(&zip);
+        QVERIFY(!SessionZip::isFinalZip(foreign, &why)); QVERIFY(why.contains("manifest.json"));
+    }
+    // The panel: the new report comes before the buttons, a ZIP of another folder is not this
+    // report's ZIP, and a new session is still checked when an earlier ZIP was winding down.
+    void acceptancePanelZipOwnership() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString a = makeCheckedSession(root.path(), "a"), b = makeCheckedSession(root.path(), "b");
+        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked), packed(&panel, &AcceptancePanel::packed);
+        auto* zip = panel.findChild<QPushButton*>("btnSessionZip"); auto* upload = panel.findChild<QPushButton*>("btnSessionUpload");
+        QVERIFY(panel.checkFolder(a));
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 5000);
+        QVERIFY(zip->isEnabled()); // enabled with the report it acts on, not one tick later
+        panel.packZip();
+        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000); QVERIFY(packed.at(0).at(0).toBool());
+        QCOMPARE(panel.zipResult().acceptance, QString("current"));
+        QVERIFY(panel.headline().contains("matches the packed files"));
+        QVERIFY(upload->isEnabled());
+        QVERIFY(panel.checkFolder(b));
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 5000);
+        QVERIFY(!panel.zipResult().ok); QVERIFY(!upload->isEnabled()); // a's ZIP is not b's
+        // A ZIP canceled by a new capture may still be winding down when that capture ends:
+        // the new session's automatic check must not be skipped.
+        const QString big = makeZipSession(root.path(), "big");
+        QVERIFY(panel.checkFolder(big)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 3, 10000);
+        panel.packZip(); QVERIFY(panel.packing());
+        CANConnection::CaptureControlState busy; busy.supported = busy.active = true;
+        panel.observe(busy);
+        CANConnection::CaptureControlState idle; idle.supported = true; idle.directory = a;
+        panel.observe(idle);
+        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 2, 10000); QVERIFY(!packed.at(1).at(0).toBool());
+        panel.observe(idle);
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 4, 5000);
+        QCOMPARE(checked.at(3).at(0).toString(), a);
+        panel.observe(idle); QTest::qWait(100); QCOMPARE(checked.count(), 4); // still once per session
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.
@@ -3461,6 +3671,77 @@ private slots:
         space = -1; QCOMPARE(tick(), 0);                        // a failed query is not an alert
         active = false; QCOMPARE(tick(), 0);                    // capture ended: alerts reset
         active = true; QCOMPARE(tick(), 1);                     // next capture alerts again
+    }
+    // Audit of issue #2: the capture folder cannot change from the pre-Start check until the
+    // session is finalized; the session is created where it was checked, and the space monitor
+    // watches the drive the session writes to.
+    void preflightCaptureFolderFixedForSession() {
+        using Readiness::Level;
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString checked = dir.filePath("checked"), later = dir.filePath("later");
+        QVERIFY(QDir().mkpath(checked)); QVERIFY(QDir().mkpath(later));
+        CaptureLocation::setRoot(checked);
+        auto cleanup = qScopeGuard([] { CaptureLocation::setRoot(QString()); PcanRuntime::setCheckForTest({}); });
+        PcanRuntime::setCheckForTest([](bool) { return pcanItems(Level::Ok, Level::Ok); });
+        ReadinessPanel panel;
+        QStringList shown;
+        panel.messageForTest = [&](const QString& title, const QString&, bool) { shown << title; return 0; };
+        bool busy = false;
+        panel.captureBusyForTest = [&] { return busy; };
+        auto* change = panel.findChild<QPushButton*>("btnChangeCaptureFolder"); QVERIFY(change);
+        panel.updateFolderLock(); QVERIFY(change->isEnabled()); QVERIFY(!panel.captureFolderLocked());
+        // While the pre-Start check runs, the folder is fixed.
+        std::atomic_bool release{false};
+        panel.systemChecksForTest = [&](const QString&) {
+            while (!release.load()) QThread::msleep(5);
+            return QList<Readiness::Item>{item("capture_folder", Level::Ok), item("disk_space", Level::Ok), item("power", Level::Ok)};
+        };
+        int result = -1;
+        panel.checkBeforeStart(nullptr, [&](bool go) { result = go; busy = go; }); // go: the Start is now in flight
+        QVERIFY(panel.captureFolderLocked()); QVERIFY(!change->isEnabled());
+        panel.chooseCaptureFolder(); // refused before any dialog opens
+        QCOMPARE(shown, QStringList{"Capture folder fixed"});
+        QCOMPARE(panel.sessionRoot(), checked);
+        release = true;
+        QTRY_COMPARE_WITH_TIMEOUT(result, 1, 4000);
+        // The Start it triggered keeps the folder fixed until the session is finalized.
+        QVERIFY(panel.captureFolderLocked()); QVERIFY(!change->isEnabled());
+        shown.clear(); panel.chooseCaptureFolder(); QCOMPARE(shown, QStringList{"Capture folder fixed"});
+        QCOMPARE(CaptureLocation::root(), checked);
+        // The space monitor looks at the running session's folder, not the setting.
+        QString watched;
+        panel.captureActiveForTest = [] { return true; };
+        panel.captureDirectoryForTest = [&] { return later; };
+        panel.spaceForTest = [&](const QString& folder) { watched = folder; return qint64(10) * Readiness::lowSpaceBytes; };
+        panel.powerForTest = [] { return Readiness::Power{}; };
+        panel.monitorTick(); QTRY_VERIFY_WITH_TIMEOUT(!panel.monitoring(), 4000);
+        QCOMPARE(watched, later);
+        panel.captureDirectoryForTest = [] { return QString(); }; // not known yet: the checked folder
+        panel.monitorTick(); QTRY_VERIFY_WITH_TIMEOUT(!panel.monitoring(), 4000);
+        QCOMPARE(watched, checked);
+        // Finalized: the button comes back within one lock tick.
+        busy = false;
+        QTRY_VERIFY_WITH_TIMEOUT(change->isEnabled(), 2000); QVERIFY(!panel.captureFolderLocked());
+        // The real lock condition: a PCAN session that is running locks, a stopped one does not.
+        panel.captureBusyForTest = {};
+        auto api = std::make_shared<FakeApi>();
+        auto* connection = new PCANBasicConnection("PCAN_USBBUS1", 500000, QString(), api);
+        CANConManager::getInstance()->add(connection);
+        auto removeConnection = qScopeGuard([&] {
+            CANConManager::getInstance()->remove(connection);
+            if (connection->captureControlState().active) connection->stopCapture();
+            delete connection;
+        });
+        // The session goes where the check approved, even if the setting changed in between.
+        connection->setNextSessionRoot(checked);
+        CaptureLocation::setRoot(later);
+        QVERIFY(startAndWait(*connection, "fixed-folder"));
+        QVERIFY(connection->sessionDirectory().startsWith(checked + "/"));
+        QVERIFY(QDir(later).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty());
+        QVERIFY(panel.captureFolderLocked());
+        QVERIFY(connection->stopCapture());
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.captureFolderLocked(), 4000);
+        QVERIFY(!api->wrongThread.load());
     }
     void preflightConnectionDialogShowsDependencyState() {
         using Readiness::Level;
