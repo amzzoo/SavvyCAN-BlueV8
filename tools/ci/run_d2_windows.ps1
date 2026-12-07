@@ -355,7 +355,7 @@ try {
                 'captureCloseReopenedCSV','captureCloseCSVFailureAcknowledgement',
                 'captureCloseCompletionRace(Start)','captureCloseCompletionRace(Stop)','captureCloseCompletionRace(Retirement)',
                 'captureSettingsRemainResponsive(blocked-Read)','captureSettingsRemainResponsive(blocked-restart)',
-                'captureRemovalRestoresDisplayToggle','captureStopDuringContinuousInput',
+                'captureRemovalRestoresDisplayToggle','captureBusyCountsEveryConnection','captureStopDuringContinuousInput',
                 'captureExitWithIncompleteTraceFiles(missing)','captureExitWithIncompleteTraceFiles(empty)',
                 'captureExitWithIncompleteTraceFiles(collision)') } elseif ($case -eq 'logging') { @(
                 'signalBitfieldDirtyRevision(integer-clean)','signalBitfieldDirtyRevision(integer-dirty)',

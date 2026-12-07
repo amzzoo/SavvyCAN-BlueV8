@@ -327,6 +327,16 @@ MainWindow::MainWindow(QWidget *parent) :
             load.queueDepth = info.queueDepth; load.queueCapacity = info.queueCapacity;
             load.displayDropped = qint64(info.displayDropped);
         }
+        // Codex 7489394445: file work and R2 wait for every capture backend, not only the single
+        // one selected for the controls; a second PCAN configured while a session runs does not
+        // hide that session. The automatic TRC check still follows only the selected connection.
+        if (!captureBusy)
+            for (auto* other : CANConManager::getInstance()->getConnections()) {
+                const auto s = other->captureControlState();
+                if (s.supported && (s.active || s.startInFlight || s.stopInFlight || s.stopPending || s.releaseUnknown)) {
+                    captureBusy = true; break;
+                }
+            }
         systemLoadBar->setCaptureFolder(loadFolder);
         systemLoadBar->setCapture(load);
         acceptancePanel->setLiveBusy(captureBusy); // file checks and ZIPs stop for any live session
