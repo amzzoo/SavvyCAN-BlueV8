@@ -79,9 +79,10 @@ LogNotesDialog::LogNotesDialog(Mode mode, QWidget *parent)
     filledForm->addRow(lblFilledIn);
     layout->addWidget(filledIn);
 
-    if (mode == Starting)
+    if (mode == Starting || mode == Finishing)
     {
-        cbAsk = new QCheckBox(tr("Ask for notes when capture starts (also in Preferences)"), this);
+        // Issue #2: capture notes are opt-in at Start and at Stop; one setting for both.
+        cbAsk = new QCheckBox(tr("Ask for notes when capture starts or stops (also in Preferences)"), this);
         cbAsk->setChecked(askOnCapture());
     }
     else
@@ -318,8 +319,8 @@ void LogNotesDialog::removeTemplate()
 void LogNotesDialog::finish(Choice choice)
 {
     chosen = choice;
-    if (mode == Saving || mode == Finishing) setAskOnSave(cbAsk->isChecked());
-    else if (mode == Starting) setAskOnCapture(cbAsk->isChecked());
+    if (mode == Saving) setAskOnSave(cbAsk->isChecked());
+    else if (mode == Starting || mode == Finishing) setAskOnCapture(cbAsk->isChecked());
     accept();
 }
 

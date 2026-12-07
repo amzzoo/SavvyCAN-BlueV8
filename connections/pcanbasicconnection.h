@@ -117,7 +117,7 @@ private:
     QString mCaptureRoot, mSessionDirectory;
     mutable QMutex mCaptureMetadataMutex;
     QMutex mControlMutex; // serialize Start/Stop acceptance without holding it during SDK work
-    QString mCaptureScenario = QStringLiteral("巡航");
+    QString mCaptureScenario = QStringLiteral("Cruise");
     QString mTrialId, mVideoName; // issue #2, optional operator labels; guarded like mCaptureScenario
     QString mNextSessionRoot;     // issue #2 audit; guarded like mCaptureScenario
     std::atomic<bool> mCaptureStopPending{false}, mStopInFlight{false};

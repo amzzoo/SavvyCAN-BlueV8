@@ -1674,9 +1674,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(panel->isBusy());
         QCOMPARE(capture.liveStarts, 1); // the run owns the backend's live-input session
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
-        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("AFM实时输入中"));
-        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("AFM 模拟运行中")));
-        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("不记录 TRC")));
+        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("AFM Live Input"));
+        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("AFM simulation running")));
+        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("no TRC recorded")));
         QCOMPARE(window->ui->cbCaptureScenario->currentText(), scenario); // not replaced by the session
         emit window->ui->btnTraceCapture->clicked(); // the click handler refuses on its own as well
         QCOMPARE(capture.captureStarts, 0);
@@ -1955,7 +1955,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(state.traceClosure, CANConnection::TraceClosure::NotStarted);
         QCOMPARE(api->initializes.load(), 1);
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
-        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("AFM实时输入中"));
+        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("AFM Live Input"));
         emit window->ui->btnTraceCapture->clicked(); // refused: the simulation owns the session
         QVERIFY(capture.captureControlState().active);
         QTest::qWait(100);

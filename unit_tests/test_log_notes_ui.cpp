@@ -323,6 +323,17 @@ void TestLogNotesUi::testFinishingChoices()
     QVERIFY(!buttonWithText(&dialog, "Cancel"));
     dialog.reject();
     QCOMPARE(int(dialog.choice()), int(LogNotesDialog::WithoutNotes));
+    //issue #2: the Stop dialog follows the opt-in capture setting, not the save-log one
+    LogNotesDialog::setAskOnCapture(true);
+    LogNotesDialog::setAskOnSave(true);
+    LogNotesDialog asked(LogNotesDialog::Finishing);
+    asked.setNotes(sampleNotes());
+    QCheckBox *ask = asked.findChild<QCheckBox *>("ask");
+    QVERIFY(ask && ask->isChecked());
+    ask->setChecked(false);
+    buttonWithText(&asked, "Save without Notes")->click();
+    QVERIFY(!LogNotesDialog::askOnCapture());
+    QVERIFY(LogNotesDialog::askOnSave()); //the other setting isn't touched
 }
 
 //setting up marker presets: texts in order, keys refused when taken, warned when common elsewhere, From Scenario

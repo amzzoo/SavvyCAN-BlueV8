@@ -31,6 +31,7 @@
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
 #include "readinesspanel.h"
+#include "lognotesdialog.h"
 #include "acceptancepanel.h"
 #include "r2dialogs.h"
 #include <QUrl>
@@ -580,6 +581,31 @@ private slots:
         QCOMPARE(window->findChildren<QMessageBox*>().size(), 0);
         QCOMPARE(readFile(filename), bytes);
     }
+    // Issue #2 (Codex 7489571132): the real menu Stop asks for notes only when capture notes are
+    // chosen (default off); the save-log setting no longer opens it.
+    void stopNotesDialogFollowsCaptureSetting() {
+        QSettings s;
+        auto restore = qScopeGuard([] { QSettings r; r.setValue("LogNotes/AskOnCapture", false); r.setValue("LogNotes/AskOnSave", false); });
+        int shown = 0;
+        QTimer closer; closer.setInterval(10);
+        connect(&closer, &QTimer::timeout, window, [&] {
+            if (auto* d = qobject_cast<LogNotesDialog*>(QApplication::activeModalWidget())) { ++shown; d->reject(); }
+        });
+        closer.start();
+        s.remove("LogNotes/AskOnCapture"); s.setValue("LogNotes/AskOnSave", true); // defaults; save-log asking on
+        QVERIFY(!LogNotesDialog::askOnCapture());
+        chooseLog(false, true, path());
+        QVERIFY(window->continuousLogging);
+        window->logReceivedFrame(nullptr, {frame(0)});
+        window->handleContinousLogging(); // actual menu Stop
+        QVERIFY(!window->continuousLogging); QCOMPARE(shown, 0);
+        chooseLog(false, true, path()); // Start with capture notes still off: no Start dialog either
+        QVERIFY(window->continuousLogging); QCOMPARE(shown, 0);
+        s.setValue("LogNotes/AskOnCapture", true); // chosen in Preferences during the capture
+        window->logReceivedFrame(nullptr, {frame(1)});
+        window->handleContinousLogging();
+        QVERIFY(!window->continuousLogging); QCOMPARE(shown, 1); // the Stop dialog, closed = no notes
+    }
     void menuStartStopAndModeSwitch() {
         QStringList files;
         for (int cycle = 0; cycle < 3; ++cycle) {
@@ -698,7 +724,7 @@ private slots:
         auto worker = [&](const std::function<void()>& f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QCOMPARE(api->initializes.load(), 0);
-        QCOMPARE(window->ui->cbCaptureScenario->currentText(), QStringLiteral("巡航"));
+        QCOMPARE(window->ui->cbCaptureScenario->currentText(), QStringLiteral("Cruise"));
         QCOMPARE(window->ui->cbCaptureScenario->count(), 4);
         window->ui->cbCaptureScenario->setEditText("  ");
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
@@ -728,7 +754,7 @@ private slots:
         QVERIFY(window->ui->cbCaptureScenario->isEnabled());
         QVERIFY(window->model->rowCount() >= 8);
         auto metadata = QJsonDocument::fromJson(readFile(first + "/session.json")).object();
-        QCOMPARE(metadata["capture_scenario"].toString(), QStringLiteral("巡航"));
+        QCOMPARE(metadata["capture_scenario"].toString(), QStringLiteral("Cruise"));
         QCOMPARE(metadata["trace_final"].toObject()["state"].toString(), QString("confirmed_off"));
         const QString namedTrace = first + '/' + metadata["trace_filename_prefix"].toString() + "PCAN_USBBUS1_1.trc";
         QVERIFY(!QFile::exists(originalTrace)); QCOMPARE(readFile(namedTrace), QByteArray("software naming fixture"));
@@ -762,7 +788,7 @@ private slots:
         const auto interval=metadata["final_state"].toObject();
         QVERIFY(interval["trace_ready_mono_ms"].toInteger()>=0);
         QVERIFY(interval["capture_stop_requested_mono_ms"].toInteger()>=interval["trace_ready_mono_ms"].toInteger());
-        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("停止完成")));
+        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("Stopped; not recording")));
         QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
         QVERIFY(!api->wrongThread.load());
         window->ui->cbCaptureScenario->setCurrentIndex(0);
@@ -812,16 +838,16 @@ private slots:
         QTRY_VERIFY(capture.hasCaptureFailure());
         QVERIFY(capture.captureControlState().active);
         QVERIFY(!capture.captureControlState().traceReady);
-        QTRY_VERIFY(headline().startsWith(QStringLiteral("采集继续中，出现过异常")));
-        QVERIFY(headline().contains(QStringLiteral("完整性未确认")));
-        QVERIFY(headline().contains(QStringLiteral("仍为 ON")));
-        QVERIFY(!headline().contains(QStringLiteral("存盘可疑")));
-        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("后端错误（本会话共")));
+        QTRY_VERIFY(headline().startsWith(QStringLiteral("Capture continues; an error occurred")));
+        QVERIFY(headline().contains(QStringLiteral("integrity not confirmed")));
+        QVERIFY(headline().contains(QStringLiteral("still ON")));
+        QVERIFY(!headline().contains(QStringLiteral("storage suspect")));
+        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("Backend errors (")));
         QVERIFY(window->ui->lblTraceCaptureStatus->text().contains("CAN_Read status (PCAN 0x"));
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY(!capture.captureControlState().stopInFlight);
         QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
-        QTRY_VERIFY(headline().startsWith(QStringLiteral("采集异常；当前未记录")));
+        QTRY_VERIFY(headline().startsWith(QStringLiteral("Capture error; not recording")));
         QVERIFY(!api->wrongThread.load());
         window->ui->cbCaptureScenario->setCurrentIndex(0);
     }
@@ -1089,7 +1115,7 @@ private slots:
         } else QMetaObject::invokeMethod(&capture,[&] { api->readHook=block; },Qt::BlockingQueuedConnection);
         QVERIFY(entered.tryAcquire(1,2000));
         if (starting) {
-            QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("启动中，尚未记录")),1000);
+            QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("Starting; not recording yet")),1000);
             QVERIFY(!capture.captureControlState().traceReady);
         }
         // A separate watchdog releases a regression's blocking GUI dispatch;
@@ -1160,7 +1186,7 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(window->connectionWindow,"handleRemoveConn",Qt::DirectConnection));
         QVERIFY(entered.tryAcquire(1,1500));
         QTRY_VERIFY(window->ui->btnCaptureToggle->isEnabled()); // wait for the existing 250ms UI refresh
-        QVERIFY(window->ui->btnCaptureToggle->toolTip().contains(QStringLiteral("其他连接")));
+        QVERIFY(window->ui->btnCaptureToggle->toolTip().contains(QStringLiteral("other connections")));
         resume.release(); QTRY_VERIFY_WITH_TIMEOUT(old.isNull(),4000);
         QTRY_VERIFY(window->ui->btnCaptureToggle->isEnabled());
         QVERIFY(manager->getConnections().contains(&other));
@@ -1203,7 +1229,7 @@ private slots:
         int heartbeat=0; QTimer timer; connect(&timer,&QTimer::timeout,this,[&] { ++heartbeat; }); timer.start(20);
         QTRY_VERIFY_WITH_TIMEOUT(heartbeat>=5,500);
         QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains(read ? "CAN_Read" : "CAN_Uninitialize"),1000);
-        QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("疑似超时")),3000);
+        QTRY_VERIFY_WITH_TIMEOUT(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("possible timeout")),3000);
         QVERIFY(capture.captureControlState().stopInFlight); QVERIFY(!capture.captureControlState().deviceReleased);
         QCOMPARE(capture.captureControlState().stopRequest,request);
         resume.release(); QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight,3000);
@@ -1442,13 +1468,13 @@ private slots:
             }
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
             QTRY_VERIFY(!capture.captureControlState().stopInFlight);
-            QTRY_VERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("重试")));
+            QTRY_VERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("Retry")));
             if (fault == "release") QVERIFY(capture.resourceReleaseUnknown());
             else { QCOMPARE(readFile(originalTrace), QByteArray("original")); QCOMPARE(readFile(conflictingTrace), QByteArray("existing")); }
             QVERIFY(capture.captureControlState().stopPending);
             QVERIFY(!capture.prepareForDestruction()); // failed cleanup cannot retire/replace the owner
             QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
-            QVERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("重试")));
+            QVERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("Retry")));
             // Long Stop/health text must not squeeze the capture button to 0 px (it could not be clicked).
             QVERIFY(window->ui->btnTraceCapture->height() > 0 && window->ui->btnTraceCapture->width() > 0);
             QSignalSpy clicks(window->ui->btnTraceCapture, &QAbstractButton::clicked);
@@ -1499,7 +1525,7 @@ private slots:
             if (fault == "filename-conflict") { QVERIFY(!QFile::exists(originalTrace)); QCOMPARE(readFile(conflictingTrace), QByteArray("original")); }
         } else {
             QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
-            QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("采集异常")));
+            QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("capture error"), Qt::CaseInsensitive));
             QVERIFY(worker([&] { api->initResult = PCAN_ERROR_OK; api->failSet = -1; }));
         }
         if (fault=="trace-enable") {

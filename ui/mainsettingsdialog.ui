@@ -128,7 +128,7 @@
         <item>
          <widget class="QCheckBox" name="cbAskCaptureNotes">
           <property name="text">
-           <string>Ask for notes when capture starts (first bus connected, continuous logging)</string>
+           <string>Ask for notes when capture starts or stops (first bus connected, continuous logging)</string>
           </property>
          </widget>
         </item>

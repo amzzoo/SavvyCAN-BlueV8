@@ -51,7 +51,7 @@
 - Start 时，模拟为它打开一次“实时输入会话”，Stop 时释放。默认按只听（listen-only）初始化并回读校验。会话复用采集的读取者（唯一的 `CAN_Read` 调用方）和释放流程；独立主动台架模式见下文。
 - 与采集的区别：Trace 从不开启，启动时确认 Trace 为 OFF，不写 TRC 文件。会话目录里仍有 `session.json`、`events.txt`、`health.jsonl` 诊断文件。
 - 读取者把会话的每一帧直接交给模拟的有界输入队列（`CANConnection::LiveInputSink`），不经过显示队列。显示暂停或显示队列满时，丢失的只是显示（记入 `pcan.displayDropped`），模拟输入不受影响。模拟输入队列满时丢弃的帧记入 `input.dropped`。同一会话的帧不会经显示路径再送入一次。
-- 会话打开期间，“开始采集”按钮显示“AFM实时输入中”并禁用，状态写明 Trace 未使用、不记录。
+- 会话打开期间，“Start Capture”按钮显示“AFM Live Input”并禁用，状态写明 Trace 未使用、不记录。
 - 会话启动失败、出错释放（例如 BUSOFF、读取错误）或被其他操作结束时，模拟会自动停止。
 - 这只是 Fake PCAN 测试过的软件路径。真实设备上的被动接收、实时性能都还没有验证。
 
