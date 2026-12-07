@@ -444,7 +444,9 @@ void SystemLoadBar::stopSampler(unsigned long waitMs)
     mSampler = nullptr;
     sampler->requestStop();
     if (waitMs && sampler->wait(waitMs)) { delete sampler; return; }
-    if (sampler->isFinished()) { delete sampler; return; }
+    // isFinished() is already true during the thread's last clean-up, when ~QThread would wait for it
+    // without limit (review 7489223792): delete on the GUI thread only once it has fully ended.
+    if (sampler->wait(0ul)) { delete sampler; return; }
     // Still inside a slow system call: never block the GUI for it. The bar keeps it until it ends.
     // Connected first, then checked: it may have ended in between (review 7488908618 item 2).
     mRetiring = sampler;
@@ -468,13 +470,21 @@ void SystemLoadBar::oldSamplerFinished(BlueV8Load::Sampler* sampler)
     refresh();
 }
 
+namespace {
+// Deleted only after it has fully ended (wait(0) true): ~QThread never waits on the GUI thread.
+void deleteWhenEnded(QThread* thread)
+{
+    if (thread->wait(0ul)) { thread->deleteLater(); return; }
+    QTimer::singleShot(20, thread, [thread] { deleteWhenEnded(thread); });
+}
+}
+
 void SystemLoadBar::orphan(BlueV8Load::Sampler* sampler)
 {
     // The bar is going away; the thread ends after its current system call and deletes itself.
     // At exit the process ends without waiting for it.
     disconnect(sampler, nullptr, this, nullptr);
-    QObject::connect(sampler, &QThread::finished, sampler, &QObject::deleteLater);
-    if (sampler->isFinished()) sampler->deleteLater();
+    deleteWhenEnded(sampler);
 }
 
 void SystemLoadBar::setMonitoring(bool on)

@@ -4212,21 +4212,22 @@ private slots:
     void systemLoadSingleSamplerAndFolderChange() {
         using namespace BlueV8Load;
         const QVariant saved = QSettings().value(SystemLoadBar::settingKey());
-        QSemaphore entered, release;
-        std::atomic<int> maxLive{0};
-        std::atomic<bool> blockNext{false};
-        auto restore = qScopeGuard([&] {
-            release.release(4);
+        struct Gate { QSemaphore entered, release; std::atomic<int> maxLive{0}; std::atomic<bool> blockNext{false}; };
+        const auto gate = std::make_shared<Gate>(); // the sampler thread may outlive a failed check
+        auto& maxLive = gate->maxLive;
+        auto& blockNext = gate->blockNext;
+        auto restore = qScopeGuard([&, gate] {
+            gate->release.release(4);
             Sampler::testSampleHook() = nullptr;
             if (saved.isValid()) QSettings().setValue(SystemLoadBar::settingKey(), saved);
             else QSettings().remove(SystemLoadBar::settingKey());
             shared().enabled = false; publish(Snapshot{});
         });
-        Sampler::testSampleHook() = [&] {
+        Sampler::testSampleHook() = [gate] {
             const int live = shared().liveSamplers.load();
-            int seen = maxLive.load();
-            while (live > seen && !maxLive.compare_exchange_weak(seen, live)) {}
-            if (blockNext.exchange(false)) { entered.release(); release.acquire(); } // a slow system call
+            int seen = gate->maxLive.load();
+            while (live > seen && !gate->maxLive.compare_exchange_weak(seen, live)) {}
+            if (gate->blockNext.exchange(false)) { gate->entered.release(); gate->release.tryAcquire(1, 15000); } // a slow system call
         };
         QTemporaryDir a, b; QVERIFY(a.isValid()); QVERIFY(b.isValid());
         {
@@ -4240,7 +4241,7 @@ private slots:
             blockNext = true;
             bar.setCaptureFolder(b.path());
             QCOMPARE(shared().folderEpoch.load(), before + 1);
-            QVERIFY(entered.tryAcquire(1, 5000));
+            QVERIFY(gate->entered.tryAcquire(1, 5000));
             QVERIFY(tryLatest(&s)); QVERIFY(s.sequence > 0); QVERIFY(s.folderEpoch <= before);
             auto o = healthJson(nowMs());
             QCOMPARE(o.value("state").toString(), QString("on"));
@@ -4262,7 +4263,7 @@ private slots:
             QCOMPARE(healthJson(nowMs()).value("state").toString(), QString("no_sample_yet"));
             bar.refresh();
             QVERIFY(bar.text().contains(QString::fromUtf8("等待上一次采样结束")));
-            release.release();
+            gate->release.release();
             // The stuck sample ends and is dropped; only then the new sampler starts.
             QTRY_VERIFY_WITH_TIMEOUT(!bar.waitingForOldSampler(), 5000);
             QTRY_VERIFY_WITH_TIMEOUT(tryLatest(&s) && s.sequence >= 1, 5000);

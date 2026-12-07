@@ -711,9 +711,12 @@ private slots:
         QVERIFY(R2::CredentialStore::save(s3.settings().credentialTarget(), s3.credentials()));
         const qint64 part = 128 * 1024;
         R2UploadDialog::optionsForTest = [part] { return smallParts(part); };
-        QSemaphore entered, release;
-        auto cleanup = qScopeGuard([&] {
-            release.release(4);
+        // Shared with the worker threads (they may outlive a failed check); their waits are bounded
+        // so a regression fails the test instead of hanging it (review 7489223792).
+        struct Gate { QSemaphore entered, release; };
+        const auto gate = std::make_shared<Gate>();
+        auto cleanup = qScopeGuard([gate] {
+            gate->release.release(4);
             R2UploadDialog::setCaptureBusy(false);
             R2UploadDialog::optionsForTest = {};
             R2::CredentialStore::setBackendForTest(nullptr);
@@ -723,8 +726,8 @@ private slots:
             auto* step = new QObject;
             step->moveToThread(thread);
             QObject::connect(thread, &QThread::finished, step, &QObject::deleteLater);
-            QMetaObject::invokeMethod(step, [&] { entered.release(); release.acquire(); }, Qt::QueuedConnection);
-            return entered.tryAcquire(1, 5000);
+            QMetaObject::invokeMethod(step, [gate] { gate->entered.release(); gate->release.tryAcquire(1, 15000); }, Qt::QueuedConnection);
+            return gate->entered.tryAcquire(1, 5000);
         };
         const QString file = writeFile(QStringLiteral("2026-12-07_160000.zip"), randomBytes(2 * part, 40));
 
@@ -751,7 +754,7 @@ private slots:
         settings.testConnection();
         QCOMPARE(tested.count(), 1); QVERIFY(!tested.first().at(0).toBool());
         QVERIFY(settings.statusText().contains(QStringLiteral("still ending")));
-        release.release();
+        gate->release.release();
         QTRY_VERIFY_WITH_TIMEOUT(!threadA, 5000); // it deleted itself after the step
         QCOMPARE(R2UploadDialog::retiringThreads(), 0);
 
@@ -770,7 +773,7 @@ private slots:
         QVERIFY2(t.elapsed() < 1000, qPrintable(QString::number(t.elapsed())));
         QVERIFY(!b.running()); QVERIFY(b.statusText().contains(QStringLiteral("still ending")));
         QVERIFY(threadB); QVERIFY(threadB->isRunning());
-        release.release();
+        gate->release.release();
         QTRY_VERIFY_WITH_TIMEOUT(!threadB, 5000);
         b.startUpload(); QVERIFY(b.running());
         QVERIFY(doneB.wait(20000));
@@ -811,28 +814,34 @@ private slots:
         // Review 7489133028: the reaper never waits on the GUI thread for the thread's last clean-up.
         // The thread is held inside its own finished() handler (after the reaper was queued); the GUI
         // keeps running, the thread stays counted, and it is reaped once after it is let go.
-        QSemaphore stepEntered, stepRelease, cleanupRelease;
-        auto releaseAll = qScopeGuard([&] { stepRelease.release(); cleanupRelease.release(); });
+        struct Slow { QSemaphore stepEntered, stepRelease, cleanupRelease; };
+        const auto held = std::make_shared<Slow>();
+        bool handedOver = false;
         auto* slow = new QThread;
+        auto releaseAll = qScopeGuard([held, &handedOver, slow] {
+            held->stepRelease.release(); held->cleanupRelease.release();
+            if (!handedOver) { slow->quit(); if (slow->wait(20000)) delete slow; } // failed before the hand-over
+        });
         slow->start();
         auto* step = new QObject;
         step->moveToThread(slow);
         QObject::connect(slow, &QThread::finished, step, &QObject::deleteLater);
-        QMetaObject::invokeMethod(step, [&] { stepEntered.release(); stepRelease.acquire(); }, Qt::QueuedConnection);
-        QVERIFY(stepEntered.tryAcquire(1, 5000));
+        QMetaObject::invokeMethod(step, [held] { held->stepEntered.release(); held->stepRelease.tryAcquire(1, 10000); }, Qt::QueuedConnection);
+        QVERIFY(held->stepEntered.tryAcquire(1, 5000));
         QPointer<QThread> slowRef = slow;
         R2UploadDialog::retireThreadForTest(slow); // its reaper is connected first
-        QObject::connect(slow, &QThread::finished, slow, [&] { cleanupRelease.acquire(); }, Qt::DirectConnection);
+        handedOver = true;
+        QObject::connect(slow, &QThread::finished, slow, [held] { held->cleanupRelease.tryAcquire(1, 10000); }, Qt::DirectConnection);
         int ticks = 0;
         QTimer tick;
         QObject::connect(&tick, &QTimer::timeout, &tick, [&] { ++ticks; });
         tick.start(10);
-        stepRelease.release();
+        held->stepRelease.release();
         QTest::qWait(400);
         QVERIFY2(ticks >= 10, qPrintable(QString::number(ticks))); // the GUI was never blocked
         QCOMPARE(R2UploadDialog::retiringThreads(), 1); QVERIFY(slowRef);
-        cleanupRelease.release();
-        QTRY_COMPARE_WITH_TIMEOUT(R2UploadDialog::retiringThreads(), 0, 5000);
+        held->cleanupRelease.release();
+        QTRY_COMPARE_WITH_TIMEOUT(R2UploadDialog::retiringThreads(), 0, 15000);
         QTRY_VERIFY_WITH_TIMEOUT(!slowRef, 5000);
     }
     // Issue #2 audit: capture first, one upload at a time, finished ZIPs only.
