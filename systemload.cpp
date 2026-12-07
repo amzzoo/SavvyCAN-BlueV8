@@ -448,15 +448,20 @@ void SystemLoadBar::stopSampler(unsigned long waitMs)
     // Still inside a slow system call: never block the GUI for it. The bar keeps it until it ends.
     // Connected first, then checked: it may have ended in between (review 7488908618 item 2).
     mRetiring = sampler;
-    connect(sampler, &QThread::finished, this, &SystemLoadBar::oldSamplerFinished, Qt::QueuedConnection);
-    if (sampler->isFinished()) QMetaObject::invokeMethod(this, &SystemLoadBar::oldSamplerFinished, Qt::QueuedConnection);
+    connect(sampler, &QThread::finished, this, [this, sampler] { oldSamplerFinished(sampler); }, Qt::QueuedConnection);
+    if (sampler->isFinished()) QMetaObject::invokeMethod(this, [this, sampler] { oldSamplerFinished(sampler); }, Qt::QueuedConnection);
 }
 
-void SystemLoadBar::oldSamplerFinished()
+void SystemLoadBar::oldSamplerFinished(BlueV8Load::Sampler* sampler)
 {
-    // Called only after finished() or isFinished(); idempotent (both may arrive).
-    if (!mRetiring) return;
-    mRetiring->wait(); // finished() is emitted just before the thread's last clean-up: wait for it
+    // Idempotent and bound to its own sampler: a callback of an earlier one does nothing.
+    if (!mRetiring || mRetiring != sampler) return;
+    // finished() comes just before the thread's last clean-up, which has no upper bound: never wait
+    // for it on the GUI thread (review 7489133028); look again shortly, still not starting a new one.
+    if (!sampler->wait(0ul)) {
+        QTimer::singleShot(20, this, [this, sampler] { oldSamplerFinished(sampler); });
+        return;
+    }
     delete mRetiring;
     mRetiring = nullptr;
     if (mWanted && !mSampler) startSampler();

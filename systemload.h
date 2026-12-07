@@ -75,7 +75,7 @@ public:
 private:
     void startSampler();
     void stopSampler(unsigned long waitMs);
-    void oldSamplerFinished();
+    void oldSamplerFinished(BlueV8Load::Sampler* sampler);
     void orphan(BlueV8Load::Sampler* sampler);
     QCheckBox* mToggle = nullptr;
     QLabel* mText = nullptr;

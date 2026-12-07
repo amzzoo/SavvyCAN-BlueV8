@@ -114,6 +114,21 @@ int gRetiring = 0;                    // upload threads still ending a step; not
 // Issue #2 audit (7488363509 item 1): a thread is never deleted while it runs. Its window lets go of
 // it; it ends after its current step (a cancelled request, a SHA-256 read) and then deletes itself
 // and its uploader. Until then no new R2 operation starts.
+// Never waits on the GUI thread: Qt's last clean-up after finished() (deferred deletes, the
+// uploader included, thread-local data) has no upper bound (review 7489133028). Until it is over
+// the thread stays owned here and counted, so no new R2 operation starts; checked again shortly.
+void reapWhenDone(QThread* thread, const std::shared_ptr<bool>& reaped)
+{
+    if (*reaped) return;
+    if (!thread->wait(0ul)) {
+        QTimer::singleShot(20, thread, [thread, reaped] { reapWhenDone(thread, reaped); });
+        return;
+    }
+    *reaped = true;
+    --gRetiring;
+    thread->deleteLater();
+}
+
 void retireThread(QThread* thread)
 {
     thread->setParent(nullptr);
@@ -121,13 +136,7 @@ void retireThread(QThread* thread)
     // One idempotent reaper for both ways it can end: finished() after this point, or already
     // finished before the connection existed (review 7488908618 item 1).
     auto reaped = std::make_shared<bool>(false);
-    const auto reap = [thread, reaped] {
-        if (*reaped) return;
-        *reaped = true;
-        thread->wait(); // finished() was emitted: only its last clean-up remains
-        --gRetiring;
-        thread->deleteLater();
-    };
+    const auto reap = [thread, reaped] { reapWhenDone(thread, reaped); };
     QObject::connect(thread, &QThread::finished, thread, reap, Qt::QueuedConnection);
     thread->quit();
     if (thread->isFinished()) QMetaObject::invokeMethod(thread, reap, Qt::QueuedConnection);

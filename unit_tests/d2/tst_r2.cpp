@@ -13,6 +13,7 @@
 #include <QPointer>
 #include <QSemaphore>
 #include <QThread>
+#include <QTimer>
 #include <QCoreApplication>
 #include <QLabel>
 #include <QLineEdit>
@@ -807,6 +808,32 @@ private slots:
         tested.clear();
         settings.testConnection();
         QVERIFY(tested.wait(10000)); QVERIFY2(tested.first().at(0).toBool(), qPrintable(settings.statusText()));
+        // Review 7489133028: the reaper never waits on the GUI thread for the thread's last clean-up.
+        // The thread is held inside its own finished() handler (after the reaper was queued); the GUI
+        // keeps running, the thread stays counted, and it is reaped once after it is let go.
+        QSemaphore stepEntered, stepRelease, cleanupRelease;
+        auto releaseAll = qScopeGuard([&] { stepRelease.release(); cleanupRelease.release(); });
+        auto* slow = new QThread;
+        slow->start();
+        auto* step = new QObject;
+        step->moveToThread(slow);
+        QObject::connect(slow, &QThread::finished, step, &QObject::deleteLater);
+        QMetaObject::invokeMethod(step, [&] { stepEntered.release(); stepRelease.acquire(); }, Qt::QueuedConnection);
+        QVERIFY(stepEntered.tryAcquire(1, 5000));
+        QPointer<QThread> slowRef = slow;
+        R2UploadDialog::retireThreadForTest(slow); // its reaper is connected first
+        QObject::connect(slow, &QThread::finished, slow, [&] { cleanupRelease.acquire(); }, Qt::DirectConnection);
+        int ticks = 0;
+        QTimer tick;
+        QObject::connect(&tick, &QTimer::timeout, &tick, [&] { ++ticks; });
+        tick.start(10);
+        stepRelease.release();
+        QTest::qWait(400);
+        QVERIFY2(ticks >= 10, qPrintable(QString::number(ticks))); // the GUI was never blocked
+        QCOMPARE(R2UploadDialog::retiringThreads(), 1); QVERIFY(slowRef);
+        cleanupRelease.release();
+        QTRY_COMPARE_WITH_TIMEOUT(R2UploadDialog::retiringThreads(), 0, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!slowRef, 5000);
     }
     // Issue #2 audit: capture first, one upload at a time, finished ZIPs only.
     void uploadPausesForCaptureOneAtATime()
