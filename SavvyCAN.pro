@@ -49,6 +49,8 @@ SOURCES += main.cpp\
     re/dbccomparatorwindow.cpp \
     mainwindow.cpp \
     readinesspanel.cpp \
+    acceptancepanel.cpp \
+    sessionacceptance.cpp \
     systemreadiness.cpp \
     canframemodel.cpp \
     simplecrypt.cpp \
@@ -129,6 +131,8 @@ SOURCES += main.cpp\
 
 HEADERS  += mainwindow.h \
     readinesspanel.h \
+    acceptancepanel.h \
+    sessionacceptance.h \
     systemreadiness.h \
     connections/capturelocation.h \
     captureerrorslot.h \

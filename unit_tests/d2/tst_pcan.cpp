@@ -30,6 +30,9 @@
 #include "connections/newconnectiondialog.h"
 #include "systemreadiness.h"
 #include "readinesspanel.h"
+#include "sessionacceptance.h"
+#include "acceptancepanel.h"
+#include <QCryptographicHash>
 #include <QLabel>
 #include <QPushButton>
 #include <QRadioButton>
@@ -1939,6 +1942,137 @@ private slots:
             QVERIFY(!api->sets.contains(PCAN_TRACE_SIZE)); // refused before any further Trace setup
             QVERIFY(c.mHealth->lastFailure.contains("Verify Trace location"));
         }
+    }
+    // ---- Issue #2 session check (sessionacceptance.*, acceptancepanel.*). Synthetic data only.
+    static QByteArray trcHeader(const QByteArray& start = "46363.5") {
+        return ";$FILEVERSION=1.1\r\n;$STARTTIME=" + start + "\r\n;\r\n;   Message Number\r\n"
+               ";---+--   ----+----  --+--  ----+---  +  -+ -- -- -- -- -- -- --\r\n";
+    }
+    static QByteArray trcRecord(qint64 n, double ms, const QByteArray& rest = "Rx         0123  8  00 11 22 33 44 55 66 77") {
+        return QByteArray::number(n).rightJustified(6, ' ') + ")" + QByteArray::number(ms, 'f', 1).rightJustified(12, ' ') + "  " + rest + "\r\n";
+    }
+    static void writeFile(const QString& path, const QByteArray& data) {
+        QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write(data), qint64(data.size()));
+    }
+    static QByteArray sha(const QString& path) {
+        QFile f(path); if (!f.open(QIODevice::ReadOnly)) return {};
+        QCryptographicHash h(QCryptographicHash::Sha256); h.addData(&f); return h.result();
+    }
+    static const Acceptance::Row* row(const Acceptance::Report& r, const QString& title) {
+        for (const auto& x : r.rows) if (x.title == title) return &x;
+        return nullptr;
+    }
+    void acceptanceVolumeValid() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QByteArray data = trcHeader();
+        data += trcRecord(1, 0.0);
+        data += trcRecord(2, 0.5, "Rx     18FF0001  3  01 02 03");
+        data += trcRecord(3, 0.5, "Rx         0456  2  RTR");
+        data += trcRecord(4, 1.2, "Error  00000001  4  00 00 00 00");
+        data += trcRecord(5, 1.9, "Warng  FFFFFFFF  4  00 00 00 08");
+        const QString path = dir.filePath("PCAN_USBBUS1_1.trc"); writeFile(path, data);
+        const auto v = Acceptance::checkVolume(path);
+        QCOMPARE(v.version, QString("1.1")); QVERIFY(v.startValid); QCOMPARE(v.startTime, QString("46363.5"));
+        QCOMPARE(v.records, qint64(5)); QCOMPARE(v.dataFrames, qint64(2)); QCOMPARE(v.remoteFrames, qint64(1));
+        QCOMPARE(v.errorRecords, qint64(1)); QCOMPARE(v.warningRecords, qint64(1));
+        QCOMPARE(v.malformed, qint64(0)); QCOMPARE(v.numberGaps, qint64(0)); QCOMPARE(v.timeBackwards, qint64(0));
+        QCOMPARE(v.firstNumber, qint64(1)); QCOMPARE(v.lastNumber, qint64(5)); QCOMPARE(v.bytes, qint64(data.size()));
+        QVERIFY(v.lastLineComplete); QCOMPARE(v.issueCount, qint64(0));
+    }
+    void acceptanceVolumeProblems() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QByteArray data = trcHeader();
+        data += trcRecord(1, 10.0);                          // line 6
+        data += trcRecord(2, 11.0, "Rx  0123  9  00");       // line 7: bad DLC
+        data += trcRecord(5, 12.0);                          // line 8: 2..4 skipped (line 7 is not a record)
+        data += trcRecord(6, 11.5);                          // line 9: time goes back
+        data += trcRecord(6, 13.0);                          // line 10: number repeated
+        data += QByteArray(5000, 'x') + "\r\n";              // line 11: over-long line
+        data += trcRecord(7, 14.0).chopped(2);               // line 12: no line end
+        const QString path = dir.filePath("cut.trc"); writeFile(path, data);
+        const auto v = Acceptance::checkVolume(path);
+        QCOMPARE(v.malformed, qint64(2)); QCOMPARE(v.numberGaps, qint64(3)); QCOMPARE(v.numberBackwards, qint64(1));
+        QCOMPARE(v.timeBackwards, qint64(1)); QVERIFY(!v.lastLineComplete); QCOMPARE(v.records, qint64(5));
+        QList<qint64> lines; for (const auto& i : v.issues) lines << i.line;
+        QCOMPARE(lines, (QList<qint64>{7, 8, 9, 10, 11, 12}));
+        // Headers missing entirely.
+        const QString bare = dir.filePath("bare.trc"); writeFile(bare, trcRecord(1, 0.0));
+        const auto b = Acceptance::checkVolume(bare);
+        QVERIFY(b.version.isEmpty()); QVERIFY(b.startTime.isEmpty()); QCOMPARE(b.records, qint64(1)); QCOMPARE(b.issueCount, qint64(3));
+    }
+    void acceptanceSessionReport() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString prefix = "20261207T100000000_cruise_";
+        QJsonObject session{{"session_id", "s-1"}, {"trace_filename_prefix", prefix}, {"end_reason", "normal_stop"},
+            {"started_utc", "2026-12-07T10:00:00.000Z"}, {"ended_utc", "2026-12-07T10:01:00.000Z"},
+            {"trace_final", QJsonObject{{"state", "confirmed_off"}}}, {"diagnostic_incomplete", false},
+            {"final_state", QJsonObject{{"received", 4}, {"capture_failure", false}, {"resource_release_unknown", false},
+                                        {"error_frames", 0}, {"trace_total_bytes", 10}}}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        writeFile(dir.filePath("health.jsonl"), "{\"runtime_evidence\":{\"read_overrun_occurrences\":0,\"read_qoverrun_occurrences\":0}}\n");
+        const QString one = dir.filePath(prefix + "PCAN_USBBUS1_1.trc"), two = dir.filePath(prefix + "PCAN_USBBUS1_2.trc");
+        writeFile(one, trcHeader("46363.5") + trcRecord(1, 0.0) + trcRecord(2, 1.0));
+        writeFile(two, trcHeader("46363.6") + trcRecord(1, 0.0) + trcRecord(2, 3.0));
+        const QByteArray oneHash = sha(one), twoHash = sha(two);
+        auto r = Acceptance::checkSession(dir.path());
+        QVERIFY(r.sessionJsonRead); QCOMPARE(r.sessionId, QString("s-1"));
+        QCOMPARE(r.trace.volumes.size(), 2); QCOMPARE(r.trace.totalRecords(), qint64(4)); QCOMPARE(r.failures(), 0);
+        QCOMPARE(row(r, "Records vs frames received")->mark, Acceptance::Mark::Pass);
+        QCOMPARE(row(r, "Between volumes")->mark, Acceptance::Mark::Unknown); // SDK seam semantics not verified
+        QCOMPARE(row(r, "Size recorded during capture")->mark, Acceptance::Mark::Info);
+        QVERIFY(row(r, "Size recorded during capture")->detail.contains(QString::number(r.trace.totalBytes())));
+        QVERIFY(r.headline().contains("Completeness not proven"));
+        QString error; QVERIFY(Acceptance::save(r, &error));
+        const auto saved = QJsonDocument::fromJson(contents(dir.filePath("acceptance.json"))).object();
+        QCOMPARE(saved["trc_total_records"].toInteger(), qint64(4));
+        QVERIFY(saved["completeness"].toString().startsWith("UNKNOWN"));
+        QCOMPARE(sha(one), oneHash); QCOMPARE(sha(two), twoHash); // originals only read
+
+        // A missing middle volume, a foreign TRC and a count mismatch are reported, never repaired.
+        QVERIFY(QFile::rename(two, dir.filePath(prefix + "PCAN_USBBUS1_3.trc")));
+        writeFile(dir.filePath("other.trc"), trcHeader() + trcRecord(1, 0.0));
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(r.trace.missingIndexes, QList<int>{2});
+        QCOMPARE(row(r, "Volume sequence")->mark, Acceptance::Mark::Fail);
+        QCOMPARE(r.trace.unexpectedFiles, QStringList{"other.trc"});
+        QCOMPARE(row(r, "Other TRC files")->mark, Acceptance::Mark::Unknown);
+        QVERIFY(r.headline().contains("problem"));
+        QVERIFY(QFile::exists(dir.filePath(prefix + "PCAN_USBBUS1_3.trc")));
+
+        // Received frames but no TRC at all is a failure; an overrun is a failure.
+        for (const auto& f : QDir(dir.path()).entryList({"*.trc"})) QVERIFY(QFile::remove(dir.filePath(f)));
+        writeFile(dir.filePath("health.jsonl"), "{\"runtime_evidence\":{\"read_overrun_occurrences\":0,\"read_qoverrun_occurrences\":2}}\n");
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "TRC volumes")->mark, Acceptance::Mark::Fail);
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Fail);
+        // No session.json: capture state UNKNOWN, still a report.
+        QVERIFY(QFile::remove(dir.filePath("session.json")));
+        r = Acceptance::checkSession(dir.path());
+        QVERIFY(!r.sessionJsonRead); QCOMPARE(row(r, "Session record")->mark, Acceptance::Mark::Unknown);
+    }
+    void acceptancePanelAfterStop() {
+        // End to end with the Fake backend: the panel checks a session once, only after it has fully ended.
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1", 500000, dir.path(), api);
+        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked);
+        QVERIFY(startAndWait(c, "panel"));
+        panel.observe(c.captureControlState());
+        QVERIFY(!panel.checking()); QCOMPARE(checked.count(), 0);
+        const QString session = c.sessionDirectory();
+        writeFile(QDir(session).filePath("PCAN_USBBUS1_1.trc"), trcHeader() + trcRecord(1, 0.0));
+        QVERIFY(c.stopCapture());
+        panel.observe(c.captureControlState());
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 5000);
+        QCOMPARE(checked.at(0).at(0).toString(), session);
+        QVERIFY(QFile::exists(QDir(session).filePath("acceptance.json")));
+        QCOMPARE(panel.report().trace.volumes.size(), 1);
+        QVERIFY(panel.report().trace.volumes[0].name.endsWith("PCAN_USBBUS1_1.trc")); // renamed at Stop
+        panel.observe(c.captureControlState()); QTest::qWait(100);
+        QCOMPARE(checked.count(), 1); // once per session
+        panel.chooseFolderForTest = [&] { return session; };
+        panel.chooseFolder();
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 5000);
+        QVERIFY(!api->wrongThread.load());
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.
