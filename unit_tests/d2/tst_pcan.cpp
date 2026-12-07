@@ -1001,7 +1001,9 @@ private slots:
         const auto sample=c.mDiagnostics->history().last();
         QCOMPARE(sample["data_frames"].toInteger(),qint64(2)); QCOMPARE(sample["status_frames"].toInteger(),qint64(1));
         QCOMPARE(sample["error_frames"].toInteger(),qint64(1)); QCOMPARE(sample["rtr_frames"].toInteger(),qint64(1));
-        QVERIFY(sample["last_successful_read_ms"].toInteger()>=0); QVERIFY(sample["last_error_ms"].toInteger()>=0);
+        QVERIFY(sample["last_successful_read_ms"].toInteger()>=0);
+        // #2 F2: the error frame arrived with CAN_Read OK, so it is no SDK error: last_error stays unset.
+        QCOMPARE(sample["last_error"].toInteger(),qint64(0)); QCOMPARE(sample["last_error_ms"].toInteger(),qint64(-1));
         QVERIFY(sample["error_fields_stable"].toBool()); QVERIFY(sample["max_drain_ms"].toInteger()>=5);
         QCOMPARE(sample["queue_observed_peak_approx"].toInt(),3);
         c.getQueue().discardPending();
