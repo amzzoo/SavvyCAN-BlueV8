@@ -1425,20 +1425,21 @@ private slots:
             if (fault == "release") { QVERIFY(worker([&] { api->uninitResult = PCAN_ERROR_OK; })); }
             else {
                 QVERIFY(QFile::remove(conflictingTrace)); // remove only our conflicting test fixture
-                // Windows: another process (e.g. a scanner) may still hold the fixture, leaving its name
-                // delete-pending; QFile::rename then reports "Destination file exists". Retry only once it is gone.
-                QElapsedTimer pending; pending.start();
-                QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(conflictingTrace), 10000);
-                qInfo("filename-conflict fixture delete pending for %lld ms", pending.elapsed());
+                QVERIFY(!QFileInfo::exists(conflictingTrace));
             }
+            const QString beforeRetry = QString("before retry: button enabled=%1 text=%2")
+                .arg(window->ui->btnTraceCapture->isEnabled()).arg(window->ui->btnTraceCapture->text());
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            const QString afterRetry = QString("after retry click: status=%1").arg(window->ui->lblTraceCaptureStatus->text());
             QTRY_VERIFY(!capture.captureControlState().stopInFlight);
             const auto controlState = [&] { // printed only when the wait below fails
                 const auto st = capture.captureControlState();
                 return QString("active=%1 stopPending=%2 releaseUnknown=%3 start=%4 retirementReady=%5 naming=%6/%7 diagnostics=%8 op=%9 health=%10")
                     .arg(st.active).arg(st.stopPending).arg(st.releaseUnknown).arg(st.startInFlight).arg(st.retirementReady)
                     .arg(st.namingPending).arg(st.namingComplete).arg(st.diagnosticsComplete).arg(st.operation, st.health)
-                    .append(" files=").append(QDir(capture.sessionDirectory()).entryList(QDir::Files).join(',')).toUtf8();
+                    .append(" files=").append(QDir(capture.sessionDirectory()).entryList(QDir::Files).join(','))
+                    .append("; ").append(beforeRetry).append("; ").append(afterRetry)
+                    .append("; events.txt=").append(QString::fromUtf8(readFile(capture.sessionDirectory() + "/events.txt")).right(3000)).toUtf8();
             };
             QTRY_VERIFY2(window->ui->cbCaptureScenario->isEnabled(), controlState().constData());
             QVERIFY(!capture.resourceReleaseUnknown()); QVERIFY(!capture.captureControlState().stopPending);
