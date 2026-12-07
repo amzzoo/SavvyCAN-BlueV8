@@ -1423,7 +1423,14 @@ private slots:
             QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
             QCOMPARE(api->initializes.load(), 1); // retry Stop must never start a session
             if (fault == "release") { QVERIFY(worker([&] { api->uninitResult = PCAN_ERROR_OK; })); }
-            else QVERIFY(QFile::remove(conflictingTrace)); // remove only our conflicting test fixture
+            else {
+                QVERIFY(QFile::remove(conflictingTrace)); // remove only our conflicting test fixture
+                // Windows: another process (e.g. a scanner) may still hold the fixture, leaving its name
+                // delete-pending; QFile::rename then reports "Destination file exists". Retry only once it is gone.
+                QElapsedTimer pending; pending.start();
+                QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(conflictingTrace), 10000);
+                qInfo("filename-conflict fixture delete pending for %lld ms", pending.elapsed());
+            }
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
             QTRY_VERIFY(!capture.captureControlState().stopInFlight);
             const auto controlState = [&] { // printed only when the wait below fails
