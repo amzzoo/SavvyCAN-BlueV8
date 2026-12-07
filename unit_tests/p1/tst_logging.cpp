@@ -1419,12 +1419,19 @@ private slots:
             QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
             QVERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("重试")));
             QSignalSpy clicks(window->ui->btnTraceCapture, &QAbstractButton::clicked);
+            const auto rectText = [](const QRect& r) { return QString("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()); };
             const auto widgetName = [](QWidget* w) { return w ? QString("%1/%2").arg(w->metaObject()->className(), w->objectName()) : QString("none"); };
             const auto beforeFirstRetry = capture.captureControlState();
             const QString firstRetry = QString("first retry: enabled=%1 down=%2 stop before=%3/%4 modal=%5 popup=%6")
                 .arg(window->ui->btnTraceCapture->isEnabled()).arg(window->ui->btnTraceCapture->isDown())
                 .arg(beforeFirstRetry.stopRequest).arg(beforeFirstRetry.stopCompleted)
-                .arg(widgetName(QApplication::activeModalWidget()), widgetName(QApplication::activePopupWidget()));
+                .arg(widgetName(QApplication::activeModalWidget()), widgetName(QApplication::activePopupWidget()))
+                + QString(" geom: button=%1 visible=%2 region=%3 window=%4 minHint=%5 status=%6 at-center=%7")
+                .arg(rectText(window->ui->btnTraceCapture->geometry())).arg(window->ui->btnTraceCapture->isVisible())
+                .arg(rectText(window->ui->btnTraceCapture->visibleRegion().boundingRect())).arg(rectText(window->geometry()))
+                .arg(QString("%1x%2").arg(window->minimumSizeHint().width()).arg(window->minimumSizeHint().height()))
+                .arg(rectText(window->ui->lblTraceCaptureStatus->geometry()))
+                .arg(widgetName(window->childAt(window->ui->btnTraceCapture->mapTo(window, window->ui->btnTraceCapture->rect().center()))));
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
             const QString firstRetryClicks = QString(" clicked=%1 stop after=%2").arg(clicks.count()).arg(capture.captureControlState().stopRequest);
             QTRY_VERIFY(!capture.captureControlState().stopInFlight);
