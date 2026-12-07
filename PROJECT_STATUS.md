@@ -1,6 +1,15 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#2 第二批（安装版、Start 失败、验收面板、ZIP、会话元数据、R2、NSIS）已合并 main（2026-12-07）
+
+- 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：#2 维护者要求；长期授权「验证、审查后可合并 main」。终端版不取远程锁（AGENTS.md）。
+- 已合 main（顺序）：安装版 942d113；Start 失败不再显示上一会话 e33fe09；TRC 分卷检查与会话验收面板 42f012c；一键核验 ZIP febbe73；会话元数据与时间基准 e0ed28e（docs/session-metadata.md）；P1 堆损坏修复 191d9d7；R2 上传 c397fc9（docs/r2-upload.md）；NSIS 安装器取代 Inno Setup 21ebb61。
+- P1 isolation 偶发 0xc0000374/0xc0000005 的真因：QtTest 的日志处理器不是线程安全的，PCAN 连接线程、发帧线程、GUI 线程同时 qDebug 破坏堆（MSVC ASan 诊断 Run 47810251811：Qt6Test.dll double-free）。只影响测试；修法 unit_tests/qtest_serialized_messages.h，在线程化测试的 initTestCase 加锁串行化。之前 60f04ac 的 override 加锁保留，但不是原因。
+- 验证：合并后的 main 21ebb61 在 Windows CI [Run 47815613154](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/47815613154) 全过：D2 Fake 208/0、R2 18/0、P1 Protocol 51、Network 5、UI 16、Logging 31、Isolation 36，均 0 FAIL；BlueV8-Setup-x64.exe（NSIS 3.10，18.5 MiB）静默安装/启动/升级/卸载检查 PASS。21ebb61 本机未构建（AWS 主机 3.8 GB 内存，后台构建被系统杀）；e0ed28e 本机 D2、P1 logging/isolation 过。
+- 未执行：真实 R2（10/100/500 MB、测速、断网续传）——已开 #7 请维护者建限桶测试凭据；真实 PCAN 硬件、干净 Windows 客户全流程；TRC STARTTIME 与 pcan_us 换算需真实分段 TRC 确认。
+- 未完成：#2 英文 UI 等 #4（Codex）合入后统一改；`pcanruntime.cpp` 在 namespace 内 include `<qt_windows.h>`（能编译是因已先被包含），可顺手移到文件头。
+
 ## 当前 Checkpoint：#2 Windows 启动/连接/采集前预检与交付易用性修复（2026-12-07，分支 `codex/d2-windows-claude-issue2-preflight-20261207`，已合并 main）
 
 - 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：用户在执行会话中指示「读 SavvyCAN-BlueV8 2号 修bug」，指向 GitHub #2；#2 维护者评论 2026-12-06T20:11Z「预检优先」与 21:21Z「交付易用性紧急修复」。规则源 Blob `c153662d` 与执行副本一致。本机无主工作区 `~/SavvyCAN-BlueV8/` 共享锁（该路径不在本主机），记 N/A；远程写入按 `codex/remote-operation-lock` 协作锁执行。
