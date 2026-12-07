@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-trc-audit-20261207T133857Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-audit-bugs-20261207T161534Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "main",
-  "target_head_at_acquisition": "669aa5b6a620546aadee37fdb288081767ea037f",
+  "target_head_at_acquisition": "f20a86b4cafe4a6173e8896cb7df474b02a9023d",
   "scope": [
-    "Post maintainer-approved remaining TRC audit findings to issue #2"
+    "Post approved audit defects to issues #2 and #4"
   ],
-  "acquired_at_utc": "2026-12-07T13:38:57Z",
-  "previous_lock_id": "chatgpt-system-load-20261207T124103Z",
-  "released_at_utc": "2026-12-07T13:40:06.519Z",
-  "target_head_at_release": "669aa5b6a620546aadee37fdb288081767ea037f",
-  "release_reason": "Remaining TRC audit findings posted and verified; no product edits."
+  "acquired_at_utc": "2026-12-07T16:15:34Z",
+  "previous_lock_id": "chatgpt-trc-audit-20261207T133857Z"
 }
