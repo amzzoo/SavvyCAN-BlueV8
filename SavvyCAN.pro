@@ -54,6 +54,7 @@ SOURCES += main.cpp\
     re/dbccomparatorwindow.cpp \
     mainwindow.cpp \
     readinesspanel.cpp \
+    systemload.cpp \
     acceptancepanel.cpp \
     sessionacceptance.cpp \
     sessionzip.cpp \
@@ -146,6 +147,8 @@ HEADERS  += mainwindow.h \
     third_party/monocypher/monocypher.h \
     third_party/monocypher/monocypher-ed25519.h \
     readinesspanel.h \
+    systemload.h \
+    systemloadstate.h \
     acceptancepanel.h \
     sessionacceptance.h \
     sessionzip.h \
@@ -322,7 +325,7 @@ packagesExist(libusb-1.0) {
 }
 
 win32-g++ {
-   LIBS += libopengl32
+   LIBS += libopengl32 -lpdh  # System Load disk counters (MSVC: #pragma comment)
 }
 
    LIBS += libopengl32

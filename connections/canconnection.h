@@ -70,6 +70,10 @@ public:
         // Issue #4: the latest session (or the accepted Start) is a live-input session for the
         // AFM simulation: same listen-only session and reader, Trace never enabled, no TRC file.
         bool liveInput = false;
+
+        // Issue #2 System Load: the existing receive overrun counters and receive queue backlog.
+        qint64 rxOverruns = -1, rxQueueOverruns = -1;
+        int queueDepth = -1, queueCapacity = -1;
     };
     virtual CaptureControlState captureControlState() const { return {}; }
     // True means the asynchronous Start request was accepted; captureStartFinished reports its outcome.

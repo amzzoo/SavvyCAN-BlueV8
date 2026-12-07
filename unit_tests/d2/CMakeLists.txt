@@ -39,6 +39,8 @@ add_executable(bluev8_d2_fake tst_pcan.cpp
     "${ROOT}/connections/pcanruntime.cpp" "${ROOT}/connections/pcanruntime.h"
     "${ROOT}/systemreadiness.cpp" "${ROOT}/systemreadiness.h"
     "${ROOT}/readinesspanel.cpp" "${ROOT}/readinesspanel.h"
+    # Issue #2 System Load sampler, main-window bar and health.jsonl field.
+    "${ROOT}/systemload.cpp" "${ROOT}/systemload.h" "${ROOT}/systemloadstate.h"
     # Issue #2 session check after Stop.
     "${ROOT}/sessionacceptance.cpp" "${ROOT}/sessionacceptance.h"
     "${ROOT}/acceptancepanel.cpp" "${ROOT}/acceptancepanel.h"
@@ -61,7 +63,7 @@ endif()
 enable_testing()
 add_test(NAME bluev8_d2_fake COMMAND bluev8_d2_fake
     -o "qt-test.txt,txt" -o "qt-test.xml,junitxml")
-set_tests_properties(bluev8_d2_fake PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+set_tests_properties(bluev8_d2_fake PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180) # System Load on/off runs add ~20 s
 
 # Issue #2 R2 upload: SigV4, credential seam and the uploader against an in-process fake S3.
 add_executable(bluev8_d2_r2 tst_r2.cpp fake_s3.h

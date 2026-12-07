@@ -1418,15 +1418,52 @@ private slots:
             QVERIFY(!capture.prepareForDestruction()); // failed cleanup cannot retire/replace the owner
             QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
             QVERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("重试")));
+            // Long Stop/health text must not squeeze the capture button to 0 px (it could not be clicked).
+            QVERIFY(window->ui->btnTraceCapture->height() > 0 && window->ui->btnTraceCapture->width() > 0);
+            QSignalSpy clicks(window->ui->btnTraceCapture, &QAbstractButton::clicked);
+            const auto rectText = [](const QRect& r) { return QString("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()); };
+            const auto widgetName = [](QWidget* w) { return w ? QString("%1/%2").arg(w->metaObject()->className(), w->objectName()) : QString("none"); };
+            const auto beforeFirstRetry = capture.captureControlState();
+            const QString firstRetry = QString("first retry: enabled=%1 down=%2 stop before=%3/%4 modal=%5 popup=%6")
+                .arg(window->ui->btnTraceCapture->isEnabled()).arg(window->ui->btnTraceCapture->isDown())
+                .arg(beforeFirstRetry.stopRequest).arg(beforeFirstRetry.stopCompleted)
+                .arg(widgetName(QApplication::activeModalWidget()), widgetName(QApplication::activePopupWidget()))
+                + QString(" geom: button=%1 visible=%2 region=%3 window=%4 minHint=%5 status=%6 at-center=%7")
+                .arg(rectText(window->ui->btnTraceCapture->geometry())).arg(window->ui->btnTraceCapture->isVisible())
+                .arg(rectText(window->ui->btnTraceCapture->visibleRegion().boundingRect())).arg(rectText(window->geometry()))
+                .arg(QString("%1x%2").arg(window->minimumSizeHint().width()).arg(window->minimumSizeHint().height()))
+                .arg(rectText(window->ui->lblTraceCaptureStatus->geometry()))
+                .arg(widgetName(window->childAt(window->ui->btnTraceCapture->mapTo(window, window->ui->btnTraceCapture->rect().center()))));
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            const QString firstRetryClicks = QString(" clicked=%1 stop after=%2").arg(clicks.count()).arg(capture.captureControlState().stopRequest);
             QTRY_VERIFY(!capture.captureControlState().stopInFlight);
             QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
             QCOMPARE(api->initializes.load(), 1); // retry Stop must never start a session
             if (fault == "release") { QVERIFY(worker([&] { api->uninitResult = PCAN_ERROR_OK; })); }
-            else QVERIFY(QFile::remove(conflictingTrace)); // remove only our conflicting test fixture
+            else {
+                QVERIFY(QFile::remove(conflictingTrace)); // remove only our conflicting test fixture
+                QVERIFY(!QFileInfo::exists(conflictingTrace));
+            }
+            const auto pre = capture.captureControlState();
+            const QString beforeRetry = firstRetry + firstRetryClicks + QString("; before retry: down=%7 modal=%8 popup=%9 button enabled=%1 text=%2 stop=%3/%4 inFlight=%5 health=%6")
+                .arg(window->ui->btnTraceCapture->isEnabled()).arg(window->ui->btnTraceCapture->text())
+                .arg(pre.stopRequest).arg(pre.stopCompleted).arg(pre.stopInFlight).arg(pre.health).arg(window->ui->btnTraceCapture->isDown())
+                .arg(widgetName(QApplication::activeModalWidget()), widgetName(QApplication::activePopupWidget()));
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            const auto post = capture.captureControlState();
+            const QString afterRetry = QString("after retry click: clicked=%5 stop=%1/%2 inFlight=%3 status=%4")
+                .arg(post.stopRequest).arg(post.stopCompleted).arg(post.stopInFlight).arg(window->ui->lblTraceCaptureStatus->text().left(200)).arg(clicks.count());
             QTRY_VERIFY(!capture.captureControlState().stopInFlight);
-            QTRY_VERIFY(window->ui->cbCaptureScenario->isEnabled());
+            const auto controlState = [&] { // printed only when the wait below fails
+                const auto st = capture.captureControlState();
+                return QString("stop=%11/%12 active=%1 stopPending=%2 releaseUnknown=%3 start=%4 retirementReady=%5 naming=%6/%7 diagnostics=%8 op=%9 health=%10")
+                    .arg(st.active).arg(st.stopPending).arg(st.releaseUnknown).arg(st.startInFlight).arg(st.retirementReady)
+                    .arg(st.namingPending).arg(st.namingComplete).arg(st.diagnosticsComplete).arg(st.operation, st.health).arg(st.stopRequest).arg(st.stopCompleted)
+                    .append(" files=").append(QDir(capture.sessionDirectory()).entryList(QDir::Files).join(','))
+                    .append("; ").append(beforeRetry).append("; ").append(afterRetry)
+                    .append("; events.txt=").append(QString::fromUtf8(readFile(capture.sessionDirectory() + "/events.txt")).right(3000)).toUtf8();
+            };
+            QTRY_VERIFY2(window->ui->cbCaptureScenario->isEnabled(), controlState().constData());
             QVERIFY(!capture.resourceReleaseUnknown()); QVERIFY(!capture.captureControlState().stopPending);
             if (fault == "filename-conflict") { QVERIFY(!QFile::exists(originalTrace)); QCOMPARE(readFile(conflictingTrace), QByteArray("original")); }
         } else {
