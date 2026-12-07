@@ -1430,7 +1430,8 @@ private slots:
                 const auto st = capture.captureControlState();
                 return QString("active=%1 stopPending=%2 releaseUnknown=%3 start=%4 retirementReady=%5 naming=%6/%7 diagnostics=%8 op=%9 health=%10")
                     .arg(st.active).arg(st.stopPending).arg(st.releaseUnknown).arg(st.startInFlight).arg(st.retirementReady)
-                    .arg(st.namingPending).arg(st.namingComplete).arg(st.diagnosticsComplete).arg(st.operation, st.health.left(300)).toLocal8Bit();
+                    .arg(st.namingPending).arg(st.namingComplete).arg(st.diagnosticsComplete).arg(st.operation, st.health)
+                    .append(" files=").append(QDir(capture.sessionDirectory()).entryList(QDir::Files).join(',')).toUtf8();
             };
             QTRY_VERIFY2(window->ui->cbCaptureScenario->isEnabled(), controlState().constData());
             QVERIFY(!capture.resourceReleaseUnknown()); QVERIFY(!capture.captureControlState().stopPending);
