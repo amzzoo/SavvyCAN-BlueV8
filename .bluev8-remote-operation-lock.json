@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "codex-issue4-ci-20261207T091930Z-39cfea8e",
   "owner": "Codex",
   "owner_session_id": "01a24cef-c32c-7362-9f6e-9eec39cfea8e",
@@ -11,5 +11,8 @@
     "One Windows validation and package run for Issue #4 release retry fix"
   ],
   "acquired_at_utc": "2026-12-07T09:19:30Z",
-  "previous_lock_id": "codex-issue4-release-fix-20261207T080721Z-39cfea8e"
+  "previous_lock_id": "codex-issue4-release-fix-20261207T080721Z-39cfea8e",
+  "released_at_utc": "2026-12-07T09:20:37.502085+00:00",
+  "target_head_at_release": "2affe7ce94c1a7396b137b6756b404a19b0e6180",
+  "release_reason": "One validation run confirmed for Issue #4 fix"
 }
