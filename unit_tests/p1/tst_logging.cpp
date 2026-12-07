@@ -1427,16 +1427,20 @@ private slots:
                 QVERIFY(QFile::remove(conflictingTrace)); // remove only our conflicting test fixture
                 QVERIFY(!QFileInfo::exists(conflictingTrace));
             }
-            const QString beforeRetry = QString("before retry: button enabled=%1 text=%2")
-                .arg(window->ui->btnTraceCapture->isEnabled()).arg(window->ui->btnTraceCapture->text());
+            const auto pre = capture.captureControlState();
+            const QString beforeRetry = QString("before retry: button enabled=%1 text=%2 stop=%3/%4 inFlight=%5 health=%6")
+                .arg(window->ui->btnTraceCapture->isEnabled()).arg(window->ui->btnTraceCapture->text())
+                .arg(pre.stopRequest).arg(pre.stopCompleted).arg(pre.stopInFlight).arg(pre.health);
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
-            const QString afterRetry = QString("after retry click: status=%1").arg(window->ui->lblTraceCaptureStatus->text());
+            const auto post = capture.captureControlState();
+            const QString afterRetry = QString("after retry click: stop=%1/%2 inFlight=%3 status=%4")
+                .arg(post.stopRequest).arg(post.stopCompleted).arg(post.stopInFlight).arg(window->ui->lblTraceCaptureStatus->text());
             QTRY_VERIFY(!capture.captureControlState().stopInFlight);
             const auto controlState = [&] { // printed only when the wait below fails
                 const auto st = capture.captureControlState();
-                return QString("active=%1 stopPending=%2 releaseUnknown=%3 start=%4 retirementReady=%5 naming=%6/%7 diagnostics=%8 op=%9 health=%10")
+                return QString("stop=%11/%12 active=%1 stopPending=%2 releaseUnknown=%3 start=%4 retirementReady=%5 naming=%6/%7 diagnostics=%8 op=%9 health=%10")
                     .arg(st.active).arg(st.stopPending).arg(st.releaseUnknown).arg(st.startInFlight).arg(st.retirementReady)
-                    .arg(st.namingPending).arg(st.namingComplete).arg(st.diagnosticsComplete).arg(st.operation, st.health)
+                    .arg(st.namingPending).arg(st.namingComplete).arg(st.diagnosticsComplete).arg(st.operation, st.health).arg(st.stopRequest).arg(st.stopCompleted)
                     .append(" files=").append(QDir(capture.sessionDirectory()).entryList(QDir::Files).join(','))
                     .append("; ").append(beforeRetry).append("; ").append(afterRetry)
                     .append("; events.txt=").append(QString::fromUtf8(readFile(capture.sessionDirectory() + "/events.txt")).right(3000)).toUtf8();
