@@ -33,6 +33,7 @@
 #include "sessionacceptance.h"
 #include "acceptancepanel.h"
 #include "sessionzip.h"
+#include "r2dialogs.h"
 #include <QCryptographicHash>
 #include <QLabel>
 #include <QPushButton>
@@ -2102,11 +2103,19 @@ private slots:
         panel.chooseFolderForTest = [&] { return session; };
         panel.chooseFolder();
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 5000);
+        auto* upload = panel.findChild<QPushButton*>("btnSessionUpload");
+        QVERIFY(upload && !upload->isEnabled()); // no verified ZIP yet
         QSignalSpy packed(&panel, &AcceptancePanel::packed);
         panel.packZip();
         QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000);
         QVERIFY2(packed.at(0).at(0).toBool(), qPrintable(panel.zipResult().error));
         QVERIFY(SessionZip::verify(panel.zipResult().zipPath));
+        // Issue #2 R2: the verified ZIP can be uploaded; opening the window sends nothing by itself.
+        QVERIFY(upload->isEnabled());
+        upload->click();
+        QVERIFY(panel.uploadDialog() && panel.uploadDialog()->isVisible() && !panel.uploadDialog()->running());
+        QVERIFY(!QFile::exists(panel.zipResult().zipPath + ".r2upload.json"));
+        panel.uploadDialog()->close();
         QStringList names; for (const auto& e : panel.zipResult().entries) names << e.name;
         QVERIFY(names.contains("acceptance.json")); QVERIFY(names.contains("session.json"));
         QVERIFY(!api->wrongThread.load());

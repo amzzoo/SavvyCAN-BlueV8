@@ -1,0 +1,525 @@
+// BlueV8 issue #2; Claude Code. See r2dialogs.h.
+#include "r2dialogs.h"
+#include <QCheckBox>
+#include <QCloseEvent>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QThread>
+#include <QVBoxLayout>
+
+namespace {
+QString mib(qint64 bytes) { return QString::number(double(bytes) / (1024.0 * 1024.0), 'f', 1); }
+
+QString duration(qint64 seconds)
+{
+    if (seconds < 0) return QObject::tr("estimating…");
+    if (seconds < 60) return QObject::tr("about %1 s left").arg(seconds);
+    if (seconds < 3600) return QObject::tr("about %1 min %2 s left").arg(seconds / 60).arg(seconds % 60);
+    return QObject::tr("about %1 h %2 min left").arg(seconds / 3600).arg((seconds % 3600) / 60);
+}
+
+QString speed(double bytesPerSecond)
+{
+    if (bytesPerSecond <= 0) return QStringLiteral("–");
+    if (bytesPerSecond >= 1024.0 * 1024.0) return QObject::tr("%1 MiB/s").arg(bytesPerSecond / (1024.0 * 1024.0), 0, 'f', 2);
+    return QObject::tr("%1 KiB/s").arg(bytesPerSecond / 1024.0, 0, 'f', 0);
+}
+} // namespace
+
+// ================================================================ settings
+
+R2SettingsDialog::R2SettingsDialog(QWidget* parent) : QDialog(parent)
+{
+    setWindowTitle(tr("R2 Upload Settings"));
+    setObjectName(QStringLiteral("R2SettingsDialog"));
+    const R2::Settings s = R2::Settings::load();
+    auto* layout = new QVBoxLayout(this);
+    auto* intro = new QLabel(tr("Captures are uploaded to the private Cloudflare R2 bucket below. Enter the <b>S3 Access Key ID</b> "
+                                "and <b>Secret Access Key</b> of an R2 API token limited to this bucket (Object Read &amp; "
+                                "Write) once; they are kept in the Windows Credential Manager for this Windows user and used "
+                                "automatically, also after updates. This is not the Cloudflare token value. Whoever holds this "
+                                "key can read, write and delete objects in this bucket."), this);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    auto* form = new QFormLayout;
+    const auto line = [this, form](const QString& label, const QString& name, const QString& value) {
+        auto* edit = new QLineEdit(value, this);
+        edit->setObjectName(name);
+        form->addRow(label, edit);
+        return edit;
+    };
+    mEndpoint = line(tr("S3 endpoint"), QStringLiteral("r2Endpoint"), s.endpoint);
+    mBucket = line(tr("Bucket"), QStringLiteral("r2Bucket"), s.bucket);
+    mRegion = line(tr("Region"), QStringLiteral("r2Region"), s.region);
+    mPrefix = line(tr("Object key prefix"), QStringLiteral("r2Prefix"), s.keyPrefix);
+    mKeyId = line(tr("Access Key ID"), QStringLiteral("r2KeyId"), QString());
+    mSecret = line(tr("Secret Access Key"), QStringLiteral("r2Secret"), QString());
+    mSecret->setEchoMode(QLineEdit::Password);
+    mSecret->setInputMethodHints(Qt::ImhHiddenText | Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
+    mShowSecret = new QCheckBox(tr("Show secret while typing"), this);
+    mShowSecret->setObjectName(QStringLiteral("r2ShowSecret"));
+    form->addRow(QString(), mShowSecret);
+    layout->addLayout(form);
+    mKeyState = new QLabel(this);
+    mKeyState->setObjectName(QStringLiteral("r2KeyState"));
+    mKeyState->setWordWrap(true);
+    layout->addWidget(mKeyState);
+    mStatus = new QLabel(this);
+    mStatus->setObjectName(QStringLiteral("r2SettingsStatus"));
+    mStatus->setWordWrap(true);
+    mStatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(mStatus);
+    auto* buttons = new QHBoxLayout;
+    mTest = new QPushButton(tr("Test Connection"), this);
+    mTest->setObjectName(QStringLiteral("r2Test"));
+    mTest->setToolTip(tr("Writes, reads back and deletes a small test object under <prefix>_connection-test/. "
+                         "Capture objects are not touched."));
+    mSave = new QPushButton(tr("Save"), this);
+    mSave->setObjectName(QStringLiteral("r2Save"));
+    mClear = new QPushButton(tr("Clear saved key"), this);
+    mClear->setObjectName(QStringLiteral("r2Clear"));
+    auto* close = new QPushButton(tr("Close"), this);
+    buttons->addWidget(mTest);
+    buttons->addStretch(1);
+    buttons->addWidget(mClear);
+    buttons->addWidget(mSave);
+    buttons->addWidget(close);
+    layout->addLayout(buttons);
+    connect(mShowSecret, &QCheckBox::toggled, this,
+            [this](bool on) { mSecret->setEchoMode(on ? QLineEdit::Normal : QLineEdit::Password); });
+    connect(mTest, &QPushButton::clicked, this, &R2SettingsDialog::testConnection);
+    connect(mSave, &QPushButton::clicked, this, &R2SettingsDialog::saveAll);
+    connect(mClear, &QPushButton::clicked, this, &R2SettingsDialog::clearKey);
+    connect(close, &QPushButton::clicked, this, &QDialog::accept);
+    refreshKeyState();
+    resize(620, sizeHint().height());
+}
+
+R2SettingsDialog::~R2SettingsDialog()
+{
+    mSecret->clear();
+}
+
+R2::Settings R2SettingsDialog::currentSettings() const
+{
+    R2::Settings s{mEndpoint->text().trimmed(), mBucket->text().trimmed(), mRegion->text().trimmed(), mPrefix->text().trimmed()};
+    while (s.endpoint.endsWith(QLatin1Char('/'))) s.endpoint.chop(1);
+    return s;
+}
+
+QString R2SettingsDialog::statusText() const { return mStatus->text(); }
+
+void R2SettingsDialog::refreshKeyState()
+{
+    if (!R2::CredentialStore::available()) {
+        mKeyState->setText(tr("This system has no secure credential store, so the key cannot be saved here. "
+                              "Uploads need the Windows version."));
+        mClear->setEnabled(false);
+        return;
+    }
+    QString error;
+    const auto saved = R2::CredentialStore::load(currentSettings().credentialTarget(), &error);
+    if (saved) {
+        mKeyState->setText(tr("Saved key: %1 (in Windows Credential Manager). Enter both fields only to replace it.")
+                               .arg(R2::maskedKeyId(saved->accessKeyId)));
+    } else {
+        mKeyState->setText(error.isEmpty() ? tr("No key saved yet.") : tr("The saved key could not be read: %1").arg(error));
+    }
+    mClear->setEnabled(bool(saved));
+}
+
+bool R2SettingsDialog::saveAll()
+{
+    const R2::Settings s = currentSettings();
+    if (const QString bad = s.validate(); !bad.isEmpty()) {
+        mStatus->setText(tr("Not saved: %1.").arg(bad));
+        return false;
+    }
+    const R2::Credentials c{mKeyId->text().trimmed(), mSecret->text()};
+    if (!c.accessKeyId.isEmpty() || !c.secretAccessKey.isEmpty()) {
+        if (!c.isComplete()) {
+            mStatus->setText(tr("Not saved: enter both the Access Key ID and the Secret Access Key."));
+            return false;
+        }
+        QString error;
+        if (!R2::CredentialStore::save(s.credentialTarget(), c, &error)) {
+            mStatus->setText(tr("Key not saved: %1.").arg(error));
+            return false;
+        }
+        mSecret->clear();
+        mKeyId->clear();
+        mShowSecret->setChecked(false);
+    }
+    s.save();
+    refreshKeyState();
+    mStatus->setText(c.isComplete() ? tr("Saved. The key is used automatically from now on.") : tr("Settings saved."));
+    emit saved();
+    return true;
+}
+
+void R2SettingsDialog::clearKey()
+{
+    QString error;
+    if (R2::CredentialStore::remove(currentSettings().credentialTarget(), &error))
+        mStatus->setText(tr("The saved key was removed from this PC. Revoke the token in Cloudflare if it should no longer work anywhere."));
+    else
+        mStatus->setText(tr("Could not remove the key: %1").arg(error));
+    refreshKeyState();
+}
+
+void R2SettingsDialog::testConnection()
+{
+    if (mTester) return;
+    const R2::Settings s = currentSettings();
+    R2::Credentials c{mKeyId->text().trimmed(), mSecret->text()};
+    if (!c.isComplete()) {
+        if (const auto saved = R2::CredentialStore::load(s.credentialTarget())) c = *saved;
+    }
+    if (!c.isComplete()) {
+        mStatus->setText(tr("Enter the Access Key ID and Secret Access Key (or save them) first."));
+        emit connectionTested(false, mStatus->text());
+        return;
+    }
+    R2::Uploader::Options options;
+    options.maxAttempts = 2;
+    options.transferTimeoutMs = 20000;
+    if (R2UploadDialog::optionsForTest) options = R2UploadDialog::optionsForTest();
+    mTester = new R2::Uploader(s, c, options, this);
+    mTest->setEnabled(false);
+    mStatus->setText(tr("Testing the connection…"));
+    connect(mTester, &R2::Uploader::connectionTested, this, [this](bool ok, const QString& message) {
+        mStatus->setText(ok ? message : tr("Connection test failed: %1").arg(message));
+        mTest->setEnabled(true);
+        mTester->deleteLater();
+        emit connectionTested(ok, message);
+    });
+    mTester->testConnection();
+}
+
+// ================================================================ upload
+
+std::function<R2::Uploader::Options()> R2UploadDialog::optionsForTest;
+
+R2UploadDialog::R2UploadDialog(const QString& zipPath, const QString& sessionId, QWidget* parent)
+    : QDialog(parent), mZipPath(zipPath), mSessionId(sessionId)
+{
+    setWindowTitle(tr("Upload capture to R2"));
+    setObjectName(QStringLiteral("R2UploadDialog"));
+    auto* layout = new QVBoxLayout(this);
+    const auto label = [this, layout](const QString& name) {
+        auto* l = new QLabel(this);
+        l->setObjectName(name);
+        l->setWordWrap(true);
+        l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        layout->addWidget(l);
+        return l;
+    };
+    mFile = label(QStringLiteral("r2File"));
+    mDestination = label(QStringLiteral("r2Destination"));
+    mNote = label(QStringLiteral("r2Note"));
+    mNote->setText(tr("The ZIP holds only this session's TRC files, records, check result and SHA-256 list. Nothing is sent "
+                      "until you press Upload. The local ZIP and session files are kept."));
+    mBar = new QProgressBar(this);
+    mBar->setObjectName(QStringLiteral("r2Progress"));
+    mBar->setRange(0, 1000);
+    mBar->setValue(0);
+    mBar->setFormat(QStringLiteral("%p%"));
+    layout->addWidget(mBar);
+    mPhase = label(QStringLiteral("r2Phase"));
+    mBytes = label(QStringLiteral("r2Bytes"));
+    mSpeed = label(QStringLiteral("r2Speed"));
+    mStatus = label(QStringLiteral("r2Status"));
+    auto* buttons = new QHBoxLayout;
+    const auto button = [this, buttons](const QString& text, const QString& name) {
+        auto* b = new QPushButton(text, this);
+        b->setObjectName(name);
+        buttons->addWidget(b);
+        return b;
+    };
+    mUpload = button(tr("Upload"), QStringLiteral("r2Upload"));
+    mCancel = button(tr("Cancel"), QStringLiteral("r2Cancel"));
+    mVerify = button(tr("Verify by download"), QStringLiteral("r2Verify"));
+    mVerify->setToolTip(tr("Downloads the object from R2 and compares its SHA-256 with the local ZIP."));
+    mDiscard = button(tr("Discard unfinished upload"), QStringLiteral("r2Discard"));
+    mDiscard->setToolTip(tr("Removes the parts already sent for this ZIP from R2. The local ZIP is kept."));
+    buttons->addStretch(1);
+    mSettings = button(tr("R2 Settings…"), QStringLiteral("r2OpenSettings"));
+    mClose = button(tr("Close"), QStringLiteral("r2Close"));
+    layout->addLayout(buttons);
+    connect(mUpload, &QPushButton::clicked, this, &R2UploadDialog::startUpload);
+    connect(mCancel, &QPushButton::clicked, this, &R2UploadDialog::cancelUpload);
+    connect(mVerify, &QPushButton::clicked, this, &R2UploadDialog::verifyByDownload);
+    connect(mDiscard, &QPushButton::clicked, this, &R2UploadDialog::discardUnfinished);
+    connect(mSettings, &QPushButton::clicked, this, [this] {
+        auto* dialog = new R2SettingsDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->open();
+    });
+    connect(mClose, &QPushButton::clicked, this, &QDialog::close);
+    loadRecord();
+    resize(680, sizeHint().height());
+}
+
+R2UploadDialog::~R2UploadDialog()
+{
+    if (mThread) {
+        if (mUploader) mUploader->requestCancel(); // the record keeps every confirmed part
+        mThread->quit();
+        mThread->wait(15000);
+    }
+}
+
+void R2UploadDialog::loadRecord()
+{
+    const QFileInfo fi(mZipPath);
+    mFile->setText(tr("ZIP: <b>%1</b> (%2 MiB) in %3").arg(fi.fileName().toHtmlEscaped(), mib(fi.size()),
+                                                            QDir::toNativeSeparators(fi.absolutePath()).toHtmlEscaped()));
+    const R2::Settings s = R2::Settings::load();
+    bool ok = false;
+    const R2::UploadState state = R2::UploadState::load(mZipPath, &ok);
+    const bool sameTarget = ok && state.bucket == s.bucket && state.endpoint == s.endpoint;
+    if (sameTarget) {
+        mDestination->setText(tr("To bucket <b>%1</b> as <b>%2</b>").arg(s.bucket.toHtmlEscaped(), state.key.toHtmlEscaped()));
+    } else {
+        mDestination->setText(tr("To bucket <b>%1</b> under <b>%2%3/</b> (the name ends with the file's SHA-256, so the same "
+                                 "ZIP is never stored twice and nothing is overwritten)")
+                                  .arg(s.bucket.toHtmlEscaped(), s.keyPrefix.toHtmlEscaped(), mSessionId.toHtmlEscaped()));
+    }
+    if (sameTarget && !state.completedUtc.isEmpty()) {
+        mUpload->setText(tr("Check again"));
+        setStatus(tr("Uploaded and verified on %1 (UTC).").arg(state.completedUtc.left(19).replace(QLatin1Char('T'), QLatin1Char(' '))));
+        mBar->setValue(1000);
+    } else if (sameTarget && (!state.uploadId.isEmpty() || !state.parts.isEmpty())) {
+        mUpload->setText(tr("Resume upload"));
+        qint64 sent = 0;
+        for (const auto& p : state.parts) sent += p.bytes;
+        setStatus(tr("An unfinished upload exists: %1 of %2 MiB already on R2. Resume upload sends only the rest.")
+                      .arg(mib(sent), mib(state.bytes)));
+        mBar->setValue(state.bytes > 0 ? int(sent * 1000 / state.bytes) : 0);
+    } else {
+        mUpload->setText(tr("Upload"));
+        setStatus(tr("Ready. Press Upload to send this ZIP."));
+    }
+    refreshButtons();
+}
+
+void R2UploadDialog::refreshButtons()
+{
+    bool ok = false;
+    const R2::UploadState state = R2::UploadState::load(mZipPath, &ok);
+    mUpload->setEnabled(!mRunning);
+    mCancel->setEnabled(mRunning && mResult.outcome == R2::Uploader::Outcome::None);
+    mVerify->setEnabled(!mRunning && ok && !state.completedUtc.isEmpty());
+    mDiscard->setEnabled(!mRunning && ok && state.completedUtc.isEmpty() && (!state.uploadId.isEmpty() || !state.parts.isEmpty()));
+    mSettings->setEnabled(!mRunning);
+}
+
+void R2UploadDialog::setStatus(const QString& text, bool error)
+{
+    mStatus->setText(error ? QStringLiteral("<b style='color:#b00020'>%1</b>").arg(text.toHtmlEscaped()) : text.toHtmlEscaped());
+    mStatus->setTextFormat(Qt::RichText);
+    mStatus->setProperty("plainStatus", text);
+}
+
+QString R2UploadDialog::statusText() const { return mStatus->property("plainStatus").toString(); }
+
+bool R2UploadDialog::confirm(const QString& question)
+{
+    if (confirmForTest) return confirmForTest(question);
+    return QMessageBox::question(this, windowTitle(), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) ==
+           QMessageBox::Yes;
+}
+
+std::optional<R2::Credentials> R2UploadDialog::credentialsOrAsk()
+{
+    const R2::Settings s = R2::Settings::load();
+    QString error;
+    if (auto c = R2::CredentialStore::load(s.credentialTarget(), &error)) return c;
+    setStatus(error.isEmpty() ? tr("No R2 key is saved yet. Enter it once in R2 Settings, then press Upload again.")
+                              : tr("The saved R2 key could not be read: %1").arg(error), true);
+    if (!optionsForTest) mSettings->click();
+    return std::nullopt;
+}
+
+void R2UploadDialog::ensureUploader(const R2::Credentials& credentials)
+{
+    const R2::Settings s = R2::Settings::load();
+    if (mThread && (s.endpoint != mUploaderSettings.endpoint || s.bucket != mUploaderSettings.bucket ||
+                    s.region != mUploaderSettings.region || s.keyPrefix != mUploaderSettings.keyPrefix)) {
+        mThread->quit();
+        mThread->wait(15000);
+        delete mThread; // its finished() already deleted the uploader
+        mThread = nullptr;
+        mUploader = nullptr;
+    }
+    if (!mThread) {
+        mUploaderSettings = s;
+        mThread = new QThread(this);
+        mThread->setObjectName(QStringLiteral("R2 upload"));
+        mUploader = new R2::Uploader(s, credentials, optionsForTest ? optionsForTest() : R2::Uploader::Options());
+        mUploader->moveToThread(mThread);
+        connect(mThread, &QThread::finished, mUploader, &QObject::deleteLater);
+        connect(mUploader, &R2::Uploader::progressChanged, this, &R2UploadDialog::showProgress);
+        connect(mUploader, &R2::Uploader::finished, this, &R2UploadDialog::finished);
+        connect(mUploader, &R2::Uploader::downloadVerified, this, [this](bool ok, const QString& message) {
+            mRunning = false;
+            setStatus(message, !ok);
+            refreshButtons();
+            emit operationFinished(ok, message);
+        });
+        connect(mUploader, &R2::Uploader::abandoned, this, [this](bool ok, const QString& message) {
+            mRunning = false;
+            loadRecord();
+            setStatus(message, !ok);
+            mBar->setValue(0);
+            refreshButtons();
+            emit operationFinished(ok, message);
+        });
+        mThread->start();
+    } else {
+        QMetaObject::invokeMethod(mUploader, "setCredentials", Qt::QueuedConnection, Q_ARG(R2::Credentials, credentials));
+    }
+}
+
+void R2UploadDialog::startUpload()
+{
+    if (mRunning) return;
+    const auto credentials = credentialsOrAsk();
+    if (!credentials) return;
+    ensureUploader(*credentials);
+    mRunning = true;
+    mResult = {};
+    setStatus(tr("Reading the ZIP…"));
+    refreshButtons();
+    QMetaObject::invokeMethod(mUploader, "start", Qt::QueuedConnection, Q_ARG(QString, mZipPath), Q_ARG(QString, mSessionId));
+}
+
+void R2UploadDialog::cancelUpload()
+{
+    if (mRunning && mUploader) {
+        mUploader->requestCancel(); // now: stops a running SHA-256 read at once
+        // and after anything already queued for the upload thread (a start() not begun yet).
+        QMetaObject::invokeMethod(mUploader, "requestCancel", Qt::QueuedConnection);
+        setStatus(tr("Canceling…"));
+        mCancel->setEnabled(false);
+    }
+}
+
+void R2UploadDialog::verifyByDownload()
+{
+    if (mRunning) return;
+    const auto credentials = credentialsOrAsk();
+    if (!credentials) return;
+    ensureUploader(*credentials);
+    mRunning = true;
+    mResult = {};
+    setStatus(tr("Downloading the object from R2 to compare it…"));
+    refreshButtons();
+    mCancel->setEnabled(false);
+    QMetaObject::invokeMethod(mUploader, "verifyByDownload", Qt::QueuedConnection, Q_ARG(QString, mZipPath));
+}
+
+void R2UploadDialog::discardUnfinished()
+{
+    if (mRunning) return;
+    if (!confirm(tr("Remove the parts of this ZIP already sent to R2? The local ZIP is kept and can be uploaded again later.")))
+        return;
+    const auto credentials = credentialsOrAsk();
+    if (!credentials) return;
+    ensureUploader(*credentials);
+    mRunning = true;
+    mResult = {};
+    setStatus(tr("Discarding the unfinished upload…"));
+    refreshButtons();
+    mCancel->setEnabled(false);
+    QMetaObject::invokeMethod(mUploader, "abandon", Qt::QueuedConnection, Q_ARG(QString, mZipPath));
+}
+
+void R2UploadDialog::showProgress(const R2::Uploader::Progress& p)
+{
+    using Phase = R2::Uploader::Phase;
+    if (p.phase == Phase::Finished) return;
+    const qint64 total = qMax<qint64>(1, p.total);
+    if (p.phase == Phase::Hashing) {
+        mBar->setValue(int(p.hashed * 1000 / total));
+        mPhase->setText(tr("Reading the ZIP to compute its SHA-256…"));
+        mBytes->setText(tr("%1 of %2 MiB read").arg(mib(p.hashed), mib(p.total)));
+        mSpeed->clear();
+        return;
+    }
+    const qint64 moved = qMin(p.total, p.confirmed + p.inFlight);
+    mBar->setValue(int(moved * 1000 / total));
+    switch (p.phase) {
+    case Phase::Checking: mPhase->setText(tr("Checking what R2 already has…")); break;
+    case Phase::Uploading:
+        mPhase->setText(p.partsTotal > 1 ? tr("Uploading: %1 of %2 parts confirmed by R2").arg(p.partsDone).arg(p.partsTotal)
+                                         : tr("Uploading…"));
+        break;
+    case Phase::Completing: mPhase->setText(tr("All bytes sent. R2 is assembling the parts — not finished yet…")); break;
+    case Phase::Verifying: mPhase->setText(tr("All bytes sent. Checking the object on R2 — not finished yet…")); break;
+    default: break;
+    }
+    mBytes->setText(tr("%1 of %2 MiB (%3%) confirmed or in transit")
+                        .arg(mib(moved), mib(p.total)).arg(moved * 100 / total));
+    mSpeed->setText(p.phase == Phase::Uploading ? tr("%1, %2").arg(speed(p.bytesPerSecond), duration(p.etaSeconds)) : QString());
+    if (!p.note.isEmpty()) setStatus(p.note);
+}
+
+void R2UploadDialog::finished(const R2::Uploader::Result& r)
+{
+    using O = R2::Uploader::Outcome;
+    mRunning = false;
+    mResult = r;
+    const double avg = r.seconds > 0 ? double(r.bytes) / r.seconds : 0;
+    switch (r.outcome) {
+    case O::Uploaded:
+        mBar->setValue(1000);
+        mPhase->setText(tr("Done."));
+        setStatus(tr("Uploaded and verified: %1 (%2 MiB in %3 s, %4; %5 sent, %6 already there, %7 retries). %8")
+                      .arg(r.key, mib(r.bytes)).arg(r.seconds, 0, 'f', 1).arg(speed(avg))
+                      .arg(r.partsSent).arg(r.partsReused).arg(r.retries).arg(r.verification));
+        break;
+    case O::AlreadyUploaded:
+        mBar->setValue(1000);
+        mPhase->setText(tr("Done."));
+        setStatus(tr("Already on R2 and verified: %1. Nothing was sent again. %2").arg(r.key, r.verification));
+        break;
+    case O::Canceled:
+        mPhase->setText(tr("Stopped."));
+        setStatus(r.error);
+        break;
+    default:
+        mPhase->setText(tr("Stopped."));
+        setStatus(r.error, true);
+        break;
+    }
+    mUpload->setText(r.outcome == O::Uploaded || r.outcome == O::AlreadyUploaded ? tr("Check again") : tr("Resume upload"));
+    mSpeed->clear();
+    refreshButtons();
+    emit uploadFinished(r);
+}
+
+void R2UploadDialog::closeEvent(QCloseEvent* event)
+{
+    if (mRunning && !confirm(tr("Stop the upload? Parts already confirmed are kept; Resume upload continues later."))) {
+        event->ignore();
+        return;
+    }
+    if (mRunning) cancelUpload();
+    QDialog::closeEvent(event);
+}
+
+void R2UploadDialog::reject()
+{
+    if (mRunning && !confirm(tr("Stop the upload? Parts already confirmed are kept; Resume upload continues later."))) return;
+    if (mRunning) cancelUpload();
+    QDialog::reject();
+}

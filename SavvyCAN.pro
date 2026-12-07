@@ -52,6 +52,9 @@ SOURCES += main.cpp\
     acceptancepanel.cpp \
     sessionacceptance.cpp \
     sessionzip.cpp \
+    r2client.cpp \
+    r2upload.cpp \
+    r2dialogs.cpp \
     third_party/miniz/miniz.c \
     systemreadiness.cpp \
     canframemodel.cpp \
@@ -136,6 +139,9 @@ HEADERS  += mainwindow.h \
     acceptancepanel.h \
     sessionacceptance.h \
     sessionzip.h \
+    r2client.h \
+    r2upload.h \
+    r2dialogs.h \
     third_party/miniz/miniz.h \
     systemreadiness.h \
     connections/capturelocation.h \
