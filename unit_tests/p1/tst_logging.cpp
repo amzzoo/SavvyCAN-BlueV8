@@ -31,6 +31,8 @@
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
 #include "readinesspanel.h"
+#include "acceptancepanel.h"
+#include "r2dialogs.h"
 #include <QUrl>
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
 #include "connections/pcanruntime.h"
@@ -1105,6 +1107,35 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         QVERIFY(capture.captureControlState().active);
         QVERIFY(!api->wrongThread.load());
+    }
+    // Codex 7489394445: a second PCAN configured (not started) while a session runs must not hide
+    // that session from the busy state: acceptance/ZIP and R2 stay blocked until it has ended.
+    void captureBusyCountsEveryConnection() {
+        auto api = std::make_shared<FakeApi>(), idleApi = std::make_shared<FakeApi>();
+        auto* capture = new PCANBasicConnection("PCAN_USBBUS1",500000,temp.filePath("busy-every"),api);
+        auto* idle = new PCANBasicConnection("PCAN_USBBUS2",500000,temp.filePath("busy-every-idle"),idleApi);
+        QPointer<PCANBasicConnection> first(capture), second(idle);
+        auto* manager = CANConManager::getInstance(); manager->add(capture);
+        auto cleanup = qScopeGuard([&] {
+            for (auto* c : {first.data(), second.data()}) {
+                if (!c) continue;
+                manager->remove(c); c->stopCapture();
+                QVERIFY(QTest::qWaitFor([&] { return !c->captureControlState().stopInFlight; },4000));
+                if (c->prepareForDestruction()) delete c;
+            }
+        });
+        QVERIFY(capture->startCapture("busy-every"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture->captureControlState().startInFlight,4000);
+        QVERIFY(capture->captureControlState().active);
+        QTRY_VERIFY(R2UploadDialog::captureBusy()); QVERIFY(window->acceptancePanel->captureBusy());
+        manager->add(idle); // configured, never started
+        QVERIFY(!idle->captureControlState().active);
+        QTest::qWait(700); // several 250 ms ticks with two capture connections
+        QVERIFY(R2UploadDialog::captureBusy()); QVERIFY(window->acceptancePanel->captureBusy());
+        capture->stopCapture();
+        QTRY_VERIFY_WITH_TIMEOUT(!capture->captureControlState().stopInFlight && !capture->captureControlState().active &&
+                                 !capture->captureControlState().stopPending,4000);
+        QTRY_VERIFY_WITH_TIMEOUT(!R2UploadDialog::captureBusy() && !window->acceptancePanel->captureBusy(),2000);
     }
     void captureRemovalRestoresDisplayToggle() {
         auto api = std::make_shared<FakeApi>();
