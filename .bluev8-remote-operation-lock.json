@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-system-load-20261207T124103Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Post maintainer-approved low-overhead system monitoring requirement to issue #2"
   ],
   "acquired_at_utc": "2026-12-07T12:41:03Z",
-  "previous_lock_id": "chatgpt-audit-upload-20261207T123315Z"
+  "previous_lock_id": "chatgpt-audit-upload-20261207T123315Z",
+  "released_at_utc": "2026-12-07T12:42:23.412Z",
+  "target_head_at_release": "e03a45a4f357e43865de2081f9659426374a1c6c",
+  "release_reason": "System load requirement posted and verified; no product edits."
 }
