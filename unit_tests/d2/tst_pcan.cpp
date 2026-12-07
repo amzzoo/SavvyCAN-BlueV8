@@ -4147,6 +4147,71 @@ private slots:
         none.requestStop(); QVERIFY(none.wait(3000));
         QVERIFY(s.disk.isEmpty()); QVERIFY(!s.diskWhy.isEmpty()); QVERIFY(!s.diskActive.known());
     }
+    // Audit 7488363509 items 3 and 4: one sampler thread at a time, a stopped run's late sample is
+    // never published, and disk values for an earlier capture folder are UNKNOWN at once.
+    void systemLoadSingleSamplerAndFolderChange() {
+        using namespace BlueV8Load;
+        const QVariant saved = QSettings().value(SystemLoadBar::settingKey());
+        QSemaphore entered, release;
+        std::atomic<int> maxLive{0};
+        std::atomic<bool> blockNext{false};
+        auto restore = qScopeGuard([&] {
+            release.release(4);
+            Sampler::testSampleHook() = nullptr;
+            if (saved.isValid()) QSettings().setValue(SystemLoadBar::settingKey(), saved);
+            else QSettings().remove(SystemLoadBar::settingKey());
+            shared().enabled = false; publish(Snapshot{});
+        });
+        Sampler::testSampleHook() = [&] {
+            const int live = shared().liveSamplers.load();
+            int seen = maxLive.load();
+            while (live > seen && !maxLive.compare_exchange_weak(seen, live)) {}
+            if (blockNext.exchange(false)) { entered.release(); release.acquire(); } // a slow system call
+        };
+        QTemporaryDir a, b; QVERIFY(a.isValid()); QVERIFY(b.isValid());
+        {
+            SystemLoadBar bar(nullptr, 200);
+            bar.setMonitoring(true);
+            bar.setCaptureFolder(a.path());
+            Snapshot s;
+            QTRY_VERIFY_WITH_TIMEOUT(tryLatest(&s) && s.sequence >= 2 && s.folderEpoch == shared().folderEpoch.load(), 5000);
+            // Item 4: the folder moves; until a sample for it exists, the disk is UNKNOWN everywhere.
+            const quint64 before = shared().folderEpoch.load();
+            blockNext = true;
+            bar.setCaptureFolder(b.path());
+            QCOMPARE(shared().folderEpoch.load(), before + 1);
+            QVERIFY(entered.tryAcquire(1, 5000));
+            QVERIFY(tryLatest(&s)); QVERIFY(s.sequence > 0); QVERIFY(s.folderEpoch <= before);
+            auto o = healthJson(nowMs());
+            QCOMPARE(o.value("state").toString(), QString("on"));
+            QCOMPARE(o.value("disk").toString(), QString("UNKNOWN"));
+            QCOMPARE(o.value("disk_unknown_reason").toString(), folderChangedReason());
+            QCOMPARE(o.value("disk_active_pct").toString(), QString("UNKNOWN"));
+            QCOMPARE(o.value("write_latency_ms").toString(), QString("UNKNOWN"));
+            QVERIFY(o.contains("cpu_pct")); // CPU and memory are not tied to the folder
+            bar.refresh();
+            QVERIFY(!bar.text().contains("PhysicalDisk"));
+            // Item 3: off while that sample is stuck, then on again at once.
+            bar.setMonitoring(false);
+            QVERIFY(!shared().enabled.load());
+            bar.setMonitoring(true);
+            QVERIFY(bar.monitoring()); QVERIFY(bar.waitingForOldSampler());
+            QTest::qWait(600); // three intervals: no second thread starts while the old one is stuck
+            QCOMPARE(shared().liveSamplers.load(), 1);
+            QVERIFY(tryLatest(&s)); QCOMPARE(s.sequence, quint64(0)); // the old values were cleared
+            QCOMPARE(healthJson(nowMs()).value("state").toString(), QString("no_sample_yet"));
+            bar.refresh();
+            QVERIFY(bar.text().contains(QString::fromUtf8("等待上一次采样结束")));
+            release.release();
+            // The stuck sample ends and is dropped; only then the new sampler starts.
+            QTRY_VERIFY_WITH_TIMEOUT(!bar.waitingForOldSampler(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(tryLatest(&s) && s.sequence >= 1, 5000);
+            QCOMPARE(s.generation, shared().generation.load());
+            QCOMPARE(s.folderEpoch, shared().folderEpoch.load());
+            QCOMPARE(maxLive.load(), 1);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(shared().liveSamplers.load(), 0, 5000);
+    }
     // Acceptance (maintainer, issue #2): Fake PCAN synthetic load with the monitor off, on, off.
     // Reports the sampler's own CPU, the process CPU and memory difference, frames read/dropped,
     // overruns and Stop time. Short runs on a shared CI machine: the numbers are indicative only.

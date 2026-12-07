@@ -43,6 +43,8 @@ struct Snapshot {
     Metric queueLength;       // Current Disk Queue Length; for reference only
     // The sampler's own cost: CPU time of its thread and the process memory it added.
     qint64 samplerCpuMs = -1;
+    quint64 generation = 0;   // the sampler run that took it (Shared::generation)
+    quint64 folderEpoch = 0;  // the capture folder it measured the disk for (Shared::folderEpoch)
 };
 
 // Thresholds are hints only (maintainer, issue #2): warn, high.
@@ -69,14 +71,43 @@ struct Shared {
     std::atomic<bool> networkActive{false}, networkUpload{false};
     std::atomic<qint64> networkStartedMs{-1}, networkEndedMs{-1};
     std::atomic<quint64> networkStarts{0};
+    // Bumped when monitoring stops or starts: a sample from an earlier run is never published.
+    std::atomic<quint64> generation{0};
+    // Bumped when the capture folder changes: disk values measured for the old folder are UNKNOWN.
+    std::atomic<quint64> folderEpoch{0};
+    std::atomic<int> liveSamplers{0}; // sampler threads inside run(); at most one
 };
 inline Shared& shared() { static Shared s; return s; }
 
-// Sampler only. Never blocks on a reader for long: readers hold the lock just to copy.
+// Never blocks on a reader for long: readers hold the lock just to copy.
 inline void publish(const Snapshot& s)
 {
     QMutexLocker lock(&shared().mutex);
     shared().latest = s;
+}
+// Sampler only: false (dropped) when monitoring was stopped or restarted since this run began.
+inline bool publishIfCurrent(const Snapshot& s)
+{
+    QMutexLocker lock(&shared().mutex);
+    if (s.generation != shared().generation.load()) return false;
+    shared().latest = s;
+    return true;
+}
+// Starts a new sampler run: earlier runs' samples are dropped, the last snapshot is cleared.
+inline quint64 beginGeneration()
+{
+    QMutexLocker lock(&shared().mutex);
+    shared().latest = Snapshot{};
+    return ++shared().generation;
+}
+inline QString folderChangedReason() { return QStringLiteral("capture folder changed; waiting for a sample of the new disk"); }
+// A snapshot taken for an earlier capture folder: its disk values are not the current disk's.
+inline void dropOldDisk(Snapshot* s)
+{
+    if (s->sequence == 0 || s->folderEpoch == shared().folderEpoch.load()) return;
+    s->disk.clear();
+    s->diskWhy = folderChangedReason();
+    s->diskActive = s->readLatencyMs = s->writeLatencyMs = s->readBytesPerSec = s->writeBytesPerSec = s->queueLength = Metric{};
 }
 // Never waits. false when the sampler is publishing at this instant (the caller skips).
 inline bool tryLatest(Snapshot* out)
@@ -123,6 +154,7 @@ inline QJsonObject healthJson(qint64 now)
     Snapshot snap;
     if (!tryLatest(&snap)) { o.insert("state", "skipped_busy"); return o; }
     if (snap.sequence == 0) { o.insert("state", "no_sample_yet"); return o; }
+    dropOldDisk(&snap);
     const qint64 age = qMax<qint64>(0, now - snap.observedMs);
     const bool stale = age > staleAfterMs(snap.intervalMs);
     o.insert("state", stale ? "stale" : "on");

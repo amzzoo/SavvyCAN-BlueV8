@@ -322,7 +322,7 @@ try {
         'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
-        'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadOnOffSyntheticCapture',
+        'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadSingleSamplerAndFolderChange','systemLoadOnOffSyntheticCapture',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)',
         'finalDrainReleasePublishedBeforeStopRequest','applicationCheckKeepsEarlierSdkError',

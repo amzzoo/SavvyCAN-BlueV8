@@ -264,13 +264,26 @@ void Probe::close() {}
 #endif
 }
 
-Sampler::Sampler(int intervalMs) : mIntervalMs(qMax(100, intervalMs)) {}
+Sampler::Sampler(int intervalMs, quint64 generation) : mIntervalMs(qMax(100, intervalMs)), mGeneration(generation)
+{
+    mFolderEpoch = shared().folderEpoch.load();
+}
 Sampler::~Sampler() = default;
 
-void Sampler::setFolder(const QString& folder)
+std::function<void()>& Sampler::testSampleHook()
+{
+    static std::function<void()> hook;
+    return hook;
+}
+
+void Sampler::setFolder(const QString& folder, quint64 epoch)
 {
     QMutexLocker lock(&mMutex);
+    if (folder == mFolder && epoch == mFolderEpoch) return;
     mFolder = folder;
+    mFolderEpoch = epoch;
+    mFolderChanged = true;
+    mWake.wakeAll(); // sample the new disk now rather than show nothing for up to an interval
 }
 
 void Sampler::requestStop()
@@ -282,29 +295,36 @@ void Sampler::requestStop()
 
 void Sampler::run()
 {
+    ++shared().liveSamplers;
     Probe probe;
     quint64 sequence = 0, failures = 0;
     qint64 next = nowMs();
     for (;;) {
         QString folder;
-        { QMutexLocker lock(&mMutex); if (mStop) break; folder = mFolder; }
+        quint64 epoch = 0;
+        { QMutexLocker lock(&mMutex); if (mStop) break; folder = mFolder; epoch = mFolderEpoch; mFolderChanged = false; }
+        if (const auto& hook = testSampleHook()) hook();
         const qint64 started = nowMs();
         Snapshot s;
         s.intervalMs = mIntervalMs;
+        s.generation = mGeneration;
+        s.folderEpoch = epoch;
         if (!probe.sample(folder, &s)) ++failures;
         s.observedMs = nowMs();
         s.sampleMs = s.observedMs - started;
         s.sequence = ++sequence;
         s.failures = failures;
         s.samplerCpuMs = threadCpuMs();
-        publish(s);
+        { QMutexLocker lock(&mMutex); if (mStop) break; } // stopped meanwhile: the result is not published
+        if (!publishIfCurrent(s)) break;                   // monitoring restarted: this run is over
         // A slow sample skips the samples it overran: none are queued or taken late in a burst.
         const qint64 now = nowMs();
         next += mIntervalMs;
         if (next <= now) next = now + mIntervalMs - (now - next) % mIntervalMs;
         QMutexLocker lock(&mMutex);
-        if (!mStop) mWake.wait(&mMutex, static_cast<unsigned long>(qMax<qint64>(1, next - now)));
+        if (!mStop && !mFolderChanged) mWake.wait(&mMutex, static_cast<unsigned long>(qMax<qint64>(1, next - now)));
     }
+    --shared().liveSamplers;
 }
 
 namespace {
@@ -337,6 +357,7 @@ QString mbps(double bytes) { return QString::number(bytes / (1024.0 * 1024.0), '
 QString BlueV8Load::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now, const Capture& capture, bool uploadActive)
 {
     Snapshot v = s;
+    dropOldDisk(&v); // measured for an earlier capture folder: not this disk
     QString note;
     if (!haveSnapshot || s.sequence == 0) { v = Snapshot{}; note = QObject::tr("（等待第一次采样）"); }
     else if (now - s.observedMs > staleAfterMs(s.intervalMs)) { // never show old values as current
@@ -395,30 +416,54 @@ SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent),
 
 SystemLoadBar::~SystemLoadBar()
 {
+    mWanted = false;
     stopSampler(1500);
+    if (mRetiring) { orphan(mRetiring); mRetiring = nullptr; }
 }
 
 void SystemLoadBar::startSampler()
 {
+    mWanted = true;
+    shared().enabled = true;
     if (mSampler) return;
     mHaveLast = false;
-    mSampler = new BlueV8Load::Sampler(mIntervalMs);
+    // One sampler thread at a time: while a stopped one is still inside a slow system call the new
+    // one waits for it (oldSamplerFinished). Its late sample belongs to an older run and is dropped.
+    if (mRetiring) { beginGeneration(); return; }
+    mSampler = new BlueV8Load::Sampler(mIntervalMs, beginGeneration());
     mSampler->setFolder(mFolder);
-    shared().enabled = true;
     mSampler->start(QThread::LowestPriority);
 }
 
 void SystemLoadBar::stopSampler(unsigned long waitMs)
 {
     shared().enabled = false;
+    beginGeneration(); // anything still being sampled is never published; the last values are cleared
     if (!mSampler) return;
     auto* sampler = mSampler;
     mSampler = nullptr;
     sampler->requestStop();
     if (waitMs && sampler->wait(waitMs)) { delete sampler; return; }
     if (sampler->isFinished()) { delete sampler; return; }
-    // Still inside a slow system call: never block the GUI for it. Deleted once it returns;
-    // at exit the process ends without waiting.
+    // Still inside a slow system call: never block the GUI for it. The bar keeps it until it ends.
+    mRetiring = sampler;
+    connect(sampler, &QThread::finished, this, &SystemLoadBar::oldSamplerFinished, Qt::QueuedConnection);
+}
+
+void SystemLoadBar::oldSamplerFinished()
+{
+    if (!mRetiring || !mRetiring->isFinished()) return;
+    delete mRetiring;
+    mRetiring = nullptr;
+    if (mWanted && !mSampler) startSampler();
+    refresh();
+}
+
+void SystemLoadBar::orphan(BlueV8Load::Sampler* sampler)
+{
+    // The bar is going away; the thread ends after its current system call and deletes itself.
+    // At exit the process ends without waiting for it.
+    disconnect(sampler, nullptr, this, nullptr);
     QObject::connect(sampler, &QThread::finished, sampler, &QObject::deleteLater);
     if (sampler->isFinished()) sampler->deleteLater();
 }
@@ -427,23 +472,29 @@ void SystemLoadBar::setMonitoring(bool on)
 {
     QSettings().setValue(settingKey(), on);
     if (mToggle->isChecked() != on) { QSignalBlocker block(mToggle); mToggle->setChecked(on); }
-    if (on) startSampler(); else stopSampler(0);
+    if (on) startSampler(); else { mWanted = false; stopSampler(0); }
     refresh();
 }
 
-bool SystemLoadBar::monitoring() const { return mSampler != nullptr; }
+bool SystemLoadBar::monitoring() const { return mWanted; }
 
 void SystemLoadBar::setCaptureFolder(const QString& folder)
 {
     if (folder == mFolder) return;
     mFolder = folder;
-    if (mSampler) mSampler->setFolder(folder);
+    // Disk values measured for the old folder become UNKNOWN at once (window and health.jsonl).
+    const quint64 epoch = ++shared().folderEpoch;
+    if (mSampler) mSampler->setFolder(folder, epoch);
 }
 
 void SystemLoadBar::refresh()
 {
-    if (!mSampler) {
+    if (!mWanted) {
         mText->setText(tr("<b>系统负载</b> 已关闭（不采样）"));
+        return;
+    }
+    if (!mSampler) {
+        mText->setText(tr("<b>系统负载</b> 等待上一次采样结束后重新开始（不显示旧数据）"));
         return;
     }
     BlueV8Load::Snapshot s;
