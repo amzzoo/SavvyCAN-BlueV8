@@ -1,6 +1,15 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#2 System Load 监控已合并 main（2026-12-07）
+
+- 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：#2 维护者批准的 System Load 请求（issuecomment-7482359758）；长期授权「验证、审查后可合并 main」。
+- 已合 main（普通 merge 52e4e77，快进推送 81effa7→52e4e77；分支 `codex/d2-windows-claude-issue2-sysload-20261207` 头 2a520e2）：低优先级采样线程每 2 s 取 CPU（GetSystemTimes）、内存（GlobalMemoryStatusEx）、采集目录所在物理盘 PDH 计数（活动、读写延迟、吞吐、队列长度；卷经 IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS 映射，网络盘/跨盘卷/无计数 → UNKNOWN 并写原因）8f392ce、df1505a；主窗口一行复用 OVERRUN/QOVERRUN/接收队列计数并显示 R2 操作；可勾选关闭（关闭即停线程）；health.jsonl 每行加 system_load 与上传状态，不新建日志、不做磁盘测试 I/O。采集/Reader/发送/Stop 路径不调用采样器。
+- 顺带修复 2a520e2：加入 System Load 后，splitter 上方面板（换行的 Stop/健康文字、预检、System Load、验收）所需高度可超过窗口（CI：窗口 800x750，minimumSizeHint 918x1162），长状态文字时右侧面板被压扁、采集按钮 193x0 点不中（P1 filename-conflict「重试停止」与下一例 Start 失效）。右侧面板改放 QScrollArea（rightPanelScroll），P1 加按钮尺寸 > 0 断言。查因中加的 P1 打印（ad3f2fc…4171d5f）只在失败时输出，保留。
+- 验证：分支 Windows CI [Run 47845250463](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/47845250463) 全过；合并结果 CI [Run 47846607840](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/47846607840)（verify 分支，已删）全过：D2 Fake 235/235、R2 19/19、D1 11/11、P1 protocol 51、network 5、ui 16、logging 31、isolation 36/36。本机只做单文件语法检查。
+- 实测（Fake PCAN 约 2000 帧/s，开-关-开，[Run 47830447080](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/47830447080)，2 CPU runner）：采样线程 CPU 0.1493 个百分点（整机）；进程 CPU 开-关差 0.229 点、内存差 806 KiB，均在噪声内；produced=received（4000/4200/4000），丢帧 0，overrun 0，Stop 1 ms；磁盘映射到 C:（PhysicalDisk 0）。
+- 未做（不宣称）：真实 PCAN 硬件负载；历史 ZIP 上传并行对照；Linux 磁盘计数（Linux 不实现）；真实 R2（#7）。
+
 ## 当前 Checkpoint：#2 旧 TRC 审计剩余 F1–F5 已修并合并 main；System Load 仍在分支上验证（2026-12-07）
 
 - 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：#2 维护者批准的审计剩余项（issuecomment-7483830005）；长期授权「验证、审查后可合并 main」。
