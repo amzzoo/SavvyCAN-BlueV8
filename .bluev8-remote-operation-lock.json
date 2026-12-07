@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-nsis-20261207T101720Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Update issue #2 installer selection to NSIS"
   ],
   "acquired_at_utc": "2026-12-07T10:17:20Z",
-  "previous_lock_id": "codex-issue4-ci-20261207T091930Z-39cfea8e"
+  "previous_lock_id": "codex-issue4-ci-20261207T091930Z-39cfea8e",
+  "released_at_utc": "2026-12-07T10:18:41.673Z",
+  "target_head_at_release": "942d113a2a7237638f28f17545044037eafeb328",
+  "release_reason": "Issue #2 NSIS installer decision posted and verified; no product edits."
 }
