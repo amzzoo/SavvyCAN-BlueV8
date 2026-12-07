@@ -2342,6 +2342,30 @@ private slots:
         QVERIFY(QFile::remove(QDir(folder).filePath("acceptance.json")));
         r = pack(); QCOMPARE(r.acceptance, QString("missing"));
     }
+    // Only finished session ZIPs are uploaded (issue #2 audit): read from the central directory.
+    void sessionZipFinalOnly() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = makeCheckedSession(root.path(), "final");
+        const auto r = SessionZip::pack(folder); QVERIFY2(r.ok, qPrintable(r.error));
+        QString why;
+        QVERIFY2(SessionZip::isFinalZip(r.zipPath, &why), qPrintable(why));
+        const QString partial = r.zipPath + ".partial";
+        QVERIFY(QFile::copy(r.zipPath, partial));
+        QVERIFY(!SessionZip::isFinalZip(partial, &why)); QVERIFY(why.contains(".partial"));
+        QVERIFY(!SessionZip::isFinalZip(root.filePath("none.zip"), &why)); QVERIFY(why.contains("does not exist"));
+        const QString notZip = root.filePath("random.zip"); writeFile(notZip, QByteArray(4096, 'x'));
+        QVERIFY(!SessionZip::isFinalZip(notZip, &why)); QVERIFY(why.contains("not a readable ZIP"));
+        // A ZIP without manifest.json was not made by Pack ZIP.
+        mz_zip_archive zip; mz_zip_zero_struct(&zip);
+        QVERIFY(mz_zip_writer_init_heap(&zip, 0, 0));
+        QVERIFY(mz_zip_writer_add_mem(&zip, "PCAN_USBBUS1.trc", "x", 1, 0));
+        void* buffer = nullptr; size_t size = 0;
+        QVERIFY(mz_zip_writer_finalize_heap_archive(&zip, &buffer, &size));
+        const QString foreign = root.filePath("foreign.zip");
+        writeFile(foreign, QByteArray(static_cast<const char*>(buffer), qsizetype(size)));
+        mz_zip_writer_end(&zip);
+        QVERIFY(!SessionZip::isFinalZip(foreign, &why)); QVERIFY(why.contains("manifest.json"));
+    }
     // The panel: the new report comes before the buttons, a ZIP of another folder is not this
     // report's ZIP, and a new session is still checked when an earlier ZIP was winding down.
     void acceptancePanelZipOwnership() {

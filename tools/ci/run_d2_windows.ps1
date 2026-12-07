@@ -311,6 +311,8 @@ try {
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal','failedStartDoesNotReportPreviousSession',
         'acceptanceVolumeValid','acceptanceVolumeProblems','acceptanceSessionReport','acceptancePanelAfterStop',
         'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals',
+        'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
+        'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
@@ -319,7 +321,7 @@ try {
             'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
             'completionAnswerLostAndUploadLost','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
             'downloadCheckAndAbandon','missingCredentialsAndChangedFile','settingsDialogSaveTestClear',
-            'uploadDialogUploadVerifyCancelDiscard') '^bluev8_d2_r2$' 'r2-qt' }
+            'uploadDialogUploadVerifyCancelDiscard','uploadPausesForCaptureOneAtATime') '^bluev8_d2_r2$' 'r2-qt' }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         $p1Cases = if ($Focused) { @('logging','isolation') } else { @('protocol','network','ui','logging','isolation') }

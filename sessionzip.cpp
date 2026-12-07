@@ -285,6 +285,27 @@ Result pack(const QString& folder, const Progress& progress, const std::atomic_b
     return result;
 }
 
+bool isFinalZip(const QString& zipPath, QString* why)
+{
+    auto no = [why](const QString& text) { if (why) *why = text; return false; };
+    const QFileInfo info(zipPath);
+    if (!info.isFile()) return no(QStringLiteral("the ZIP does not exist"));
+    if (info.suffix().compare(QStringLiteral("zip"), Qt::CaseInsensitive) != 0)
+        return no(QStringLiteral("not a finished .zip (a ZIP still being written ends in .partial)"));
+    QFile in(zipPath);
+    if (!in.open(QIODevice::ReadOnly)) return no(QStringLiteral("cannot open the ZIP: ") + in.errorString());
+    mz_zip_archive zip;
+    mz_zip_zero_struct(&zip);
+    zip.m_pRead = readFromFile;
+    zip.m_pIO_opaque = &in;
+    if (!mz_zip_reader_init(&zip, mz_uint64(in.size()), 0)) return no(QStringLiteral("not a readable ZIP: ") + mzError(zip));
+    const int manifest = mz_zip_reader_locate_file(&zip, manifestJson.toUtf8().constData(), nullptr, 0);
+    mz_zip_reader_end(&zip);
+    if (manifest < 0)
+        return no(QStringLiteral("not a BlueV8 session ZIP (no manifest.json): only ZIPs made by Pack ZIP after Stop are uploaded"));
+    return true;
+}
+
 bool verify(const QString& zipPath, QString* error, QList<Entry>* entries, const std::atomic_bool* cancel)
 {
     auto failed = [&](const QString& why) { if (error) *error = why; return false; };

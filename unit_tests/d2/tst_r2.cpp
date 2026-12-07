@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QRandomGenerator>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -637,6 +638,88 @@ private slots:
         QCOMPARE(dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->text(), QStringLiteral("Upload"));
         R2UploadDialog::optionsForTest = {};
         R2::CredentialStore::setBackendForTest(nullptr);
+    }
+    // Issue #2 audit: capture first, one upload at a time, finished ZIPs only.
+    void uploadPausesForCaptureOneAtATime()
+    {
+        FakeS3 s3;
+        s3.settings().save();
+        R2::CredentialStore::setBackendForTest(&mBackend);
+        mStore.clear();
+        QVERIFY(R2::CredentialStore::save(s3.settings().credentialTarget(), s3.credentials()));
+        const qint64 part = 128 * 1024;
+        R2UploadDialog::optionsForTest = [part] { return smallParts(part); };
+        auto cleanup = qScopeGuard([] {
+            R2UploadDialog::setCaptureBusy(false);
+            R2UploadDialog::finalZipCheck = {};
+            R2UploadDialog::optionsForTest = {};
+            R2::CredentialStore::setBackendForTest(nullptr);
+        });
+        const QByteArray data = randomBytes(6 * part, 30), other = randomBytes(6 * part, 31);
+        const QString file = writeFile(QStringLiteral("2026-12-07_140000.zip"), data);
+        const QString file2 = writeFile(QStringLiteral("2026-12-07_150000.zip"), other);
+        std::atomic_bool stall{true};
+        s3.fault = [&](const FakeS3::Request& r) {
+            return r.kind == "PART" && r.part >= 3 && stall.load() ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{};
+        };
+        R2UploadDialog a(file, QStringLiteral("2026-12-07_140000")), b(file2, QStringLiteral("2026-12-07_150000"));
+        a.confirmForTest = b.confirmForTest = [](const QString&) { return true; };
+        QSignalSpy doneA(&a, &R2UploadDialog::uploadFinished), doneB(&b, &R2UploadDialog::uploadFinished);
+        a.startUpload();
+        QTRY_VERIFY_WITH_TIMEOUT(s3.count("PART") >= 3, 10000);
+        // One network operation across all windows.
+        QCOMPARE(R2UploadDialog::activeDialog(), &a);
+        b.startUpload();
+        QVERIFY(!b.running()); QVERIFY(b.statusText().contains(QStringLiteral("one upload at a time")));
+        // A capture starts: A pauses at once (confirmed parts kept), nothing new may start.
+        R2UploadDialog::setCaptureBusy(true);
+        QVERIFY(doneA.wait(10000));
+        QCOMPARE(a.lastResult().outcome, Uploader::Outcome::Canceled);
+        QVERIFY(a.pausedForCapture()); QVERIFY(a.statusText().startsWith(QStringLiteral("Paused")));
+        QVERIFY(!a.findChild<QPushButton*>(QStringLiteral("r2Upload"))->isEnabled());
+        a.startUpload(); QVERIFY(!a.running()); QVERIFY(a.statusText().contains(QStringLiteral("capture")));
+        b.startUpload(); QVERIFY(!b.running());
+        const int requestsDuringCapture = s3.log.size();
+        QTest::qWait(300);
+        QCOMPARE(s3.log.size(), requestsDuringCapture); // nothing sent while capturing
+        // Stop: A continues by itself with only the missing parts; B still has to be started by hand.
+        stall = false;
+        R2UploadDialog::setCaptureBusy(false);
+        QVERIFY(a.running()); QVERIFY(!b.running());
+        QVERIFY(doneA.wait(30000));
+        QCOMPARE(a.lastResult().outcome, Uploader::Outcome::Uploaded);
+        QVERIFY(a.lastResult().partsReused >= 2);
+        QCOMPARE(s3.objects.value(a.lastResult().key).data, data);
+        QCOMPARE(doneB.count(), 0);
+        // The operator's cancel during a pause is kept: no automatic resume after Stop.
+        stall = true;
+        b.startUpload(); QVERIFY(b.running());
+        auto partsOf = [&](const QString& session) {
+            int n = 0;
+            for (const QByteArray& line : s3.log) n += line.startsWith("PART ") && line.contains(session.toUtf8());
+            return n;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(partsOf(QStringLiteral("2026-12-07_150000")) >= 3, 10000);
+        R2UploadDialog::setCaptureBusy(true);
+        QVERIFY(doneB.wait(10000)); QVERIFY(b.pausedForCapture());
+        QVERIFY(b.findChild<QPushButton*>(QStringLiteral("r2Cancel"))->isEnabled());
+        b.cancelUpload();
+        QVERIFY(!b.pausedForCapture()); QVERIFY(b.statusText().contains(QStringLiteral("will not continue")));
+        stall = false;
+        R2UploadDialog::setCaptureBusy(false);
+        QTest::qWait(200);
+        QVERIFY(!b.running()); QCOMPARE(doneB.count(), 1);
+        // Only finished session ZIPs: the application's check refuses before anything is sent.
+        R2UploadDialog::finalZipCheck = [](const QString&, QString* why) { *why = QStringLiteral("not a BlueV8 session ZIP"); return false; };
+        s3.log.clear();
+        b.startUpload();
+        QVERIFY(!b.running()); QVERIFY(b.statusText().contains(QStringLiteral("not a BlueV8 session ZIP")));
+        QVERIFY(s3.log.isEmpty());
+        R2UploadDialog::finalZipCheck = {};
+        b.startUpload(); QVERIFY(b.running());
+        QVERIFY(doneB.wait(30000));
+        QCOMPARE(b.lastResult().outcome, Uploader::Outcome::Uploaded);
+        QCOMPARE(R2UploadDialog::activeDialog(), nullptr);
     }
 };
 
