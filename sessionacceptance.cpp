@@ -448,7 +448,10 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
         if (fin.contains("trace_total_bytes"))
             add(files, QStringLiteral("Size recorded during capture"), Mark::Info,
                 QStringLiteral("session.json last sampled %1; actual size now %2 (the actual size is the one to trust)")
-                    .arg(bytesText(fin.value("trace_total_bytes").toInteger())).arg(bytesText(report.trace.totalBytes())));
+                    .arg(fin.value("trace_total_bytes").toInteger(-1) < 0 // -1/null: query failed or not run
+                         ? QStringLiteral("UNKNOWN (storage query failed or not run)")
+                         : bytesText(fin.value("trace_total_bytes").toInteger()))
+                    .arg(bytesText(report.trace.totalBytes())));
     }
 
     // ---- Data quality: inside the records.

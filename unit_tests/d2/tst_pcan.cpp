@@ -2085,6 +2085,15 @@ private slots:
         QCOMPARE(saved["trc_total_records"].toInteger(), qint64(4));
         QVERIFY(saved["completeness"].toString().startsWith("UNKNOWN"));
         QCOMPARE(sha(one), oneHash); QCOMPARE(sha(two), twoHash); // originals only read
+        { // #2 F5: a failed/unrun storage query (-1) is UNKNOWN, never a byte count.
+            auto edited = QJsonDocument::fromJson(contents(dir.filePath("session.json"))).object();
+            auto fin = edited["final_state"].toObject(); fin["trace_total_bytes"] = -1; edited["final_state"] = fin;
+            writeFile(dir.filePath("session.json"), QJsonDocument(edited).toJson());
+            const auto u = Acceptance::checkSession(dir.path());
+            const QString detail = row(u, "Size recorded during capture")->detail;
+            QVERIFY(detail.contains("UNKNOWN")); QVERIFY(!detail.contains("-1 bytes"));
+            writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        }
 
         // A missing middle volume, a foreign TRC and a count mismatch are reported, never repaired.
         QVERIFY(QFile::rename(two, dir.filePath(prefix + "PCAN_USBBUS1_3.trc")));
@@ -2524,6 +2533,23 @@ private slots:
         QVERIFY(failure.contains("injected readback mismatch") && failure.contains("application check failed"));
         QVERIFY(c.hasCaptureFailure());
         c.stop();
+    }
+    void healthSummaryStorageUnknownNotPartial() {
+        // #2 F5: storage state 3 (query failed) may hold a partial volume count; the GUI
+        // summary must show UNKNOWN like the JSON contract (null count, -1 bytes).
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        auto state=std::make_shared<PcanHealth::State>();
+        state->storageChecked=PcanHealth::nowMs(); state->storageSpaceState=1; state->storageBytesAvailable=-1;
+        state->storageFileState=3; state->traceVolumes=2; state->traceBytes=-1;
+        QString text=c.healthSummary(state);
+        QVERIFY(text.contains("分卷UNKNOWN / UNKNOWN字节")); QVERIFY(text.contains("可用UNKNOWN；"));
+        QVERIFY(!text.contains("分卷2")); QVERIFY(!text.contains("-1字节"));
+        state->storageFileState=0; // not observed yet
+        QVERIFY(c.healthSummary(state).contains("分卷UNKNOWN"));
+        state->storageFileState=1; state->traceBytes=4096; state->storageBytesAvailable=qint64(512)*1024*1024;
+        text=c.healthSummary(state);
+        QVERIFY(text.contains("分卷2 / 4096字节")); QVERIFY(text.contains("可用512MiB"));
     }
     void storageSuspectInCaptureState() {
         // A latched storage advisory must reach the capture snapshot so the GUI never

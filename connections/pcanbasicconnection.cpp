@@ -470,13 +470,20 @@ QString PCANBasicConnection::healthSummary(const std::shared_ptr<PcanHealth::Sta
     const int disk = h.storageSpaceState.load(), files = h.storageFileState.load();
     const qint64 checkedStorage = h.storageChecked.load();
     if (checkedStorage >= 0) {
-        text += QStringLiteral("；存盘预警(仅观测) 磁盘%1 / TRC%2；可用%3MiB；分卷%4 / %5字节；观察年龄%6ms")
+        // Same contract as health.jsonl/session.json: volume count only for an observed
+        // cycle (state 1/2; null otherwise), bytes/available -1 = UNKNOWN. A failed query
+        // may have counted some volumes before failing; that partial count is not a result.
+        const bool counted = files == 1 || files == 2;
+        const qint64 bytes = h.traceBytes.load(), available = h.storageBytesAvailable.load();
+        const QString unknown = QStringLiteral("UNKNOWN");
+        text += QStringLiteral("；存盘预警(仅观测) 磁盘%1 / TRC%2；可用%3；分卷%4 / %5字节；观察年龄%6ms")
             .arg(disk == 2 ? QStringLiteral("空间不足") : disk == 3 ? QStringLiteral("查询失败") :
                  disk == 1 ? QStringLiteral("正常") : QStringLiteral("UNKNOWN"))
             .arg(files == 2 ? QStringLiteral("SUSPECT") : files == 3 ? QStringLiteral("查询失败") :
                  files == 1 ? QStringLiteral("未见异常") : QStringLiteral("UNKNOWN"))
-            .arg(h.storageBytesAvailable.load() < 0 ? -1 : h.storageBytesAvailable.load() / (1024 * 1024))
-            .arg(h.traceVolumes.load()).arg(h.traceBytes.load())
+            .arg(available < 0 ? unknown : QString::number(available / (1024 * 1024)) + QStringLiteral("MiB"))
+            .arg(counted ? QString::number(h.traceVolumes.load()) : unknown)
+            .arg(counted && bytes >= 0 ? QString::number(bytes) : unknown)
             .arg(qMax<qint64>(0, now - checkedStorage));
     }
     if (const int latched = h.storageAlertLatched.load()) {
