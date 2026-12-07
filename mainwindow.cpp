@@ -106,12 +106,12 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     const bool displayControl = count == 0 || otherConnections;
     ui->btnCaptureToggle->setVisible(displayControl);
     ui->btnCaptureToggle->setEnabled(displayControl);
-    ui->btnCaptureToggle->setToolTip(count ? QObject::tr("仅暂停其他连接的显示；PCAN 请使用开始/停止采集") : QString());
+    ui->btnCaptureToggle->setToolTip(count ? QObject::tr("Pauses the display of other connections only; use Start/Stop Capture for PCAN") : QString());
     ui->btnTraceCapture->setEnabled(connection != nullptr);
     if (!connection) {
         ui->cbCaptureScenario->setEnabled(count == 0);
-        ui->btnTraceCapture->setText(QObject::tr("开始采集"));
-        ui->lblTraceCaptureStatus->setText(count ? QObject::tr("请仅保留一个 PCAN 连接") : QObject::tr("请先配置 PCAN 连接"));
+        ui->btnTraceCapture->setText(QObject::tr("Start Capture"));
+        ui->lblTraceCaptureStatus->setText(count ? QObject::tr("Keep only one PCAN connection") : QObject::tr("Set up a PCAN connection first"));
         ui->lblTraceCaptureDirectory->clear(); return;
     }
     const auto info = connection->captureControlState();
@@ -119,9 +119,9 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     const bool stopping = !info.retirementReady && (info.releaseUnknown || info.stopPending);
     QString traceClose;
     switch (info.traceClosure) {
-    case CANConnection::TraceClosure::NotStarted: traceClose = QObject::tr("未启用"); break;
-    case CANConnection::TraceClosure::Active: traceClose = QObject::tr("仍为 ON"); break;
-    case CANConnection::TraceClosure::ConfirmedOff: traceClose = QObject::tr("OFF 已确认"); break;
+    case CANConnection::TraceClosure::NotStarted: traceClose = QObject::tr("not started"); break;
+    case CANConnection::TraceClosure::Active: traceClose = QObject::tr("still ON"); break;
+    case CANConnection::TraceClosure::ConfirmedOff: traceClose = QObject::tr("OFF confirmed"); break;
     default: traceClose = QStringLiteral("UNKNOWN"); break;
     }
     ui->btnTraceCapture->setEnabled(!info.stopInFlight && !starting && !state.busy && !info.retirementReady);
@@ -133,71 +133,71 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     const bool liveOpen = info.liveInput && (info.active || starting) && !info.stopInFlight;
     ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
     if ((info.active || stopping || starting) && !info.liveInput) ui->cbCaptureScenario->setCurrentText(info.scenario);
-    ui->btnTraceCapture->setText(liveOpen ? QObject::tr("AFM实时输入中") : starting ? QObject::tr("启动中") :
-        info.stopInFlight ? QObject::tr("停止中") : stopping ? QObject::tr("重试停止") :
-        info.active ? QObject::tr("停止采集") : QObject::tr("开始采集"));
+    ui->btnTraceCapture->setText(liveOpen ? QObject::tr("AFM Live Input") : starting ? QObject::tr("Starting…") :
+        info.stopInFlight ? QObject::tr("Stopping…") : stopping ? QObject::tr("Retry Stop") :
+        info.active ? QObject::tr("Stop Capture") : QObject::tr("Start Capture"));
     if (liveOpen) ui->btnTraceCapture->setEnabled(false);
     // A latched non-fatal failure (error frame, bus warning, overrun) does not stop the capture:
     // the headline must say whether Trace is still confirmed ON, so a valid capture is not abandoned.
     QString failed;
     if (info.failed) {
-        failed = (info.liveInput && !info.active) ? QObject::tr("AFM 实时输入异常结束；未记录") :
-                 info.traceOn ? QObject::tr("采集继续中，出现过异常") :
-                 info.active ? QObject::tr("采集异常；Trace 状态 UNKNOWN/过期") : QObject::tr("采集异常；当前未记录");
-        if (info.storageSuspect) failed += QObject::tr("；存盘可疑");
-        failed += QObject::tr("（原因见下方）；完整性未确认");
+        failed = (info.liveInput && !info.active) ? QObject::tr("AFM live input ended with an error; not recording") :
+                 info.traceOn ? QObject::tr("Capture continues; an error occurred") :
+                 info.active ? QObject::tr("Capture error; Trace state UNKNOWN/stale") : QObject::tr("Capture error; not recording");
+        if (info.storageSuspect) failed += QObject::tr("; storage suspect");
+        failed += QObject::tr(" (details below); integrity not confirmed");
     }
-    QString status = starting ? QObject::tr("启动中，尚未记录") :
-                     stopping ? QObject::tr("停止未完成，请重试停止") : info.failed ? failed :
+    QString status = starting ? QObject::tr("Starting; not recording yet") :
+                     stopping ? QObject::tr("Stop not complete; please retry Stop") : info.failed ? failed :
                      (info.startCompleted && !info.startSucceeded) ? (info.liveInput ?
-                         QObject::tr("AFM 实时输入未能启动，可检查诊断记录") : QObject::tr("启动失败，可检查诊断记录后重试")) :
-                     (info.active && info.storageSuspect) ? QObject::tr("采集运行中；存盘可疑（原因见下方），记录可靠性未确认") :
-                     info.traceReady ? QObject::tr("Trace Ready，已启用记录；完整性未验证") :
-                     info.active ? QObject::tr("采集运行中；Trace 状态 UNKNOWN/过期") :
-                     info.traceClosure == CANConnection::TraceClosure::ConfirmedOff ? QObject::tr("停止完成；当前未记录") :
-                     QObject::tr("未采集，尚未记录");
-    if (starting) status = QObject::tr("启动中，尚未记录 #%1 / %2ms；%3 %4ms")
+                         QObject::tr("AFM live input failed to start; see the diagnostics log") : QObject::tr("Start failed; see the diagnostics log, then retry")) :
+                     (info.active && info.storageSuspect) ? QObject::tr("Capturing; storage suspect (details below), recording reliability not confirmed") :
+                     info.traceReady ? QObject::tr("Trace Ready, recording; integrity not verified") :
+                     info.active ? QObject::tr("Capturing; Trace state UNKNOWN/stale") :
+                     info.traceClosure == CANConnection::TraceClosure::ConfirmedOff ? QObject::tr("Stopped; not recording") :
+                     QObject::tr("Not capturing; not recording");
+    if (starting) status = QObject::tr("Starting; not recording yet #%1 / %2 ms; %3 %4 ms")
         .arg(info.startRequest).arg(info.startAgeMs).arg(info.operation).arg(info.operationAgeMs);
     if (liveOpen) {
-        status = (starting ? QObject::tr("AFM 实时输入启动中") : QObject::tr("AFM 模拟运行中：PCAN 实时输入")) +
-                 QObject::tr("（Trace 未使用，不记录 TRC；请在 AFM 面板停止）");
-        if (info.failed) status += QObject::tr("；出现过异常（原因见下方），输入完整性未确认");
+        status = (starting ? QObject::tr("AFM live input starting") : QObject::tr("AFM simulation running: PCAN live input")) +
+                 QObject::tr(" (Trace not used, no TRC recorded; stop it in the AFM panel)");
+        if (info.failed) status += QObject::tr("; an error occurred (details below), input integrity not confirmed");
     }
     if (info.stopInFlight) {
-        status = QObject::tr("停止中 #%1 / %2ms；%3 %4ms；设备释放%5 / 诊断收尾%6 / 命名%7")
+        status = QObject::tr("Stopping #%1 / %2 ms; %3 %4 ms; device release %5 / diagnostics %6 / naming %7")
             .arg(info.stopRequest).arg(info.stopAgeMs)
             .arg(info.operation)
-            .arg(info.operationAgeMs).arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认"))
-            .arg(info.diagnosticsComplete ? QObject::tr("完成") : QObject::tr("未完成"))
-            .arg(info.namingComplete && info.deviceReleased ? QObject::tr("完成") : QObject::tr("未完成"));
-        if (info.stopAgeMs > 2000) status += QObject::tr("；疑似超时，停止尚未确认");
+            .arg(info.operationAgeMs).arg(info.deviceReleased ? QObject::tr("confirmed") : QObject::tr("not confirmed"))
+            .arg(info.diagnosticsComplete ? QObject::tr("complete") : QObject::tr("not complete"))
+            .arg(info.namingComplete && info.deviceReleased ? QObject::tr("complete") : QObject::tr("not complete"));
+        if (info.stopAgeMs > 2000) status += QObject::tr("; possible timeout, Stop not yet confirmed");
     } else if (!state.error.isEmpty()) status = state.error;
-    if (stopping && !info.stopInFlight) status += QObject::tr("；设备释放%1 / 诊断收尾%2 / 命名%3")
-        .arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认"))
-        .arg(info.diagnosticsComplete ? QObject::tr("完成") : QObject::tr("未完成"))
-        .arg(info.namingComplete ? QObject::tr("完成") : QObject::tr("未完成"));
-    status += QObject::tr("；设备释放%1；Trace关闭：%2").arg(info.deviceReleased ? QObject::tr("已确认") : QObject::tr("未确认")).arg(traceClose);
-    if (info.retirementReady) status += QObject::tr("；连接已退役");
-    if (!info.liveInput) status += QObject::tr("；记录区间从 Trace Ready 至 Stop 请求；启动前和停止尾部不保证，两次会话之间不记录");
+    if (stopping && !info.stopInFlight) status += QObject::tr("; device release %1 / diagnostics %2 / naming %3")
+        .arg(info.deviceReleased ? QObject::tr("confirmed") : QObject::tr("not confirmed"))
+        .arg(info.diagnosticsComplete ? QObject::tr("complete") : QObject::tr("not complete"))
+        .arg(info.namingComplete ? QObject::tr("complete") : QObject::tr("not complete"));
+    status += QObject::tr("; device release %1; Trace closed: %2").arg(info.deviceReleased ? QObject::tr("confirmed") : QObject::tr("not confirmed")).arg(traceClose);
+    if (info.retirementReady) status += QObject::tr("; connection retired");
+    if (!info.liveInput) status += QObject::tr("; recorded from Trace Ready to the Stop request; before Start and the end after Stop are not guaranteed; nothing is recorded between sessions");
     {
         const auto e = state.backend->snapshot(); // copy under the lock, format outside it
         const quint64 total = e.count - state.errorBase;
         if (total) {
-            status += QObject::tr("\n后端错误（本会话共 %1 条）").arg(total);
+            status += QObject::tr("\nBackend errors (%1 this session)").arg(total);
             if (e.textIndex > state.errorBase)
-                status += QObject::tr("；第 %1 条：%2").arg(e.textIndex - state.errorBase).arg(e.text);
+                status += QObject::tr("; #%1: %2").arg(e.textIndex - state.errorBase).arg(e.text);
         }
     }
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
-    if (simulationBlocks) status = QObject::tr("AFM 模拟运行中，采集不可启动；") + status;
+    if (simulationBlocks) status = QObject::tr("AFM simulation running; capture cannot start; ") + status;
     ui->lblTraceCaptureStatus->setText(status);
     const QString folderLink = QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped();
     const bool previousSession = !starting && !info.directory.isEmpty() && info.directory == state.priorDirectory;
     ui->lblTraceCaptureDirectory->setText(info.directory.isEmpty() ? QString() : previousSession ?
         QObject::tr("This Start did not create a new session. Previous session (files kept): "
                     "<a href=\"%1\">Open its folder</a>").arg(folderLink) :
-        QObject::tr("保存位置：<a href=\"%1\">打开采集文件夹</a>").arg(folderLink));
+        QObject::tr("Saved in: <a href=\"%1\">Open Capture Folder</a>").arg(folderLink));
     ui->lblTraceCaptureDirectory->setToolTip(info.directory);
 }
 }
@@ -254,12 +254,12 @@ MainWindow::MainWindow(QWidget *parent) :
         // session.json as typed (UNKNOWN when empty); never uploaded or published by themselves.
         auto* trial = new QLineEdit(this);
         trial->setObjectName(QStringLiteral("leCaptureTrialId"));
-        trial->setPlaceholderText(tr("试验编号（可选）"));
+        trial->setPlaceholderText(tr("Trial number (optional)"));
         trial->setMaxLength(60);
         trial->setToolTip(tr("Optional trial number, saved in this session's session.json."));
         auto* video = new QLineEdit(this);
         video->setObjectName(QStringLiteral("leCaptureVideoName"));
-        video->setPlaceholderText(tr("关联视频文件名（可选）"));
+        video->setPlaceholderText(tr("Related video file name (optional)"));
         video->setMaxLength(200);
         video->setToolTip(tr("Optional name of a video recorded alongside, saved in session.json. The video itself is not copied or uploaded."));
         if (auto* row = layoutHolding(ui->centralWidget, ui->cbCaptureScenario)) {
@@ -354,10 +354,10 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!stopping && !preflightPassed) captureUi->priorDirectory = info.directory;
         const QString scenario = ui->cbCaptureScenario->currentText().simplified();
         if (!stopping && afmPanel && afmPanel->isBusy()) {
-            captureUi->error = tr("AFM 模拟运行中，请先停止模拟"); refreshCaptureControls(ui, *captureUi, true); return;
+            captureUi->error = tr("AFM simulation running; stop the simulation first"); refreshCaptureControls(ui, *captureUi, true); return;
         }
         if (!stopping && scenario.isEmpty()) {
-            captureUi->error = tr("请输入采集场景"); refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
+            captureUi->error = tr("Enter a capture scenario"); refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
         }
         if (!stopping && !preflightPassed) {
             // Capture first (issue #2 audit): any upload, file check or ZIP stops now, before the check.
@@ -383,7 +383,7 @@ MainWindow::MainWindow(QWidget *parent) :
         // writes the slot: it only moves its own baseline.
         if (!stopping) captureUi->errorBase = captureUi->backend->count.load();
         ui->btnTraceCapture->setEnabled(false); ui->cbCaptureScenario->setEnabled(false);
-        ui->lblTraceCaptureStatus->setText(stopping ? tr("停止中") : tr("开始中"));
+        ui->lblTraceCaptureStatus->setText(stopping ? tr("Stopping…") : tr("Starting…"));
         // The GUI owns queue consumption; discard only old published display
         // records before starting a new session, never the producer's index.
         if (!stopping) connection->getQueue().discardPending();
@@ -397,7 +397,7 @@ MainWindow::MainWindow(QWidget *parent) :
         }
 #endif
         const bool ok = stopping ? connection->requestCaptureStop() : connection->startCapture(scenario);
-        if (!ok) captureUi->error = stopping ? tr("停止未完成，请重试停止") : tr("启动失败，请检查连接状态");
+        if (!ok) captureUi->error = stopping ? tr("Stop not complete; please retry Stop") : tr("Start failed; check the connection status");
         captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy());
     };
     // Issue #4: the AFM simulation module sits with the capture controls.
@@ -2761,7 +2761,7 @@ void MainWindow::finishContinuousLogNotes()
     notes.logFile = QFileInfo(path).fileName();
 
     bool withNotes = notes.hasUserFields() || !notes.markers.isEmpty();
-    if (LogNotesDialog::askOnSave())
+    if (LogNotesDialog::askOnCapture()) // issue #2: no notes dialog at Stop unless chosen
     {
         LogNotesDialog dialog(LogNotesDialog::Finishing, this);
         dialog.setNotes(notes);
@@ -3128,9 +3128,9 @@ void MainWindow::toggleCapture()
     if (pcan && !other) return; // PCAN sessions use Start/Stop, including programmatic button activation.
     allowCapture = !allowCapture;
     if (allowCapture)
-        ui->btnCaptureToggle->setText(tr("暂停显示"));
+        ui->btnCaptureToggle->setText(tr("Pause Display"));
     else
-        ui->btnCaptureToggle->setText(tr("恢复显示"));
+        ui->btnCaptureToggle->setText(tr("Resume Display"));
 
     emit suspendCapturing(!allowCapture);
 }

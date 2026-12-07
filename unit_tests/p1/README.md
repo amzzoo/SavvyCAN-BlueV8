@@ -171,7 +171,7 @@ session next time. Unknown release or unfinished file naming offers Retry Stop,
 never a new Start. Reset remains an explicit restart and preserves the scenario.
 The former capture-pause button is labelled Pause Display / Resume Display.
 
-An editable scenario list defaults to 巡航 and includes 怠速, 加速 and 减速.
+An editable scenario list defaults to Cruise and includes Idle, Accelerate and Decelerate (English UI, issue #2).
 Custom text is entered directly (1–80 characters); the scenario locks during
 capture and is retained in `session.json` as `capture_scenario`. It does not change
 CAN settings or filter the recording. The save-folder link opens the session.

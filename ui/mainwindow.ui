@@ -220,28 +220,28 @@
         </item>
         <item>
          <widget class="QLabel" name="lblCaptureScenario">
-          <property name="text"><string>采集场景</string></property>
+          <property name="text"><string>Capture scenario</string></property>
          </widget>
         </item>
         <item>
          <widget class="QComboBox" name="cbCaptureScenario">
           <property name="editable"><bool>true</bool></property>
           <property name="insertPolicy"><enum>QComboBox::InsertPolicy::NoInsert</enum></property>
-          <item><property name="text"><string>巡航</string></property></item>
-          <item><property name="text"><string>怠速</string></property></item>
-          <item><property name="text"><string>加速</string></property></item>
-          <item><property name="text"><string>减速</string></property></item>
+          <item><property name="text"><string>Cruise</string></property></item>
+          <item><property name="text"><string>Idle</string></property></item>
+          <item><property name="text"><string>Accelerate</string></property></item>
+          <item><property name="text"><string>Decelerate</string></property></item>
          </widget>
         </item>
         <item>
          <widget class="QPushButton" name="btnTraceCapture">
-          <property name="text"><string>开始采集</string></property>
+          <property name="text"><string>Start Capture</string></property>
           <property name="enabled"><bool>false</bool></property>
          </widget>
         </item>
         <item>
          <widget class="QLabel" name="lblTraceCaptureStatus">
-          <property name="text"><string>请先配置 PCAN 连接</string></property>
+          <property name="text"><string>Set up a PCAN connection first</string></property>
           <property name="wordWrap"><bool>true</bool></property>
          </widget>
         </item>
@@ -258,7 +258,7 @@
         <item>
          <widget class="QPushButton" name="btnCaptureToggle">
           <property name="text">
-           <string>暂停显示</string>
+           <string>Pause Display</string>
           </property>
           <property name="checkable">
            <bool>false</bool>

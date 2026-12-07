@@ -25,7 +25,7 @@ QString tracePrefix(const QString& directory, const QString& scenario)
     for (qsizetype i = 0; i < safe.size(); ++i)
         if (safe[i].unicode() < 32 || QStringLiteral("<>:\"/\\|?*").contains(safe[i])) safe[i] = '_';
     while (safe.endsWith('.') || safe.endsWith(' ')) safe.chop(1);
-    if (safe.isEmpty()) safe = QStringLiteral("自定义");
+    if (safe.isEmpty()) safe = QStringLiteral("Custom");
     return QFileInfo(directory).fileName().section('-', 0, 0) + '_' + safe + '_';
 }
 void finishTraceObservation(PcanHealth::TraceOperation& op, TPCANStatus status, DWORD value, bool readback)
@@ -156,7 +156,7 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
         } else info.operation = QStringLiteral("UNKNOWN");
     }
     if (info.stopInFlight) info.operation.prepend(mStopWorkerRequest.load() == info.stopRequest ?
-        QStringLiteral("Stop阶段：") : QStringLiteral("Stop排队中；Worker："));
+        QStringLiteral("Stop step: ") : QStringLiteral("Stop queued; worker: "));
     QMutexLocker lock(&mCaptureMetadataMutex);
     info.scenario = mCaptureScenario; info.directory = mSessionDirectory;
     return info;
@@ -537,21 +537,21 @@ QString PCANBasicConnection::healthSummary(const std::shared_ptr<PcanHealth::Sta
     const auto traceStatus = h.traceStatus.load(); const auto traceActive = h.traceActive.load();
     const bool traceStable = !(traceSeq & 1) && traceSeq == h.traceSequence.load();
     const auto age = checked < 0 ? -1 : qMax<qint64>(0, now-checked);
-    const QString trace = mLiveInput.load() ? QStringLiteral("未使用(AFM实时输入)") :
-        !traceStable || age < 0 || age > 1500 ? QStringLiteral("UNKNOWN/过期") :
-        traceStatus != PCAN_ERROR_OK ? QStringLiteral("UNKNOWN/错误") :
+    const QString trace = mLiveInput.load() ? QStringLiteral("not used (AFM live input)") :
+        !traceStable || age < 0 || age > 1500 ? QStringLiteral("UNKNOWN/stale") :
+        traceStatus != PCAN_ERROR_OK ? QStringLiteral("UNKNOWN/error") :
         traceActive ? QStringLiteral("ON") : QStringLiteral("OFF");
     const auto errorSeq = h.errorSequence.load(); const auto code = h.lastError.load(); const auto at = h.lastErrorAt.load();
     const bool errorStable = !(errorSeq & 1) && errorSeq == h.errorSequence.load();
-    QString text = QStringLiteral("接收 %1；Reader进度 %2ms前 / 完成 %3ms前%4；Trace %5 检查年龄 %6ms；Read错误 %7 (0x%8)；OVERRUN %9 / QOVERRUN %10 次；最后错误 %11；显示丢弃 %12；完整性 UNKNOWN")
+    QString text = QStringLiteral("Received %1; reader progress %2 ms ago / done %3 ms ago%4; Trace %5 checked %6 ms ago; read errors %7 (0x%8); OVERRUN %9 / QOVERRUN %10; last error %11; display dropped %12; integrity UNKNOWN")
         .arg(h.received.load()).arg(progress < 0 ? -1 : qMax<qint64>(0,now-progress))
-        .arg(complete < 0 ? -1 : qMax<qint64>(0,now-complete)).arg(stable ? QString() : QStringLiteral(" [字段更新中]"))
+        .arg(complete < 0 ? -1 : qMax<qint64>(0,now-complete)).arg(stable ? QString() : QStringLiteral(" [updating]"))
         .arg(trace).arg(age).arg(errors).arg(lastRead,8,16,QChar('0')).arg(h.overruns.load()).arg(h.queueOverruns.load())
-        .arg(errorStable ? QStringLiteral("0x%1 @%2ms").arg(code,8,16,QChar('0')).arg(at) : QStringLiteral("UNKNOWN/更新中"))
+        .arg(errorStable ? QStringLiteral("0x%1 @%2ms").arg(code,8,16,QChar('0')).arg(at) : QStringLiteral("UNKNOWN/updating"))
         .arg(h.dropped.load());
-    if (h.readerActive && progress >= 0 && now-progress > 1500) text += QStringLiteral("；Reader疑似停滞/超时");
-    if (h.captureFailure) text += QStringLiteral("；采集异常");
-    if (h.incomplete) text += QStringLiteral("；诊断证据不完整");
+    if (h.readerActive && progress >= 0 && now-progress > 1500) text += QStringLiteral("; reader may be stalled/timed out");
+    if (h.captureFailure) text += QStringLiteral("; capture error");
+    if (h.incomplete) text += QStringLiteral("; diagnostic evidence incomplete");
     const int disk = h.storageSpaceState.load(), files = h.storageFileState.load();
     const qint64 checkedStorage = h.storageChecked.load();
     if (checkedStorage >= 0) {
@@ -561,11 +561,11 @@ QString PCANBasicConnection::healthSummary(const std::shared_ptr<PcanHealth::Sta
         const bool counted = files == 1 || files == 2;
         const qint64 bytes = h.traceBytes.load(), available = h.storageBytesAvailable.load();
         const QString unknown = QStringLiteral("UNKNOWN");
-        text += QStringLiteral("；存盘预警(仅观测) 磁盘%1 / TRC%2；可用%3；分卷%4 / %5字节；观察年龄%6ms")
-            .arg(disk == 2 ? QStringLiteral("空间不足") : disk == 3 ? QStringLiteral("查询失败") :
-                 disk == 1 ? QStringLiteral("正常") : QStringLiteral("UNKNOWN"))
-            .arg(files == 2 ? QStringLiteral("SUSPECT") : files == 3 ? QStringLiteral("查询失败") :
-                 files == 1 ? QStringLiteral("未见异常") : QStringLiteral("UNKNOWN"))
+        text += QStringLiteral("; storage watch (observation only) disk %1 / TRC %2; free %3; volumes %4 / %5 bytes; checked %6 ms ago")
+            .arg(disk == 2 ? QStringLiteral("low space") : disk == 3 ? QStringLiteral("query failed") :
+                 disk == 1 ? QStringLiteral("OK") : QStringLiteral("UNKNOWN"))
+            .arg(files == 2 ? QStringLiteral("SUSPECT") : files == 3 ? QStringLiteral("query failed") :
+                 files == 1 ? QStringLiteral("no issue seen") : QStringLiteral("UNKNOWN"))
             .arg(available < 0 ? unknown : QString::number(available / (1024 * 1024)) + QStringLiteral("MiB"))
             .arg(counted ? QString::number(h.traceVolumes.load()) : unknown)
             .arg(counted && bytes >= 0 ? QString::number(bytes) : unknown)
@@ -573,23 +573,23 @@ QString PCANBasicConnection::healthSummary(const std::shared_ptr<PcanHealth::Sta
     }
     if (const int latched = h.storageAlertLatched.load()) {
         QStringList reasons;
-        if (latched & PcanHealth::State::StorageLowSpace) reasons << QStringLiteral("空间不足");
-        if (latched & PcanHealth::State::StorageQueryFailed) reasons << QStringLiteral("查询失败");
-        if (latched & PcanHealth::State::StorageNoGrowth) reasons << QStringLiteral("接收增长但TRC未增长");
-        if (latched & PcanHealth::State::StorageRegression) reasons << QStringLiteral("TRC字节/分卷数减少");
+        if (latched & PcanHealth::State::StorageLowSpace) reasons << QStringLiteral("low space");
+        if (latched & PcanHealth::State::StorageQueryFailed) reasons << QStringLiteral("query failed");
+        if (latched & PcanHealth::State::StorageNoGrowth) reasons << QStringLiteral("frames received but TRC not growing");
+        if (latched & PcanHealth::State::StorageRegression) reasons << QStringLiteral("TRC bytes/volume count decreased");
         const qint64 first = h.storageAlertFirstMs.load();
-        text += QStringLiteral("；存盘可疑(已锁存，不自动清除)：%1；首次 %2ms前")
+        text += QStringLiteral("; storage suspect (latched, not cleared automatically): %1; first %2 ms ago")
             .arg(reasons.join('/')).arg(first < 0 ? -1 : qMax<qint64>(0, now - first));
     }
     if (const int exit = h.finalDrainExit.load()) {
-        text += exit == 2 ? QStringLiteral("；最终排空达到读取上限(%1次)，尾部可能未读入Trace").arg(h.finalDrainReads.load())
-              : exit == 1 ? QStringLiteral("；最终排空观察到空队列(%1次读取)").arg(h.finalDrainReads.load())
-                          : QStringLiteral("；最终排空因错误/释放结束(%1次读取)").arg(h.finalDrainReads.load());
+        text += exit == 2 ? QStringLiteral("; final drain hit the read limit (%1 reads); the tail may not be in the Trace").arg(h.finalDrainReads.load())
+              : exit == 1 ? QStringLiteral("; final drain saw an empty queue (%1 reads)").arg(h.finalDrainReads.load())
+                          : QStringLiteral("; final drain ended on an error/release (%1 reads)").arg(h.finalDrainReads.load());
     }
     { QMutexLocker lock(&h.textMutex);
-      if (!h.lastFailure.isEmpty()) text += QStringLiteral("；最近故障：") + h.lastFailure;
-      if (!h.storageLastAlert.isEmpty()) text += QStringLiteral("；最近存盘告警：") + h.storageLastAlert; }
-    if (h.rawHealthNotSaved) text += QStringLiteral("；Status/Error原始文本未逐条保存");
+      if (!h.lastFailure.isEmpty()) text += QStringLiteral("; last failure: ") + h.lastFailure;
+      if (!h.storageLastAlert.isEmpty()) text += QStringLiteral("; last storage alert: ") + h.storageLastAlert; }
+    if (h.rawHealthNotSaved) text += QStringLiteral("; raw Status/Error text not saved line by line");
     return text;
 }
 

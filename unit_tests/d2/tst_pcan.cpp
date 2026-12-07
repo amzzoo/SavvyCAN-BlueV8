@@ -1071,7 +1071,7 @@ private slots:
         QVERIFY(c.mHealth->storageInProgress.load());
         const QString session=c.sessionDirectory();
         const QString raw=QDir(session).filePath("PCAN_USBBUS1.trc");
-        const QString target=QDir(session).filePath(QFileInfo(session).fileName().section('-',0,0)+"_巡航_PCAN_USBBUS1.trc");
+        const QString target=QDir(session).filePath(QFileInfo(session).fileName().section('-',0,0)+"_Cruise_PCAN_USBBUS1.trc");
         QVERIFY(QFileInfo::exists(raw));
         if (fatal) {
             QVERIFY(QMetaObject::invokeMethod(&c,[&] {
@@ -1245,7 +1245,7 @@ private slots:
         worker(c,[&] { api->readHook={}; });
         QVERIFY(c.mHealth->maxReadMs.load()>0);
         QVERIFY(c.mHealth->readEmpty.load()>0);
-        QVERIFY(c.captureControlState().health.contains(QStringLiteral("Reader进度")));
+        QVERIFY(c.captureControlState().health.contains(QStringLiteral("reader progress")));
         QVERIFY(!api->wrongThread.load());
         c.stop(); QVERIFY(c.prepareForDestruction());
     }
@@ -1265,7 +1265,7 @@ private slots:
         QCOMPARE(snapshot["read_errors"].toInteger(),qint64(1));
         QCOMPARE(snapshot["last_read_error"].toInteger(),qint64(PCAN_ERROR_BUSWARNING));
         QVERIFY(snapshot["read_empty"].toInteger()>0);
-        QVERIFY(!c.captureControlState().health.contains(QStringLiteral("疑似停滞")));
+        QVERIFY(!c.captureControlState().health.contains(QStringLiteral("may be stalled")));
         QVERIFY(snapshot["gui_age_ms"].toInteger()>=1000);
         PcanHealth::guiTickCompleted();
         QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics->history().last()["gui_completed_ms"].toInteger()>
@@ -1306,7 +1306,7 @@ private slots:
         if (fault!="no-data") QTRY_VERIFY_WITH_TIMEOUT(c.mHealth->received.load()>=1,1000);
         const QString session=c.sessionDirectory();
         const QString original=QDir(session).filePath("PCAN_USBBUS1.trc");
-        const QString prefix=QFileInfo(session).fileName().section('-',0,0)+"_巡航_";
+        const QString prefix=QFileInfo(session).fileName().section('-',0,0)+"_Cruise_";
         const QString target=QDir(session).filePath(prefix+"PCAN_USBBUS1.trc");
         auto write=[&](const QString& path,const QByteArray& data) {
             QFile f(path); return f.open(QIODevice::WriteOnly|QIODevice::Truncate) && f.write(data)==data.size();
@@ -2748,7 +2748,7 @@ private slots:
         QCOMPARE(QString(PcanHealth::finalDrainName(c.mHealth->finalDrainExit.load())),exit);
         QCOMPARE(c.mHealth->finalDrainReads.load(),reads);
         QCOMPARE(c.hasCaptureFailure(),exit=="read_call_limit_reached");
-        QVERIFY(c.captureControlState().health.contains(exit=="read_call_limit_reached" ? "尾部可能未读入Trace" : "观察到空队列"));
+        QVERIFY(c.captureControlState().health.contains(exit=="read_call_limit_reached" ? "the tail may not be in the Trace" : "saw an empty queue"));
         QVERIFY(c.mDiagnostics->wait(2000));
         const auto evidence=QJsonDocument::fromJson(contents(QDir(c.sessionDirectory()).filePath("session.json")))
             .object()["runtime_evidence"].toObject();
@@ -2823,13 +2823,13 @@ private slots:
         state->storageChecked=PcanHealth::nowMs(); state->storageSpaceState=1; state->storageBytesAvailable=-1;
         state->storageFileState=3; state->traceVolumes=2; state->traceBytes=-1;
         QString text=c.healthSummary(state);
-        QVERIFY(text.contains("分卷UNKNOWN / UNKNOWN字节")); QVERIFY(text.contains("可用UNKNOWN；"));
-        QVERIFY(!text.contains("分卷2")); QVERIFY(!text.contains("-1字节"));
+        QVERIFY(text.contains("volumes UNKNOWN / UNKNOWN bytes")); QVERIFY(text.contains("free UNKNOWN;"));
+        QVERIFY(!text.contains("volumes 2")); QVERIFY(!text.contains("-1 bytes"));
         state->storageFileState=0; // not observed yet
-        QVERIFY(c.healthSummary(state).contains("分卷UNKNOWN"));
+        QVERIFY(c.healthSummary(state).contains("volumes UNKNOWN"));
         state->storageFileState=1; state->traceBytes=4096; state->storageBytesAvailable=qint64(512)*1024*1024;
         text=c.healthSummary(state);
-        QVERIFY(text.contains("分卷2 / 4096字节")); QVERIFY(text.contains("可用512MiB"));
+        QVERIFY(text.contains("volumes 2 / 4096 bytes")); QVERIFY(text.contains("free 512MiB"));
     }
     void storageSuspectInCaptureState() {
         // A latched storage advisory must reach the capture snapshot so the GUI never
@@ -4147,7 +4147,7 @@ private slots:
         s.observedMs = nowMs() - staleAfterMs(s.intervalMs) - 10; publish(s);
         o = healthJson(nowMs());
         QCOMPARE(o.value("state").toString(), QString("stale")); QVERIFY(!o.contains("cpu_pct"));
-        QVERIFY(summaryHtml(s, true, nowMs(), {}, false).contains(QString::fromUtf8("过期")));
+        QVERIFY(summaryHtml(s, true, nowMs(), {}, false).contains(QString::fromUtf8("stale")));
         QVERIFY(!summaryHtml(s, true, nowMs(), {}, false).contains("#2e7d32"));
         // The health writer never waits for the sampler: a held lock means "skipped".
         shared.mutex.lock();
@@ -4271,7 +4271,7 @@ private slots:
             QVERIFY(tryLatest(&s)); QCOMPARE(s.sequence, quint64(0)); // the old values were cleared
             QCOMPARE(healthJson(nowMs()).value("state").toString(), QString("no_sample_yet"));
             bar.refresh();
-            QVERIFY(bar.text().contains(QString::fromUtf8("等待上一次采样结束")));
+            QVERIFY(bar.text().contains(QString::fromUtf8("restarts once the previous sample ends")));
             gate->release.release();
             // The stuck sample ends and is dropped; only then the new sampler starts.
             QTRY_VERIFY_WITH_TIMEOUT(!bar.waitingForOldSampler(), 5000);

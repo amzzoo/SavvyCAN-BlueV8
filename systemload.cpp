@@ -360,30 +360,30 @@ QString BlueV8Load::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now
     Snapshot v = s;
     dropOldDisk(&v); // measured for an earlier capture folder: not this disk
     QString note;
-    if (!haveSnapshot || s.sequence == 0) { v = Snapshot{}; note = QObject::tr("（等待第一次采样）"); }
+    if (!haveSnapshot || s.sequence == 0) { v = Snapshot{}; note = QObject::tr(" (waiting for the first sample)"); }
     else if (now - s.observedMs > staleAfterMs(s.intervalMs)) { // never show old values as current
         v = Snapshot{}; v.disk = s.disk;
-        note = QObject::tr("（采样过期 %1 s）").arg((now - s.observedMs) / 1000);
+        note = QObject::tr(" (sample stale %1 s)").arg((now - s.observedMs) / 1000);
     }
     const auto cpuT = cpuThresholds(), memT = memoryThresholds(), diskT = diskActiveThresholds(), wlT = writeLatencyThresholds();
     QStringList parts;
     parts << QObject::tr("CPU %1").arg(span(v.cpu, QString::number(v.cpu.value, 'f', 0) + '%', &cpuT));
-    parts << QObject::tr("内存 %1").arg(span(v.memory, QString::number(v.memory.value, 'f', 0) + '%', &memT));
+    parts << QObject::tr("Memory %1").arg(span(v.memory, QString::number(v.memory.value, 'f', 0) + '%', &memT));
     const QString disk = v.disk.isEmpty() ? QStringLiteral("UNKNOWN") : v.disk;
-    parts << QObject::tr("采集盘 %1 活动 %2").arg(disk.toHtmlEscaped(),
+    parts << QObject::tr("Capture disk %1 active %2").arg(disk.toHtmlEscaped(),
         span(v.diskActive, QString::number(v.diskActive.value, 'f', 0) + '%', &diskT));
-    parts << QObject::tr("读/写延迟 %1 / %2 ms").arg(span(v.readLatencyMs, QString::number(v.readLatencyMs.value, 'f', 1), nullptr),
+    parts << QObject::tr("Read/write latency %1 / %2 ms").arg(span(v.readLatencyMs, QString::number(v.readLatencyMs.value, 'f', 1), nullptr),
         span(v.writeLatencyMs, QString::number(v.writeLatencyMs.value, 'f', 1), &wlT));
-    parts << QObject::tr("读/写 %1 / %2 MB/s").arg(span(v.readBytesPerSec, mbps(v.readBytesPerSec.value), nullptr),
+    parts << QObject::tr("Read/write %1 / %2 MB/s").arg(span(v.readBytesPerSec, mbps(v.readBytesPerSec.value), nullptr),
         span(v.writeBytesPerSec, mbps(v.writeBytesPerSec.value), nullptr));
-    parts << QObject::tr("队列 %1").arg(span(v.queueLength, QString::number(v.queueLength.value, 'f', 1), nullptr));
+    parts << QObject::tr("Queue %1").arg(span(v.queueLength, QString::number(v.queueLength.value, 'f', 1), nullptr));
     if (capture.valid) {
-        parts << QObject::tr("接收 OVERRUN %1 / QOVERRUN %2").arg(capture.overruns).arg(capture.queueOverruns);
+        parts << QObject::tr("Receive OVERRUN %1 / QOVERRUN %2").arg(capture.overruns).arg(capture.queueOverruns);
         if (capture.queueDepth >= 0)
-            parts << QObject::tr("积压 %1/%2").arg(capture.queueDepth).arg(capture.queueCapacity);
+            parts << QObject::tr("Backlog %1/%2").arg(capture.queueDepth).arg(capture.queueCapacity);
     }
-    if (uploadActive) parts << QObject::tr("R2 上传/网络操作进行中");
-    return QObject::tr("<b>系统负载</b> ") + parts.join(QStringLiteral(" · ")) + note;
+    if (uploadActive) parts << QObject::tr("R2 upload/network operation in progress");
+    return QObject::tr("<b>System Load</b> ") + parts.join(QStringLiteral(" · ")) + note;
 }
 
 SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent), mIntervalMs(intervalMs)
@@ -391,7 +391,7 @@ SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent),
     setObjectName(QStringLiteral("systemLoadBar"));
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    mToggle = new QCheckBox(tr("监控"), this);
+    mToggle = new QCheckBox(tr("Monitor"), this);
     mToggle->setObjectName(QStringLiteral("systemLoadToggle"));
     mToggle->setToolTip(tr("Turn the System Load monitor on or off. Off stops its sampling thread."));
     mText = new QLabel(this);
@@ -510,11 +510,11 @@ void SystemLoadBar::setCaptureFolder(const QString& folder)
 void SystemLoadBar::refresh()
 {
     if (!mWanted) {
-        mText->setText(tr("<b>系统负载</b> 已关闭（不采样）"));
+        mText->setText(tr("<b>System Load</b> off (not sampling)"));
         return;
     }
     if (!mSampler) {
-        mText->setText(tr("<b>系统负载</b> 等待上一次采样结束后重新开始（不显示旧数据）"));
+        mText->setText(tr("<b>System Load</b> restarts once the previous sample ends (old data not shown)"));
         return;
     }
     BlueV8Load::Snapshot s;
