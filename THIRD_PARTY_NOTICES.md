@@ -21,4 +21,6 @@
 
 Qt/libusb运行时、PCAN SDK/驱动和以后安装包的链接/再分发要求不由私有源码归档结论覆盖；本候选无新增原生SDK或驱动。私有GitHub不豁免第三方权利，日后公开或提供二进制前须重审。
 
+**Windows 安装版（#2，2026-12-07）：** `BlueV8-Setup-x64.exe` 由 CI 用 Inno Setup 6 制作（`tools/ci/bluev8-setup.iss`）。Inno Setup 许可（https://jrsoftware.org/files/is/license.txt ）允许任何用途，包括商用，也允许再分发；再分发二进制时，须保留原有的版权声明和网址（例如关于框里的）。官网请商用用户购买商业许可，但写明「not strictly required」（https://jrsoftware.org/isorder.php ，2026-12-07 读取）；买不买由维护者决定。安装包里的内容与便携包相同，不含 PCANBasic.dll 或 PEAK 驱动。
+
 详细结果：[组件逐项审查](reports/IP_Evidence/THIRD_PARTY_COMPONENTS.md)、[511文件清单](reports/IP_Evidence/THIRD_PARTY_FILE_REVIEW.json)、[上游来源](reports/IP_Evidence/UPSTREAM_PROVENANCE.md)。

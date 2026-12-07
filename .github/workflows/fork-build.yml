@@ -227,6 +227,20 @@ jobs:
           path: build/d2-windows/package-artifact/
           if-no-files-found: error
 
+      # Issue #2 (maintainer 2026-12-07): per-user installer, checked by install/start/upgrade/uninstall on the runner.
+      - name: Build installer and run install/upgrade/uninstall check
+        shell: pwsh
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Installer
+
+      # archive: false uploads the EXE as-is, so the download is the EXE itself, not a ZIP around it.
+      - name: Preserve installer (direct EXE download)
+        uses: actions/upload-artifact@v7
+        with:
+          name: BlueV8-Setup-x64.exe
+          path: build/d2-windows/installer/BlueV8-Setup-x64.exe
+          archive: false
+          if-no-files-found: error
+
       - name: Report compiler cache statistics
         if: always() && env.QT_ROOT_DIR != ''
         shell: pwsh
