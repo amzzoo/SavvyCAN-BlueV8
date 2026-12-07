@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "claude-issue2-merge-20261207T075050Z-b75d2244",
+  "status": "ACTIVE",
+  "lock_id": "claude-issue2-comment-20261207T075121Z",
   "owner": "Claude Code",
   "owner_session_id": "45fcd466-f4e8-4ab4-965b-4bb9b296858c",
-  "target_branch": "main",
-  "target_head_at_acquisition": "20f9fc70571420542a5a278ea845c51030f6c69f",
+  "target_branch": "issues/2",
+  "target_head_at_acquisition": null,
   "scope": [
-    "Issue #2: push status commit to codex/d2-windows-claude-issue2-preflight-20261207 and fast-forward main"
+    "Issue #2 result comment"
   ],
-  "acquired_at_utc": "2026-12-07T07:50:50Z",
-  "previous_lock_id": "claude-issue2-20261206T222411Z-9331c036",
-  "released_at_utc": "2026-12-07T07:50:57.370931+00:00",
-  "target_head_at_release": "880509159a1ef9b5d58b5c94ee782e38457f204b",
-  "release_reason": "Issue #2 fast-forwarded into main after Windows run 47709903579 passed; main read back."
+  "acquired_at_utc": "2026-12-07T07:51:21Z",
+  "previous_lock_id": "claude-issue2-merge-20261207T075050Z-b75d2244"
 }
