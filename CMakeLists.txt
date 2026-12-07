@@ -370,7 +370,7 @@ if(BLUEV8_P1_TESTS)
         if(P1_CASE STREQUAL "logging")
             # Focus on affected fault/state paths; reuse the recorded short-load run.
             set(P1_ARGUMENTS headerFailures nthRowFailure emptyAndSingleBatch displayCapacityBoundaries
-                repeatedStopIsIdempotent menuStartStopAndModeSwitch cancelLogCreation
+                repeatedStopIsIdempotent stopNotesDialogFollowsCaptureSetting menuStartStopAndModeSwitch cancelLogCreation
                 flushFailureStopsGui finalFlushFailureRejectsClose successfulRoundTripAndNewSessionCounts
                 signalBitfieldDirtyRevision signalEmptyUndoPreservesDirty multipleCSVFailuresAcknowledgement)
         endif()
