@@ -51,6 +51,8 @@ SOURCES += main.cpp\
     readinesspanel.cpp \
     acceptancepanel.cpp \
     sessionacceptance.cpp \
+    sessionzip.cpp \
+    third_party/miniz/miniz.c \
     systemreadiness.cpp \
     canframemodel.cpp \
     simplecrypt.cpp \
@@ -133,6 +135,8 @@ HEADERS  += mainwindow.h \
     readinesspanel.h \
     acceptancepanel.h \
     sessionacceptance.h \
+    sessionzip.h \
+    third_party/miniz/miniz.h \
     systemreadiness.h \
     connections/capturelocation.h \
     captureerrorslot.h \

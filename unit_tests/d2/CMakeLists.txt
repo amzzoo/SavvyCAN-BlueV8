@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(BlueV8D2Fake LANGUAGES CXX)
+project(BlueV8D2Fake LANGUAGES C CXX)
 find_package(Qt6 6.7 REQUIRED COMPONENTS Core Test SerialBus Widgets SerialPort Network PrintSupport Qml)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
@@ -42,6 +42,8 @@ add_executable(bluev8_d2_fake tst_pcan.cpp
     # Issue #2 session check after Stop.
     "${ROOT}/sessionacceptance.cpp" "${ROOT}/sessionacceptance.h"
     "${ROOT}/acceptancepanel.cpp" "${ROOT}/acceptancepanel.h"
+    "${ROOT}/sessionzip.cpp" "${ROOT}/sessionzip.h"
+    "${ROOT}/third_party/miniz/miniz.c" "${ROOT}/third_party/miniz/miniz.h"
     "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp")
 target_include_directories(bluev8_d2_fake PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PCAN_BASIC_INCLUDE_DIR}")
 target_compile_definitions(bluev8_d2_fake PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_TEST_HOOKS)

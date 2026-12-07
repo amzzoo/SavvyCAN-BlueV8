@@ -32,6 +32,7 @@
 #include "readinesspanel.h"
 #include "sessionacceptance.h"
 #include "acceptancepanel.h"
+#include "sessionzip.h"
 #include <QCryptographicHash>
 #include <QLabel>
 #include <QPushButton>
@@ -2099,7 +2100,83 @@ private slots:
         panel.chooseFolderForTest = [&] { return session; };
         panel.chooseFolder();
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 5000);
+        QSignalSpy packed(&panel, &AcceptancePanel::packed);
+        panel.packZip();
+        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000);
+        QVERIFY2(packed.at(0).at(0).toBool(), qPrintable(panel.zipResult().error));
+        QVERIFY(SessionZip::verify(panel.zipResult().zipPath));
+        QStringList names; for (const auto& e : panel.zipResult().entries) names << e.name;
+        QVERIFY(names.contains("acceptance.json")); QVERIFY(names.contains("session.json"));
         QVERIFY(!api->wrongThread.load());
+    }
+    static QString makeZipSession(const QString& root, const QString& name) {
+        const QString folder = QDir(root).filePath(name);
+        if (!QDir().mkpath(folder)) return {};
+        const QString prefix = QStringLiteral("20261207T100000000_冷车_");
+        QJsonObject session{{"session_id", name}, {"trace_filename_prefix", prefix}};
+        writeFile(QDir(folder).filePath("session.json"), QJsonDocument(session).toJson());
+        writeFile(QDir(folder).filePath("health.jsonl"), "{}\n");
+        writeFile(QDir(folder).filePath("events.txt"), "session begin\n");
+        writeFile(QDir(folder).filePath("acceptance.json"), "{}\n");
+        writeFile(QDir(folder).filePath("active.lock"), "lock");                 // never packed
+        writeFile(QDir(folder).filePath("other.trc"), trcHeader());              // foreign: never packed
+        QByteArray big = trcHeader();
+        for (int i = 1; i <= 250000; ++i) big += trcRecord(i, i * 0.1);           // ~20 MB, many read chunks
+        writeFile(QDir(folder).filePath(prefix + "PCAN_USBBUS1_1.trc"), big);
+        writeFile(QDir(folder).filePath(prefix + "PCAN_USBBUS1_2.trc"), trcHeader() + trcRecord(1, 0.0));
+        return folder;
+    }
+    void sessionZipPackAndVerify() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = makeZipSession(root.path(), "session-a");
+        QVERIFY(!folder.isEmpty());
+        QHash<QString, QByteArray> before;
+        for (const auto& f : QDir(folder).entryList(QDir::Files)) before.insert(f, sha(QDir(folder).filePath(f)));
+        qint64 lastDone = -1, lastTotal = -1;
+        const auto r = SessionZip::pack(folder, [&](qint64 d, qint64 t) { QVERIFY(d >= lastDone); lastDone = d; lastTotal = t; });
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(r.zipPath, QDir(root.path()).filePath("session-a.zip"));
+        QVERIFY(QFile::exists(r.zipPath)); QVERIFY(!QFile::exists(r.zipPath + ".partial"));
+        QCOMPARE(lastDone, lastTotal);
+        QStringList names; for (const auto& e : r.entries) names << e.name;
+        QCOMPARE(names, (QStringList{QStringLiteral("20261207T100000000_冷车_PCAN_USBBUS1_1.trc"),
+                                     QStringLiteral("20261207T100000000_冷车_PCAN_USBBUS1_2.trc"),
+                                     "session.json", "health.jsonl", "events.txt", "acceptance.json"}));
+        for (const auto& e : r.entries) QCOMPARE(QByteArray::fromHex(e.sha256), before.value(e.name));
+        QVERIFY(r.zipBytes < r.entries[0].bytes / 3); // TRC text compresses
+        QString error; QList<SessionZip::Entry> listed;
+        QVERIFY2(SessionZip::verify(r.zipPath, &error, &listed), qPrintable(error));
+        QCOMPARE(listed.size(), 6);
+        for (const auto& f : QDir(folder).entryList(QDir::Files)) QCOMPARE(sha(QDir(folder).filePath(f)), before.value(f));
+        QCOMPARE(QDir(folder).entryList(QDir::Files).size(), before.size()); // nothing added to the session folder
+        // A second ZIP never overwrites the first.
+        const auto again = SessionZip::pack(folder);
+        QVERIFY2(again.ok, qPrintable(again.error));
+        QCOMPARE(again.zipPath, QDir(root.path()).filePath("session-a_2.zip"));
+        QVERIFY(SessionZip::verify(r.zipPath));
+    }
+    void sessionZipFailuresKeepOriginals() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = makeZipSession(root.path(), "session-b");
+        const QString trc = QDir(folder).filePath(QStringLiteral("20261207T100000000_冷车_PCAN_USBBUS1_1.trc"));
+        const QByteArray original = sha(trc);
+        auto noZip = [&] { return QDir(root.path()).entryList({"*.zip", "*.partial"}, QDir::Files).isEmpty(); };
+        auto r = SessionZip::pack(folder, {}, nullptr, [](const QString&) { return qint64(1024); });
+        QVERIFY(!r.ok); QVERIFY(r.error.contains("free space")); QVERIFY(noZip());
+        std::atomic_bool cancel{true};
+        r = SessionZip::pack(folder, {}, &cancel);
+        QVERIFY(!r.ok); QVERIFY(r.canceled); QVERIFY(noZip());
+        std::atomic_bool later{false};
+        r = SessionZip::pack(folder, [&](qint64 d, qint64) { if (d > 1000000) later = true; }, &later);
+        QVERIFY(!r.ok); QVERIFY(r.canceled); QVERIFY(noZip());
+        QString error;
+        QVERIFY(SessionZip::sessionFiles(root.path(), &error).isEmpty()); QVERIFY(error.contains("session.json"));
+        // A damaged ZIP is caught by the check.
+        r = SessionZip::pack(folder); QVERIFY2(r.ok, qPrintable(r.error));
+        QFile zip(r.zipPath); QVERIFY(zip.open(QIODevice::ReadWrite));
+        QVERIFY(zip.seek(2000)); char b = 0; QVERIFY(zip.getChar(&b)); QVERIFY(zip.seek(2000)); QVERIFY(zip.putChar(char(b ^ 0x5a))); zip.close();
+        QVERIFY(!SessionZip::verify(r.zipPath, &error)); QVERIFY(!error.isEmpty());
+        QCOMPARE(sha(trc), original);
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.

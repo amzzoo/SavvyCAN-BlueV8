@@ -168,12 +168,9 @@ Volume checkVolume(const QString& path, const std::atomic_bool* cancel)
     return v;
 }
 
-TraceResult checkTrace(const QString& folder, const QString& prefix, const std::atomic_bool* cancel)
+QList<QPair<int, QString>> traceFiles(const QString& folder, const QString& prefix, QStringList* unexpected)
 {
-    TraceResult result;
     const QDir dir(folder);
-    result.folderReadable = dir.exists() && dir.isReadable();
-    if (!result.folderReadable) return result;
     const QRegularExpression own(QStringLiteral("^(?:%1)?PCAN_USBBUS1(?:_([0-9]+))?\\.trc$")
                                      .arg(QRegularExpression::escape(prefix)),
                                  QRegularExpression::CaseInsensitiveOption);
@@ -187,20 +184,32 @@ TraceResult checkTrace(const QString& folder, const QString& prefix, const std::
         const auto m = own.match(info.fileName());
         bool ok = true;
         const int index = m.hasMatch() && m.capturedLength(1) ? m.captured(1).toInt(&ok) : 0;
-        if (!m.hasMatch() || !ok || byIndex.contains(index)) { result.unexpectedFiles << info.fileName(); continue; }
+        if (!m.hasMatch() || !ok || byIndex.contains(index)) { if (unexpected) *unexpected << info.fileName(); continue; }
         byIndex.insert(index, info.absoluteFilePath());
     }
-    for (auto it = byIndex.cbegin(); it != byIndex.cend(); ++it) {
+    QList<QPair<int, QString>> files;
+    for (auto it = byIndex.cbegin(); it != byIndex.cend(); ++it) files.append({it.key(), it.value()});
+    return files;
+}
+
+TraceResult checkTrace(const QString& folder, const QString& prefix, const std::atomic_bool* cancel)
+{
+    TraceResult result;
+    const QDir dir(folder);
+    result.folderReadable = dir.exists() && dir.isReadable();
+    if (!result.folderReadable) return result;
+    const auto files = traceFiles(folder, prefix, &result.unexpectedFiles);
+    QList<int> indexes;
+    for (const auto& file : files) {
         if (cancelled(cancel)) { result.canceled = true; return result; }
-        Volume v = checkVolume(it.value(), cancel);
-        v.index = it.key();
+        Volume v = checkVolume(file.second, cancel);
+        v.index = file.first;
+        indexes << file.first;
         result.volumes << v;
     }
     if (cancelled(cancel)) { result.canceled = true; return result; }
-    if (!byIndex.isEmpty()) {
-        const int last = byIndex.lastKey();
-        for (int i = 1; i < last; ++i) if (!byIndex.contains(i)) result.missingIndexes << i;
-    }
+    if (!indexes.isEmpty())
+        for (int i = 1; i < indexes.last(); ++i) if (!indexes.contains(i)) result.missingIndexes << i;
     return result;
 }
 

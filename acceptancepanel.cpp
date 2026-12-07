@@ -8,6 +8,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -45,16 +46,88 @@ AcceptancePanel::AcceptancePanel(QWidget* parent) : QWidget(parent)
     mAgain = new QPushButton(tr("Check a session folder…"), this);
     mAgain->setObjectName(QStringLiteral("btnSessionCheckFolder"));
     mAgain->setToolTip(tr("Check the TRC files of an earlier session. Files are only read."));
+    mZipButton = new QPushButton(tr("Pack ZIP"), this);
+    mZipButton->setObjectName(QStringLiteral("btnSessionZip"));
+    mZipButton->setToolTip(tr("Pack this session's TRC files, records, check result and a SHA-256 list into one "
+                              "verified ZIP next to the session folder. The original files are not changed."));
+    mZipButton->setEnabled(false);
     layout->addWidget(mSummary, 1);
     layout->addWidget(mDetailsButton);
+    layout->addWidget(mZipButton);
     layout->addWidget(mAgain);
+    mSummary->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
+    mSummary->setOpenExternalLinks(true);
+    connect(mZipButton, &QPushButton::clicked, this, &AcceptancePanel::packZip);
+    mZipProgress.setInterval(250);
+    connect(&mZipProgress, &QTimer::timeout, this, [this] {
+        if (!mZipDone) return;
+        const qint64 total = qMax<qint64>(1, mZipTotal->load());
+        mSummary->setText(tr("Packing ZIP… %1% of %2 MiB read")
+                              .arg(qMin<qint64>(100, mZipDone->load() * 100 / total))
+                              .arg(double(mZipTotal->load()) / (1024.0 * 1024.0), 0, 'f', 1));
+    });
     connect(mDetailsButton, &QPushButton::clicked, this, &AcceptancePanel::showDetails);
     connect(mAgain, &QPushButton::clicked, this, &AcceptancePanel::chooseFolder);
 }
 
 AcceptancePanel::~AcceptancePanel()
 {
-    if (mCancel) mCancel->store(true); // the worker owns its own copy of the flag and result
+    // Workers own their copies of the flags and results; a canceled ZIP leaves no partial file.
+    if (mCancel) mCancel->store(true);
+    if (mZipCancel) mZipCancel->store(true);
+}
+
+void AcceptancePanel::updateButtons()
+{
+    mAgain->setEnabled(!mCaptureBusy && !mZipCancel);
+    mZipButton->setEnabled(!mCaptureBusy && !mCancel && !mZipCancel && !mReport.folder.isEmpty());
+}
+
+void AcceptancePanel::packZip()
+{
+    if (mCaptureBusy || mCancel || mZipCancel || mReport.folder.isEmpty()) return;
+    const QString folder = mReport.folder;
+    auto cancel = std::make_shared<std::atomic_bool>(false);
+    auto done = std::make_shared<std::atomic<qint64>>(0), total = std::make_shared<std::atomic<qint64>>(0);
+    mZipCancel = cancel; mZipDone = done; mZipTotal = total;
+    updateButtons();
+    mSummary->setText(tr("Packing ZIP of %1…").arg(QDir::toNativeSeparators(folder)));
+    mZipProgress.start();
+    auto result = std::make_shared<SessionZip::Result>();
+    // Reads every session file and the whole ZIP again: never on the GUI thread, never during a capture.
+    QThread* thread = QThread::create([result, folder, cancel, done, total] {
+        *result = SessionZip::pack(folder, [done, total](qint64 d, qint64 t) { done->store(d); total->store(t); }, cancel.get());
+    });
+    QPointer<AcceptancePanel> self(this);
+    connect(thread, &QThread::finished, this, [self, result, cancel] {
+        if (!self) return;
+        if (self->mZipCancel == cancel) { self->mZipCancel.reset(); self->mZipDone.reset(); self->mZipTotal.reset(); }
+        self->zipFinished(*result);
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start(QThread::LowPriority);
+}
+
+void AcceptancePanel::zipFinished(const SessionZip::Result& result)
+{
+    mZipProgress.stop();
+    mZip = result;
+    updateButtons();
+    if (result.ok) {
+        const QString folder = QFileInfo(result.zipPath).absolutePath();
+        mSummary->setText(tr("ZIP ready and verified: %1 (%2 MiB, %3 files + manifest). Original files unchanged. "
+                             "<a href=\"%4\">Open folder</a>")
+                              .arg(QFileInfo(result.zipPath).fileName().toHtmlEscaped())
+                              .arg(double(result.zipBytes) / (1024.0 * 1024.0), 0, 'f', 1)
+                              .arg(result.entries.size())
+                              .arg(QUrl::fromLocalFile(folder).toString(QUrl::FullyEncoded).toHtmlEscaped()));
+        mSummary->setToolTip(QDir::toNativeSeparators(result.zipPath));
+    } else {
+        mSummary->setText(QStringLiteral("<b style='color:%1'>%2</b>").arg(markColor(Mark::Fail),
+            (result.canceled ? tr("ZIP canceled; no ZIP was kept. Original files unchanged.")
+                             : tr("ZIP not made: %1. Original files unchanged.").arg(result.error)).toHtmlEscaped()));
+    }
+    emit packed(result.ok);
 }
 
 QString AcceptancePanel::headline() const { return mSummary->text(); }
@@ -62,10 +135,11 @@ QString AcceptancePanel::headline() const { return mSummary->text(); }
 void AcceptancePanel::observe(const CANConnection::CaptureControlState& info)
 {
     mCaptureBusy = info.active || info.startInFlight || info.stopInFlight || info.stopPending || info.releaseUnknown;
-    mAgain->setEnabled(!mCaptureBusy);
+    updateButtons();
     if (mCaptureBusy) {
-        // A new capture has the disk to itself: stop any check of an earlier session.
+        // A new capture has the disk to itself: stop any check or ZIP of an earlier session.
         if (mCancel) mCancel->store(true);
+        if (mZipCancel) mZipCancel->store(true);
         return;
     }
     if (info.directory.isEmpty() || info.directory == mAutoChecked) return;
@@ -76,11 +150,12 @@ void AcceptancePanel::observe(const CANConnection::CaptureControlState& info)
 
 void AcceptancePanel::checkFolder(const QString& folder)
 {
-    if (folder.isEmpty() || mCaptureBusy) return;
+    if (folder.isEmpty() || mCaptureBusy || mZipCancel) return;
     if (mCancel) { mPendingFolder = folder; mCancel->store(true); return; }
     auto cancel = std::make_shared<std::atomic_bool>(false);
     mCancel = cancel;
     mDetailsButton->setEnabled(false);
+    updateButtons();
     mSummary->setText(tr("Session check: reading %1…").arg(QDir::toNativeSeparators(folder)));
     struct Result { Acceptance::Report report; bool saved = false; QString error; };
     auto result = std::make_shared<Result>();
@@ -108,6 +183,7 @@ void AcceptancePanel::finished(const Acceptance::Report& report, bool saved, con
         return;
     }
     mPendingFolder.clear();
+    updateButtons();
     if (report.trace.canceled) {
         mSummary->setText(tr("Session check stopped (a capture started or another folder was chosen); nothing concluded."));
         return;
