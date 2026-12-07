@@ -2775,6 +2775,56 @@ private slots:
         QVERIFY(evidence["diagnostic_incomplete"].toBool());
         QVERIFY(evidence["event_preservation"].toString().contains("raw text not saved"));
     }
+    void sessionMetadataAndTimeBase() {
+        // Issue #2: build/software, host time zone, clock meanings, PCAN identity (UNKNOWN when the
+        // SDK refuses), optional operator labels, and first/last frame clock pairs.
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        api->texts[PCAN_API_VERSION]="4.10.1.968"; api->texts[PCAN_CHANNEL_VERSION]="PCAN-USB driver 8.20.0";
+        api->texts[PCAN_HARDWARE_NAME]="PCAN-USB";
+        api->values[PCAN_DEVICE_ID]=7; api->failGet=PCAN_FIRMWARE_VERSION;
+        FakeApi::Record r; r.msg.ID=0x100; r.msg.LEN=1; r.stamp={10,0,500}; api->records.push_back(r); // {millis, millis_overflow, micros}
+        r.stamp={3010,0,250}; api->records.push_back(r);
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        c.setCaptureLabels("  T-042  ", "GX010123.MP4");
+        c.start();
+        QTRY_VERIFY_WITH_TIMEOUT(c.mHealth->received.load()==2,2000);
+        QTRY_VERIFY_WITH_TIMEOUT(contents(QDir(c.sessionDirectory()).filePath("health.jsonl")).contains("\"clock_last_frame\":{"),4000);
+        c.stop(); const auto o=QJsonDocument::fromJson(journal(c)).object();
+        QCOMPARE(o["trial_id"].toString(),QString("T-042"));
+        QCOMPARE(o["video_name"].toString(),QString("GX010123.MP4"));
+        const auto software=o["software"].toObject();
+        QVERIFY(!software["build_sha"].toString().isEmpty());
+        QCOMPARE(software["qt_runtime"].toString(),QString::fromLatin1(qVersion()));
+        const auto host=o["host_time"].toObject();
+        QCOMPARE(host["utc"].toString(),o["started_utc"].toString());
+        QVERIFY(host.contains("utc_offset_s")); QVERIFY(!host["time_zone_id"].toString().isEmpty());
+        QCOMPARE(QDateTime::fromString(host["local"].toString(),Qt::ISODateWithMs).toUTC(),
+                 QDateTime::fromString(host["utc"].toString(),Qt::ISODateWithMs));
+        QVERIFY(o["clock_domains"].toObject().contains("pcan_us"));
+        const auto id=o["pcan_identity"].toObject();
+        QCOMPARE(id["api_version"].toString(),QString("4.10.1.968"));
+        QCOMPARE(id["channel_version"].toString(),QString("PCAN-USB driver 8.20.0"));
+        QCOMPARE(id["hardware_name"].toString(),QString("PCAN-USB"));
+        QCOMPARE(id["device_id"].toInteger(),qint64(7));
+        QVERIFY(id["firmware_version"].toString().startsWith("UNKNOWN (status"));
+        QVERIFY(id["device_guid"].toString().startsWith("UNKNOWN"));
+        QVERIFY(id.contains("dll_path")); QVERIFY(id.contains("dll_file_version"));
+        const auto first=o["clock_first_frame"].toObject(), last=o["clock_last_frame"].toObject();
+        QCOMPARE(first["pcan_us"].toInteger(),qint64(10*1000+500));
+        QCOMPARE(last["pcan_us"].toInteger(),qint64(3010*1000+250));
+        QVERIFY(first["host_mono_ms"].toInteger()>0);
+        QVERIFY(last["host_mono_ms"].toInteger()>=first["host_mono_ms"].toInteger());
+        QVERIFY(o["started_mono_ms"].toInteger()<=first["host_mono_ms"].toInteger());
+    }
+    void sessionMetadataWithoutLabelsOrFrames() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start(); c.stop();
+        const auto o=QJsonDocument::fromJson(journal(c)).object();
+        QCOMPARE(o["trial_id"].toString(),QString("UNKNOWN"));
+        QCOMPARE(o["video_name"].toString(),QString("UNKNOWN"));
+        QVERIFY(o["clock_first_frame"].isNull()); QVERIFY(o["clock_last_frame"].isNull());
+        QVERIFY(o["pcan_identity"].toObject()["api_version"].toString().startsWith("UNKNOWN (status"));
+    }
     void watchdogTraceFailure() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start();

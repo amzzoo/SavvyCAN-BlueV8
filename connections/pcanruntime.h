@@ -3,6 +3,7 @@
 #ifndef PCANRUNTIME_H
 #define PCANRUNTIME_H
 #include "systemreadiness.h"
+#include <QJsonObject>
 #include <QStringList>
 #include <functional>
 #include <memory>
@@ -48,6 +49,11 @@ QString describe(const DllReport& report);
 
 // Native adapter used by PCANBasicConnection (Windows); nullptr elsewhere.
 std::shared_ptr<PCANBasicApi> nativeApi();
+
+// Issue #2 session metadata: what the SDK reports about itself and the adapter, read once after
+// CAN_Initialize (GetValue only). Every value that cannot be read is "UNKNOWN" with its status.
+// Also the path and file version of the PCANBasic.dll actually loaded in this process (Windows).
+QJsonObject identity(PCANBasicApi* api, quint16 channel); // channel: a TPCANHandle
 
 // GetValue only: API version, driver response, attached channels, channel condition.
 // Items: pcan_runtime, pcan_driver, pcan_device.

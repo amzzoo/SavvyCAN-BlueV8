@@ -44,6 +44,9 @@ public:
     ~PCANBasicConnection() override;
     CaptureControlState captureControlState() const override;
     bool startCapture(const QString& scenario) override;
+    // Issue #2: optional trial number and related video file name for the next session.json
+    // (recorded as given; nothing is published). Call before startCapture().
+    void setCaptureLabels(const QString& trialId, const QString& videoName);
     bool stopCapture() override;
     bool requestCaptureStop() override;
     bool requestCaptureRetirement() override;
@@ -102,6 +105,7 @@ private:
     mutable QMutex mCaptureMetadataMutex;
     QMutex mControlMutex; // serialize Start/Stop acceptance without holding it during SDK work
     QString mCaptureScenario = QStringLiteral("巡航");
+    QString mTrialId, mVideoName; // issue #2, optional operator labels; guarded like mCaptureScenario
     std::atomic<bool> mCaptureStopPending{false}, mStopInFlight{false};
     std::atomic<bool> mStartInFlight{false}, mStartSucceeded{false}, mRetirementInFlight{false};
     std::atomic<quint64> mStartRequest{0}, mStartCompleted{0};

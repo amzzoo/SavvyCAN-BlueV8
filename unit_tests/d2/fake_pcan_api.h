@@ -25,6 +25,7 @@ public:
     bool traceStaysOn=false;
     bool traceOutputEnabled=true, traceFileCreated=false;
     bool continuousData=false;
+    std::map<TPCANParameter,QByteArray> texts; // issue #2 identity strings (API/channel version, names)
     QList<TPCANParameter> sets;
     QString location;
     QString locationReadback = QStringLiteral("C:\\elsewhere"); // returned when mismatch==PCAN_TRACE_LOCATION
@@ -65,6 +66,11 @@ public:
             const QByteArray value = p==mismatch ? locationReadback.toLocal8Bit() : location.toLocal8Bit();
             if (n < DWORD(value.size()+1)) return PCAN_ERROR_ILLPARAMVAL;
             memcpy(v, value.constData(), size_t(value.size()+1));
+            return PCAN_ERROR_OK;
+        }
+        if (const auto t=texts.find(p); t!=texts.end()) {
+            if (n < DWORD(t->second.size()+1)) return PCAN_ERROR_ILLPARAMVAL;
+            memcpy(v, t->second.constData(), size_t(t->second.size()+1));
             return PCAN_ERROR_OK;
         }
         if (n!=sizeof(DWORD)) return PCAN_ERROR_ILLPARAMVAL;

@@ -1,5 +1,7 @@
 #include "pcandiagnostics.h"
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QTimeZone>
 #include <QDir>
 #include <QDirIterator>
 #include <QDeadlineTimer>
@@ -29,6 +31,67 @@ qint64 PcanHealth::nowMs()
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 void PcanHealth::guiTickCompleted() { guiCompleted.store(nowMs(), std::memory_order_relaxed); }
+
+namespace {
+// One consistent (PCAN timestamp, host steady ms) pair of the last frame; null when none or unstable.
+QJsonValue clockPair(const PcanHealth::State& s)
+{
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        const auto before = s.clockSequence.load();
+        if (before & 1) continue;
+        const qint64 pcan = s.clockPcanUs.load(), host = s.clockHostMs.load();
+        if (before != s.clockSequence.load()) continue;
+        if (host < 0) return QJsonValue();
+        return QJsonObject{{"pcan_us", pcan}, {"host_mono_ms", host}};
+    }
+    return QJsonValue(); // the Reader kept writing; the next sample tries again
+}
+QJsonValue firstClockPair(const PcanHealth::State& s)
+{
+    const qint64 host = s.firstClockHostMs.load();
+    if (host < 0) return QJsonValue();
+    return QJsonObject{{"pcan_us", s.firstClockPcanUs.load()}, {"host_mono_ms", host}};
+}
+}
+
+QJsonObject PcanHealth::softwareInfo()
+{
+#ifdef BLUEV8_BUILD_SHA
+    const QString sha = QStringLiteral(BLUEV8_BUILD_SHA);
+#else
+    const QString sha;
+#endif
+    const QString version = QCoreApplication::applicationVersion();
+    return QJsonObject{{"build_sha", sha.isEmpty() ? QStringLiteral("UNKNOWN") : sha},
+                       {"app_version", version.isEmpty() ? QStringLiteral("UNKNOWN") : version},
+                       {"qt_runtime", QString::fromLatin1(qVersion())}, {"qt_build", QStringLiteral(QT_VERSION_STR)},
+                       {"executable", QFileInfo(QCoreApplication::applicationFilePath()).fileName()}};
+}
+
+QJsonObject PcanHealth::hostTime(const QDateTime& utc)
+{
+    const QTimeZone zone = QTimeZone::systemTimeZone();
+    const QDateTime local = utc.toTimeZone(zone);
+    return QJsonObject{{"utc", utc.toUTC().toString(Qt::ISODateWithMs)},
+                       {"local", local.toString(Qt::ISODateWithMs)}, // includes the UTC offset
+                       {"utc_offset_s", zone.offsetFromUtc(utc)},
+                       {"time_zone_id", QString::fromUtf8(zone.id())},
+                       {"time_zone_abbreviation", zone.abbreviation(utc)},
+                       {"daylight_saving", zone.isDaylightTime(utc)}};
+}
+
+QJsonObject PcanHealth::clockDomains()
+{
+    return QJsonObject{
+        {"started_utc/ended_utc/utc", "Windows system clock (UTC); may be adjusted by the user or time sync"},
+        {"*_mono_ms/mono_ms/host_mono_ms", "this process's steady clock in ms; never adjusted; its zero is unrelated to any other clock"},
+        {"pcan_us", "PCAN-Basic receive timestamp of a frame: microseconds since Windows started, from the PCAN driver"},
+        {"TRC STARTTIME", "written by the PCAN driver into each TRC volume; record offsets are ms from that volume's own STARTTIME "
+                          "(to be confirmed with real segmented files before converting across volumes)"},
+        {"pairs", "health.jsonl clock_last_frame and session.json clock_first_frame/clock_last_frame pair a frame's pcan_us with "
+                  "host_mono_ms read right after CAN_Read returned; the gap between the two is unknown (driver queueing, "
+                  "scheduling) and is not corrected"}};
+}
 const char* PcanHealth::finalDrainName(int exit)
 {
     switch (exit) {
@@ -207,7 +270,7 @@ QJsonObject PcanDiagnostics::sample(qint64 now)
         {"resource_release_unknown", s.releaseUnknown.load()},
         {"startup_timed_out", s.startupTimedOut.load()}, {"previous_write_ms", mLastWriteMs}, {"max_write_ms", mMaxWriteMs},
         {"diagnostic_incomplete", s.incomplete.load()}, {"write_errors", qint64(s.writeErrors.load())},
-        {"last_write_error", mLastWriteError}};
+        {"last_write_error", mLastWriteError}, {"clock_last_frame", clockPair(s)}};
     const auto storage = storageObservation();
     for (auto it = storage.begin(); it != storage.end(); ++it) o.insert(it.key(), it.value());
     return o;
@@ -455,6 +518,13 @@ bool PcanDiagnostics::saveMetadata(bool finished)
     const auto storage = storageObservation();
     for (auto it = storage.begin(); it != storage.end(); ++it) finalState.insert(it.key(), it.value());
     o.insert("final_state", finalState);
+    o.insert("clock_first_frame", firstClockPair(*mState));
+    o.insert("clock_last_frame", clockPair(*mState));
+    {
+        QMutexLocker lock(&mState->textMutex);
+        o.insert("pcan_identity", mState->pcanIdentity.isEmpty()
+            ? QJsonValue(QStringLiteral("UNKNOWN (not read: the channel was not initialized)")) : QJsonValue(mState->pcanIdentity));
+    }
     QSaveFile file(QDir(mDirectory).filePath("session.json"));
     const auto data = QJsonDocument(o).toJson();
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {

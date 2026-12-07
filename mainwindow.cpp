@@ -1,7 +1,11 @@
 #include <QScopeGuard>
 #ifdef BLUEV8_NATIVE_PCAN
 #include "connections/pcandiagnostics.h"
+#include "connections/pcanbasicconnection.h"
 #endif
+#include <QBoxLayout>
+#include <QEvent>
+#include <QLineEdit>
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "readinesspanel.h"
@@ -180,6 +184,35 @@ MainWindow *MainWindow::getReference()
     return selfRef;
 }
 
+namespace {
+// Issue #2: the optional trial/video fields follow the scenario box (editable only while no
+// capture is starting, running or stopping) without touching the capture-control logic.
+class EnabledMirror final : public QObject
+{
+public:
+    EnabledMirror(QWidget* source, QList<QWidget*> targets) : QObject(source), mSource(source), mTargets(std::move(targets))
+    {
+        source->installEventFilter(this);
+        sync();
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (watched == mSource && event->type() == QEvent::EnabledChange) sync();
+        return false;
+    }
+private:
+    void sync() { for (auto* w : mTargets) w->setEnabled(mSource->isEnabled()); }
+    QWidget* mSource;
+    QList<QWidget*> mTargets;
+};
+QBoxLayout* layoutHolding(QWidget* root, QWidget* widget)
+{
+    for (auto* layout : root->findChildren<QBoxLayout*>())
+        if (layout->indexOf(widget) >= 0) return layout;
+    return nullptr;
+}
+}
+
 MainWindow::MainWindow(QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow)
@@ -193,6 +226,26 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->lblTraceCaptureStatus->setSizePolicy(captureStatusPolicy);
     ui->lblTraceCaptureStatus->setTextFormat(Qt::PlainText);
     ui->cbCaptureScenario->lineEdit()->setMaxLength(80);
+    {
+        // Issue #2 session metadata: optional trial number and related video file name, written to
+        // session.json as typed (UNKNOWN when empty); never uploaded or published by themselves.
+        auto* trial = new QLineEdit(this);
+        trial->setObjectName(QStringLiteral("leCaptureTrialId"));
+        trial->setPlaceholderText(tr("试验编号（可选）"));
+        trial->setMaxLength(60);
+        trial->setToolTip(tr("Optional trial number, saved in this session's session.json."));
+        auto* video = new QLineEdit(this);
+        video->setObjectName(QStringLiteral("leCaptureVideoName"));
+        video->setPlaceholderText(tr("关联视频文件名（可选）"));
+        video->setMaxLength(200);
+        video->setToolTip(tr("Optional name of a video recorded alongside, saved in session.json. The video itself is not copied or uploaded."));
+        if (auto* row = layoutHolding(ui->centralWidget, ui->cbCaptureScenario)) {
+            const int at = row->indexOf(ui->cbCaptureScenario);
+            row->insertWidget(at + 1, trial);
+            row->insertWidget(at + 2, video);
+        }
+        new EnabledMirror(ui->cbCaptureScenario, {trial, video});
+    }
     // Issue #2: readiness summary and capture folder; checked at startup without blocking.
     readinessPanel = new ReadinessPanel(this);
     ui->verticalLayout_2->insertWidget(1, readinessPanel);
@@ -253,6 +306,14 @@ MainWindow::MainWindow(QWidget *parent) :
         // The GUI owns queue consumption; discard only old published display
         // records before starting a new session, never the producer's index.
         if (!stopping) connection->getQueue().discardPending();
+#ifdef BLUEV8_NATIVE_PCAN
+        if (!stopping && connection->getType() == CANCon::PCAN_BASIC) {
+            const auto* trial = findChild<QLineEdit*>(QStringLiteral("leCaptureTrialId"));
+            const auto* video = findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName"));
+            static_cast<PCANBasicConnection*>(connection)->setCaptureLabels(trial ? trial->text() : QString(),
+                                                                             video ? video->text() : QString());
+        }
+#endif
         const bool ok = stopping ? connection->requestCaptureStop() : connection->startCapture(scenario);
         if (!ok) captureUi->error = stopping ? tr("停止未完成，请重试停止") : tr("启动失败，请检查连接状态");
         captureUi->busy = false; refreshCaptureControls(ui, *captureUi);

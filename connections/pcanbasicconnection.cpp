@@ -572,9 +572,11 @@ void PCANBasicConnection::piStarted()
     if (!dir.mkpath(".") || !dir.mkdir(name)) {
         mFailure = true; emit error("Cannot create independent PCAN capture directory: " + root); return;
     }
-    QString scenario;
-    { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory = dir.filePath(name); scenario = mCaptureScenario; }
-    QJsonObject metadata{{"session_id", name}, {"started_utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+    QString scenario, trialId, videoName;
+    { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory = dir.filePath(name); scenario = mCaptureScenario;
+      trialId = mTrialId; videoName = mVideoName; }
+    const QDateTime startedUtc = QDateTime::currentDateTimeUtc();
+    QJsonObject metadata{{"session_id", name}, {"started_utc", startedUtc.toString(Qt::ISODateWithMs)},
         {"started_mono_ms", PcanHealth::nowMs()}, {"port", getPort()}, {"bitrate", requestedBitrate()},
         {"mode", "passive Classic CAN"}, {"capture_scenario", scenario},
         {"trace_filename_prefix", tracePrefix(mSessionDirectory, scenario)},
@@ -582,7 +584,12 @@ void PCANBasicConnection::piStarted()
         {"trace", "PEAK segmented TRC 1.1; file presence/durability unverified"},
         {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"},
         {"event_preservation", "latest sampled text only; intermediate events not journalled; Status/Error raw text not saved"},
-        {"coverage", "requested recording interval: confirmed Trace ON to first accepted Stop request; startup and post-Stop tail excluded; completeness=UNKNOWN"}};
+        {"coverage", "requested recording interval: confirmed Trace ON to first accepted Stop request; startup and post-Stop tail excluded; completeness=UNKNOWN"},
+        // Issue #2: software build, host time zone, clock meanings and optional operator labels.
+        {"software", PcanHealth::softwareInfo()}, {"host_time", PcanHealth::hostTime(startedUtc)},
+        {"clock_domains", PcanHealth::clockDomains()},
+        {"trial_id", trialId.isEmpty() ? QStringLiteral("UNKNOWN") : trialId},
+        {"video_name", videoName.isEmpty() ? QStringLiteral("UNKNOWN") : videoName}};
     PcanDiagnostics::SinkFactory diagnosticSink;
 #ifdef BLUEV8_PCAN_TEST_HOOKS
     diagnosticSink = mDiagnosticSink;
@@ -626,6 +633,11 @@ void PCANBasicConnection::piStarted()
     DWORD listen = 0;
     s = mApi->get(mChannel,PCAN_LISTEN_ONLY,&listen,sizeof(listen));
     if (s != PCAN_ERROR_OK || listen != PCAN_PARAMETER_ON) { fail("listen-only AFTER initialize verification",s); return; }
+    { // Issue #2: versions and device identity for session.json; GetValue only, failures become UNKNOWN.
+        const QJsonObject identity = PcanRuntime::identity(mApi.get(), mChannel);
+        QMutexLocker lock(&mHealth->textMutex);
+        mHealth->pcanIdentity = identity;
+    }
     // RECEIVE_STATUS gates all message kinds and is pre-initializable. Do not
     // assume its documented ON default (or the RTR default) still holds.
     if (!setChecked(PCAN_RECEIVE_STATUS,PCAN_PARAMETER_ON,"receive status") ||
@@ -697,10 +709,18 @@ void PCANBasicConnection::piStarted()
     drain(); // catches frames queued before event registration
 }
 
+void PCANBasicConnection::setCaptureLabels(const QString& trialId, const QString& videoName)
+{
+    QMutexLocker lock(&mCaptureMetadataMutex);
+    mTrialId = trialId.simplified().left(200);
+    mVideoName = videoName.simplified().left(260);
+}
+
 void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stamp, TPCANStatus rc)
 {
     const quint64 us = quint64(stamp.micros) + quint64(stamp.millis)*1000ULL + quint64(stamp.millis_overflow)*0x100000000ULL*1000ULL;
     ++mHealth->received; // accepted API output, including health/RTR; not proof of Trace completeness
+    PcanHealth::observeClock(*mHealth, qint64(us), PcanHealth::nowMs()); // issue #2 time base pairs
     // Exclusive classification matches the existing Status-before-Error handling.
     if (msg.MSGTYPE & PCAN_MESSAGE_STATUS) ++mHealth->statusFrames;
     else if (msg.MSGTYPE & PCAN_MESSAGE_ERRFRAME) ++mHealth->errorFrames;

@@ -1,0 +1,30 @@
+# Session metadata and time base (issue #2)
+
+Every PCAN capture session folder has a `session.json` (written at Start, completed at Stop) and a
+`health.jsonl` (one line per second while capturing). Besides the existing capture fields they now record:
+
+| Field (session.json) | Meaning | When it cannot be read |
+| --- | --- | --- |
+| `software.build_sha` | Git commit the program was built from (CI: `GITHUB_SHA`; local: `git rev-parse HEAD` at configure time) | `UNKNOWN` |
+| `software.app_version`, `qt_runtime`, `qt_build`, `executable` | Program version, Qt loaded at run time and at build time, executable name | `UNKNOWN` |
+| `host_time` | Start instant as UTC and as Windows local time with offset, time zone id/abbreviation, daylight saving | — |
+| `pcan_identity` | Read once after `CAN_Initialize`, GetValue only: `api_version`, `channel_version` (driver/channel), `hardware_name`, `firmware_version`, `device_part_number`, `device_guid`, `device_id`, `controller_number`, plus the path and file version of the loaded `PCANBasic.dll` | `UNKNOWN (status 0x…)` per value; the whole field is `UNKNOWN (not read…)` when the channel was never initialized |
+| `bitrate`, `port` | As before | — |
+| `trial_id`, `video_name` | Optional, typed by the operator beside the scenario box before Start. Saved as typed; the video itself is not copied or uploaded | `UNKNOWN` |
+| `clock_first_frame`, `clock_last_frame` | `{pcan_us, host_mono_ms}`: a frame's PCAN-Basic receive timestamp and this program's steady clock read right after `CAN_Read` returned | `null` when no frame was received |
+| `clock_domains` | Plain-language meaning of every clock used in the files | — |
+
+`health.jsonl` lines carry `clock_last_frame` (same pair, for the latest frame at that second), so a session
+has about one host/PCAN pair per second.
+
+## Clocks
+
+* **Windows UTC** (`started_utc`, `ended_utc`, `utc`): the system clock; the user or time sync may adjust it.
+* **Steady clock** (`*_mono_ms`, `host_mono_ms`): never adjusted; its zero means nothing outside this program run.
+* **PCAN timestamp** (`pcan_us`): microseconds since Windows started, from the PCAN driver.
+* **TRC `STARTTIME`**: written by the PCAN driver into each TRC volume; record offsets count from that volume's
+  own `STARTTIME`. How this lines up across segmented volumes still has to be confirmed with real files.
+
+The gap between a frame's `pcan_us` and the `host_mono_ms` read after it (driver queueing, scheduling) is
+unknown and is not corrected. To place PCAN timestamps on the UTC line, use the pairs (pcan_us ↔ host_mono_ms)
+together with `started_mono_ms` ↔ `started_utc`; the spread between pairs shows the uncertainty.
