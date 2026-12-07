@@ -18,7 +18,9 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSettings>
+#include <QDateTime>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QRandomGenerator>
 #include <QScopeGuard>
@@ -173,6 +175,59 @@ private slots:
         R2::CredentialStore::setBackendForTest(nullptr);
     }
 
+    // Issue #2 audit 7488363509 item 2: a ZIP replaced by other bytes of the same size (even with the
+    // same modification time) after it was hashed is never completed on R2 under the old SHA-256.
+    void sameSizeChangeIsNeverUploaded()
+    {
+        FakeS3 s3;
+        const qint64 part = 128 * 1024;
+        const auto replace = [](const QString& path, const QByteArray& bytes) {
+            const QDateTime modified = QFileInfo(path).lastModified();
+            QFile f(path);
+            if (!f.open(QIODevice::ReadWrite) || f.write(bytes) != bytes.size()) return false;
+            f.close();
+            if (!f.open(QIODevice::ReadWrite)) return false;
+            const bool ok = f.setFileTime(modified, QFileDevice::FileModificationTime);
+            f.close();
+            return ok && QFileInfo(path).lastModified() == modified;
+        };
+        // Multipart: parts read after the change differ from the parts hashed.
+        const QByteArray data = randomBytes(10 * part, 50), other = randomBytes(10 * part, 51);
+        const QString file = writeFile(QStringLiteral("changing.zip"), data);
+        std::atomic_bool changed{false}, replaced{false};
+        s3.fault = [&](const FakeS3::Request& r) {
+            if (r.kind == "PART" && r.part == 2 && !changed.exchange(true)) replaced = replace(file, other);
+            return FakeS3::Fault{};
+        };
+        Uploader u(s3.settings(), s3.credentials(), smallParts(part));
+        const auto r = run(u, file, QStringLiteral("2026-12-07_170000"));
+        QVERIFY(changed.load()); QVERIFY(replaced.load());
+        QCOMPARE(r.outcome, Uploader::Outcome::Failed);
+        QVERIFY2(r.error.contains(QStringLiteral("changed after it was read")), qPrintable(r.error));
+        QCOMPARE(s3.count("COMPLETE"), 0);
+        QVERIFY(s3.objects.isEmpty());
+        // Upload again: the file as it is now, under its own SHA-256, arrives whole.
+        s3.fault = {};
+        const auto again = run(u, file, QStringLiteral("2026-12-07_170000"));
+        QCOMPARE(again.outcome, Uploader::Outcome::Uploaded);
+        QCOMPARE(s3.objects.value(again.key).data, other);
+        QCOMPARE(again.sha256, R2::SigV4::sha256Hex(other));
+        // Single PUT: changed between the hash and the PUT.
+        const QByteArray small = randomBytes(part / 2, 52), small2 = randomBytes(part / 2, 53);
+        const QString file2 = writeFile(QStringLiteral("changing-single.zip"), small);
+        changed = false; replaced = false;
+        s3.fault = [&](const FakeS3::Request& r) {
+            if (r.kind == "HEAD" && !changed.exchange(true)) replaced = replace(file2, small2);
+            return FakeS3::Fault{};
+        };
+        const int objects = s3.objects.size();
+        const auto single = run(u, file2, QStringLiteral("2026-12-07_171500"));
+        QVERIFY(changed.load()); QVERIFY(replaced.load());
+        QCOMPARE(single.outcome, Uploader::Outcome::Failed);
+        QVERIFY2(single.error.contains(QStringLiteral("changed after it was read")), qPrintable(single.error));
+        QCOMPARE(s3.objects.size(), objects);
+        s3.fault = {};
+    }
     void singlePutThenAlreadyUploaded()
     {
         FakeS3 s3;
