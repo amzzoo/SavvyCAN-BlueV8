@@ -30,6 +30,10 @@
 #include "ui_mainwindow.h"
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
+#include "readinesspanel.h"
+#if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
+#include "connections/pcanruntime.h"
+#endif
 
 // Only the input source is synthetic; the queue, manager, model, GUI timers,
 // file serialization and QFile are the production implementations.
@@ -178,6 +182,13 @@ private slots:
         s.setValue("LogNotes/AskOnCapture", false); s.setValue("LogNotes/AskOnSave", false);
         QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
         window = new MainWindow;
+        // Issue #2: the pre-Start check itself is covered by the D2 suite. Here it must not
+        // depend on the runner's disk, battery or PCAN runtime, and must never open a dialog.
+        window->readinessPanel->systemChecksForTest = [](const QString&) { return QList<Readiness::Item>{}; };
+        window->readinessPanel->messageForTest = [](const QString&, const QString&, bool) { return int(QMessageBox::Yes); };
+#if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
+        PcanRuntime::setCheckForTest([](bool) { return QList<Readiness::Item>{}; });
+#endif
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket*>()) socket->close();
         window->show();
     }
@@ -738,8 +749,9 @@ private slots:
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         window->ui->cbCaptureScenario->setCurrentIndex(0);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
-        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
-        QVERIFY(capture.captureControlState().active);
+        // Start first runs the asynchronous pre-Start check (issue #2), so startInFlight is
+        // still false right after the click: wait for the capture itself.
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight,4000);
         QVERIFY(worker([&] { api->data(2); }));
         QTRY_VERIFY(headline().startsWith("Trace Ready"));
         QVERIFY(worker([&] { FakeApi::Record r; r.result = PCAN_ERROR_QOVERRUN; api->records.push_back(r); api->data(1); }));

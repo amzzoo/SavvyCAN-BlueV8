@@ -121,6 +121,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     main.cpp
     mainsettingsdialog.cpp mainsettingsdialog.h
     mainwindow.cpp mainwindow.h captureerrorslot.h
+    readinesspanel.cpp readinesspanel.h systemreadiness.cpp systemreadiness.h connections/capturelocation.h
     motorcontrollerconfigwindow.cpp motorcontrollerconfigwindow.h
     mqtt/qmqtt.h
     mqtt/qmqtt_client.cpp mqtt/qmqtt_client.h mqtt/qmqtt_client_p.cpp mqtt/qmqtt_client_p.h
@@ -260,7 +261,7 @@ if(BLUEV8_NATIVE_PCAN)
     if(NOT EXISTS "${PCAN_BASIC_INCLUDE_DIR}/PCANBasic.h")
         message(FATAL_ERROR "Set PCAN_BASIC_INCLUDE_DIR to the official SDK Include directory")
     endif()
-    target_sources(SavvyCAN PRIVATE connections/pcanbasicconnection.cpp connections/pcanbasicconnection.h connections/pcandiagnostics.cpp connections/pcandiagnostics.h)
+    target_sources(SavvyCAN PRIVATE connections/pcanbasicconnection.cpp connections/pcanbasicconnection.h connections/pcandiagnostics.cpp connections/pcandiagnostics.h connections/pcanruntime.cpp connections/pcanruntime.h)
     target_include_directories(SavvyCAN PRIVATE "${PCAN_BASIC_INCLUDE_DIR}")
     target_compile_definitions(SavvyCAN PRIVATE BLUEV8_NATIVE_PCAN)
     # QLibrary resolves the six native entry points at runtime: no import library required.
@@ -378,7 +379,7 @@ if(BLUEV8_P1_TESTS)
         target_compile_definitions(bluev8_p1_isolation PRIVATE BLUEV8_PCAN_ISOLATION_TESTS BLUEV8_PCAN_TEST_HOOKS)
         if(NOT BLUEV8_NATIVE_PCAN)
             # Mac software-only target. Do not enable the native factory/application backend.
-            target_sources(bluev8_p1_isolation PRIVATE connections/pcanbasicconnection.cpp connections/pcandiagnostics.cpp)
+            target_sources(bluev8_p1_isolation PRIVATE connections/pcanbasicconnection.cpp connections/pcandiagnostics.cpp connections/pcanruntime.cpp)
             target_compile_definitions(bluev8_p1_isolation PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_FAKE)
         endif()
         add_test(NAME bluev8_p1_isolation COMMAND bluev8_p1_isolation captureControlsStartStopAndScenario captureNonFatalFailureHeadline captureErrorSlotNeverBlocksEmitter captureControlFailures captureAsyncStopBlockedSdk captureExitUsesAsyncRetirement captureExitFailureRetainsOwner captureExitWithIncompleteTraceFiles captureStopDuringContinuousInput captureCloseCancellation captureCloseRevalidatesDBC captureCloseReopenedCSV captureCloseCSVFailureAcknowledgement captureCloseCompletionRace captureClosePreflightRunsOnce captureSettingsRemainResponsive captureRemovalRestoresDisplayToggle csvFailureKeepsPcanCapture
@@ -391,7 +392,7 @@ if(BLUEV8_P1_TESTS)
         target_compile_definitions(bluev8_p1_afm_isolation PRIVATE BLUEV8_PCAN_ISOLATION_TESTS BLUEV8_PCAN_TEST_HOOKS
             BLUEV8_AFM_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/afm/examples")
         if(NOT BLUEV8_NATIVE_PCAN)
-            target_sources(bluev8_p1_afm_isolation PRIVATE connections/pcanbasicconnection.cpp connections/pcandiagnostics.cpp)
+            target_sources(bluev8_p1_afm_isolation PRIVATE connections/pcanbasicconnection.cpp connections/pcandiagnostics.cpp connections/pcanruntime.cpp)
             target_compile_definitions(bluev8_p1_afm_isolation PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_FAKE)
         endif()
         add_test(NAME bluev8_p1_afm_isolation COMMAND bluev8_p1_afm_isolation

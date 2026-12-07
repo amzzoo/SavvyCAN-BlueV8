@@ -13,6 +13,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QPushButton>
+#include <QMessageBox>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QStandardPaths>
@@ -23,6 +24,10 @@
 #include <cstdio>
 #include <memory>
 #include "mainwindow.h"
+#include "readinesspanel.h"
+#if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
+#include "connections/pcanruntime.h"
+#endif
 #include "ui_mainwindow.h"
 #include "afm/afmlogic.h"
 #include "afm/afmsimpanel.h"
@@ -400,6 +405,12 @@ private slots:
         s.setValue("LogNotes/AskOnSave", false);
         QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
         window = new MainWindow;
+        // Keep the capture preflight independent of the Windows runner's hardware.
+        window->readinessPanel->systemChecksForTest = [](const QString&) { return QList<Readiness::Item>{}; };
+        window->readinessPanel->messageForTest = [](const QString&, const QString&, bool) { return int(QMessageBox::Yes); };
+#if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
+        PcanRuntime::setCheckForTest([](bool) { return QList<Readiness::Item>{}; });
+#endif
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket *>()) socket->close();
         window->show();
     }
@@ -1652,7 +1663,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const QString scenario = window->ui->cbCaptureScenario->currentText();
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
 
+        emit window->ui->btnTraceCapture->clicked();
+        QVERIFY(window->readinessPanel->checking());
         panel->startButton->click();
+        QTRY_VERIFY(!window->readinessPanel->checking());
+        QCOMPARE(capture.captureStarts, 0); // the preflight callback rechecks AFM ownership
         QVERIFY(panel->isBusy());
         QCOMPARE(capture.liveStarts, 1); // the run owns the backend's live-input session
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
@@ -1681,7 +1696,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
 
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
-        QCOMPARE(capture.captureStarts, 1);
+        QTRY_COMPARE(capture.captureStarts, 1);
         panel->startButton->click();
         QVERIFY(!panel->isBusy());
         QVERIFY(panel->statusLabel->text().contains("capture is running"));
@@ -1927,8 +1942,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         window->model->clearFrames();
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
-        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight, 4000);
-        QVERIFY(capture.captureControlState().active);
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight, 4000);
         QVERIFY(!capture.captureControlState().liveInput);
         QCOMPARE(api->initializes.load(), 2);
         QVERIFY(worker([&] { api->data(8); }));

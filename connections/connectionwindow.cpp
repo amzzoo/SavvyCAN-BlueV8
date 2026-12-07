@@ -48,6 +48,7 @@ ConnectionWindow::ConnectionWindow(QWidget *parent) :
     ui->btnSendText->setEnabled(false);
     ui->lineSend->setEnabled(false);
 
+    // The application sets this to true at first start (CaptureLocation::applyFieldDefaults).
     if (settings.value("Main/SaveRestoreConnections", false).toBool())
     {
         /* load connection configuration */
@@ -308,6 +309,7 @@ void ConnectionWindow::handleNewConn()
         {
             connModel->add(conn);
             ui->tableConnections->setCurrentIndex(connModel->index(connModel->rowCount() - 1, 1));
+            persistConnections();
         }
     }
     delete thisDialog;
@@ -375,6 +377,7 @@ void ConnectionWindow::handleRemoveConn()
     /* stop and delete connection */
     conn_p->stop();
     delete conn_p;
+    persistConnections();
 
     /* select first connection in list */
     ui->tableConnections->selectRow(0);
@@ -437,6 +440,7 @@ void ConnectionWindow::resetConnection(CANConnection* conn_p, bool restoreCaptur
     // Keep the original capture intent if the factory is temporarily unavailable.
     mPendingResetStates.remove(conn_p);
     connModel->replace(selIdx, replacement);
+    persistConnections();
     if (capture.supported && restoreCapture && !replacement->startCapture(scenario))
         getDebugText(tr("Reset completed but the previous PCAN capture could not be queued; connection remains idle."));
 }
@@ -501,6 +505,7 @@ void ConnectionWindow::saveBusSettings()
         }
 
         conn_p->setBusSettings(offset, bus);
+        persistConnections();
     }
 }
 
@@ -818,6 +823,13 @@ void ConnectionWindow::blockConnectionSave()
     message->open();
 }
 
+// Issue #2: the list is saved as soon as it changes, not only when the window closes,
+// so a crash or a killed process keeps the configuration. Nothing is started here.
+void ConnectionWindow::persistConnections()
+{
+    if (QSettings().value("Main/SaveRestoreConnections", false).toBool()) saveConnections();
+}
+
 void ConnectionWindow::saveConnections()
 {
     if (mConnectionSaveBlocked) return;
@@ -930,6 +942,7 @@ void ConnectionWindow::moveConnUp()
     if (selIdx > 0 && connModel->moveConnection(selIdx, selIdx - 1))
     {
         ui->tableConnections->selectRow(selIdx - 1);
+        persistConnections();
     }
 }
 
@@ -940,5 +953,6 @@ void ConnectionWindow::moveConnDown()
         && connModel->moveConnection(selIdx, selIdx + 1))
     {
         ui->tableConnections->selectRow(selIdx + 1);
+        persistConnections();
     }
 }

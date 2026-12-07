@@ -196,6 +196,7 @@ private:
     bool useColorsByCanId;
     bool useHexAndDec;
     bool allowCapture;
+    class ReadinessPanel *readinessPanel = nullptr; // issue #2: System Readiness and capture folder
     bool ignoreDBCColors;
     bool CSVAbsTime;
     bool bDirty; //have frames been added or subtracted since the last save/load?

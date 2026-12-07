@@ -53,6 +53,8 @@ SOURCES += main.cpp\
     qcpaxistickerhex.cpp \
     re/dbccomparatorwindow.cpp \
     mainwindow.cpp \
+    readinesspanel.cpp \
+    systemreadiness.cpp \
     canframemodel.cpp \
     simplecrypt.cpp \
     triggerdialog.cpp \
@@ -136,6 +138,9 @@ HEADERS  += mainwindow.h \
     afm/afmsimworker.h \
     third_party/monocypher/monocypher.h \
     third_party/monocypher/monocypher-ed25519.h \
+    readinesspanel.h \
+    systemreadiness.h \
+    connections/capturelocation.h \
     captureerrorslot.h \
     can_structs.h \
     canbridgewindow.h \
