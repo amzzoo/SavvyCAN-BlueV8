@@ -279,7 +279,7 @@ private slots:
         edited.parts.remove(unrecorded);
         QVERIFY(edited.save(file));
         s3.log.clear();
-        s3.listPageSize = 3; // ListParts must follow pagination
+        s3.listPageSize = 2; // at least 3 parts remain on R2: ListParts must follow pagination
         Uploader second(s3.settings(), s3.credentials(), smallParts(part));
         const auto r = run(second, file);
         QCOMPARE(r.outcome, Uploader::Outcome::Uploaded);
