@@ -796,6 +796,17 @@ private slots:
         QVERIFY(!BlueV8Load::shared().networkActive.load());
         R2UploadDialog::setCaptureBusy(false);
         s3.fault = {};
+        // Review 7488908618 item 1: a thread that has already ended when it is let go (it finished
+        // between the short wait and the hand-over) is still reaped; later operations may start.
+        auto* ended = new QThread;
+        ended->start(); ended->quit(); QVERIFY(ended->wait(5000));
+        QPointer<QThread> endedRef = ended;
+        R2UploadDialog::retireThreadForTest(ended);
+        QTRY_COMPARE_WITH_TIMEOUT(R2UploadDialog::retiringThreads(), 0, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!endedRef, 5000);
+        tested.clear();
+        settings.testConnection();
+        QVERIFY(tested.wait(10000)); QVERIFY2(tested.first().at(0).toBool(), qPrintable(settings.statusText()));
     }
     // Issue #2 audit: capture first, one upload at a time, finished ZIPs only.
     void uploadPausesForCaptureOneAtATime()

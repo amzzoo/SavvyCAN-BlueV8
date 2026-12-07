@@ -70,6 +70,7 @@ public:
     // thread still ending a slow step after its window closed or its settings changed.
     static QString networkBusyReason(const QObject* asking);
     static int retiringThreads();
+    static void retireThreadForTest(QThread* thread); // test seam: let go of a thread as a closing window does
     bool pausedForCapture() const { return mPausedForCapture; }
     // Only finished session ZIPs are uploaded; set by the application (SessionZip::isFinalZip).
     static std::function<bool(const QString& zipPath, QString* why)> finalZipCheck;

@@ -17,6 +17,7 @@
 #include <QTimer>
 #include <QPointer>
 #include <QVBoxLayout>
+#include <memory>
 
 namespace {
 QString mib(qint64 bytes) { return QString::number(double(bytes) / (1024.0 * 1024.0), 'f', 1); }
@@ -117,8 +118,19 @@ void retireThread(QThread* thread)
 {
     thread->setParent(nullptr);
     ++gRetiring;
-    QObject::connect(thread, &QThread::finished, thread, [thread] { --gRetiring; thread->deleteLater(); });
+    // One idempotent reaper for both ways it can end: finished() after this point, or already
+    // finished before the connection existed (review 7488908618 item 1).
+    auto reaped = std::make_shared<bool>(false);
+    const auto reap = [thread, reaped] {
+        if (*reaped) return;
+        *reaped = true;
+        thread->wait(); // finished() was emitted: only its last clean-up remains
+        --gRetiring;
+        thread->deleteLater();
+    };
+    QObject::connect(thread, &QThread::finished, thread, reap, Qt::QueuedConnection);
     thread->quit();
+    if (thread->isFinished()) QMetaObject::invokeMethod(thread, reap, Qt::QueuedConnection);
 }
 // An idle upload thread ends within milliseconds; a busy one is retired instead of waited for.
 void endThread(QThread* thread)
@@ -271,6 +283,7 @@ bool R2UploadDialog::captureBusy() { return gCaptureBusy; }
 R2UploadDialog* R2UploadDialog::activeDialog() { return gActive && gActive->running() ? gActive.data() : nullptr; }
 
 int R2UploadDialog::retiringThreads() { return gRetiring; }
+void R2UploadDialog::retireThreadForTest(QThread* thread) { retireThread(thread); }
 
 QString R2UploadDialog::networkBusyReason(const QObject* asking)
 {

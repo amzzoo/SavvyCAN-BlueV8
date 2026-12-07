@@ -446,13 +446,17 @@ void SystemLoadBar::stopSampler(unsigned long waitMs)
     if (waitMs && sampler->wait(waitMs)) { delete sampler; return; }
     if (sampler->isFinished()) { delete sampler; return; }
     // Still inside a slow system call: never block the GUI for it. The bar keeps it until it ends.
+    // Connected first, then checked: it may have ended in between (review 7488908618 item 2).
     mRetiring = sampler;
     connect(sampler, &QThread::finished, this, &SystemLoadBar::oldSamplerFinished, Qt::QueuedConnection);
+    if (sampler->isFinished()) QMetaObject::invokeMethod(this, &SystemLoadBar::oldSamplerFinished, Qt::QueuedConnection);
 }
 
 void SystemLoadBar::oldSamplerFinished()
 {
-    if (!mRetiring || !mRetiring->isFinished()) return;
+    // Called only after finished() or isFinished(); idempotent (both may arrive).
+    if (!mRetiring) return;
+    mRetiring->wait(); // finished() is emitted just before the thread's last clean-up: wait for it
     delete mRetiring;
     mRetiring = nullptr;
     if (mWanted && !mSampler) startSampler();

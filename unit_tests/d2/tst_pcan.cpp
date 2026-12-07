@@ -2635,6 +2635,13 @@ private slots:
         QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("size in the ZIP differs"), qPrintable(why));
         z = makeZip("nosums.zip", {{"manifest.json", manifestOf(1, 2)}, {"session.json", sessionJson}});
         QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("SHA256SUMS"), qPrintable(why));
+        // Review 7488908618 item 3: a duplicate cannot stand in for a missing file (same count).
+        const QByteArray twoFiles = QJsonDocument(QJsonObject{{"schema", 1}, {"tool", "BlueV8 session ZIP (issue #2)"}, {"session_folder", "S"},
+            {"files", QJsonArray{QJsonObject{{"name", "session.json"}, {"bytes", 2}, {"sha256", QString::fromLatin1(sha)}},
+                                 QJsonObject{{"name", "a.trc"}, {"bytes", 2}, {"sha256", QString::fromLatin1(sha)}}}}}).toJson();
+        z = makeZip("duplicate.zip", {{"manifest.json", twoFiles}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}, {"session.json", sessionJson}});
+        QVERIFY(!z.isEmpty());
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("twice"), qPrintable(why));
         // Structure only: a well-formed ZIP whose hashes are wrong passes here and fails verify().
         z = makeZip("structure-ok.zip", {{"manifest.json", manifestOf(1, 2)}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}});
         QVERIFY2(SessionZip::isFinalZip(z, &why), qPrintable(why));

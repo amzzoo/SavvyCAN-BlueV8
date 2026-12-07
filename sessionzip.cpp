@@ -347,15 +347,25 @@ bool isFinalZip(const QString& zipPath, QString* why)
     const mz_uint count = mz_zip_reader_get_num_files(&zip);
     if (count != mz_uint(listed.size() + 2))
         return no(QStringLiteral("manifest.json lists %1 files, the ZIP holds %2").arg(listed.size()).arg(qint64(count) - 2));
+    // One to one (review 7488908618 item 3): each listed file matched once, the two index files once
+    // each, so a duplicate cannot stand in for a missing file.
+    QHash<QString, qint64> unmatched = listed;
+    int manifests = 0, sums = 0;
     for (mz_uint i = 0; i < count; ++i) {
         if (!mz_zip_reader_file_stat(&zip, i, &stat)) return no(QStringLiteral("central directory unreadable: ") + mzError(zip));
         const QString name = QString::fromUtf8(stat.m_filename);
-        if (name == manifestJson || name == manifestSums) continue;
-        const auto it = listed.constFind(name);
-        if (it == listed.constEnd()) return no(QStringLiteral("%1 is in the ZIP but not in manifest.json").arg(name));
+        if (name == manifestJson) { ++manifests; continue; }
+        if (name == manifestSums) { ++sums; continue; }
+        const auto it = unmatched.constFind(name);
+        if (it == unmatched.constEnd())
+            return no(listed.contains(name) ? QStringLiteral("%1 appears twice in the ZIP").arg(name)
+                                            : QStringLiteral("%1 is in the ZIP but not in manifest.json").arg(name));
         if (qint64(stat.m_uncomp_size) != it.value())
             return no(QStringLiteral("%1: size in the ZIP differs from manifest.json").arg(name));
+        unmatched.erase(it);
     }
+    if (manifests != 1 || sums != 1) return no(QStringLiteral("manifest.json or SHA256SUMS.txt appears more than once"));
+    if (!unmatched.isEmpty()) return no(QStringLiteral("%1 is listed in manifest.json but not in the ZIP").arg(unmatched.constBegin().key()));
     return true;
 }
 
