@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "codex-issue4-ci-20261207T091930Z-39cfea8e",
-  "owner": "Codex",
-  "owner_session_id": "01a24cef-c32c-7362-9f6e-9eec39cfea8e",
-  "target_branch": "codex/d2-windows-claude-afm-sim-20261206",
-  "target_head_at_acquisition": "2affe7ce94c1a7396b137b6756b404a19b0e6180",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-nsis-20261207T101720Z",
+  "owner": "ChatGPT (browser)",
+  "owner_session_id": "UNKNOWN",
+  "target_branch": "main",
+  "target_head_at_acquisition": "942d113a2a7237638f28f17545044037eafeb328",
   "scope": [
-    "One Windows validation and package run for Issue #4 release retry fix"
+    "Update issue #2 installer selection to NSIS"
   ],
-  "acquired_at_utc": "2026-12-07T09:19:30Z",
-  "previous_lock_id": "codex-issue4-release-fix-20261207T080721Z-39cfea8e",
-  "released_at_utc": "2026-12-07T09:20:37.502085+00:00",
-  "target_head_at_release": "2affe7ce94c1a7396b137b6756b404a19b0e6180",
-  "release_reason": "One validation run confirmed for Issue #4 fix"
+  "acquired_at_utc": "2026-12-07T10:17:20Z",
+  "previous_lock_id": "codex-issue4-ci-20261207T091930Z-39cfea8e"
 }
