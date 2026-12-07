@@ -44,6 +44,8 @@ public:
     void setFolder(const QString& folder, quint64 epoch = shared().folderEpoch.load());
     void requestStop();                    // returns at once; the thread ends after its current sample
     // Tests only: called at the start of every sample on the sampler thread (e.g. to make it slow).
+    // Copied when the sampler is constructed (GUI thread): the thread only calls its own copy, so
+    // a test may reset the hook while an old sampler is still ending (Codex 7489314844).
     static std::function<void()>& testSampleHook();
 protected:
     void run() override;
@@ -55,6 +57,7 @@ private:
     bool mStop = false, mFolderChanged = false;
     const int mIntervalMs;
     const quint64 mGeneration;
+    const std::function<void()> mTestHook;
 };
 }
 

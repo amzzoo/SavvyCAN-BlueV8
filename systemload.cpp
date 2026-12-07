@@ -264,7 +264,8 @@ void Probe::close() {}
 #endif
 }
 
-Sampler::Sampler(int intervalMs, quint64 generation) : mIntervalMs(qMax(100, intervalMs)), mGeneration(generation)
+Sampler::Sampler(int intervalMs, quint64 generation)
+    : mIntervalMs(qMax(100, intervalMs)), mGeneration(generation), mTestHook(testSampleHook())
 {
     mFolderEpoch = shared().folderEpoch.load();
 }
@@ -303,7 +304,7 @@ void Sampler::run()
         QString folder;
         quint64 epoch = 0;
         { QMutexLocker lock(&mMutex); if (mStop) break; folder = mFolder; epoch = mFolderEpoch; mFolderChanged = false; }
-        if (const auto& hook = testSampleHook()) hook();
+        if (mTestHook) mTestHook();
         const qint64 started = nowMs();
         Snapshot s;
         s.intervalMs = mIntervalMs;
