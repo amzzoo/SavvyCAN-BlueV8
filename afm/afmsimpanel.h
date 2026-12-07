@@ -82,6 +82,9 @@ public:
 
 signals:
     void busyChanged(bool busy);
+    // Issue #4 audit: emitted with true just before a run opens anything (so file work and uploads
+    // stop first), and with false when that start is refused before busyChanged(true).
+    void liveStarting(bool starting);
 
 private:
     friend class TestP1Afm;

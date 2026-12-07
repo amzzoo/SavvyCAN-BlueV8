@@ -48,9 +48,12 @@ QString targetPath(const QString& folder);
 using Progress = std::function<void(qint64 done, qint64 total)>;
 Result pack(const QString& folder, const Progress& progress = {}, const std::atomic_bool* cancel = nullptr,
             std::function<qint64(const QString&)> freeBytesForTest = {});
-// Issue #2 audit: a finished session ZIP, ready to upload: an existing .zip whose central
-// directory lists manifest.json (pack() renames the .partial only after verifying it). Reads
-// only the central directory, not the data.
+// Issue #2 audit: a finished session ZIP, ready to upload: an existing .zip (pack() renames the
+// .partial only after verifying it) whose manifest.json has the Pack ZIP schema (schema 1, tool,
+// session_folder, files with name/bytes/SHA-256, session.json listed), with SHA256SUMS.txt, and whose
+// central directory holds exactly the listed files at the listed sizes. Bounded: reads the central
+// directory and decompresses only manifest.json (at most 4 MiB). Structure only: it does not say the
+// content is correct (verify() re-hashes; acceptance judges the session).
 bool isFinalZip(const QString& zipPath, QString* why = nullptr);
 // Re-reads an existing ZIP: every entry's CRC (by miniz) and SHA-256 against manifest.json.
 bool verify(const QString& zipPath, QString* error = nullptr, QList<Entry>* entries = nullptr,

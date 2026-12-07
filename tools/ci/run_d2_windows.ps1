@@ -322,7 +322,7 @@ try {
         'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
-        'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadOnOffSyntheticCapture',
+        'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadSingleSamplerAndFolderChange','systemLoadOnOffSyntheticCapture',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)',
         'finalDrainReleasePublishedBeforeStopRequest','applicationCheckKeepsEarlierSdkError',
@@ -337,7 +337,7 @@ try {
             'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
             'completionAnswerLostAndUploadLost','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
             'downloadCheckAndAbandon','missingCredentialsAndChangedFile','settingsDialogSaveTestClear',
-            'uploadDialogUploadVerifyCancelDiscard','uploadPausesForCaptureOneAtATime') '^bluev8_d2_r2$' 'r2-qt' }
+            'uploadDialogUploadVerifyCancelDiscard','uploadPausesForCaptureOneAtATime','uploadThreadRetiresAndConnectionTestIsAdmitted','sameSizeChangeIsNeverUploaded') '^bluev8_d2_r2$' 'r2-qt' }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         $p1Cases = if ($Focused) { @('logging','isolation','afm','afm_isolation') }
@@ -355,7 +355,7 @@ try {
                 'captureCloseReopenedCSV','captureCloseCSVFailureAcknowledgement',
                 'captureCloseCompletionRace(Start)','captureCloseCompletionRace(Stop)','captureCloseCompletionRace(Retirement)',
                 'captureSettingsRemainResponsive(blocked-Read)','captureSettingsRemainResponsive(blocked-restart)',
-                'captureRemovalRestoresDisplayToggle','captureStopDuringContinuousInput',
+                'captureRemovalRestoresDisplayToggle','captureBusyCountsEveryConnection','captureStopDuringContinuousInput',
                 'captureExitWithIncompleteTraceFiles(missing)','captureExitWithIncompleteTraceFiles(empty)',
                 'captureExitWithIncompleteTraceFiles(collision)') } elseif ($case -eq 'logging') { @(
                 'signalBitfieldDirtyRevision(integer-clean)','signalBitfieldDirtyRevision(integer-dirty)',

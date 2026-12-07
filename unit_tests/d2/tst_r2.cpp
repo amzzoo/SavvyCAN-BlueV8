@@ -8,12 +8,20 @@
 #include "r2client.h"
 #include "r2upload.h"
 #include "r2dialogs.h"
+#include "systemloadstate.h"
+#include <QElapsedTimer>
+#include <QPointer>
+#include <QSemaphore>
+#include <QThread>
+#include <QTimer>
 #include <QCoreApplication>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSettings>
+#include <QDateTime>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QRandomGenerator>
 #include <QScopeGuard>
@@ -168,6 +176,59 @@ private slots:
         R2::CredentialStore::setBackendForTest(nullptr);
     }
 
+    // Issue #2 audit 7488363509 item 2: a ZIP replaced by other bytes of the same size (even with the
+    // same modification time) after it was hashed is never completed on R2 under the old SHA-256.
+    void sameSizeChangeIsNeverUploaded()
+    {
+        FakeS3 s3;
+        const qint64 part = 128 * 1024;
+        const auto replace = [](const QString& path, const QByteArray& bytes) {
+            const QDateTime modified = QFileInfo(path).lastModified();
+            QFile f(path);
+            if (!f.open(QIODevice::ReadWrite) || f.write(bytes) != bytes.size()) return false;
+            f.close();
+            if (!f.open(QIODevice::ReadWrite)) return false;
+            const bool ok = f.setFileTime(modified, QFileDevice::FileModificationTime);
+            f.close();
+            return ok && QFileInfo(path).lastModified() == modified;
+        };
+        // Multipart: parts read after the change differ from the parts hashed.
+        const QByteArray data = randomBytes(10 * part, 50), other = randomBytes(10 * part, 51);
+        const QString file = writeFile(QStringLiteral("changing.zip"), data);
+        std::atomic_bool changed{false}, replaced{false};
+        s3.fault = [&](const FakeS3::Request& r) {
+            if (r.kind == "PART" && r.part == 2 && !changed.exchange(true)) replaced = replace(file, other);
+            return FakeS3::Fault{};
+        };
+        Uploader u(s3.settings(), s3.credentials(), smallParts(part));
+        const auto r = run(u, file, QStringLiteral("2026-12-07_170000"));
+        QVERIFY(changed.load()); QVERIFY(replaced.load());
+        QCOMPARE(r.outcome, Uploader::Outcome::Failed);
+        QVERIFY2(r.error.contains(QStringLiteral("changed after it was read")), qPrintable(r.error));
+        QCOMPARE(s3.count("COMPLETE"), 0);
+        QVERIFY(s3.objects.isEmpty());
+        // Upload again: the file as it is now, under its own SHA-256, arrives whole.
+        s3.fault = {};
+        const auto again = run(u, file, QStringLiteral("2026-12-07_170000"));
+        QCOMPARE(again.outcome, Uploader::Outcome::Uploaded);
+        QCOMPARE(s3.objects.value(again.key).data, other);
+        QCOMPARE(again.sha256, R2::SigV4::sha256Hex(other));
+        // Single PUT: changed between the hash and the PUT.
+        const QByteArray small = randomBytes(part / 2, 52), small2 = randomBytes(part / 2, 53);
+        const QString file2 = writeFile(QStringLiteral("changing-single.zip"), small);
+        changed = false; replaced = false;
+        s3.fault = [&](const FakeS3::Request& r) {
+            if (r.kind == "HEAD" && !changed.exchange(true)) replaced = replace(file2, small2);
+            return FakeS3::Fault{};
+        };
+        const int objects = s3.objects.size();
+        const auto single = run(u, file2, QStringLiteral("2026-12-07_171500"));
+        QVERIFY(changed.load()); QVERIFY(replaced.load());
+        QCOMPARE(single.outcome, Uploader::Outcome::Failed);
+        QVERIFY2(single.error.contains(QStringLiteral("changed after it was read")), qPrintable(single.error));
+        QCOMPARE(s3.objects.size(), objects);
+        s3.fault = {};
+    }
     void singlePutThenAlreadyUploaded()
     {
         FakeS3 s3;
@@ -638,6 +699,150 @@ private slots:
         QCOMPARE(dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->text(), QStringLiteral("Upload"));
         R2UploadDialog::optionsForTest = {};
         R2::CredentialStore::setBackendForTest(nullptr);
+    }
+    // Issue #2 audit 7488363509 items 1 and 6: an upload thread stuck in a slow step is never deleted
+    // while it runs nor waited for long; the connection test is admitted like any R2 operation.
+    void uploadThreadRetiresAndConnectionTestIsAdmitted()
+    {
+        FakeS3 s3;
+        s3.settings().save();
+        R2::CredentialStore::setBackendForTest(&mBackend);
+        mStore.clear();
+        QVERIFY(R2::CredentialStore::save(s3.settings().credentialTarget(), s3.credentials()));
+        const qint64 part = 128 * 1024;
+        R2UploadDialog::optionsForTest = [part] { return smallParts(part); };
+        // Shared with the worker threads (they may outlive a failed check); their waits are bounded
+        // so a regression fails the test instead of hanging it (review 7489223792).
+        struct Gate { QSemaphore entered, release; };
+        const auto gate = std::make_shared<Gate>();
+        auto cleanup = qScopeGuard([gate] {
+            gate->release.release(4);
+            R2UploadDialog::setCaptureBusy(false);
+            R2UploadDialog::optionsForTest = {};
+            R2::CredentialStore::setBackendForTest(nullptr);
+        });
+        // A slow step that cannot be interrupted (like a SHA-256 read) on an upload thread.
+        const auto blockThread = [&](QThread* thread) {
+            auto* step = new QObject;
+            step->moveToThread(thread);
+            QObject::connect(thread, &QThread::finished, step, &QObject::deleteLater);
+            QMetaObject::invokeMethod(step, [gate] { gate->entered.release(); gate->release.tryAcquire(1, 15000); }, Qt::QueuedConnection);
+            return gate->entered.tryAcquire(1, 5000);
+        };
+        const QString file = writeFile(QStringLiteral("2026-12-07_160000.zip"), randomBytes(2 * part, 40));
+
+        // 1. The window closes while its thread is stuck: it returns at once, the thread lives on.
+        auto* a = new R2UploadDialog(file, QStringLiteral("2026-12-07_160000"));
+        a->confirmForTest = [](const QString&) { return true; };
+        QSignalSpy doneA(a, &R2UploadDialog::uploadFinished);
+        a->startUpload();
+        QVERIFY(doneA.wait(20000));
+        QPointer<QThread> threadA = a->findChild<QThread*>(QStringLiteral("R2 upload"));
+        QVERIFY(threadA);
+        QVERIFY(blockThread(threadA));
+        QElapsedTimer t; t.start();
+        delete a;
+        QVERIFY2(t.elapsed() < 1000, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(threadA); QVERIFY(threadA->isRunning()); // never deleted while it runs
+        QCOMPARE(R2UploadDialog::retiringThreads(), 1);
+        R2UploadDialog b(file, QStringLiteral("2026-12-07_160000"));
+        b.confirmForTest = [](const QString&) { return true; };
+        b.startUpload();
+        QVERIFY(!b.running()); QVERIFY2(b.statusText().contains(QStringLiteral("still ending")), qPrintable(b.statusText()));
+        R2SettingsDialog settings;
+        QSignalSpy tested(&settings, &R2SettingsDialog::connectionTested);
+        settings.testConnection();
+        QCOMPARE(tested.count(), 1); QVERIFY(!tested.first().at(0).toBool());
+        QVERIFY(settings.statusText().contains(QStringLiteral("still ending")));
+        gate->release.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!threadA, 5000); // it deleted itself after the step
+        QCOMPARE(R2UploadDialog::retiringThreads(), 0);
+
+        // 2. The settings change while the window's thread is stuck: no 15 s wait, the new thread waits.
+        QSignalSpy doneB(&b, &R2UploadDialog::uploadFinished);
+        b.startUpload(); QVERIFY(b.running());
+        QVERIFY(doneB.wait(20000));
+        QPointer<QThread> threadB = b.findChild<QThread*>(QStringLiteral("R2 upload"));
+        QVERIFY(threadB);
+        QVERIFY(blockThread(threadB));
+        R2::Settings moved = s3.settings();
+        moved.keyPrefix = QStringLiteral("moved/");
+        moved.save();
+        t.restart();
+        b.startUpload();
+        QVERIFY2(t.elapsed() < 1000, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(!b.running()); QVERIFY(b.statusText().contains(QStringLiteral("still ending")));
+        QVERIFY(threadB); QVERIFY(threadB->isRunning());
+        gate->release.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!threadB, 5000);
+        b.startUpload(); QVERIFY(b.running());
+        QVERIFY(doneB.wait(20000));
+
+        // 3. The connection test: refused during a capture; while it runs nothing else starts; a
+        // capture stops it, and the network state shows it.
+        tested.clear();
+        R2UploadDialog::setCaptureBusy(true);
+        settings.testConnection();
+        QCOMPARE(tested.count(), 1); QVERIFY(settings.statusText().contains(QStringLiteral("capture")));
+        R2UploadDialog::setCaptureBusy(false);
+        tested.clear();
+        s3.fault = [](const FakeS3::Request& r) {
+            return r.key.contains(QStringLiteral("_connection-test/")) ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{};
+        };
+        settings.testConnection();
+        QVERIFY(BlueV8Load::shared().networkActive.load());
+        b.startUpload();
+        QVERIFY(!b.running()); QVERIFY(b.statusText().contains(QStringLiteral("connection test")));
+        R2UploadDialog::setCaptureBusy(true);
+        QVERIFY(tested.wait(10000));
+        QVERIFY(!tested.first().at(0).toBool());
+        QVERIFY2(settings.statusText().contains(QStringLiteral("capture has priority")), qPrintable(settings.statusText()));
+        QVERIFY(!BlueV8Load::shared().networkActive.load());
+        R2UploadDialog::setCaptureBusy(false);
+        s3.fault = {};
+        // Review 7488908618 item 1: a thread that has already ended when it is let go (it finished
+        // between the short wait and the hand-over) is still reaped; later operations may start.
+        auto* ended = new QThread;
+        ended->start(); ended->quit(); QVERIFY(ended->wait(5000));
+        QPointer<QThread> endedRef = ended;
+        R2UploadDialog::retireThreadForTest(ended);
+        QTRY_COMPARE_WITH_TIMEOUT(R2UploadDialog::retiringThreads(), 0, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!endedRef, 5000);
+        tested.clear();
+        settings.testConnection();
+        QVERIFY(tested.wait(10000)); QVERIFY2(tested.first().at(0).toBool(), qPrintable(settings.statusText()));
+        // Review 7489133028: the reaper never waits on the GUI thread for the thread's last clean-up.
+        // The thread is held inside its own finished() handler (after the reaper was queued); the GUI
+        // keeps running, the thread stays counted, and it is reaped once after it is let go.
+        struct Slow { QSemaphore stepEntered, stepRelease, cleanupRelease; };
+        const auto held = std::make_shared<Slow>();
+        bool handedOver = false;
+        auto* slow = new QThread;
+        auto releaseAll = qScopeGuard([held, &handedOver, slow] {
+            held->stepRelease.release(); held->cleanupRelease.release();
+            if (!handedOver) { slow->quit(); if (slow->wait(20000)) delete slow; } // failed before the hand-over
+        });
+        slow->start();
+        auto* step = new QObject;
+        step->moveToThread(slow);
+        QObject::connect(slow, &QThread::finished, step, &QObject::deleteLater);
+        QMetaObject::invokeMethod(step, [held] { held->stepEntered.release(); held->stepRelease.tryAcquire(1, 10000); }, Qt::QueuedConnection);
+        QVERIFY(held->stepEntered.tryAcquire(1, 5000));
+        QPointer<QThread> slowRef = slow;
+        R2UploadDialog::retireThreadForTest(slow); // its reaper is connected first
+        handedOver = true;
+        QObject::connect(slow, &QThread::finished, slow, [held] { held->cleanupRelease.tryAcquire(1, 10000); }, Qt::DirectConnection);
+        int ticks = 0;
+        QTimer tick;
+        QObject::connect(&tick, &QTimer::timeout, &tick, [&] { ++ticks; });
+        tick.start(10);
+        held->stepRelease.release();
+        QTest::qWait(400);
+        QVERIFY2(ticks >= 10, qPrintable(QString::number(ticks))); // the GUI was never blocked
+        QCOMPARE(R2UploadDialog::retiringThreads(), 1); QVERIFY(slowRef);
+        held->cleanupRelease.release();
+        QTRY_COMPARE_WITH_TIMEOUT(R2UploadDialog::retiringThreads(), 0, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(!slowRef, 5000);
     }
     // Issue #2 audit: capture first, one upload at a time, finished ZIPs only.
     void uploadPausesForCaptureOneAtATime()

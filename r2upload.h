@@ -202,6 +202,11 @@ private:
     Options mOptions;
     QString mFilePath, mSessionId;
     UploadState mState;
+    // Issue #2 audit (7488363509 item 2): the file as hashed. SHA-256 of every part, taken in the same
+    // read as the whole-file SHA-256; each part read again for sending must match it.
+    QVector<QByteArray> mPartSha;
+    QDateTime mHashedModified;
+    bool partMatchesHashed(int number, const QByteArray& data, QByteArray* sha = nullptr) const;
     Progress mProgress;
     Result mResult;
     bool mBusy = false;

@@ -383,7 +383,17 @@ bool Uploader::hashFile()
     }
     const qint64 bytes = f.size();
     mProgress.total = bytes;
-    QCryptographicHash hash(QCryptographicHash::Sha256);
+    mHashedModified = fi.lastModified();
+    // The part size is fixed before reading so the parts' SHA-256 come from this same read.
+    bool haveState = false;
+    UploadState old = UploadState::load(mFilePath, &haveState);
+    const bool sameTarget = haveState && old.bytes == bytes && old.endpoint == mSettings.endpoint &&
+                            old.bucket == mSettings.bucket && old.partSize > 0;
+    const qint64 partSize = sameTarget ? old.partSize : mOptions.partSize;
+    mPartSha.clear();
+    QCryptographicHash hash(QCryptographicHash::Sha256), partHash(QCryptographicHash::Sha256);
+    qint64 partFill = 0;
+    const bool multipart = bytes > mOptions.singleRequestMax; // a single PUT is checked whole instead
     QByteArray buffer(1024 * 1024, Qt::Uninitialized);
     qint64 done = 0, lastEmit = 0;
     while (done < bytes) {
@@ -397,6 +407,12 @@ bool Uploader::hashFile()
             return false;
         }
         hash.addData(QByteArrayView(buffer.constData(), n));
+        for (qint64 at = 0; multipart && at < n;) {
+            const qint64 take = qMin(n - at, partSize - partFill);
+            partHash.addData(QByteArrayView(buffer.constData() + at, take));
+            at += take; partFill += take;
+            if (partFill == partSize) { mPartSha.append(partHash.result()); partHash.reset(); partFill = 0; }
+        }
         done += n;
         mProgress.hashed = done;
         if (done - lastEmit >= 64ll * 1024 * 1024) {
@@ -404,16 +420,14 @@ bool Uploader::hashFile()
             emitProgress();
         }
     }
-    if (QFileInfo(mFilePath).size() != bytes) {
+    if (multipart && partFill > 0) mPartSha.append(partHash.result());
+    if (QFileInfo(mFilePath).size() != bytes || QFileInfo(mFilePath).lastModified() != mHashedModified) {
         failWith(Outcome::Failed, tr("%1 changed while it was being read; not uploaded.").arg(fi.fileName()));
         return false;
     }
     const QByteArray sha = hash.result().toHex();
 
-    bool haveState = false;
-    UploadState old = UploadState::load(mFilePath, &haveState);
-    if (haveState && old.sha256 == sha && old.bytes == bytes && old.endpoint == mSettings.endpoint &&
-        old.bucket == mSettings.bucket && old.partSize > 0) {
+    if (sameTarget && old.sha256 == sha) {
         mState = old; // resume or re-check
     } else {
         // A state for other content or another bucket is replaced. An unfinished multipart upload it
@@ -425,7 +439,7 @@ bool Uploader::hashFile()
         mState.endpoint = mSettings.endpoint;
         mState.bucket = mSettings.bucket;
         mState.key = objectKeyFor(mSettings, mSessionId, fi.fileName(), sha);
-        mState.partSize = mOptions.partSize;
+        mState.partSize = partSize; // the parts hashed above
     }
     mState.modifiedUtc = fi.lastModified().toUTC().toString(Qt::ISODateWithMs);
     mResult.key = mState.key;
@@ -455,6 +469,13 @@ qint64 Uploader::partBytes(int number) const
 int Uploader::partCount() const
 {
     return int((mState.bytes + mState.partSize - 1) / mState.partSize);
+}
+
+bool Uploader::partMatchesHashed(int number, const QByteArray& data, QByteArray* sha) const
+{
+    const QByteArray digest = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+    if (sha) *sha = digest.toHex();
+    return number >= 1 && number <= mPartSha.size() && mPartSha.at(number - 1) == digest;
 }
 
 QByteArray Uploader::readPart(int number, QString* error)
@@ -530,7 +551,12 @@ void Uploader::applyHead(const Response& r, Outcome outcomeIfMatch, bool conflic
         return;
     }
     const bool single = !mResult.multipart && !r.headers.value("etag").contains('-');
-    mResult.verification = single
+    const bool sentNow = mResult.partsSent > 0 || outcomeIfMatch == Outcome::Uploaded;
+    mResult.verification = !sentNow
+        ? tr("Already on R2: the stored object has the same size (%1 bytes) and its recorded SHA-256 metadata matches the "
+             "local file. That metadata is a label, not a hash R2 computed now; use Verify by download for a full "
+             "read-back.").arg(mState.bytes)
+        : single
         ? tr("Verified: R2 checked the SHA-256 of the whole file as it arrived, and the stored object has the same "
              "size (%1 bytes) and SHA-256.").arg(mState.bytes)
         : tr("Verified: R2 checked the SHA-256 of every part as it arrived; the stored object has the same size (%1 "
@@ -596,6 +622,11 @@ void Uploader::putSingle()
     if (f.open(QIODevice::ReadOnly)) body = f.readAll();
     if (body.size() != mState.bytes) {
         failWith(Outcome::Failed, tr("Reading %1 failed or it changed size.").arg(mState.fileName));
+        return;
+    }
+    if (SigV4::sha256Hex(body) != mState.sha256) { // the body is in memory: no extra file read
+        failWith(Outcome::Failed, tr("%1 changed after it was read; not uploaded. Upload again to send the file as it is now.")
+                                      .arg(mState.fileName));
         return;
     }
     mBuffered = body.size();
@@ -738,7 +769,8 @@ void Uploader::reconcile(const QMap<int, UploadState::Part>& remote)
                 // part, so compare it with the local bytes before trusting it.
                 QString error;
                 const QByteArray data = readPart(n, &error);
-                keep = !data.isEmpty() && QCryptographicHash::hash(data, QCryptographicHash::Md5).toHex() == unquote(r->etag);
+                keep = !data.isEmpty() && partMatchesHashed(n, data) &&
+                       QCryptographicHash::hash(data, QCryptographicHash::Md5).toHex() == unquote(r->etag);
             }
         }
         if (keep) {
@@ -779,6 +811,13 @@ void Uploader::uploadPart(int number)
         failWith(Outcome::Failed, tr("Reading part %1 of %2 failed: %3").arg(number).arg(mState.fileName, error));
         return;
     }
+    QByteArray partSha;
+    if (!partMatchesHashed(number, data, &partSha)) {
+        // Same size, other bytes: the object would not match the SHA-256 it is named and tagged with.
+        failWith(Outcome::Failed, tr("%1 changed after it was read (part %2 differs); not uploaded. Upload again to send "
+                                     "the file as it is now.").arg(mState.fileName).arg(number));
+        return;
+    }
     mBuffered += data.size();
     mPeakBuffered = qMax(mPeakBuffered, mBuffered);
     auto call = std::make_shared<Call>();
@@ -786,7 +825,7 @@ void Uploader::uploadPart(int number)
     call->key = mState.key;
     call->query = {{"partNumber", QByteArray::number(number)}, {"uploadId", mState.uploadId.toUtf8()}};
     call->body = data;
-    call->payloadHash = SigV4::sha256Hex(data);
+    call->payloadHash = partSha; // the same digest, hex
     call->part = number;
     call->what = tr("Part %1 of %2").arg(number).arg(partCount());
     const qint64 size = data.size();

@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QWaitCondition>
 #include <QWidget>
+#include <functional>
 
 class QCheckBox;
 class QLabel;
@@ -36,18 +37,27 @@ QString summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now, const Capt
 class Sampler final : public QThread
 {
 public:
-    explicit Sampler(int intervalMs = 2000);
+    // generation: the run this sampler publishes for (beginGeneration()); any later run drops its samples.
+    explicit Sampler(int intervalMs = 2000, quint64 generation = shared().generation.load());
     ~Sampler() override; // only after the thread has finished
-    void setFolder(const QString& folder); // any thread; remapped on the next sample
+    // Any thread. The epoch is the folder's Shared::folderEpoch; the new disk is sampled at once.
+    void setFolder(const QString& folder, quint64 epoch = shared().folderEpoch.load());
     void requestStop();                    // returns at once; the thread ends after its current sample
+    // Tests only: called at the start of every sample on the sampler thread (e.g. to make it slow).
+    // Copied when the sampler is constructed (GUI thread): the thread only calls its own copy, so
+    // a test may reset the hook while an old sampler is still ending (Codex 7489314844).
+    static std::function<void()>& testSampleHook();
 protected:
     void run() override;
 private:
     QMutex mMutex;
     QWaitCondition mWake;
     QString mFolder;
-    bool mStop = false;
+    quint64 mFolderEpoch = 0;
+    bool mStop = false, mFolderChanged = false;
     const int mIntervalMs;
+    const quint64 mGeneration;
+    const std::function<void()> mTestHook;
 };
 }
 
@@ -60,17 +70,23 @@ public:
     void setCaptureFolder(const QString& folder);
     void setCapture(const BlueV8Load::Capture& capture) { mCapture = capture; }
     void setMonitoring(bool on); // saved; off stops the sampler thread entirely
-    bool monitoring() const;
+    bool monitoring() const;            // switched on (a sampler runs, or starts once the old one ends)
+    bool waitingForOldSampler() const { return mRetiring != nullptr && mWanted && !mSampler; }
     void refresh();
     QString text() const;
     static const char* settingKey() { return "SystemLoad/Enabled"; }
 private:
     void startSampler();
     void stopSampler(unsigned long waitMs);
+    void oldSamplerFinished(BlueV8Load::Sampler* sampler);
+    void orphan(BlueV8Load::Sampler* sampler);
     QCheckBox* mToggle = nullptr;
     QLabel* mText = nullptr;
     QTimer mTimer;
     BlueV8Load::Sampler* mSampler = nullptr;
+    // A stopped sampler still inside a slow system call. No second thread starts until it ends.
+    BlueV8Load::Sampler* mRetiring = nullptr;
+    bool mWanted = false;
     QString mFolder;
     BlueV8Load::Capture mCapture;
     BlueV8Load::Snapshot mLast;

@@ -2606,6 +2606,46 @@ private slots:
         writeFile(foreign, QByteArray(static_cast<const char*>(buffer), qsizetype(size)));
         mz_zip_writer_end(&zip);
         QVERIFY(!SessionZip::isFinalZip(foreign, &why)); QVERIFY(why.contains("manifest.json"));
+        // Audit 7488363509 item 5: the manifest's structure must match the central directory.
+        const auto makeZip = [&](const QString& name, const QList<QPair<QByteArray, QByteArray>>& entries) {
+            mz_zip_archive z; mz_zip_zero_struct(&z);
+            if (!mz_zip_writer_init_heap(&z, 0, 0)) return QString();
+            for (const auto& e : entries)
+                if (!mz_zip_writer_add_mem(&z, e.first.constData(), e.second.constData(), size_t(e.second.size()), 0)) return QString();
+            void* b = nullptr; size_t n = 0;
+            if (!mz_zip_writer_finalize_heap_archive(&z, &b, &n)) return QString();
+            const QString path = root.filePath(name);
+            writeFile(path, QByteArray(static_cast<const char*>(b), qsizetype(n)));
+            mz_zip_writer_end(&z);
+            return path;
+        };
+        const QByteArray sessionJson = "{}", sha(64, 'a');
+        const auto manifestOf = [&](int schema, qint64 bytes) {
+            return QJsonDocument(QJsonObject{{"schema", schema}, {"tool", "BlueV8 session ZIP (issue #2)"}, {"session_folder", "S"},
+                {"files", QJsonArray{QJsonObject{{"name", "session.json"}, {"bytes", bytes}, {"sha256", QString::fromLatin1(sha)}}}}}).toJson();
+        };
+        const QByteArray sums = sha + "  session.json\n";
+        QString z = makeZip("bad-json.zip", {{"manifest.json", "{not json"}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}});
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("not valid JSON"), qPrintable(why));
+        z = makeZip("schema.zip", {{"manifest.json", manifestOf(2, 2)}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}});
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("schema"), qPrintable(why));
+        z = makeZip("extra.zip", {{"manifest.json", manifestOf(1, 2)}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}, {"x.trc", "x"}});
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("ZIP holds"), qPrintable(why));
+        z = makeZip("size.zip", {{"manifest.json", manifestOf(1, 3)}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}});
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("size in the ZIP differs"), qPrintable(why));
+        z = makeZip("nosums.zip", {{"manifest.json", manifestOf(1, 2)}, {"session.json", sessionJson}});
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("SHA256SUMS"), qPrintable(why));
+        // Review 7488908618 item 3: a duplicate cannot stand in for a missing file (same count).
+        const QByteArray twoFiles = QJsonDocument(QJsonObject{{"schema", 1}, {"tool", "BlueV8 session ZIP (issue #2)"}, {"session_folder", "S"},
+            {"files", QJsonArray{QJsonObject{{"name", "session.json"}, {"bytes", 2}, {"sha256", QString::fromLatin1(sha)}},
+                                 QJsonObject{{"name", "a.trc"}, {"bytes", 2}, {"sha256", QString::fromLatin1(sha)}}}}}).toJson();
+        z = makeZip("duplicate.zip", {{"manifest.json", twoFiles}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}, {"session.json", sessionJson}});
+        QVERIFY(!z.isEmpty());
+        QVERIFY(!SessionZip::isFinalZip(z, &why)); QVERIFY2(why.contains("twice"), qPrintable(why));
+        // Structure only: a well-formed ZIP whose hashes are wrong passes here and fails verify().
+        z = makeZip("structure-ok.zip", {{"manifest.json", manifestOf(1, 2)}, {"SHA256SUMS.txt", sums}, {"session.json", sessionJson}});
+        QVERIFY2(SessionZip::isFinalZip(z, &why), qPrintable(why));
+        QVERIFY(!SessionZip::verify(z, &why));
     }
     // The panel: the new report comes before the buttons, a ZIP of another folder is not this
     // report's ZIP, and a new session is still checked when an earlier ZIP was winding down.
@@ -2639,6 +2679,35 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 4, 5000);
         QCOMPARE(checked.at(3).at(0).toString(), a);
         panel.observe(idle); QTest::qWait(100); QCOMPARE(checked.count(), 4); // still once per session
+        // Issue #4 audit 7488364927: live work the capture state does not show yet (an AFM run
+        // starting, the pre-Start check) stops a ZIP at once and blocks new file work; a Trace-off
+        // live session is never checked as a TRC session, while its busy state still applies.
+        QVERIFY(panel.checkFolder(big)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 5, 10000);
+        panel.packZip(); QVERIFY(panel.packing());
+        panel.setLiveBusy(true);
+        QVERIFY(panel.captureBusy());
+        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 3, 10000); QVERIFY(!packed.at(2).at(0).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.packing(), 10000);
+        QVERIFY(!panel.checkFolder(b)); panel.packZip(); QVERIFY(!panel.packing());
+        QVERIFY(!zip->isEnabled()); QVERIFY(!upload->isEnabled());
+        CANConnection::CaptureControlState live; live.supported = live.active = live.liveInput = true; live.directory = b;
+        panel.setLiveBusy(false);
+        panel.observe(live, false);
+        QVERIFY(panel.captureBusy()); // the live session itself is busy even though it is not checked
+        live.active = false;
+        panel.observe(live, false); QVERIFY(!panel.captureBusy());
+        QTest::qWait(300); QCOMPARE(checked.count(), 5); // the Trace-off session was not checked
+        idle.directory = b;
+        panel.observe(idle); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 6, 5000); // a TRC session still is
+        // Codex 7489070158: the only PCAN connection is removed right after its retirement was seen
+        // busy. The main window then observes an empty state (no connection): busy clears at once
+        // and an earlier session can be checked and packed again.
+        panel.observe(busy); QVERIFY(panel.captureBusy()); QVERIFY(!zip->isEnabled());
+        panel.observe(CANConnection::CaptureControlState(), false);
+        QVERIFY(!panel.captureBusy());
+        QTest::qWait(100); QCOMPARE(checked.count(), 6); // nothing auto-checked without a connection
+        QVERIFY(panel.checkFolder(a)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 7, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(zip->isEnabled(), 5000); // file work allowed again
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.
@@ -4146,6 +4215,72 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tryLatest(&s) && s.sequence >= 2, 5000);
         none.requestStop(); QVERIFY(none.wait(3000));
         QVERIFY(s.disk.isEmpty()); QVERIFY(!s.diskWhy.isEmpty()); QVERIFY(!s.diskActive.known());
+    }
+    // Audit 7488363509 items 3 and 4: one sampler thread at a time, a stopped run's late sample is
+    // never published, and disk values for an earlier capture folder are UNKNOWN at once.
+    void systemLoadSingleSamplerAndFolderChange() {
+        using namespace BlueV8Load;
+        const QVariant saved = QSettings().value(SystemLoadBar::settingKey());
+        struct Gate { QSemaphore entered, release; std::atomic<int> maxLive{0}; std::atomic<bool> blockNext{false}; };
+        const auto gate = std::make_shared<Gate>(); // the sampler thread may outlive a failed check
+        auto& maxLive = gate->maxLive;
+        auto& blockNext = gate->blockNext;
+        auto restore = qScopeGuard([&, gate] {
+            gate->release.release(4);
+            Sampler::testSampleHook() = nullptr;
+            if (saved.isValid()) QSettings().setValue(SystemLoadBar::settingKey(), saved);
+            else QSettings().remove(SystemLoadBar::settingKey());
+            shared().enabled = false; publish(Snapshot{});
+        });
+        Sampler::testSampleHook() = [gate] {
+            const int live = shared().liveSamplers.load();
+            int seen = gate->maxLive.load();
+            while (live > seen && !gate->maxLive.compare_exchange_weak(seen, live)) {}
+            if (gate->blockNext.exchange(false)) { gate->entered.release(); gate->release.tryAcquire(1, 15000); } // a slow system call
+        };
+        QTemporaryDir a, b; QVERIFY(a.isValid()); QVERIFY(b.isValid());
+        {
+            SystemLoadBar bar(nullptr, 200);
+            bar.setMonitoring(true);
+            bar.setCaptureFolder(a.path());
+            Snapshot s;
+            QTRY_VERIFY_WITH_TIMEOUT(tryLatest(&s) && s.sequence >= 2 && s.folderEpoch == shared().folderEpoch.load(), 5000);
+            // Item 4: the folder moves; until a sample for it exists, the disk is UNKNOWN everywhere.
+            const quint64 before = shared().folderEpoch.load();
+            blockNext = true;
+            bar.setCaptureFolder(b.path());
+            QCOMPARE(shared().folderEpoch.load(), before + 1);
+            QVERIFY(gate->entered.tryAcquire(1, 5000));
+            QVERIFY(tryLatest(&s)); QVERIFY(s.sequence > 0); QVERIFY(s.folderEpoch <= before);
+            auto o = healthJson(nowMs());
+            QCOMPARE(o.value("state").toString(), QString("on"));
+            QCOMPARE(o.value("disk").toString(), QString("UNKNOWN"));
+            QCOMPARE(o.value("disk_unknown_reason").toString(), folderChangedReason());
+            QCOMPARE(o.value("disk_active_pct").toString(), QString("UNKNOWN"));
+            QCOMPARE(o.value("write_latency_ms").toString(), QString("UNKNOWN"));
+            QVERIFY(o.contains("cpu_pct")); // CPU and memory are not tied to the folder
+            bar.refresh();
+            QVERIFY(!bar.text().contains("PhysicalDisk"));
+            // Item 3: off while that sample is stuck, then on again at once.
+            bar.setMonitoring(false);
+            QVERIFY(!shared().enabled.load());
+            bar.setMonitoring(true);
+            QVERIFY(bar.monitoring()); QVERIFY(bar.waitingForOldSampler());
+            QTest::qWait(600); // three intervals: no second thread starts while the old one is stuck
+            QCOMPARE(shared().liveSamplers.load(), 1);
+            QVERIFY(tryLatest(&s)); QCOMPARE(s.sequence, quint64(0)); // the old values were cleared
+            QCOMPARE(healthJson(nowMs()).value("state").toString(), QString("no_sample_yet"));
+            bar.refresh();
+            QVERIFY(bar.text().contains(QString::fromUtf8("等待上一次采样结束")));
+            gate->release.release();
+            // The stuck sample ends and is dropped; only then the new sampler starts.
+            QTRY_VERIFY_WITH_TIMEOUT(!bar.waitingForOldSampler(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(tryLatest(&s) && s.sequence >= 1, 5000);
+            QCOMPARE(s.generation, shared().generation.load());
+            QCOMPARE(s.folderEpoch, shared().folderEpoch.load());
+            QCOMPARE(maxLive.load(), 1);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(shared().liveSamplers.load(), 0, 5000);
     }
     // Acceptance (maintainer, issue #2): Fake PCAN synthetic load with the monitor off, on, off.
     // Reports the sampler's own CPU, the process CPU and memory difference, frames read/dropped,

@@ -272,6 +272,7 @@ void AfmSimPanel::startSending()
         busBase += connection->getNumBuses();
     }
     if (!live) pcan = nullptr; // a replay never opens a session; capture stays excluded while it runs
+    emit liveStarting(true); // before the PCAN session opens: background file work and uploads stop now
     QString error;
     if (active) {
         // Persist the per-run choice before the adapter can leave listen-only mode.
@@ -281,6 +282,7 @@ void AfmSimPanel::startSending()
                                         {QStringLiteral("port"), pcan->getPort()}};
         if (!appendRecord(authorization, &error)) {
             statusLabel->setText(tr("Not started: the isolated bench selection could not be recorded (%1)").arg(error));
+            emit liveStarting(false);
             return;
         }
     }
@@ -291,6 +293,7 @@ void AfmSimPanel::startSending()
         const bool accepted = active ? pcan->startActiveLiveInput(shared) : pcan->startLiveInput(shared);
         if (!accepted) {
             statusLabel->setText(tr("Not started: the PCAN live-input session was refused (see the capture status)"));
+            emit liveStarting(false);
             return;
         }
         liveRequest = pcan->captureControlState().startRequest;
@@ -312,6 +315,7 @@ void AfmSimPanel::startSending()
         shared->stopping = true;
         releaseLiveInput(); // retried by watch() while its Start is still in flight
         statusLabel->setText(tr("Not started: the simulation record cannot be written (%1)").arg(error));
+        emit liveStarting(false);
         return;
     }
 

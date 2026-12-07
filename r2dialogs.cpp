@@ -17,6 +17,7 @@
 #include <QTimer>
 #include <QPointer>
 #include <QVBoxLayout>
+#include <memory>
 
 namespace {
 QString mib(qint64 bytes) { return QString::number(double(bytes) / (1024.0 * 1024.0), 'f', 1); }
@@ -106,9 +107,61 @@ R2SettingsDialog::R2SettingsDialog(QWidget* parent) : QDialog(parent)
     resize(620, sizeHint().height());
 }
 
+namespace {
+QPointer<R2SettingsDialog> gTesting; // the settings window whose connection test is running
+int gRetiring = 0;                    // upload threads still ending a step; nothing waits for them
+
+// Issue #2 audit (7488363509 item 1): a thread is never deleted while it runs. Its window lets go of
+// it; it ends after its current step (a cancelled request, a SHA-256 read) and then deletes itself
+// and its uploader. Until then no new R2 operation starts.
+// Never waits on the GUI thread: Qt's last clean-up after finished() (deferred deletes, the
+// uploader included, thread-local data) has no upper bound (review 7489133028). Until it is over
+// the thread stays owned here and counted, so no new R2 operation starts; checked again shortly.
+void reapWhenDone(QThread* thread, const std::shared_ptr<bool>& reaped)
+{
+    if (*reaped) return;
+    if (!thread->wait(0ul)) {
+        QTimer::singleShot(20, thread, [thread, reaped] { reapWhenDone(thread, reaped); });
+        return;
+    }
+    *reaped = true;
+    --gRetiring;
+    thread->deleteLater();
+}
+
+void retireThread(QThread* thread)
+{
+    thread->setParent(nullptr);
+    ++gRetiring;
+    // One idempotent reaper for both ways it can end: finished() after this point, or already
+    // finished before the connection existed (review 7488908618 item 1).
+    auto reaped = std::make_shared<bool>(false);
+    const auto reap = [thread, reaped] { reapWhenDone(thread, reaped); };
+    QObject::connect(thread, &QThread::finished, thread, reap, Qt::QueuedConnection);
+    thread->quit();
+    if (thread->isFinished()) QMetaObject::invokeMethod(thread, reap, Qt::QueuedConnection);
+}
+// An idle upload thread ends within milliseconds; a busy one is retired instead of waited for.
+void endThread(QThread* thread)
+{
+    thread->quit();
+    if (thread->wait(300)) delete thread; // its finished() already deleted the uploader
+    else retireThread(thread);
+}
+}
+
 R2SettingsDialog::~R2SettingsDialog()
 {
     mSecret->clear();
+    if (mTester && gTesting == this) BlueV8Load::networkEnded();
+    if (gTesting == this) gTesting = nullptr;
+}
+
+void R2SettingsDialog::cancelForCapture()
+{
+    if (!mTester) return;
+    mTestCanceledForCapture = true;
+    mTester->requestCancel();
 }
 
 R2::Settings R2SettingsDialog::currentSettings() const
@@ -181,6 +234,12 @@ void R2SettingsDialog::clearKey()
 void R2SettingsDialog::testConnection()
 {
     if (mTester) return;
+    // The connection test is a network operation like an upload: capture first, one at a time.
+    if (const QString why = R2UploadDialog::networkBusyReason(this); !why.isEmpty()) {
+        mStatus->setText(tr("Not tested now: %1").arg(why));
+        emit connectionTested(false, mStatus->text());
+        return;
+    }
     const R2::Settings s = currentSettings();
     R2::Credentials c{mKeyId->text().trimmed(), mSecret->text()};
     if (!c.isComplete()) {
@@ -196,12 +255,19 @@ void R2SettingsDialog::testConnection()
     options.transferTimeoutMs = 20000;
     if (R2UploadDialog::optionsForTest) options = R2UploadDialog::optionsForTest();
     mTester = new R2::Uploader(s, c, options, this);
+    mTestCanceledForCapture = false;
+    gTesting = this;
+    BlueV8Load::networkStarted(false);
     mTest->setEnabled(false);
     mStatus->setText(tr("Testing the connection…"));
-    connect(mTester, &R2::Uploader::connectionTested, this, [this](bool ok, const QString& message) {
+    connect(mTester, &R2::Uploader::connectionTested, this, [this](bool ok, QString message) {
+        if (gTesting == this) { gTesting = nullptr; BlueV8Load::networkEnded(); }
+        if (mTestCanceledForCapture && !ok)
+            message = tr("Stopped: a capture has priority. Test again after Stop.");
         mStatus->setText(ok ? message : tr("Connection test failed: %1").arg(message));
         mTest->setEnabled(true);
         mTester->deleteLater();
+        mTester = nullptr;
         emit connectionTested(ok, message);
     });
     mTester->testConnection();
@@ -225,10 +291,25 @@ QList<QPointer<R2UploadDialog>>& openDialogs()
 bool R2UploadDialog::captureBusy() { return gCaptureBusy; }
 R2UploadDialog* R2UploadDialog::activeDialog() { return gActive && gActive->running() ? gActive.data() : nullptr; }
 
+int R2UploadDialog::retiringThreads() { return gRetiring; }
+void R2UploadDialog::retireThreadForTest(QThread* thread) { retireThread(thread); }
+
+QString R2UploadDialog::networkBusyReason(const QObject* asking)
+{
+    if (gCaptureBusy) return tr("A capture is being checked, running or stopped: uploads wait until it has stopped.");
+    if (gActive && gActive != asking && gActive->running())
+        return tr("Another upload window is busy (%1): one upload at a time.").arg(QFileInfo(gActive->mZipPath).fileName());
+    if (gTesting && gTesting != asking) return tr("A connection test is running: one upload at a time.");
+    if (gRetiring > 0)
+        return tr("An earlier R2 operation is still ending a step that cannot be interrupted; try again in a moment.");
+    return {};
+}
+
 void R2UploadDialog::setCaptureBusy(bool busy)
 {
     if (busy == gCaptureBusy) return;
     gCaptureBusy = busy;
+    if (busy && gTesting) gTesting->cancelForCapture();
     const auto dialogs = openDialogs(); // copy: resuming may change the list
     for (const auto& d : dialogs) {
         if (!d) continue;
@@ -261,7 +342,7 @@ void R2UploadDialog::resumeAfterCapture()
         return;
     }
     if (!beginOperation()) return;
-    ensureUploader(*credentials);
+    if (!ensureUploader(*credentials)) { operationEnded(); refreshButtons(); return; }
     markRunning(true);
     mResult = {};
     setStatus(tr("The capture has stopped: resuming the upload…"));
@@ -271,12 +352,8 @@ void R2UploadDialog::resumeAfterCapture()
 
 bool R2UploadDialog::beginOperation()
 {
-    if (gCaptureBusy) {
-        setStatus(tr("A capture is being checked, running or stopped: uploads wait until it has stopped."), true);
-        return false;
-    }
-    if (gActive && gActive != this && gActive->running()) {
-        setStatus(tr("Another upload window is busy (%1): one upload at a time.").arg(QFileInfo(gActive->mZipPath).fileName()), true);
+    if (const QString why = networkBusyReason(this); !why.isEmpty()) {
+        setStatus(why, true);
         return false;
     }
     gActive = this;
@@ -366,9 +443,14 @@ R2UploadDialog::~R2UploadDialog()
     if (gActive == this) gActive = nullptr;
     if (mRunning) BlueV8Load::networkEnded();
     if (mThread) {
-        if (mUploader) mUploader->requestCancel(); // the record keeps every confirmed part
-        mThread->quit();
-        mThread->wait(15000);
+        if (mUploader) {
+            mUploader->requestCancel(); // the record keeps every confirmed part
+            disconnect(mUploader, nullptr, this, nullptr);
+        }
+        QThread* thread = mThread;
+        mThread = nullptr;
+        mUploader = nullptr;
+        endThread(thread); // never deleted while running, never waited for long
     }
 }
 
@@ -446,16 +528,23 @@ std::optional<R2::Credentials> R2UploadDialog::credentialsOrAsk()
     return std::nullopt;
 }
 
-void R2UploadDialog::ensureUploader(const R2::Credentials& credentials)
+bool R2UploadDialog::ensureUploader(const R2::Credentials& credentials)
 {
     const R2::Settings s = R2::Settings::load();
     if (mThread && (s.endpoint != mUploaderSettings.endpoint || s.bucket != mUploaderSettings.bucket ||
                     s.region != mUploaderSettings.region || s.keyPrefix != mUploaderSettings.keyPrefix)) {
-        mThread->quit();
-        mThread->wait(15000);
-        delete mThread; // its finished() already deleted the uploader
+        if (mUploader) {
+            mUploader->requestCancel();
+            disconnect(mUploader, nullptr, this, nullptr);
+        }
+        QThread* thread = mThread;
         mThread = nullptr;
         mUploader = nullptr;
+        endThread(thread);
+    }
+    if (gRetiring > 0) { // the old thread is still in a slow step: the new one waits for it
+        setStatus(networkBusyReason(this), true);
+        return false;
     }
     if (!mThread) {
         mUploaderSettings = s;
@@ -484,6 +573,7 @@ void R2UploadDialog::ensureUploader(const R2::Credentials& credentials)
     } else {
         QMetaObject::invokeMethod(mUploader, "setCredentials", Qt::QueuedConnection, Q_ARG(R2::Credentials, credentials));
     }
+    return true;
 }
 
 void R2UploadDialog::startUpload()
@@ -497,7 +587,7 @@ void R2UploadDialog::startUpload()
     const auto credentials = credentialsOrAsk();
     if (!credentials) { operationEnded(); return; }
     mPausedForCapture = false;
-    ensureUploader(*credentials);
+    if (!ensureUploader(*credentials)) { operationEnded(); refreshButtons(); return; }
     markRunning(true);
     mResult = {};
     setStatus(tr("Reading the ZIP…"));
@@ -529,7 +619,7 @@ void R2UploadDialog::verifyByDownload()
     if (!beginOperation()) return;
     const auto credentials = credentialsOrAsk();
     if (!credentials) { operationEnded(); return; }
-    ensureUploader(*credentials);
+    if (!ensureUploader(*credentials)) { operationEnded(); refreshButtons(); return; }
     markRunning(false);
     mResult = {};
     setStatus(tr("Downloading the object from R2 to compare it…"));
@@ -546,7 +636,7 @@ void R2UploadDialog::discardUnfinished()
     if (!beginOperation()) return;
     const auto credentials = credentialsOrAsk();
     if (!credentials) { operationEnded(); return; }
-    ensureUploader(*credentials);
+    if (!ensureUploader(*credentials)) { operationEnded(); refreshButtons(); return; }
     markRunning(false);
     mResult = {};
     setStatus(tr("Discarding the unfinished upload…"));

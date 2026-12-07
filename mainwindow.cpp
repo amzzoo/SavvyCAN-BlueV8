@@ -302,16 +302,23 @@ MainWindow::MainWindow(QWidget *parent) :
     auto captureUi = std::make_shared<CaptureUiState>();
     // Issue #2 audit: only finished session ZIPs are uploaded, from every entry point.
     R2UploadDialog::finalZipCheck = [](const QString& zip, QString* why) { return SessionZip::isFinalZip(zip, why); };
-    connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] {
+    auto afmStarting = std::make_shared<bool>(false); // AFM about to open its session (issue #4 audit)
+    auto captureTick = std::make_shared<std::function<void()>>();
+    *captureTick = [this, captureUi, afmStarting] {
         int count = 0;
-        bool captureBusy = captureUi->busy; // the pre-Start check counts as capture
+        // Issue #4 audit: every live session counts, Trace-off AFM included; only the TRC check is
+        // skipped for it. The pre-Start check and an AFM run starting count before the state shows them.
+        bool captureBusy = captureUi->busy || *afmStarting || (afmPanel && afmPanel->isBusy());
+        bool checkSession = false, haveConnection = false;
+        CANConnection::CaptureControlState observed;
         BlueV8Load::Capture load;
         static QString savedRoot; static qint64 savedRootAt = -1; // QSettings read at most every 2 s
         if (savedRootAt < 0 || BlueV8Load::nowMs() - savedRootAt > 2000) { savedRoot = CaptureLocation::root(); savedRootAt = BlueV8Load::nowMs(); }
         QString loadFolder = readinessPanel->sessionRoot().isEmpty() ? savedRoot : readinessPanel->sessionRoot();
         if (auto* connection = captureConnection(count)) {
             const auto info = connection->captureControlState();
-            if (!info.liveInput) acceptancePanel->observe(info);
+            observed = info; haveConnection = true;
+            checkSession = !info.liveInput; // a Trace-off live session has no TRC to accept
             captureBusy = captureBusy || info.active || info.startInFlight || info.stopInFlight ||
                           info.stopPending || info.releaseUnknown;
             if (info.active && !info.directory.isEmpty()) loadFolder = info.directory;
@@ -320,10 +327,25 @@ MainWindow::MainWindow(QWidget *parent) :
             load.queueDepth = info.queueDepth; load.queueCapacity = info.queueCapacity;
             load.displayDropped = qint64(info.displayDropped);
         }
+        // Codex 7489394445: file work and R2 wait for every capture backend, not only the single
+        // one selected for the controls; a second PCAN configured while a session runs does not
+        // hide that session. The automatic TRC check still follows only the selected connection.
+        if (!captureBusy)
+            for (auto* other : CANConManager::getInstance()->getConnections()) {
+                const auto s = other->captureControlState();
+                if (s.supported && (s.active || s.startInFlight || s.stopInFlight || s.stopPending || s.releaseUnknown)) {
+                    captureBusy = true; break;
+                }
+            }
         systemLoadBar->setCaptureFolder(loadFolder);
         systemLoadBar->setCapture(load);
+        acceptancePanel->setLiveBusy(captureBusy); // file checks and ZIPs stop for any live session
+        // Codex 7489070158: observed every tick, with or without a connection, so a connection
+        // removed right after its retirement cannot leave the panel's busy state latched.
+        acceptancePanel->observe(observed, haveConnection && checkSession);
         R2UploadDialog::setCaptureBusy(captureBusy); // capture first: uploads pause, resume after Stop
-    });
+    };
+    connect(&updateTimer, &QTimer::timeout, this, [captureTick] { (*captureTick)(); });
     connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); });
     auto captureClicked = std::make_shared<std::function<void(bool)>>();
     connect(ui->btnTraceCapture, &QPushButton::clicked, this, [captureClicked] { (*captureClicked)(false); });
@@ -348,8 +370,9 @@ MainWindow::MainWindow(QWidget *parent) :
             captureUi->error = tr("请输入采集场景"); refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
         }
         if (!stopping && !preflightPassed) {
-            // Capture first (issue #2 audit): any upload pauses now, before the check; nothing waits for it.
+            // Capture first (issue #2 audit): any upload, file check or ZIP stops now, before the check.
             R2UploadDialog::setCaptureBusy(true);
+            acceptancePanel->setLiveBusy(true);
             // Issue #2: capture folder, disk, power and PCAN runtime/adapter before any session
             // folder is made. Read-only on the PCAN side; Stop is never delayed by this.
             captureUi->busy = true; captureUi->error = tr("Checking the PC and the PCAN adapter before Start…");
@@ -391,7 +414,16 @@ MainWindow::MainWindow(QWidget *parent) :
     afmPanel = new AfmSimPanel(AfmSimPanel::defaultConfig([this] { return *model->getListReference(); }),
                                ui->rightPanelWidget);
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), afmPanel);
-    connect(afmPanel, &AfmSimPanel::busyChanged, this, [this, captureUi](bool busy) {
+    // Issue #4 audit: file work and uploads stop before the AFM run opens anything, and come back as
+    // soon as it is refused or has ended (not only on the next UI tick).
+    connect(afmPanel, &AfmSimPanel::liveStarting, this, [this, afmStarting, captureTick](bool starting) {
+        *afmStarting = starting;
+        if (starting) { acceptancePanel->setLiveBusy(true); R2UploadDialog::setCaptureBusy(true); }
+        else (*captureTick)();
+    });
+    connect(afmPanel, &AfmSimPanel::busyChanged, this, [this, captureUi, afmStarting, captureTick](bool busy) {
+        *afmStarting = false;
+        (*captureTick)();
         refreshCaptureControls(ui, *captureUi, busy);
         if (!busy && mCloseAfterAfm) {
             mCloseAfterAfm = false;

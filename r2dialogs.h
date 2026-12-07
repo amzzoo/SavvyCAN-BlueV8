@@ -27,8 +27,9 @@ public:
     explicit R2SettingsDialog(QWidget* parent = nullptr);
     ~R2SettingsDialog() override;
     bool saveAll();     // Save button; false (with status text) when nothing usable was saved
-    void testConnection();
+    void testConnection(); // one R2 operation at a time, never while a capture is busy (see R2UploadDialog)
     void clearKey();
+    void cancelForCapture(); // a capture starts: a running connection test stops
     QString statusText() const;
 
 signals:
@@ -43,6 +44,7 @@ private:
     QLabel *mKeyState, *mStatus;
     QPushButton *mTest, *mSave, *mClear;
     QPointer<R2::Uploader> mTester;
+    bool mTestCanceledForCapture = false;
 };
 
 class R2UploadDialog : public QDialog
@@ -63,6 +65,12 @@ public:
     static bool captureBusy();
     // One network operation at a time across every upload window.
     static R2UploadDialog* activeDialog();
+    // Why a new R2 network operation (upload, verify, discard, connection test) may not start now,
+    // empty when it may: a capture, another window's operation, a connection test, or an upload
+    // thread still ending a slow step after its window closed or its settings changed.
+    static QString networkBusyReason(const QObject* asking);
+    static int retiringThreads();
+    static void retireThreadForTest(QThread* thread); // test seam: let go of a thread as a closing window does
     bool pausedForCapture() const { return mPausedForCapture; }
     // Only finished session ZIPs are uploaded; set by the application (SessionZip::isFinalZip).
     static std::function<bool(const QString& zipPath, QString* why)> finalZipCheck;
@@ -85,7 +93,7 @@ protected:
     void reject() override;
 
 private:
-    void ensureUploader(const R2::Credentials& credentials);
+    bool ensureUploader(const R2::Credentials& credentials); // false (status set) when it cannot run now
     std::optional<R2::Credentials> credentialsOrAsk();
     void showProgress(const R2::Uploader::Progress& p);
     void finished(const R2::Uploader::Result& result);
