@@ -407,7 +407,9 @@ AfmSimPanel::Release AfmSimPanel::liveRelease() const
     const auto s = mLiveSource->captureControlState();
     // A later Start is accepted only after a confirmed release of the session before it.
     if (s.startRequest != mLiveStartRequest) return Release::Superseded;
-    if (mLiveReleasePending || s.startInFlight || s.stopInFlight || s.active || s.stopPending) return Release::Pending;
+    if (mLiveReleasePending || s.startInFlight || s.stopInFlight || s.active) return Release::Pending;
+    // A failed release leaves stopPending set. Let the Unknown branch retry Stop.
+    if (s.stopPending && !s.releaseUnknown) return Release::Pending;
     if (s.releaseUnknown || !s.deviceReleased || s.retirementInFlight
         || (s.traceClosure != CANConnection::TraceClosure::NotStarted
             && s.traceClosure != CANConnection::TraceClosure::ConfirmedOff))
