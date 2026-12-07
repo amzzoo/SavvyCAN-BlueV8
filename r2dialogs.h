@@ -95,6 +95,7 @@ private:
     void loadRecord();
     bool beginOperation();
     void operationEnded();
+    void markRunning(bool upload);
     void pauseForCapture();
     void resumeAfterCapture();
     QLabel* mNote;

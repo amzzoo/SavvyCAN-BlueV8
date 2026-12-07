@@ -313,6 +313,7 @@ try {
         'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
+        'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadOnOffSyntheticCapture',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)',
         'finalDrainReleasePublishedBeforeStopRequest','applicationCheckKeepsEarlierSdkError',

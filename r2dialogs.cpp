@@ -1,5 +1,6 @@
 // BlueV8 issue #2; Claude Code. See r2dialogs.h.
 #include "r2dialogs.h"
+#include "systemloadstate.h"
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QDateTime>
@@ -261,7 +262,7 @@ void R2UploadDialog::resumeAfterCapture()
     }
     if (!beginOperation()) return;
     ensureUploader(*credentials);
-    mRunning = true; mUploading = true;
+    markRunning(true);
     mResult = {};
     setStatus(tr("The capture has stopped: resuming the upload…"));
     refreshButtons();
@@ -282,8 +283,16 @@ bool R2UploadDialog::beginOperation()
     return true;
 }
 
+void R2UploadDialog::markRunning(bool upload)
+{
+    mRunning = true;
+    mUploading = upload;
+    BlueV8Load::networkStarted(upload); // upload state for System Load and health.jsonl
+}
+
 void R2UploadDialog::operationEnded()
 {
+    if (mRunning) BlueV8Load::networkEnded();
     mRunning = false;
     mUploading = false;
     if (gActive == this) gActive = nullptr;
@@ -355,6 +364,7 @@ R2UploadDialog::~R2UploadDialog()
     openDialogs().removeAll(QPointer<R2UploadDialog>(this));
     openDialogs().removeAll(QPointer<R2UploadDialog>());
     if (gActive == this) gActive = nullptr;
+    if (mRunning) BlueV8Load::networkEnded();
     if (mThread) {
         if (mUploader) mUploader->requestCancel(); // the record keeps every confirmed part
         mThread->quit();
@@ -488,7 +498,7 @@ void R2UploadDialog::startUpload()
     if (!credentials) { operationEnded(); return; }
     mPausedForCapture = false;
     ensureUploader(*credentials);
-    mRunning = true; mUploading = true;
+    markRunning(true);
     mResult = {};
     setStatus(tr("Reading the ZIP…"));
     refreshButtons();
@@ -520,7 +530,7 @@ void R2UploadDialog::verifyByDownload()
     const auto credentials = credentialsOrAsk();
     if (!credentials) { operationEnded(); return; }
     ensureUploader(*credentials);
-    mRunning = true;
+    markRunning(false);
     mResult = {};
     setStatus(tr("Downloading the object from R2 to compare it…"));
     refreshButtons();
@@ -537,7 +547,7 @@ void R2UploadDialog::discardUnfinished()
     const auto credentials = credentialsOrAsk();
     if (!credentials) { operationEnded(); return; }
     ensureUploader(*credentials);
-    mRunning = true;
+    markRunning(false);
     mResult = {};
     setStatus(tr("Discarding the unfinished upload…"));
     refreshButtons();

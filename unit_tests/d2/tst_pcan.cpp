@@ -35,6 +35,7 @@
 #include "sessionzip.h"
 #include "third_party/miniz/miniz.h"
 #include "r2dialogs.h"
+#include "systemload.h"
 #include <QCryptographicHash>
 #include <QLabel>
 #include <QPushButton>
@@ -81,6 +82,41 @@ CANConnection* CanConFactory::create(CANCon::type type, QString port, QString dr
     if (type!=CANCon::PCAN_BASIC || fd || !active || !guiApiFactory) return nullptr;
     auto api=guiApiFactory(); guiApis.append(api);
     return new PCANBasicConnection(port,bitrate,guiCaptureRoot,api);
+}
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
+#else
+#include <time.h>
+#endif
+// Issue #2 System Load acceptance: this process's CPU time and memory.
+static qint64 processCpuMs()
+{
+#ifdef Q_OS_WIN
+    FILETIME created, exited, kernel, user;
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return -1;
+    const auto ticks = [](const FILETIME& f) { return (quint64(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+    return qint64((ticks(kernel) + ticks(user)) / 10000);
+#else
+    timespec ts{};
+    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return -1;
+    return qint64(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+#endif
+}
+static qint64 processMemoryBytes() // Windows: private bytes; elsewhere: resident set
+{
+#ifdef Q_OS_WIN
+    PROCESS_MEMORY_COUNTERS_EX m{};
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&m), sizeof(m))) return -1;
+    return qint64(m.PrivateUsage);
+#else
+    QFile f(QStringLiteral("/proc/self/status"));
+    if (!f.open(QIODevice::ReadOnly)) return -1;
+    for (const auto& line : f.readAll().split('\n'))
+        if (line.startsWith("VmRSS:")) return line.mid(6).trimmed().split(' ').value(0).toLongLong() * 1024;
+    return -1;
+#endif
 }
 static void worker(PCANBasicConnection& c, const std::function<void()>& f)
 {
@@ -3823,6 +3859,205 @@ private slots:
         QVERIFY(!connection->captureControlState().active);
         for (const auto& api : guiApis) QCOMPARE(api->initializes.load(), 0);
         clearConnections(restored);
+    }
+
+private slots:
+    // ---- Issue #2: System Load monitor (Claude Code) ----
+    void systemLoadUnknownIsNeverSafe() {
+        using namespace BlueV8Load;
+        QCOMPARE(diskNumberOfInstance("1 D: E:"), 1); QCOMPARE(diskNumberOfInstance("0 C:"), 0);
+        QCOMPARE(diskNumberOfInstance("10 X:"), 10); QCOMPARE(diskNumberOfInstance("_Total"), -1);
+        QCOMPARE(diskNumberOfInstance(""), -1);
+        QCOMPARE(busyPercent(100, 1000, 150, 2000).value, 95.0);
+        QVERIFY(!busyPercent(0, 1000, 0, 1000).known()); // nothing elapsed
+        QVERIFY(!busyPercent(0, 1000, 2000, 1500).known()); // idle beyond total
+        QCOMPARE(latencyMs(0.004, 0).state, State::NotApplicable); // no I/O: N/A, not 0 ms
+        QCOMPARE(latencyMs(0.004, 4096).value, 4.0);
+        QCOMPARE(level(Metric::of(59.9), cpuThresholds()), Level::Ok);
+        QCOMPARE(level(Metric::of(60), cpuThresholds()), Level::Warn);
+        QCOMPARE(level(Metric::of(85), cpuThresholds()), Level::High);
+        QCOMPARE(level(Metric::of(69.9), memoryThresholds()), Level::Ok);
+        QCOMPARE(level(Metric::of(90), memoryThresholds()), Level::High);
+        QCOMPARE(level(Metric::of(70), diskActiveThresholds()), Level::Warn);
+        QCOMPARE(level(Metric::of(14.9), writeLatencyThresholds()), Level::Ok);
+        QCOMPARE(level(Metric::of(50), writeLatencyThresholds()), Level::High);
+        QCOMPARE(level(Metric{}, cpuThresholds()), Level::Unknown);
+        QCOMPARE(level(Metric::na(), writeLatencyThresholds()), Level::Unknown);
+
+        auto& shared = BlueV8Load::shared();
+        auto reset = qScopeGuard([&] { shared.enabled = false; publish(Snapshot{}); });
+        shared.enabled = false;
+        QCOMPARE(healthJson(nowMs()).value("state").toString(), QString("off"));
+        QVERIFY(healthJson(nowMs()).value("upload").isObject()); // upload state is logged even when off
+        shared.enabled = true; publish(Snapshot{});
+        QCOMPARE(healthJson(nowMs()).value("state").toString(), QString("no_sample_yet"));
+        Snapshot s; s.sequence = 1; s.observedMs = nowMs(); s.cpu = Metric::of(12.34); s.memory = Metric::of(91);
+        s.writeLatencyMs = Metric::na(); s.writeBytesPerSec = Metric::of(0); s.diskWhy = "network drive Z:\\";
+        publish(s);
+        auto o = healthJson(nowMs());
+        QCOMPARE(o.value("state").toString(), QString("on"));
+        QCOMPARE(o.value("cpu_pct").toDouble(), 12.3);
+        QCOMPARE(o.value("read_latency_ms").toString(), QString("UNKNOWN"));
+        QCOMPARE(o.value("write_latency_ms").toString(), QString("N/A"));
+        QCOMPARE(o.value("disk").toString(), QString("UNKNOWN"));
+        QVERIFY(o.value("disk_unknown_reason").toString().contains("network"));
+        // A stale snapshot is never logged or shown as current values.
+        s.observedMs = nowMs() - staleAfterMs(s.intervalMs) - 10; publish(s);
+        o = healthJson(nowMs());
+        QCOMPARE(o.value("state").toString(), QString("stale")); QVERIFY(!o.contains("cpu_pct"));
+        QVERIFY(summaryHtml(s, true, nowMs(), {}, false).contains(QString::fromUtf8("过期")));
+        QVERIFY(!summaryHtml(s, true, nowMs(), {}, false).contains("#2e7d32"));
+        // The health writer never waits for the sampler: a held lock means "skipped".
+        shared.mutex.lock();
+        QElapsedTimer t; t.start();
+        o = healthJson(nowMs());
+        shared.mutex.unlock();
+        QCOMPARE(o.value("state").toString(), QString("skipped_busy"));
+        QVERIFY(t.elapsed() < 50);
+        // Upload state with start and end.
+        networkStarted(true);
+        o = healthJson(nowMs()).value("upload").toObject();
+        QVERIFY(o.value("active").toBool()); QVERIFY(o.value("upload").toBool());
+        networkEnded();
+        o = healthJson(nowMs()).value("upload").toObject();
+        QVERIFY(!o.value("active").toBool());
+        QVERIFY(o.value("ended_mono_ms").toInteger() >= o.value("started_mono_ms").toInteger());
+        // Main-window line: thresholds as colors, unknown in grey, reused capture counters.
+        s.observedMs = nowMs(); s.cpu = Metric::of(90);
+        Capture capture; capture.valid = true; capture.overruns = 3; capture.queueOverruns = 1;
+        capture.queueDepth = 5; capture.queueCapacity = 64;
+        const QString html = summaryHtml(s, true, nowMs(), capture, true);
+        QVERIFY(html.contains("#c62828")); // CPU 90% and memory 91%: high
+        QVERIFY(html.contains("UNKNOWN")); QVERIFY(html.contains("N/A"));
+        QVERIFY(html.contains("OVERRUN 3")); QVERIFY(html.contains("QOVERRUN 1"));
+        QVERIFY(html.contains("5/64")); QVERIFY(html.contains("R2"));
+        QVERIFY(!summaryHtml(Snapshot{}, false, nowMs(), {}, false).contains("#2e7d32"));
+    }
+    void systemLoadSamplerMapsCaptureDisk() {
+        using namespace BlueV8Load;
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        auto reset = qScopeGuard([] { shared().enabled = false; publish(Snapshot{}); });
+        shared().enabled = true; publish(Snapshot{});
+        Sampler sampler(200);
+        sampler.setFolder(dir.path());
+        sampler.start(QThread::LowestPriority);
+        Snapshot s;
+        QTRY_VERIFY_WITH_TIMEOUT(tryLatest(&s) && s.sequence >= 4, 8000);
+        QElapsedTimer stop; stop.start();
+        sampler.requestStop();
+        QVERIFY(sampler.wait(3000));
+        const qint64 stopMs = stop.elapsed();
+        const auto text = [](const Metric& m, int decimals = 1) { return json(m, decimals).toVariant().toString(); };
+        qInfo().noquote() << QString("System Load sample: cpu=%1 memory=%2 disk='%3' why='%4' active=%5 read_latency=%6 "
+                                     "write_latency=%7 read_Bps=%8 write_Bps=%9 queue=%10")
+            .arg(text(s.cpu), text(s.memory), s.disk, s.diskWhy, text(s.diskActive), text(s.readLatencyMs, 2),
+                 text(s.writeLatencyMs, 2), text(s.readBytesPerSec, 0), text(s.writeBytesPerSec, 0))
+            .arg(text(s.queueLength, 2))
+            << QString("sample_ms=%1 failures=%2 sampler_cpu_ms=%3 stop_ms=%4").arg(s.sampleMs).arg(s.failures).arg(s.samplerCpuMs).arg(stopMs);
+        QVERIFY(s.cpu.known()); QVERIFY(s.memory.known());
+        QVERIFY(stopMs < 1000);
+#ifdef Q_OS_WIN
+        // The temporary folder is on a local fixed disk on the runner: mapped to its PhysicalDisk.
+        QVERIFY2(s.disk.contains("PhysicalDisk"), qPrintable(s.diskWhy));
+        QVERIFY2(s.diskActive.known(), qPrintable(s.diskWhy));
+        QVERIFY(s.readBytesPerSec.known()); QVERIFY(s.writeBytesPerSec.known()); QVERIFY(s.queueLength.known());
+        // Latency is a value when bytes moved that way, N/A when none did; never UNKNOWN here.
+        QVERIFY(s.readLatencyMs.state != State::Unknown); QVERIFY(s.writeLatencyMs.state != State::Unknown);
+#else
+        QVERIFY(s.disk.isEmpty()); QVERIFY(!s.diskActive.known()); QVERIFY(!s.diskWhy.isEmpty());
+#endif
+        // No capture folder: the disk is UNKNOWN with a reason, CPU and memory still measured.
+        publish(Snapshot{}); // drop the first sampler's latest: only the new sampler's own samples count
+        Sampler none(200);
+        none.start(QThread::LowestPriority);
+        QTRY_VERIFY_WITH_TIMEOUT(tryLatest(&s) && s.sequence >= 2, 5000);
+        none.requestStop(); QVERIFY(none.wait(3000));
+        QVERIFY(s.disk.isEmpty()); QVERIFY(!s.diskWhy.isEmpty()); QVERIFY(!s.diskActive.known());
+    }
+    // Acceptance (maintainer, issue #2): Fake PCAN synthetic load with the monitor off, on, off.
+    // Reports the sampler's own CPU, the process CPU and memory difference, frames read/dropped,
+    // overruns and Stop time. Short runs on a shared CI machine: the numbers are indicative only.
+    void systemLoadOnOffSyntheticCapture() {
+        struct Run { bool monitor; quint64 produced = 0, received = 0, left = 0, displayDropped = 0, overruns = 0;
+            qint64 wallMs = 0, cpuMs = 0, stopMs = 0, samplerCpuMs = -1, memoryDelta = 0; QStringList states; };
+        auto runOnce = [&](bool monitor, Run& r) {
+            r.monitor = monitor;
+            QTemporaryDir dir; QVERIFY(dir.isValid());
+            SystemLoadBar bar(nullptr, 2000);
+            bar.setMonitoring(false);
+            bar.setCaptureFolder(dir.path());
+            auto api = std::make_shared<FakeApi>();
+            std::atomic<bool> producing{true};
+            std::atomic<quint64> produced{0};
+            qint64 nextBurst = 0;
+            api->readHook = [&] { // Reader thread: 200 frames every 100 ms, about 2000 frames/s
+                if (!producing.load(std::memory_order_relaxed) || !api->records.empty()) return;
+                const auto now = PcanHealth::nowMs();
+                if (now < nextBurst) return;
+                nextBurst = now + 100;
+                api->data(200); produced += 200;
+            };
+            PCANBasicConnection c("PCAN_USBBUS1", 500000, dir.path(), api, 4096);
+            auto* manager = CANConManager::getInstance();
+            manager->add(&c);
+            auto cleanup = qScopeGuard([&] { producing = false; manager->remove(&c); c.stop(); c.prepareForDestruction(); });
+            const qint64 memory0 = processMemoryBytes();
+            if (monitor) bar.setMonitoring(true);
+            QElapsedTimer wall; wall.start();
+            const qint64 cpu0 = processCpuMs();
+            c.start();
+            QCOMPARE(c.getStatus(), CANCon::CONNECTED);
+            QTest::qWait(5000); // the GUI thread runs normally: display consumer, bar refresh
+            r.memoryDelta = processMemoryBytes() - memory0;
+            producing = false;
+            QElapsedTimer stop; stop.start();
+            c.stop();
+            r.stopMs = stop.elapsed();
+            r.cpuMs = processCpuMs() - cpu0;
+            r.wallMs = wall.elapsed();
+            BlueV8Load::Snapshot s;
+            if (monitor && BlueV8Load::tryLatest(&s)) r.samplerCpuMs = s.samplerCpuMs;
+            bar.setMonitoring(false);
+            r.produced = produced; r.left = api->records.size();
+            const auto final = QJsonDocument::fromJson(journal(c)).object().value("final_state").toObject();
+            r.received = quint64(final.value("received").toInteger());
+            r.displayDropped = quint64(final.value("display_dropped").toInteger());
+            r.overruns = c.mHealth->overruns.load() + c.mHealth->queueOverruns.load();
+            QFile health(QDir(c.sessionDirectory()).filePath("health.jsonl"));
+            QVERIFY(health.open(QIODevice::ReadOnly));
+            for (const auto& line : health.readAll().split('\n'))
+                if (!line.isEmpty()) r.states << QJsonDocument::fromJson(line).object().value("system_load").toObject().value("state").toString();
+        };
+        Run off1{false}, on{true}, off2{false};
+        runOnce(false, off1); if (QTest::currentTestFailed()) return;
+        runOnce(true, on); if (QTest::currentTestFailed()) return;
+        runOnce(false, off2); if (QTest::currentTestFailed()) return;
+        const int cpus = qMax(1, QThread::idealThreadCount());
+        const auto pct = [cpus](qint64 cpuMs, qint64 wallMs) { return wallMs > 0 ? 100.0 * double(cpuMs) / double(wallMs) / cpus : 0.0; };
+        for (const Run* r : {&off1, &on, &off2})
+            qInfo().noquote() << QString("System Load %1: produced=%2 received=%3 left=%4 display_dropped=%5 overruns=%6 "
+                                         "process_cpu=%7% of machine (%8 ms / %9 ms, %10 CPUs) memory_delta=%11 KiB stop_ms=%12 sampler_cpu_ms=%13 states=%14")
+                .arg(r->monitor ? "ON " : "OFF").arg(r->produced).arg(r->received).arg(r->left).arg(r->displayDropped).arg(r->overruns)
+                .arg(pct(r->cpuMs, r->wallMs), 0, 'f', 3).arg(r->cpuMs).arg(r->wallMs).arg(cpus)
+                .arg(r->memoryDelta / 1024).arg(r->stopMs).arg(r->samplerCpuMs).arg(r->states.join(','));
+        const double samplerPct = on.samplerCpuMs >= 0 ? pct(on.samplerCpuMs, on.wallMs) : -1;
+        const double processDelta = pct(on.cpuMs, on.wallMs) - (pct(off1.cpuMs, off1.wallMs) + pct(off2.cpuMs, off2.wallMs)) / 2;
+        const qint64 memoryExtra = on.memoryDelta - (off1.memoryDelta + off2.memoryDelta) / 2;
+        qInfo().noquote() << QString("System Load acceptance: sampler thread CPU %1 percentage points of the machine; "
+                                     "process CPU on-minus-off %2 points (noisy); memory on-minus-off %3 KiB (noisy)")
+            .arg(samplerPct, 0, 'f', 4).arg(processDelta, 0, 'f', 3).arg(memoryExtra / 1024);
+        for (const Run* r : {&off1, &on, &off2}) {
+            QVERIFY(r->produced > 0);
+            QCOMPARE(r->received + r->left, r->produced); // the Reader read every frame offered
+            QCOMPARE(r->overruns, quint64(0));
+            QVERIFY(r->stopMs < 3000);
+            QVERIFY(!r->states.isEmpty());
+        }
+        // The health line says whether the monitor was on, and never shows values while off.
+        QVERIFY(!off1.states.contains("on")); QVERIFY(!off2.states.contains("on"));
+        QVERIFY(on.states.contains("on"));
+        QVERIFY(on.displayDropped <= qMax(off1.displayDropped, off2.displayDropped));
+        QVERIFY2(samplerPct >= 0 && samplerPct < 0.5, qPrintable(QString::number(samplerPct)));
     }
 
 };

@@ -1,4 +1,5 @@
 #include "pcandiagnostics.h"
+#include "../systemloadstate.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QTimeZone>
@@ -273,7 +274,9 @@ QJsonObject PcanDiagnostics::sample(qint64 now)
         {"resource_release_unknown", s.releaseUnknown.load()},
         {"startup_timed_out", s.startupTimedOut.load()}, {"previous_write_ms", mLastWriteMs}, {"max_write_ms", mMaxWriteMs},
         {"diagnostic_incomplete", s.incomplete.load()}, {"write_errors", qint64(s.writeErrors.load())},
-        {"last_write_error", mLastWriteError}, {"clock_last_frame", clockPair(s)}};
+        {"last_write_error", mLastWriteError}, {"clock_last_frame", clockPair(s)},
+        // Issue #2 System Load: the sampler's latest snapshot and the upload state; tryLock, never waits.
+        {"system_load", BlueV8Load::healthJson(now)}};
     const auto storage = storageObservation();
     for (auto it = storage.begin(); it != storage.end(); ++it) o.insert(it.key(), it.value());
     return o;

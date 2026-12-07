@@ -64,6 +64,9 @@ public:
         CANBus busSettings;
         QString scenario, directory;
         quint64 displayDropped = 0;
+        // Issue #2 System Load: the existing receive overrun counters and receive queue backlog.
+        qint64 rxOverruns = -1, rxQueueOverruns = -1;
+        int queueDepth = -1, queueCapacity = -1;
     };
     virtual CaptureControlState captureControlState() const { return {}; }
     // True means the asynchronous Start request was accepted; captureStartFinished reports its outcome.

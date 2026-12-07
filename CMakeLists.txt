@@ -117,6 +117,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     mainsettingsdialog.cpp mainsettingsdialog.h
     mainwindow.cpp mainwindow.h captureerrorslot.h
     readinesspanel.cpp readinesspanel.h systemreadiness.cpp systemreadiness.h connections/capturelocation.h
+    systemload.cpp systemload.h systemloadstate.h
     acceptancepanel.cpp acceptancepanel.h sessionacceptance.cpp sessionacceptance.h
     sessionzip.cpp sessionzip.h third_party/miniz/miniz.c third_party/miniz/miniz.h
     r2client.cpp r2client.h r2upload.cpp r2upload.h r2dialogs.cpp r2dialogs.h
