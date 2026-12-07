@@ -182,14 +182,15 @@ private slots:
         QSettings s; s.setValue("Main/MaximumFrames", 20000);
         s.setValue("LogNotes/AskOnCapture", false); s.setValue("LogNotes/AskOnSave", false);
         QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
+#if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
+        // Before the window: its first readiness check already runs on a background thread.
+        PcanRuntime::setCheckForTest([](bool) { return QList<Readiness::Item>{}; });
+#endif
         window = new MainWindow;
         // Issue #2: the pre-Start check itself is covered by the D2 suite. Here it must not
         // depend on the runner's disk, battery or PCAN runtime, and must never open a dialog.
         window->readinessPanel->systemChecksForTest = [](const QString&) { return QList<Readiness::Item>{}; };
         window->readinessPanel->messageForTest = [](const QString&, const QString&, bool) { return int(QMessageBox::Yes); };
-#if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
-        PcanRuntime::setCheckForTest([](bool) { return QList<Readiness::Item>{}; });
-#endif
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket*>()) socket->close();
         window->show();
     }

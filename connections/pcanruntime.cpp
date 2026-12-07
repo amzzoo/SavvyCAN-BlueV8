@@ -311,19 +311,36 @@ QList<Item> probe(PCANBasicApi* api, const DllReport& dll)
 
 #ifdef BLUEV8_PCAN_TEST_HOOKS
 namespace {
+// check() runs on the readiness panel's background threads while a test may replace the override
+// on the GUI thread: the std::function is only read or written under this lock (an unlocked
+// assignment during a copy corrupted the heap on Windows, exit code 0xc0000374).
+QMutex& checkOverrideMutex()
+{
+    static QMutex mutex;
+    return mutex;
+}
 std::function<QList<Item>(bool)>& checkOverride()
 {
     static std::function<QList<Item>(bool)> override;
     return override;
 }
 }
-void setCheckForTest(std::function<QList<Item>(bool)> check) { checkOverride() = std::move(check); }
+void setCheckForTest(std::function<QList<Item>(bool)> check)
+{
+    QMutexLocker lock(&checkOverrideMutex());
+    checkOverride() = std::move(check);
+}
 #endif
 
 QList<Item> check(bool refresh)
 {
 #ifdef BLUEV8_PCAN_TEST_HOOKS
-    if (checkOverride()) return checkOverride()(refresh);
+    std::function<QList<Item>(bool)> override;
+    {
+        QMutexLocker lock(&checkOverrideMutex());
+        override = checkOverride();
+    }
+    if (override) return override(refresh);
 #endif
     const DllReport report = dll(refresh);
     const auto api = report.problem == Problem::None ? nativeApi() : nullptr;
