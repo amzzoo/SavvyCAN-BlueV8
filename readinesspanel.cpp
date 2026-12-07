@@ -1,5 +1,6 @@
 // BlueV8 issue #2; Claude Code.
 #include "readinesspanel.h"
+#include <QScopeGuard>
 #include "connections/canconmanager.h"
 #include "connections/capturelocation.h"
 #ifdef BLUEV8_NATIVE_PCAN
@@ -100,6 +101,7 @@ ReadinessPanel::ReadinessPanel(QWidget* parent) : QWidget(parent)
     copy->setObjectName(QStringLiteral("btnCopyCaptureFolder"));
     auto* change = new QPushButton(tr("Change…"), this);
     change->setObjectName(QStringLiteral("btnChangeCaptureFolder"));
+    mChange = change;
     mLegacy = new QPushButton(tr("Old Captures"), this);
     mLegacy->setObjectName(QStringLiteral("btnOpenLegacyCaptures"));
     mLegacy->setToolTip(tr("Captures made by earlier BlueV8 builds. They are kept where they are."));
@@ -127,6 +129,9 @@ ReadinessPanel::ReadinessPanel(QWidget* parent) : QWidget(parent)
     mMonitor.setInterval(monitorIntervalMs);
     connect(&mMonitor, &QTimer::timeout, this, &ReadinessPanel::monitorTick);
     mMonitor.start();
+    mLockTimer.setInterval(500);
+    connect(&mLockTimer, &QTimer::timeout, this, &ReadinessPanel::updateFolderLock);
+    mLockTimer.start();
 
     updateFolder();
     setItems({});
@@ -204,12 +209,43 @@ void ReadinessPanel::openCaptureFolder()
                 .arg(QDir::toNativeSeparators(root)), false);
 }
 
+bool ReadinessPanel::captureBusy()
+{
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        const auto c = connection->captureControlState();
+        // stopPending covers Stop requested, Trace not yet confirmed closed and files not yet named.
+        if (c.supported && (c.active || c.startInFlight || c.stopPending || c.stopInFlight || c.namingPending))
+            return true;
+    }
+    return false;
+}
+
+bool ReadinessPanel::captureFolderLocked() const
+{
+    return mStartCheckPending || (captureBusyForTest ? captureBusyForTest() : captureBusy());
+}
+
+void ReadinessPanel::updateFolderLock()
+{
+    const bool locked = captureFolderLocked();
+    mChange->setEnabled(!locked);
+    mChange->setToolTip(locked ? tr("Fixed while a capture is checked, running or being finalized; change it after Stop.")
+                               : tr("Choose where new captures are saved."));
+}
+
 void ReadinessPanel::chooseCaptureFolder()
 {
+    auto refuse = [this] {
+        message(tr("Capture folder fixed"),
+                tr("A capture is being checked, running or finalized. Its folder stays as it is until the session "
+                   "is stopped and finalized; change the folder after that."), false);
+    };
+    if (captureFolderLocked()) { refuse(); return; }
     const QString current = CaptureLocation::root();
     const QString start = QFileInfo(current).isDir() ? current : QFileInfo(current).path();
     const QString chosen = QFileDialog::getExistingDirectory(window(), tr("Choose capture folder"), start);
     if (chosen.isEmpty()) return;
+    if (captureFolderLocked()) { refuse(); return; } // a Start may have begun while the dialog was open
     const Item check = Readiness::checkCaptureFolder(chosen);
     if (check.level == Level::ActionRequired) {
         message(tr("Folder not usable"), check.detail + "\n\n" + check.action, false);
@@ -260,6 +296,9 @@ CANConnection* ReadinessPanel::activeCapture()
 void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<void(bool)> done)
 {
     const QString folder = CaptureLocation::root();
+    mSessionRoot = folder; // the session is created where it was checked
+    mStartCheckPending = true;
+    updateFolderLock();
     bool runtimeLoaded = true;
 #ifdef BLUEV8_NATIVE_PCAN
     if (connection && connection->getType() == CANCon::PCAN_BASIC)
@@ -273,6 +312,8 @@ void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<v
     runInBackground<QList<Item>>([folder, checks] {
         return gather(folder, true, checks); // a failed runtime search is repeated
     }, [this, done, runtimeLoaded](const QList<Item>& items) {
+        // After done(): a Start it triggers is already in flight, so the folder stays fixed.
+        const auto unlock = qScopeGuard([this] { mStartCheckPending = false; updateFolderLock(); });
         --mPending;
         mRecheck->setEnabled(mPending == 0);
         setItems(items);
@@ -320,7 +361,12 @@ void ReadinessPanel::monitorTick()
     }
     mCaptureActive = true;
     mMonitorBusy = true;
-    const QString folder = CaptureLocation::root();
+    // The drive the session actually writes to, not whatever the setting says now.
+    QString folder = captureDirectoryForTest ? captureDirectoryForTest() : QString();
+    if (folder.isEmpty() && !captureDirectoryForTest)
+        if (auto* capture = activeCapture()) folder = capture->captureControlState().directory;
+    if (folder.isEmpty()) folder = mSessionRoot;
+    if (folder.isEmpty()) folder = CaptureLocation::root();
     auto space = spaceForTest;
     auto power = powerForTest;
     struct Observation { qint64 available = -1; QString volume; Readiness::Power power; };

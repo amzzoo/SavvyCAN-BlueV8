@@ -3395,6 +3395,77 @@ private slots:
         active = false; QCOMPARE(tick(), 0);                    // capture ended: alerts reset
         active = true; QCOMPARE(tick(), 1);                     // next capture alerts again
     }
+    // Audit of issue #2: the capture folder cannot change from the pre-Start check until the
+    // session is finalized; the session is created where it was checked, and the space monitor
+    // watches the drive the session writes to.
+    void preflightCaptureFolderFixedForSession() {
+        using Readiness::Level;
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString checked = dir.filePath("checked"), later = dir.filePath("later");
+        QVERIFY(QDir().mkpath(checked)); QVERIFY(QDir().mkpath(later));
+        CaptureLocation::setRoot(checked);
+        auto cleanup = qScopeGuard([] { CaptureLocation::setRoot(QString()); PcanRuntime::setCheckForTest({}); });
+        PcanRuntime::setCheckForTest([](bool) { return pcanItems(Level::Ok, Level::Ok); });
+        ReadinessPanel panel;
+        QStringList shown;
+        panel.messageForTest = [&](const QString& title, const QString&, bool) { shown << title; return 0; };
+        bool busy = false;
+        panel.captureBusyForTest = [&] { return busy; };
+        auto* change = panel.findChild<QPushButton*>("btnChangeCaptureFolder"); QVERIFY(change);
+        panel.updateFolderLock(); QVERIFY(change->isEnabled()); QVERIFY(!panel.captureFolderLocked());
+        // While the pre-Start check runs, the folder is fixed.
+        std::atomic_bool release{false};
+        panel.systemChecksForTest = [&](const QString&) {
+            while (!release.load()) QThread::msleep(5);
+            return QList<Readiness::Item>{item("capture_folder", Level::Ok), item("disk_space", Level::Ok), item("power", Level::Ok)};
+        };
+        int result = -1;
+        panel.checkBeforeStart(nullptr, [&](bool go) { result = go; busy = go; }); // go: the Start is now in flight
+        QVERIFY(panel.captureFolderLocked()); QVERIFY(!change->isEnabled());
+        panel.chooseCaptureFolder(); // refused before any dialog opens
+        QCOMPARE(shown, QStringList{"Capture folder fixed"});
+        QCOMPARE(panel.sessionRoot(), checked);
+        release = true;
+        QTRY_COMPARE_WITH_TIMEOUT(result, 1, 4000);
+        // The Start it triggered keeps the folder fixed until the session is finalized.
+        QVERIFY(panel.captureFolderLocked()); QVERIFY(!change->isEnabled());
+        shown.clear(); panel.chooseCaptureFolder(); QCOMPARE(shown, QStringList{"Capture folder fixed"});
+        QCOMPARE(CaptureLocation::root(), checked);
+        // The space monitor looks at the running session's folder, not the setting.
+        QString watched;
+        panel.captureActiveForTest = [] { return true; };
+        panel.captureDirectoryForTest = [&] { return later; };
+        panel.spaceForTest = [&](const QString& folder) { watched = folder; return qint64(10) * Readiness::lowSpaceBytes; };
+        panel.powerForTest = [] { return Readiness::Power{}; };
+        panel.monitorTick(); QTRY_VERIFY_WITH_TIMEOUT(!panel.monitoring(), 4000);
+        QCOMPARE(watched, later);
+        panel.captureDirectoryForTest = [] { return QString(); }; // not known yet: the checked folder
+        panel.monitorTick(); QTRY_VERIFY_WITH_TIMEOUT(!panel.monitoring(), 4000);
+        QCOMPARE(watched, checked);
+        // Finalized: the button comes back within one lock tick.
+        busy = false;
+        QTRY_VERIFY_WITH_TIMEOUT(change->isEnabled(), 2000); QVERIFY(!panel.captureFolderLocked());
+        // The real lock condition: a PCAN session that is running locks, a stopped one does not.
+        panel.captureBusyForTest = {};
+        auto api = std::make_shared<FakeApi>();
+        auto* connection = new PCANBasicConnection("PCAN_USBBUS1", 500000, QString(), api);
+        CANConManager::getInstance()->add(connection);
+        auto removeConnection = qScopeGuard([&] {
+            CANConManager::getInstance()->remove(connection);
+            if (connection->captureControlState().active) connection->stopCapture();
+            delete connection;
+        });
+        // The session goes where the check approved, even if the setting changed in between.
+        connection->setNextSessionRoot(checked);
+        CaptureLocation::setRoot(later);
+        QVERIFY(startAndWait(*connection, "fixed-folder"));
+        QVERIFY(connection->sessionDirectory().startsWith(checked + "/"));
+        QVERIFY(QDir(later).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty());
+        QVERIFY(panel.captureFolderLocked());
+        QVERIFY(connection->stopCapture());
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.captureFolderLocked(), 4000);
+        QVERIFY(!api->wrongThread.load());
+    }
     void preflightConnectionDialogShowsDependencyState() {
         using Readiness::Level;
         auto cleanup = qScopeGuard([] { PcanRuntime::setCheckForTest({}); });

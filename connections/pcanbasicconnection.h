@@ -47,6 +47,9 @@ public:
     // Issue #2: optional trial number and related video file name for the next session.json
     // (recorded as given; nothing is published). Call before startCapture().
     void setCaptureLabels(const QString& trialId, const QString& videoName);
+    // Issue #2 audit: the folder the pre-Start check approved; the next session is created in
+    // it even if the setting changes meanwhile. Ignored when a root was given at construction.
+    void setNextSessionRoot(const QString& root);
     bool stopCapture() override;
     bool requestCaptureStop() override;
     bool requestCaptureRetirement() override;
@@ -106,6 +109,7 @@ private:
     QMutex mControlMutex; // serialize Start/Stop acceptance without holding it during SDK work
     QString mCaptureScenario = QStringLiteral("巡航");
     QString mTrialId, mVideoName; // issue #2, optional operator labels; guarded like mCaptureScenario
+    QString mNextSessionRoot;     // issue #2 audit; guarded like mCaptureScenario
     std::atomic<bool> mCaptureStopPending{false}, mStopInFlight{false};
     std::atomic<bool> mStartInFlight{false}, mStartSucceeded{false}, mRetirementInFlight{false};
     std::atomic<quint64> mStartRequest{0}, mStartCompleted{0};

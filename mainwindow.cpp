@@ -315,6 +315,7 @@ MainWindow::MainWindow(QWidget *parent) :
             const auto* video = findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName"));
             static_cast<PCANBasicConnection*>(connection)->setCaptureLabels(trial ? trial->text() : QString(),
                                                                              video ? video->text() : QString());
+            static_cast<PCANBasicConnection*>(connection)->setNextSessionRoot(readinessPanel->sessionRoot());
         }
 #endif
         const bool ok = stopping ? connection->requestCaptureStop() : connection->startCapture(scenario);
