@@ -31,6 +31,7 @@ struct Volume {
     bool startValid = false;
     qint64 records = 0;    // record lines that parsed
     qint64 dataFrames = 0, remoteFrames = 0, errorRecords = 0, warningRecords = 0;
+    qint64 overrunWarnings = 0; // Warng records with the OVERRUN flag (0x00000002)
     qint64 malformed = 0;  // record lines that did not parse
     qint64 firstNumber = -1, lastNumber = -1; // message numbers as written
     double firstMs = -1, lastMs = -1;         // time offsets as written

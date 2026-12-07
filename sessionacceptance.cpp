@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <cmath>
+#include <optional>
 
 namespace Acceptance {
 namespace {
@@ -24,9 +25,19 @@ void addIssue(Volume& v, qint64 line, const QString& what)
 
 bool cancelled(const std::atomic_bool* cancel) { return cancel && cancel->load(); }
 
-// One TRC 1.1 record, with the same acceptance rules as the importer
-// (FrameFileIO::loadPCANFile): Rx/Tx/Warng/Error, hex ID, DLC 0..8, hex bytes or RTR.
-struct Record { qint64 number = -1; double ms = 0; enum Kind { Data, Remote, Error, Warning } kind = Data; };
+// One TRC 1.1 record. Basis: PEAK-System, "PEAK CAN TRC File Format" (last update 2025-08-04),
+// Version 1.1, pp. 6-7, and Error Warnings under Version 1.0, p. 4:
+//   number) offset-ms Type ID DLC bytes...   e.g. "     5)      1346.8  Warng  FFFFFFFF  4  00 00 00 04  BUSLIGHT"
+// Type Rx/Tx/Warng/Error; ID 4 hex digits for 11-bit (0000-07FF), 8 for 29-bit (00000000-1FFFFFFF),
+// FFFFFFFF for an Error Warning; DLC 0-8; hex bytes or RTR; a Warng carries a 4-byte code, most
+// significant byte first, optionally followed by flag names. Code 0x00000002 is OVERRUN: the
+// controller was read too late and not every frame was kept.
+// Not yet checked against real files written by the PCAN-Basic Trace of this SDK.
+struct Record {
+    qint64 number = -1; double ms = 0; enum Kind { Data, Remote, Error, Warning } kind = Data;
+    quint32 warningCode = 0;
+};
+constexpr quint32 warningOverrun = 0x00000002;
 bool parseRecord(const QByteArray& simplified, Record& r, QString& why)
 {
     const QList<QByteArray> t = simplified.split(' ');
@@ -44,6 +55,10 @@ bool parseRecord(const QByteArray& simplified, Record& r, QString& why)
     if (!warning && !error && type != "RX" && type != "TX") { why = QStringLiteral("unknown record type ") + QString::fromLatin1(t[2]); return false; }
     const quint32 id = t[3].toUInt(&ok, 16);
     if (!ok || (!warning && !error && id > 0x1fffffffU)) { why = QStringLiteral("bad ID"); return false; }
+    if (warning && id != 0xffffffffU) { why = QStringLiteral("Warng ID is not FFFFFFFF"); return false; }
+    if (!warning && !error && !((t[3].size() == 4 && id <= 0x7ffU) || t[3].size() == 8)) {
+        why = QStringLiteral("ID is neither 4 digits up to 07FF nor 8 digits"); return false;
+    }
     const int dlc = t[4].toInt(&ok);
     if (!ok || dlc < 0 || dlc > 8) { why = QStringLiteral("bad DLC"); return false; }
     const bool rtr = t.value(5) == "RTR" || t.value(5) == "R";
@@ -53,6 +68,7 @@ bool parseRecord(const QByteArray& simplified, Record& r, QString& why)
         for (int i = 0; i < dlc; ++i) {
             const uint b = t[5 + i].toUInt(&ok, 16);
             if (!ok || b > 255) { why = QStringLiteral("bad data byte"); return false; }
+            if (warning) r.warningCode = (r.warningCode << 8) | b;
         }
     }
     r.kind = warning ? Record::Warning : error ? Record::Error : rtr ? Record::Remote : Record::Data;
@@ -83,6 +99,22 @@ QJsonObject lastHealthSample(const QString& folder)
         if (doc.isObject()) return doc.object();
     }
     return {};
+}
+
+// Fields the writer always records. Absent or of the wrong type means UNKNOWN, never a pass.
+std::optional<bool> flag(const QJsonObject& o, QLatin1StringView key)
+{
+    const QJsonValue v = o.value(key);
+    if (!v.isBool()) return std::nullopt;
+    return v.toBool();
+}
+std::optional<qint64> count(const QJsonObject& o, QLatin1StringView key)
+{
+    const QJsonValue v = o.value(key);
+    if (!v.isDouble()) return std::nullopt;
+    const double d = v.toDouble();
+    if (!std::isfinite(d) || d < 0 || d != std::floor(d) || d > 9.0e15) return std::nullopt;
+    return qint64(d);
 }
 
 QString number(qint64 n) { return QString::number(n); }
@@ -144,7 +176,13 @@ Volume checkVolume(const QString& path, const std::atomic_bool* cancel)
         case Record::Data: ++v.dataFrames; break;
         case Record::Remote: ++v.remoteFrames; break;
         case Record::Error: ++v.errorRecords; break;
-        case Record::Warning: ++v.warningRecords; break;
+        case Record::Warning:
+            ++v.warningRecords;
+            if (r.warningCode & warningOverrun) {
+                ++v.overrunWarnings;
+                addIssue(v, line, QStringLiteral("OVERRUN error warning: frames were lost"));
+            }
+            break;
         }
         if (v.firstNumber < 0) { v.firstNumber = r.number; v.firstMs = r.ms; }
         else {
@@ -267,7 +305,7 @@ QJsonObject Report::toJson() const
         volumeArray.append(QJsonObject{{"file", v.name}, {"index", v.index}, {"bytes", v.bytes},
             {"file_version", v.version}, {"start_time_raw", v.startTime}, {"records", v.records},
             {"data_frames", v.dataFrames}, {"rtr_frames", v.remoteFrames}, {"error_records", v.errorRecords},
-            {"warning_records", v.warningRecords}, {"malformed_lines", v.malformed},
+            {"warning_records", v.warningRecords}, {"overrun_warnings", v.overrunWarnings}, {"malformed_lines", v.malformed},
             {"first_number", v.firstNumber}, {"last_number", v.lastNumber},
             {"first_offset_ms", v.firstMs}, {"last_offset_ms", v.lastMs},
             {"number_gaps", v.numberGaps}, {"number_backwards", v.numberBackwards},
@@ -301,28 +339,43 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
     };
     const QString capture = QStringLiteral("Capture"), files = QStringLiteral("Files"), quality = QStringLiteral("Data quality");
     const auto& volumes = report.trace.volumes;
-    const bool received = fin.contains("received");
-    const qint64 receivedCount = fin.value("received").toInteger(-1);
+    const std::optional<qint64> receivedField = count(fin, QLatin1StringView("received"));
+    const bool received = receivedField.has_value();
+    const qint64 receivedCount = receivedField.value_or(-1);
 
     // ---- Capture: how the session ended, from its own record.
     if (!report.sessionJsonRead) {
         add(capture, QStringLiteral("Session record"), Mark::Unknown, QStringLiteral("session.json missing or unreadable; capture state UNKNOWN"));
     } else {
         const QString end = s.value("end_reason").toString();
-        const bool failure = fin.value("capture_failure").toBool();
-        add(capture, QStringLiteral("Ended"), failure ? Mark::Fail : end == QStringLiteral("normal_stop") ? Mark::Pass : Mark::Unknown,
+        const std::optional<bool> failure = flag(fin, QLatin1StringView("capture_failure"));
+        add(capture, QStringLiteral("Ended"),
+            failure.value_or(false) ? Mark::Fail : end == QStringLiteral("normal_stop") && failure ? Mark::Pass : Mark::Unknown,
             QStringLiteral("end reason %1%2").arg(end.isEmpty() ? QStringLiteral("not recorded") : end,
-                                                 failure ? QStringLiteral("; a capture failure was recorded") : QString()));
+                                                 !failure ? QStringLiteral("; capture failure flag not recorded")
+                                                 : *failure ? QStringLiteral("; a capture failure was recorded") : QString()));
         const QString traceState = s.value("trace_final").toObject().value("state").toString();
         add(capture, QStringLiteral("Trace closed"), traceState == QStringLiteral("confirmed_off") ? Mark::Pass :
             traceState.isEmpty() || traceState == QStringLiteral("unknown") ? Mark::Unknown : Mark::Fail,
             QStringLiteral("Trace state at Stop: %1").arg(traceState.isEmpty() ? QStringLiteral("not recorded") : traceState));
-        add(capture, QStringLiteral("Device released"), fin.value("resource_release_unknown").toBool() ? Mark::Unknown : Mark::Pass,
-            fin.value("resource_release_unknown").toBool() ? QStringLiteral("release not confirmed") : QStringLiteral("released"));
-        const bool incomplete = s.value("diagnostic_incomplete").toBool() || s.value("startup_timed_out").toBool();
-        add(capture, QStringLiteral("Diagnostics"), incomplete ? Mark::Unknown : Mark::Pass,
-            incomplete ? QStringLiteral("diagnostic record incomplete (write errors %1)").arg(s.value("write_errors").toInteger())
-                       : QStringLiteral("health and session records complete"));
+        const std::optional<bool> releaseUnknown = flag(fin, QLatin1StringView("resource_release_unknown"));
+        add(capture, QStringLiteral("Device released"), releaseUnknown == false ? Mark::Pass : Mark::Unknown,
+            !releaseUnknown ? QStringLiteral("release not recorded") : *releaseUnknown ? QStringLiteral("release not confirmed")
+                                                                     : QStringLiteral("released"));
+        const std::optional<bool> incomplete = flag(s, QLatin1StringView("diagnostic_incomplete"));
+        const std::optional<bool> timedOut = flag(s, QLatin1StringView("startup_timed_out"));
+        const std::optional<qint64> writeErrors = count(s, QLatin1StringView("write_errors"));
+        QStringList notRecorded;
+        if (!incomplete) notRecorded << QStringLiteral("diagnostic_incomplete");
+        if (!timedOut) notRecorded << QStringLiteral("startup_timed_out");
+        if (!writeErrors) notRecorded << QStringLiteral("write_errors");
+        const bool bad = incomplete.value_or(false) || timedOut.value_or(false) || writeErrors.value_or(0) > 0;
+        add(capture, QStringLiteral("Diagnostics"), bad || !notRecorded.isEmpty() ? Mark::Unknown : Mark::Pass,
+            bad ? QStringLiteral("diagnostic record incomplete (write errors %1%2)")
+                      .arg(writeErrors ? number(*writeErrors) : QStringLiteral("not recorded"),
+                           timedOut.value_or(false) ? QStringLiteral("; startup timed out") : QString())
+                : !notRecorded.isEmpty() ? QStringLiteral("not recorded in session.json: %1").arg(notRecorded.join(QStringLiteral(", ")))
+                : QStringLiteral("health and session records complete"));
         const auto started = QDateTime::fromString(s.value("started_utc").toString(), Qt::ISODateWithMs);
         const auto ended = QDateTime::fromString(s.value("ended_utc").toString(), Qt::ISODateWithMs);
         add(capture, QStringLiteral("Duration"), Mark::Info, started.isValid() && ended.isValid()
@@ -372,11 +425,11 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
 
     // ---- Data quality: inside the records.
     if (!volumes.isEmpty()) {
-        qint64 malformed = 0, gaps = 0, back = 0, timeBack = 0, errors = 0, warnings = 0;
+        qint64 malformed = 0, gaps = 0, back = 0, timeBack = 0, errors = 0, warnings = 0, overrunWarnings = 0;
         QList<Issue> first;
         for (const auto& v : volumes) {
             malformed += v.malformed; gaps += v.numberGaps; back += v.numberBackwards; timeBack += v.timeBackwards;
-            errors += v.errorRecords; warnings += v.warningRecords;
+            errors += v.errorRecords; warnings += v.warningRecords; overrunWarnings += v.overrunWarnings;
             for (const auto& i : v.issues) if (first.size() < 3) first << i;
         }
         auto firstText = [&] { QStringList t; for (const auto& i : first) t << where(i); return t.isEmpty() ? QString() : QStringLiteral("; first: ") + t.join(QStringLiteral("; ")); };
@@ -405,18 +458,39 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
                 records == receivedCount ? QStringLiteral("%1 = %2 received by the PCAN API (not proof of zero loss on the bus)").arg(records).arg(receivedCount)
                                          : QStringLiteral("%1 records in TRC, %2 received by the PCAN API; needs a look").arg(records).arg(receivedCount));
         }
-        const qint64 errorFrames = fin.value("error_frames").toInteger();
-        add(quality, QStringLiteral("Bus errors"), errors || warnings || errorFrames ? Mark::Unknown : Mark::Pass,
-            QStringLiteral("%1 Error and %2 Warng records in TRC; %3 error frames counted by the API").arg(errors).arg(warnings).arg(errorFrames));
+        if (overrunWarnings)
+            add(quality, QStringLiteral("Overrun warnings in TRC"), Mark::Fail,
+                QStringLiteral("%1 Warng record(s) with the OVERRUN flag: the controller lost frames").arg(overrunWarnings));
+        const std::optional<qint64> errorFrames = count(fin, QLatin1StringView("error_frames"));
+        add(quality, QStringLiteral("Bus errors"), errors || warnings || errorFrames.value_or(1) ? Mark::Unknown : Mark::Pass,
+            QStringLiteral("%1 Error and %2 Warng records in TRC; %3 error frames counted by the API").arg(errors).arg(warnings)
+                .arg(errorFrames ? number(*errorFrames) : QStringLiteral("UNKNOWN (not recorded)")));
     }
-    const QJsonObject runtime = health.value("runtime_evidence").toObject();
-    if (!health.isEmpty()) {
-        const qint64 overruns = runtime.value("read_overrun_occurrences").toInteger() + runtime.value("read_qoverrun_occurrences").toInteger();
-        add(quality, QStringLiteral("Driver overruns"), overruns ? Mark::Fail : Mark::Pass,
-            overruns ? QStringLiteral("%1 overrun occurrence(s) reported by the driver: frames were lost").arg(overruns)
-                     : QStringLiteral("none reported in the last health sample"));
-    } else {
-        add(quality, QStringLiteral("Driver overruns"), Mark::Unknown, QStringLiteral("health.jsonl missing or unreadable"));
+    {
+        // The final evidence is the one session.json gets at Stop (closed_normally). The last
+        // periodic health sample is older: an overrun at the end of the capture is not in it,
+        // so on its own it can show a loss but never prove there was none.
+        const bool isFinal = flag(s, QLatin1StringView("closed_normally")).value_or(false) && s.value("runtime_evidence").isObject();
+        const QJsonObject runtime = (isFinal ? s : health).value("runtime_evidence").toObject();
+        const QString source = isFinal ? QStringLiteral("session.json final runtime evidence") : QStringLiteral("the last health.jsonl sample");
+        const std::optional<qint64> overrun = count(runtime, QLatin1StringView("read_overrun_occurrences"));
+        const std::optional<qint64> queueOverrun = count(runtime, QLatin1StringView("read_qoverrun_occurrences"));
+        const qint64 overruns = overrun.value_or(0) + queueOverrun.value_or(0);
+        if (overruns > 0)
+            add(quality, QStringLiteral("Driver overruns"), Mark::Fail,
+                QStringLiteral("%1 overrun occurrence(s) reported by the driver in %2: frames were lost").arg(overruns).arg(source));
+        else if (!isFinal && health.isEmpty())
+            add(quality, QStringLiteral("Driver overruns"), Mark::Unknown,
+                QStringLiteral("no final runtime evidence in session.json, and health.jsonl missing or unreadable"));
+        else if (!overrun || !queueOverrun)
+            add(quality, QStringLiteral("Driver overruns"), Mark::Unknown,
+                QStringLiteral("overrun counters missing or not numbers in %1").arg(source));
+        else if (!isFinal)
+            add(quality, QStringLiteral("Driver overruns"), Mark::Unknown,
+                QStringLiteral("none in the last health.jsonl sample, but session.json has no final runtime evidence: "
+                               "an overrun after that sample would not show"));
+        else
+            add(quality, QStringLiteral("Driver overruns"), Mark::Pass, QStringLiteral("none reported in ") + source);
     }
     if (fin.value("storage_alert_latched").toBool())
         add(quality, QStringLiteral("Storage during capture"), Mark::Unknown, QStringLiteral("a storage alert was raised during the capture"));

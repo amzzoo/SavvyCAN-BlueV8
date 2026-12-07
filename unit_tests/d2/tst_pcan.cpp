@@ -2037,6 +2037,8 @@ private slots:
         QJsonObject session{{"session_id", "s-1"}, {"trace_filename_prefix", prefix}, {"end_reason", "normal_stop"},
             {"started_utc", "2026-12-07T10:00:00.000Z"}, {"ended_utc", "2026-12-07T10:01:00.000Z"},
             {"trace_final", QJsonObject{{"state", "confirmed_off"}}}, {"diagnostic_incomplete", false},
+            {"startup_timed_out", false}, {"write_errors", 0}, {"closed_normally", true},
+            {"runtime_evidence", QJsonObject{{"read_overrun_occurrences", 0}, {"read_qoverrun_occurrences", 0}}},
             {"final_state", QJsonObject{{"received", 4}, {"capture_failure", false}, {"resource_release_unknown", false},
                                         {"error_frames", 0}, {"trace_total_bytes", 10}}}};
         writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
@@ -2048,6 +2050,9 @@ private slots:
         auto r = Acceptance::checkSession(dir.path());
         QVERIFY(r.sessionJsonRead); QCOMPARE(r.sessionId, QString("s-1"));
         QCOMPARE(r.trace.volumes.size(), 2); QCOMPARE(r.trace.totalRecords(), qint64(4)); QCOMPARE(r.failures(), 0);
+        for (const char* title : {"Ended", "Trace closed", "Device released", "Diagnostics", "Driver overruns", "Bus errors"})
+            QCOMPARE(row(r, title)->mark, Acceptance::Mark::Pass);
+        QVERIFY(row(r, "Driver overruns")->detail.contains("session.json final"));
         QCOMPARE(row(r, "Records vs frames received")->mark, Acceptance::Mark::Pass);
         QCOMPARE(row(r, "Between volumes")->mark, Acceptance::Mark::Unknown); // SDK seam semantics not verified
         QCOMPARE(row(r, "Size recorded during capture")->mark, Acceptance::Mark::Info);
@@ -2072,7 +2077,8 @@ private slots:
 
         // Received frames but no TRC at all is a failure; an overrun is a failure.
         for (const auto& f : QDir(dir.path()).entryList({"*.trc"})) QVERIFY(QFile::remove(dir.filePath(f)));
-        writeFile(dir.filePath("health.jsonl"), "{\"runtime_evidence\":{\"read_overrun_occurrences\":0,\"read_qoverrun_occurrences\":2}}\n");
+        session["runtime_evidence"] = QJsonObject{{"read_overrun_occurrences", 0}, {"read_qoverrun_occurrences", 2}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
         r = Acceptance::checkSession(dir.path());
         QCOMPARE(row(r, "TRC volumes")->mark, Acceptance::Mark::Fail);
         QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Fail);
@@ -2080,6 +2086,106 @@ private slots:
         QVERIFY(QFile::remove(dir.filePath("session.json")));
         r = Acceptance::checkSession(dir.path());
         QVERIFY(!r.sessionJsonRead); QCOMPARE(row(r, "Session record")->mark, Acceptance::Mark::Unknown);
+    }
+    // Audit of issue #2: a field that is missing or of the wrong type is never read as a pass.
+    void acceptanceMissingFieldsNotPass() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString prefix = "20261207T110000000_cruise_";
+        QJsonObject session{{"session_id", "s-2"}, {"trace_filename_prefix", prefix}, {"end_reason", "normal_stop"},
+            {"trace_final", QJsonObject{{"state", "confirmed_off"}}},
+            {"final_state", QJsonObject{{"received", "2"}, {"resource_release_unknown", "false"}}}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        writeFile(dir.filePath(prefix + "PCAN_USBBUS1.trc"), trcHeader() + trcRecord(1, 0.0) + trcRecord(2, 1.0));
+        auto r = Acceptance::checkSession(dir.path());
+        QVERIFY(r.sessionJsonRead); QCOMPARE(r.failures(), 0);
+        QCOMPARE(row(r, "Ended")->mark, Acceptance::Mark::Unknown);           // capture_failure absent
+        QCOMPARE(row(r, "Device released")->mark, Acceptance::Mark::Unknown); // a string, not a bool
+        QCOMPARE(row(r, "Diagnostics")->mark, Acceptance::Mark::Unknown);
+        QVERIFY(row(r, "Diagnostics")->detail.contains("diagnostic_incomplete"));
+        QCOMPARE(row(r, "Bus errors")->mark, Acceptance::Mark::Unknown);      // error_frames absent
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Unknown); // neither file has counters
+        QVERIFY(!row(r, "Records vs frames received"));                       // "2" is not a count
+        // Zero overruns in the last periodic sample do not cover the end of the capture.
+        writeFile(dir.filePath("health.jsonl"), "{\"runtime_evidence\":{\"read_overrun_occurrences\":0,\"read_qoverrun_occurrences\":0}}\n");
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Unknown);
+        QVERIFY(row(r, "Driver overruns")->detail.contains("no final runtime evidence"));
+        // session.json written at Start (closed_normally false) is not final evidence either.
+        session["closed_normally"] = false;
+        session["runtime_evidence"] = QJsonObject{{"read_overrun_occurrences", 0}, {"read_qoverrun_occurrences", 0}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Unknown);
+        // The final record wins over an older clean sample: the overrun came after it.
+        session["closed_normally"] = true;
+        session["runtime_evidence"] = QJsonObject{{"read_overrun_occurrences", 1}, {"read_qoverrun_occurrences", 0}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Fail);
+        QVERIFY(row(r, "Driver overruns")->detail.contains("session.json final"));
+        // Final record with a counter of the wrong type: UNKNOWN, not a pass.
+        session["runtime_evidence"] = QJsonObject{{"read_overrun_occurrences", 0}, {"read_qoverrun_occurrences", "0"}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Unknown);
+        QVERIFY(r.headline().contains("Completeness not proven"));
+    }
+    // The Version 1.1 example of PEAK's "PEAK CAN TRC File Format" (2025-08-04), p. 6, verbatim.
+    void acceptanceVolumePeakExample() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QByteArray data =
+            ";$FILEVERSION=1.1\r\n;$STARTTIME=37704.5364870833\r\n;\r\n;   C:\\TraceFile.trc\r\n"
+            ";---+--   ----+----  --+--  ----+---  +  -+ -- -- -- -- -- -- --\r\n"
+            "     1)      1059.9  Rx         0300  7  00 00 00 00 04 00 00  \r\n"
+            "     2)      1283.2  Rx         0300  7  00 00 00 00 04 00 00  \r\n"
+            "     3)      1298.9  Tx         0400  2  00 00  \r\n"
+            "     4)      1323.0  Rx         0300  7  00 00 00 00 06 00 00  \r\n"
+            "     5)      1346.8  Warng  FFFFFFFF  4  00 00 00 04  BUSLIGHT \r\n"
+            "     6)      1349.2  Error      0008  4  00 19 08 08 \r\n"
+            "     7)      1352.7  Rx         0100  3  RTR \r\n";
+        const QString path = dir.filePath("PCAN_USBBUS1.trc"); writeFile(path, data);
+        auto v = Acceptance::checkVolume(path);
+        QCOMPARE(v.records, qint64(7)); QCOMPARE(v.malformed, qint64(0)); QCOMPARE(v.issueCount, qint64(0));
+        QCOMPARE(v.dataFrames, qint64(3 + 1)); QCOMPARE(v.warningRecords, qint64(1)); QCOMPARE(v.errorRecords, qint64(1));
+        QCOMPARE(v.remoteFrames, qint64(1)); QCOMPARE(v.overrunWarnings, qint64(0)); // BUSLIGHT is not OVERRUN
+        // OVERRUN (0x00000002, p. 4): the controller lost frames, a failure of the session check.
+        writeFile(path, data + "     8)      1360.0  Warng  FFFFFFFF  4  00 00 00 06  BUSLIGHT OVERRUN\r\n");
+        v = Acceptance::checkVolume(path);
+        QCOMPARE(v.overrunWarnings, qint64(1)); QCOMPARE(v.issueCount, qint64(1));
+        const auto r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Overrun warnings in TRC")->mark, Acceptance::Mark::Fail);
+    }
+    // Damaged or non-1.1 record lines: each is counted as malformed where it is, never as a record.
+    void acceptanceCorruptRecords_data() {
+        QTest::addColumn<QByteArray>("line");
+        QTest::addColumn<QString>("why");
+        QTest::newRow("zero-filled block") << QByteArray(64, '\0') << "too few fields";
+        QTest::newRow("binary garbage") << QByteArray("\xff\xfe\x01\x02 \x80\x81 \x90 \xa0 \xb0 \xc0") << "message number";
+        QTest::newRow("record cut short") << QByteArray("     7)      1352.7  Rx         0300  7  00 00") << "fewer data bytes";
+        QTest::newRow("no parenthesis") << QByteArray("     7       1352.7  Rx         0300  0") << "no ')'";
+        QTest::newRow("11-bit ID above 07FF") << QByteArray("     7)      1352.7  Rx         0800  0") << "ID is neither";
+        QTest::newRow("3-digit ID") << QByteArray("     7)      1352.7  Rx          300  0") << "ID is neither";
+        QTest::newRow("Warng with a CAN ID") << QByteArray("     7)      1352.7  Warng      0300  4  00 00 00 04") << "Warng ID";
+        QTest::newRow("Error frame as RTR") << QByteArray("     7)      1352.7  Error      0008  4  RTR") << "bad status record";
+        QTest::newRow("unknown type") << QByteArray("     7)      1352.7  Xx         0300  0") << "unknown record type";
+        QTest::newRow("version 1.0 ERROR word") << QByteArray("     7)      1352.7      0008  4  ERROR 00 19 08 08") << "unknown record type";
+        QTest::newRow("comma decimal") << QByteArray("     7)      1352,7  Rx         0300  0") << "time offset";
+    }
+    void acceptanceCorruptRecords() {
+        QFETCH(QByteArray, line); QFETCH(QString, why);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString prefix = "20261207T120000000_cruise_";
+        const QString path = dir.filePath(prefix + "PCAN_USBBUS1.trc");
+        writeFile(path, trcHeader() + trcRecord(6, 1.0) + line + "\r\n" + trcRecord(7, 2.0));
+        const auto v = Acceptance::checkVolume(path);
+        QCOMPARE(v.records, qint64(2)); QCOMPARE(v.malformed, qint64(1));
+        QVERIFY(!v.issues.isEmpty()); QCOMPARE(v.issues.first().line, qint64(7));
+        QVERIFY2(v.issues.first().what.contains(why), qPrintable(v.issues.first().what));
+        writeFile(dir.filePath("session.json"), QJsonDocument(QJsonObject{{"trace_filename_prefix", prefix}}).toJson());
+        const auto r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "Record format")->mark, Acceptance::Mark::Fail);
+        QVERIFY(r.headline().contains("problem"));
+        QVERIFY(QFile::exists(path)); // reported, never repaired
     }
     void acceptancePanelAfterStop() {
         // End to end with the Fake backend: the panel checks a session once, only after it has fully ended.
