@@ -34,6 +34,7 @@
 #include <QUrl>
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
 #include "connections/pcanruntime.h"
+#include "../qtest_serialized_messages.h"
 #endif
 
 // Only the input source is synthetic; the queue, manager, model, GUI timers,
@@ -174,6 +175,7 @@ class TestP1Logging : public QObject
     }
 private slots:
     void initTestCase() {
+        BlueV8Test::serializeQtTestMessages();
         QVERIFY(temp.isValid());
         QCoreApplication::setOrganizationName("BlueV8-Logging-Isolated");
         QCoreApplication::setApplicationName("Logging-Regression");

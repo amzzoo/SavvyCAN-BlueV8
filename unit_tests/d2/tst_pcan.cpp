@@ -39,6 +39,7 @@
 #include <QRadioButton>
 #include <QtEndian>
 #include <utility>
+#include "../qtest_serialized_messages.h"
 // Configuration-only substitute for another backend; no device I/O is performed.
 class SavedBusConnection final : public CANConnection
 {
@@ -240,6 +241,7 @@ class PcanTest : public QObject
     }
 private slots:
     void initTestCase() {
+        BlueV8Test::serializeQtTestMessages();
         QVERIFY(isolatedSettings.isValid());
         QCoreApplication::setOrganizationName("BlueV8D2Regression");
         QCoreApplication::setApplicationName("IsolatedPcanQtTest");

@@ -8,6 +8,7 @@
 #include "frameplaybackobject.h"
 #include "frameplaybackwindow.h"
 #include "canframemodel.h"
+#include "../qtest_serialized_messages.h"
 
 class TestP1UI : public QObject
 {
@@ -41,6 +42,7 @@ private:
     }
 private slots:
     void initTestCase() {
+        BlueV8Test::serializeQtTestMessages();
         QVERIFY(settings.isValid());
         QCoreApplication::setOrganizationName("BlueV8-P1-Isolated");
         QCoreApplication::setApplicationName("UI-Regression");
