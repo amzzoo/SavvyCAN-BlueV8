@@ -161,9 +161,7 @@ void AfmSimShared::flushOutputs(const std::function<CANConnection::LiveWriteResu
         frame.setExtendedFrameFormat(output.extended);
         frame.setPayload(output.data);
         frame.setBus(0);
-        activeWriteStartedMs = nowMs();
         const auto result = write(frame);
-        activeWriteStartedMs = -1;
         if (result == Result::Accepted) ++driverAccepted;
         else {
             if (result == Result::Failed) ++driverFailed;

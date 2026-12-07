@@ -86,7 +86,6 @@ public:
     bool writesAllowed() const override { return !stopping && !mOutputDisarmed; }
     void flushOutputs(const std::function<CANConnection::LiveWriteResult(const CommFrame&)>& write) override;
     std::atomic<bool> activeFlushRunning{false};
-    std::atomic<qint64> activeWriteStartedMs{-1};
     std::atomic<quint64> driverAccepted{0}, driverFailed{0};
 
     // Microseconds since this run started, on a monotonic clock.

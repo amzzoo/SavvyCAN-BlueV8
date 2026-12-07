@@ -1752,6 +1752,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             }
             TPCANStatus uninitialize(TPCANHandle channel) override
             {
+                if (holdRelease) {
+                    holdRelease = false;
+                    releaseObserved.release();
+                    (void)releaseDevice.tryAcquire(1, 6000);
+                }
                 const auto status = FakeApi::uninitialize(channel);
                 if (status == PCAN_ERROR_OK) records.clear(); // the driver frees this session's receive queue
                 return status;
@@ -1759,19 +1764,23 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QList<TPCANMsg> sent;
             TPCANHandle lastChannel = PCAN_NONEBUS;
             std::atomic<int> writes{0}, echoesRead{0};
-            QSemaphore writeObserved, releaseWrite;
-            bool holdWrite = false;
+            QSemaphore writeObserved, releaseWrite, releaseObserved, releaseDevice;
+            bool holdWrite = false, holdRelease = false;
             TPCANStatus result = PCAN_ERROR_OK;
         };
 
         const auto api = std::make_shared<ActiveApi>();
         api->holdWrite = scenario == "stop-during-write" || scenario == "write-timeout";
-        if (scenario == "write-failure") api->result = PCAN_ERROR_QXMTFULL;
+        if (scenario == "write-failure") {
+            api->result = PCAN_ERROR_QXMTFULL;
+            api->holdRelease = true;
+        }
         PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("active-pcan"), api);
         auto *manager = CANConManager::getInstance();
         manager->add(&capture);
         const auto cleanup = qScopeGuard([&] {
             api->releaseWrite.release();
+            api->releaseDevice.release();
             QMetaObject::invokeMethod(&capture, [&] { api->uninitResult = PCAN_ERROR_OK; },
                                       Qt::BlockingQueuedConnection);
             (void)QTest::qWaitFor([&] {
@@ -1785,7 +1794,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             "function onFrame(f) { sim.output(0x123,[f.data[1]]); sim.output(0x12345,[],true); }"
             "function onStop() { sim.output(0x234,[0x99]); }");
         auto panel = panelWith(script, frames(20), Input::Live, [&](AfmSimPanel::Config &config) {
-            if (scenario == "write-timeout") config.pcanWriteTimeoutMs = 300;
+            if (scenario == "write-timeout" || scenario == "write-failure")
+                config.pcanWriteTimeoutMs = 300;
         });
         auto* original = window->afmPanel;
         window->afmPanel = panel.get();
@@ -1836,6 +1846,12 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                 QVERIFY(panel->isBusy());
             }
             api->releaseWrite.release();
+        } else if (scenario == "write-failure") {
+            QVERIFY(api->releaseObserved.tryAcquire(1, 3000));
+            QTest::qWait(450); // An uninitialize delay must not be reported as an in-flight write.
+            QVERIFY(panel->isBusy());
+            QVERIFY(!panel->mActiveWriteTimedOut);
+            api->releaseDevice.release();
         } else if (scenario == "normal" || scenario == "gui-busy" || scenario == "release-unknown") {
             if (scenario == "release-unknown")
                 QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->uninitResult = PCAN_ERROR_RESOURCE; },

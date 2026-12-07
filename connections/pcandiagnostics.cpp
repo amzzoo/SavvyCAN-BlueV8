@@ -106,6 +106,7 @@ const char* PcanHealth::operationName(Operation op)
 {
     switch (op) {
     case Operation::Read: return "CAN_Read";
+    case Operation::Write: return "CAN_Write";
     case Operation::TraceCheck: return "Get Trace status";
     case Operation::StatusCheck: return "CAN_GetStatus";
     case Operation::TraceOff: return "Trace OFF";

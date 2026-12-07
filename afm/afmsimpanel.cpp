@@ -687,11 +687,10 @@ bool AfmSimPanel::appendRecord(QJsonObject record, QString *error) const
 void AfmSimPanel::watch()
 {
     if ((mState == State::Running || mState == State::Stopping) &&
-        mMode == Mode::BenchPcanActive && !mActiveWriteTimedOut) {
-        const auto started = mShared->activeWriteStartedMs.load();
-        const auto elapsed = AfmSimShared::nowMs() - started;
-        if (started >= 0 && elapsed >= mConfig.pcanWriteTimeoutMs &&
-            mShared->activeWriteStartedMs.load() == started) {
+        mMode == Mode::BenchPcanActive && mLiveSource && !mActiveWriteTimedOut) {
+        const auto pcan = mLiveSource->captureControlState();
+        if (pcan.startRequest == mLiveStartRequest && pcan.activeWriteInFlight &&
+            pcan.operationAgeMs >= mConfig.pcanWriteTimeoutMs) {
             mActiveWriteTimedOut = true;
             mFault = tr("PCAN driver write timed out; result UNKNOWN");
             requestStop(tr("PCAN driver write timeout"));
@@ -699,7 +698,7 @@ void AfmSimPanel::watch()
             if (!appendRecord({{QStringLiteral("event"), QStringLiteral("pcan-write-timeout")},
                                {QStringLiteral("result"), QStringLiteral("UNKNOWN")},
                                {QStringLiteral("pcanStartRequest"), qint64(mLiveStartRequest)},
-                               {QStringLiteral("elapsedMs"), elapsed}}, &error))
+                               {QStringLiteral("elapsedMs"), pcan.operationAgeMs}}, &error))
                 mFault += tr("; timeout record not written (%1)").arg(error);
         }
     }
@@ -804,7 +803,7 @@ void AfmSimPanel::refresh()
             statusLabel->setText(mFault + tr("\nWaiting for the driver before releasing the device. Start is disabled and closing waits for release."));
         else
             statusLabel->setText(mStopAwaitingActiveOutput
-                ? tr("Stopping (%1); waiting for the PCAN driver write to return…").arg(mStopReason)
+                ? tr("Stopping (%1); waiting for the PCAN device thread…").arg(mStopReason)
                 : tr("Stopping (%1); waiting for the logic to end…").arg(mStopReason));
     }
 }

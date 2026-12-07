@@ -59,6 +59,7 @@ public:
         bool deviceReleased = true, diagnosticsComplete = true, namingComplete = true;
         bool namingPending = false;
         quint64 stopRequest = 0, stopCompleted = 0, startRequest = 0, startCompleted = 0;
+        bool activeWriteInFlight = false;
         qint64 stopAgeMs = -1, startAgeMs = -1, operationAgeMs = -1;
         QString operation, health;
         TraceClosure traceClosure = TraceClosure::NotStarted;

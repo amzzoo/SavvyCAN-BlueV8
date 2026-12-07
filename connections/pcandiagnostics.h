@@ -22,7 +22,7 @@ struct TraceOperation {
     std::atomic<quint32> result{0}, value{0};
     std::atomic<qint64> startedMs{-1}, monoMs{-1};
 };
-enum class Operation { Idle, Read, TraceCheck, StatusCheck, TraceOff, EventUnregister, Uninitialize, Naming, JournalClose, Diagnostics };
+enum class Operation { Idle, Read, Write, TraceCheck, StatusCheck, TraceOff, EventUnregister, Uninitialize, Naming, JournalClose, Diagnostics };
 const char* operationName(Operation);
 const char* finalDrainName(int exit);
 struct State {

@@ -146,6 +146,7 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
         const auto op = health->operation.load(); const auto started = health->operationStarted.load();
         if (!(before & 1) && before == health->operationSequence.load()) {
             info.operation = QString::fromLatin1(PcanHealth::operationName(op));
+            info.activeWriteInFlight = op == PcanHealth::Operation::Write;
             if (started >= 0 && op != PcanHealth::Operation::Idle) info.operationAgeMs = qMax<qint64>(0, now-started);
         } else info.operation = QStringLiteral("UNKNOWN");
     }
@@ -213,7 +214,9 @@ CANConnection::LiveWriteResult PCANBasicConnection::writeActiveFrame(quint64 req
     std::copy(payload.cbegin(), payload.cend(), message.DATA);
     // Stop can close admission from the GUI while this worker prepares the message.
     if (mCaptureStopPending || !mActiveSink->writesAllowed()) return LiveWriteResult::Closed;
+    operation(PcanHealth::Operation::Write);
     const auto status = mApi->write(mChannel, &message);
+    operation(PcanHealth::Operation::Idle);
     if (status == PCAN_ERROR_OK) return LiveWriteResult::Accepted;
     fail("CAN_Write (active isolated bench)", status);
     return LiveWriteResult::Failed;
