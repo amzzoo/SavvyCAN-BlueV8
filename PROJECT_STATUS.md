@@ -1,6 +1,15 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#2 旧 TRC 审计剩余 F1–F5 已修并合并 main；System Load 仍在分支上验证（2026-12-07）
+
+- 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：#2 维护者批准的审计剩余项（issuecomment-7483830005）；长期授权「验证、审查后可合并 main」。
+- 已合 main（快进 669aa5b→7e8af46）：F1 最终 drain 结果先发布再让 Diagnostics 收 Stop 7c0a22b；F2 lastError 只记真实 SDK 返回，应用层校验失败不用 OK 覆盖、也不用合成码冒充 SDK 96e7d13（错误帧以 CAN_Read OK 读入时 last_error 保持未设，测试期望随之改 7e8af46）；F4 Trace 路径回读用非 NUL 哨兵验证终止符 6097969；F5 storage 查询失败时 healthSummary/验收显示 UNKNOWN 而非部分卷数 86c32aa；F3 Win32 存盘大小探测对超 MAX_PATH 路径用 \\?\ 前缀 d7a79d4。
+- 验证：Windows CI [Run 47836909706](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/47836909706) 全过（D2 Fake 232/232、P1 isolation 36/36、D1、R2、协议、UI、安装包检查）。F3 实测：runner 上未加前缀的 CreateFileW 在盘符路径（长 328）和 UNC localhost 路径（长 340）都失败（Win32 错误 3），UNC 用例未跳过；加前缀探测通过。本机只做单文件语法检查。
+- 未验证（不宣称）：PCAN SDK 自身的 Trace 路径长度上限（要硬件）；F6、SDK 文件共享、真实分卷轮转留硬件验收；F7 已有记录不重复。
+- 与 #4（Codex，c28fda4）在 drain/piStop/release 相邻行会冲突（mTrace→mReading），#4 合入时需手工合并。
+- 进行中：System Load 监控，分支 `codex/d2-windows-claude-issue2-sysload-20261207`；P1 filename-conflict 测试夹具删除挂起问题修于 e255058，CI 待定。
+
 ## 当前 Checkpoint：#2 独立审计四项已修并合并 main；System Load 监控在分支上验证（2026-12-07）
 
 - 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：#2 维护者要求（审计 issuecomment-7482197401、System Load issuecomment-7482359758）；长期授权「验证、审查后可合并 main」。
