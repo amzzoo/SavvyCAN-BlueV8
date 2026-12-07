@@ -1,0 +1,509 @@
+// BlueV8 issue #2; Claude Code. R2 upload: SigV4 against the AWS examples, settings, the
+// credential store seam, and the uploader against an in-process fake S3 (fake_s3.h):
+// single PUT, multipart with bounded memory, cancel/restart resume through ListParts,
+// tampered/missing/unrecorded parts, retries (5xx, dropped connection, timeout), rejected
+// credentials, never overwriting, lost uploads, completion retry, connection test,
+// download check and abandon. Synthetic data only; no network beyond 127.0.0.1.
+#include "fake_s3.h"
+#include "r2client.h"
+#include "r2upload.h"
+#include <QFile>
+#include <QJsonDocument>
+#include <QRandomGenerator>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimeZone>
+
+using R2::Uploader;
+
+namespace {
+QDateTime awsDate()
+{
+    return QDateTime(QDate(2013, 5, 24), QTime(0, 0, 0), QTimeZone::UTC);
+}
+const R2::Credentials kAwsExample{QStringLiteral("AKIAIOSFODNN7EXAMPLE"), QStringLiteral("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")};
+
+QByteArray randomBytes(qint64 n, quint32 seed)
+{
+    QByteArray b(n, Qt::Uninitialized);
+    QRandomGenerator g(seed);
+    for (qint64 i = 0; i < n; ++i) b[i] = char(g.generate() & 0xff);
+    return b;
+}
+} // namespace
+
+class R2Test : public QObject
+{
+    Q_OBJECT
+    QTemporaryDir mDir;
+    QMap<QString, R2::Credentials> mStore;
+    R2::CredentialStore::Backend mBackend;
+
+    QString writeFile(const QString& name, const QByteArray& data)
+    {
+        const QString path = mDir.filePath(name);
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size()) qFatal("cannot write test file");
+        return path;
+    }
+    static Uploader::Options smallParts(qint64 part = 256 * 1024)
+    {
+        Uploader::Options o;
+        o.partSize = part;
+        o.singleRequestMax = part;
+        o.parallel = 2;
+        o.backoffBaseMs = 10;
+        o.backoffMaxMs = 40;
+        o.maxAttempts = 4;
+        o.transferTimeoutMs = 5000;
+        return o;
+    }
+    static Uploader::Result run(Uploader& u, const QString& file, const QString& session = QStringLiteral("S1"))
+    {
+        QSignalSpy spy(&u, &Uploader::finished);
+        u.start(file, session);
+        if (spy.isEmpty() && !spy.wait(30000)) return {};
+        return spy.takeFirst().at(0).value<Uploader::Result>();
+    }
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(mDir.isValid());
+        mBackend.save = [this](const QString& t, const R2::Credentials& c, QString*) { mStore.insert(t, c); return true; };
+        mBackend.load = [this](const QString& t, QString*) -> std::optional<R2::Credentials> {
+            if (!mStore.contains(t)) return std::nullopt;
+            return mStore.value(t);
+        };
+        mBackend.remove = [this](const QString& t, QString*) { mStore.remove(t); return true; };
+    }
+
+    // The four S3 examples of the AWS SigV4 documentation ("Examples: Signature Calculations"),
+    // region us-east-1, 2013-05-24, the documented example key.
+    void sigv4AwsExamples()
+    {
+        const QByteArray empty = R2::SigV4::emptyPayloadHash();
+        QCOMPARE(R2::SigV4::sha256Hex(""), empty);
+        const QString region = QStringLiteral("us-east-1");
+        R2::SigV4::Request get{"GET", "/test.txt", {}, {{"Host", "examplebucket.s3.amazonaws.com"}, {"Range", "bytes=0-9"},
+                               {"x-amz-content-sha256", empty}, {"x-amz-date", "20130524T000000Z"}}, empty};
+        QCOMPARE(R2::SigV4::authorization(get, kAwsExample, awsDate(), region),
+                 QByteArray("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, "
+                            "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, "
+                            "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"));
+
+        const QByteArray body = "Welcome to Amazon S3.";
+        QCOMPARE(R2::SigV4::sha256Hex(body), QByteArray("44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072"));
+        R2::SigV4::Request put{"PUT", "/test$file.text", {}, {{"Host", "examplebucket.s3.amazonaws.com"},
+                               {"Date", "Fri, 24 May 2013 00:00:00 GMT"}, {"x-amz-date", "20130524T000000Z"},
+                               {"x-amz-storage-class", "REDUCED_REDUNDANCY"}, {"x-amz-content-sha256", R2::SigV4::sha256Hex(body)}},
+                               R2::SigV4::sha256Hex(body)};
+        QVERIFY(R2::SigV4::canonicalRequest(put).startsWith("PUT\n/test%24file.text\n\n"));
+        QVERIFY(R2::SigV4::authorization(put, kAwsExample, awsDate(), region)
+                    .endsWith("Signature=98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd"));
+
+        R2::SigV4::Request lifecycle{"GET", "/", {{"lifecycle", ""}}, {{"Host", "examplebucket.s3.amazonaws.com"},
+                                     {"x-amz-date", "20130524T000000Z"}, {"x-amz-content-sha256", empty}}, empty};
+        QVERIFY(R2::SigV4::authorization(lifecycle, kAwsExample, awsDate(), region)
+                    .endsWith("Signature=fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543"));
+
+        R2::SigV4::Request list{"GET", "/", {{"prefix", "J"}, {"max-keys", "2"}}, {{"Host", "examplebucket.s3.amazonaws.com"},
+                                {"x-amz-date", "20130524T000000Z"}, {"x-amz-content-sha256", empty}}, empty};
+        QVERIFY(R2::SigV4::canonicalRequest(list).contains("\nmax-keys=2&prefix=J\n"));
+        QVERIFY(R2::SigV4::authorization(list, kAwsExample, awsDate(), region)
+                    .endsWith("Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"));
+    }
+
+    void settingsKeysAndCredentialStore()
+    {
+        const R2::Settings d = R2::Settings::defaults();
+        QCOMPARE(d.validate(), QString());
+        QCOMPARE(d.bucket, QStringLiteral("bluev8-capture"));
+        QCOMPARE(d.region, QStringLiteral("auto"));
+        QVERIFY(d.endpoint.startsWith(QStringLiteral("https://")) && d.endpoint.endsWith(QStringLiteral(".r2.cloudflarestorage.com")));
+        R2::Settings bad = d;
+        bad.endpoint += QStringLiteral("/bluev8-capture");
+        QVERIFY(!bad.validate().isEmpty());
+        bad = d;
+        bad.bucket = QStringLiteral("Bad_Bucket");
+        QVERIFY(!bad.validate().isEmpty());
+        QCOMPARE(d.objectUrl(QStringLiteral("captures/a b/x+y.zip"), {{"partNumber", "3"}, {"uploadId", "a/b=c"}}).toEncoded(),
+                 QByteArray(d.endpoint.toUtf8() + "/bluev8-capture/captures/a%20b/x%2By.zip?partNumber=3&uploadId=a%2Fb%3Dc"));
+
+        const QByteArray sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("2026-12-07_101500"), QStringLiteral("2026-12-07_101500.zip"), sha),
+                 QStringLiteral("captures/2026-12-07_101500/2026-12-07_101500-0123456789abcdef.zip"));
+        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("../evil/会话"), QStringLiteral("a b?.zip"), sha),
+                 QStringLiteral("captures/_evil___/a_b_-0123456789abcdef.zip"));
+        QCOMPARE(R2::maskedKeyId(QStringLiteral("0123456789abcdef")), QStringLiteral("0123…cdef"));
+        QVERIFY(!R2::maskedKeyId(QStringLiteral("0123456789abcdef")).contains(QStringLiteral("4567")));
+
+#ifndef Q_OS_WIN
+        QVERIFY(!R2::CredentialStore::available());
+        QString error;
+        QVERIFY(!R2::CredentialStore::save(QStringLiteral("t"), {QStringLiteral("a"), QStringLiteral("b")}, &error));
+        QVERIFY(!error.isEmpty());
+#endif
+        R2::CredentialStore::setBackendForTest(&mBackend);
+        const QString target = d.credentialTarget();
+        QCOMPARE(target, QStringLiteral("BlueV8/R2/bluev8-capture@5d6b524fafd57da2bd6990edc13015c1.r2.cloudflarestorage.com"));
+        QVERIFY(!R2::CredentialStore::save(target, {QStringLiteral("id"), QString()}));
+        QVERIFY(R2::CredentialStore::save(target, {QStringLiteral("id"), QStringLiteral("secret")}));
+        QCOMPARE(R2::CredentialStore::load(target)->secretAccessKey, QStringLiteral("secret"));
+        QVERIFY(R2::CredentialStore::remove(target));
+        QVERIFY(!R2::CredentialStore::load(target));
+        R2::CredentialStore::setBackendForTest(nullptr);
+    }
+
+    void singlePutThenAlreadyUploaded()
+    {
+        FakeS3 s3;
+        const QByteArray data = randomBytes(200 * 1024, 1);
+        const QString file = writeFile(QStringLiteral("single.zip"), data);
+        Uploader u(s3.settings(), s3.credentials(), smallParts());
+        const auto r = run(u, file, QStringLiteral("2026-12-07_101500"));
+        QCOMPARE(r.outcome, Uploader::Outcome::Uploaded);
+        QVERIFY2(r.error.isEmpty(), qPrintable(r.error));
+        QVERIFY(!r.multipart);
+        QVERIFY(r.sizeVerified && r.sha256MetadataVerified);
+        QVERIFY(r.verification.contains(QStringLiteral("whole file")));
+        QCOMPARE(s3.count("PUT"), 1);
+        QCOMPARE(s3.objects.value(r.key).data, data);
+        QCOMPARE(s3.objects.value(r.key).meta.value("sha256"), R2::SigV4::sha256Hex(data));
+        QVERIFY(r.key.startsWith(QStringLiteral("captures/2026-12-07_101500/single-")));
+        QCOMPARE(s3.signatureFailures, 0);
+        QCOMPARE(u.progress().confirmed, qint64(data.size()));
+
+        bool ok = false;
+        const auto state = R2::UploadState::load(file, &ok);
+        QVERIFY(ok && !state.completedUtc.isEmpty() && state.uploadId.isEmpty());
+
+        // Upload again: checked, not sent again.
+        s3.log.clear();
+        const auto again = run(u, file, QStringLiteral("2026-12-07_101500"));
+        QCOMPARE(again.outcome, Uploader::Outcome::AlreadyUploaded);
+        QCOMPARE(s3.log, QList<QByteArray>{"HEAD " + r.key.toUtf8()});
+        // Same file, record deleted: the HEAD check still finds it and nothing is re-sent.
+        QVERIFY(QFile::remove(R2::UploadState::pathFor(file)));
+        s3.log.clear();
+        QCOMPARE(run(u, file, QStringLiteral("2026-12-07_101500")).outcome, Uploader::Outcome::AlreadyUploaded);
+        QCOMPARE(s3.count("PUT"), 0);
+    }
+
+    void existingDifferentObjectIsNotOverwritten()
+    {
+        FakeS3 s3;
+        const QByteArray data = randomBytes(100 * 1024, 2);
+        const QString file = writeFile(QStringLiteral("conflict.zip"), data);
+        const QString key = R2::objectKeyFor(s3.settings(), QStringLiteral("S1"), QStringLiteral("conflict.zip"),
+                                             R2::SigV4::sha256Hex(data));
+        s3.objects.insert(key, {QByteArray("someone else's"), "\"x\"", "application/zip", {}});
+        Uploader u(s3.settings(), s3.credentials(), smallParts());
+        const auto r = run(u, file);
+        QCOMPARE(r.outcome, Uploader::Outcome::Conflict);
+        QVERIFY(r.error.contains(QStringLiteral("not overwritten")));
+        QCOMPARE(s3.objects.value(key).data, QByteArray("someone else's"));
+        QCOMPARE(s3.count("PUT") + s3.count("CREATE"), 0);
+    }
+
+    void multipartParallelBoundedMemory()
+    {
+        FakeS3 s3;
+        const qint64 part = 256 * 1024;
+        const QByteArray data = randomBytes(10 * part + 1234, 3); // 11 parts, the last one short
+        const QString file = writeFile(QStringLiteral("multi.zip"), data);
+        Uploader u(s3.settings(), s3.credentials(), smallParts(part));
+        QList<Uploader::Progress> seen;
+        connect(&u, &Uploader::progressChanged, this, [&seen](const Uploader::Progress& p) { seen.append(p); });
+        const auto r = run(u, file);
+        QCOMPARE(r.outcome, Uploader::Outcome::Uploaded);
+        QVERIFY(r.multipart);
+        QCOMPARE(r.partsSent, 11);
+        QCOMPARE(s3.count("PART"), 11);
+        QCOMPARE(s3.count("CREATE"), 1);
+        QCOMPARE(s3.count("COMPLETE"), 1);
+        QCOMPARE(s3.objects.value(r.key).data, data);
+        QVERIFY(s3.objects.value(r.key).etag.endsWith("-11\""));
+        QVERIFY(r.verification.contains(QStringLiteral("Verify by download")));
+        QVERIFY2(u.peakBufferedBytes() <= 2 * part, qPrintable(QString::number(u.peakBufferedBytes())));
+        QVERIFY(s3.uploads.isEmpty());
+        qint64 last = -1;
+        for (const auto& p : seen) {
+            QVERIFY(p.confirmed <= p.total);
+            QVERIFY(p.confirmed >= last); // confirmed bytes never go back or double count
+            last = p.confirmed;
+        }
+        QCOMPARE(seen.last().phase, Uploader::Phase::Finished);
+    }
+
+    void cancelRestartResumesOnlyMissingParts()
+    {
+        FakeS3 s3;
+        const qint64 part = 128 * 1024;
+        const QByteArray data = randomBytes(12 * part, 4);
+        const QString file = writeFile(QStringLiteral("resume.zip"), data);
+        {
+            Uploader first(s3.settings(), s3.credentials(), smallParts(part));
+            connect(&first, &Uploader::progressChanged, &first, [&first](const Uploader::Progress& p) {
+                if (p.partsDone >= 4) first.requestCancel();
+            });
+            const auto r = run(first, file);
+            QCOMPARE(r.outcome, Uploader::Outcome::Canceled);
+        }
+        bool ok = false;
+        const auto state = R2::UploadState::load(file, &ok);
+        QVERIFY(ok && !state.uploadId.isEmpty());
+        const int kept = state.parts.size();
+        QVERIFY2(kept >= 4 && kept < 12, qPrintable(QString::number(kept)));
+        QCOMPARE(s3.uploads.size(), 1);
+
+        // "Restart": a new uploader with the same file. Tamper with one confirmed part on the
+        // server, lose another, and drop a third from the local record (sent but not recorded).
+        auto& remoteParts = s3.uploads.first().parts;
+        const int tampered = state.parts.firstKey(), missing = state.parts.keys().at(1), unrecorded = state.parts.keys().at(2);
+        remoteParts[tampered][0] = char(remoteParts[tampered][0] ^ 0x55);
+        remoteParts.remove(missing);
+        auto edited = state;
+        edited.parts.remove(unrecorded);
+        QVERIFY(edited.save(file));
+        s3.log.clear();
+        s3.listPageSize = 3; // ListParts must follow pagination
+        Uploader second(s3.settings(), s3.credentials(), smallParts(part));
+        const auto r = run(second, file);
+        QCOMPARE(r.outcome, Uploader::Outcome::Uploaded);
+        QVERIFY(s3.count("LIST") >= 2);
+        QCOMPARE(s3.count("CREATE"), 0);
+        // Parts in flight at cancel may still reach R2 afterwards without being recorded: like the
+        // "unrecorded" part they are accepted after the MD5 check, so at least kept - 2 are reused.
+        QVERIFY2(r.partsReused >= kept - 2, qPrintable(QString::number(r.partsReused)));
+        QCOMPARE(r.partsSent, 12 - r.partsReused);
+        QVERIFY(s3.log.contains("PART " + r.key.toUtf8() + ' ' + QByteArray::number(tampered)));
+        QVERIFY(s3.log.contains("PART " + r.key.toUtf8() + ' ' + QByteArray::number(missing)));
+        QVERIFY(!s3.log.contains("PART " + r.key.toUtf8() + ' ' + QByteArray::number(unrecorded)));
+        QCOMPARE(s3.objects.value(r.key).data, data);
+    }
+
+    void transientFailuresAreRetried()
+    {
+        FakeS3 s3;
+        const qint64 part = 128 * 1024;
+        const QByteArray data = randomBytes(8 * part, 5);
+        const QString file = writeFile(QStringLiteral("retry.zip"), data);
+        QHash<QByteArray, int> seen;
+        s3.fault = [&seen](const FakeS3::Request& r) {
+            const QByteArray id = r.kind + QByteArray::number(r.part);
+            const int n = ++seen[id];
+            if (r.kind == "CREATE" && n == 1) return FakeS3::Fault{FakeS3::FaultKind::Status, 503, "SlowDown"};
+            if (r.kind == "PART" && r.part == 2 && n == 1) return FakeS3::Fault{FakeS3::FaultKind::Status, 500, "InternalError"};
+            if (r.kind == "PART" && r.part == 5 && n <= 2) return FakeS3::Fault{FakeS3::FaultKind::Drop};
+            if (r.kind == "PART" && r.part == 7 && n == 1) return FakeS3::Fault{FakeS3::FaultKind::Stall};
+            if (r.kind == "PART" && r.part == 8 && n == 1) return FakeS3::Fault{FakeS3::FaultKind::Status, 429, "TooManyRequests"};
+            return FakeS3::Fault{};
+        };
+        auto options = smallParts(part);
+        options.transferTimeoutMs = 400;
+        Uploader u(s3.settings(), s3.credentials(), options);
+        const auto r = run(u, file);
+        QVERIFY2(r.outcome == Uploader::Outcome::Uploaded, qPrintable(r.error));
+        // Every fault was hit and recovered from. Qt itself resends once on a connection closed before
+        // any answer, so a dropped connection is not always one of our retries.
+        QCOMPARE(seen.value("CREATE0"), 2);
+        QCOMPARE(seen.value("PART2"), 2);
+        QVERIFY(seen.value("PART5") >= 3);
+        QCOMPARE(seen.value("PART7"), 2);
+        QCOMPARE(seen.value("PART8"), 2);
+        QVERIFY2(r.retries >= 5, qPrintable(QString::number(r.retries)));
+        QCOMPARE(s3.objects.value(r.key).data, data);
+        QCOMPARE(u.progress().confirmed, qint64(data.size())); // retries are not counted twice
+    }
+
+    void retriesExhaustedKeepState()
+    {
+        FakeS3 s3;
+        const qint64 part = 128 * 1024;
+        const QString file = writeFile(QStringLiteral("down.zip"), randomBytes(4 * part, 6));
+        s3.fault = [](const FakeS3::Request& r) {
+            return r.kind == "PART" && r.part == 3 ? FakeS3::Fault{FakeS3::FaultKind::Status, 502, "BadGateway"} : FakeS3::Fault{};
+        };
+        Uploader u(s3.settings(), s3.credentials(), smallParts(part));
+        const auto r = run(u, file);
+        QCOMPARE(r.outcome, Uploader::Outcome::Failed);
+        QVERIFY(r.error.contains(QStringLiteral("502")));
+        int part3 = 0;
+        for (const auto& line : s3.log) part3 += line.endsWith(" 3") && line.startsWith("PART");
+        QCOMPARE(part3, 4); // maxAttempts
+        bool ok = false;
+        QVERIFY(!R2::UploadState::load(file, &ok).uploadId.isEmpty() && ok);
+        s3.fault = {};
+        QCOMPARE(run(u, file).outcome, Uploader::Outcome::Uploaded); // network back: resumes
+    }
+
+    void rejectedCredentialsStopThenResume()
+    {
+        FakeS3 s3;
+        const qint64 part = 128 * 1024;
+        const QByteArray data = randomBytes(6 * part, 7);
+        const QString file = writeFile(QStringLiteral("auth.zip"), data);
+        Uploader u(s3.settings(), s3.credentials(), smallParts(part));
+        const auto revoke = connect(&u, &Uploader::progressChanged, this, [&s3](const Uploader::Progress& p) {
+            if (p.partsDone >= 2) s3.rejectAll = true; // token revoked mid-upload
+        });
+        const auto r = run(u, file);
+        QCOMPARE(r.outcome, Uploader::Outcome::CredentialsRejected);
+        QVERIFY(r.error.contains(QStringLiteral("R2 Upload Settings")));
+        QVERIFY(!r.error.contains(s3.secret));
+        bool ok = false;
+        const int kept = R2::UploadState::load(file, &ok).parts.size();
+        QVERIFY(ok && kept >= 2);
+        disconnect(revoke);
+
+        // Wrong secret: signature rejected, also reported as a key problem.
+        s3.rejectAll = false;
+        u.setCredentials({s3.accessKeyId, QStringLiteral("wrong")});
+        QCOMPARE(run(u, file).outcome, Uploader::Outcome::CredentialsRejected);
+        QVERIFY(s3.signatureFailures > 0);
+
+        u.setCredentials(s3.credentials());
+        s3.log.clear();
+        const auto resumed = run(u, file);
+        QCOMPARE(resumed.outcome, Uploader::Outcome::Uploaded);
+        QVERIFY(resumed.partsReused >= kept);
+        QCOMPARE(resumed.partsSent + resumed.partsReused, 6);
+        QCOMPARE(s3.objects.value(resumed.key).data, data);
+    }
+
+    void completionAnswerLostAndUploadLost()
+    {
+        FakeS3 s3;
+        const qint64 part = 128 * 1024;
+        const QByteArray data = randomBytes(3 * part, 8);
+        const QString file = writeFile(QStringLiteral("complete.zip"), data);
+        s3.fault = [](const FakeS3::Request& r) {
+            static int completes = 0;
+            return r.kind == "COMPLETE" && ++completes == 1 ? FakeS3::Fault{FakeS3::FaultKind::DropAfter} : FakeS3::Fault{};
+        };
+        Uploader u(s3.settings(), s3.credentials(), smallParts(part));
+        const auto r = run(u, file);
+        QVERIFY2(r.outcome == Uploader::Outcome::Uploaded, qPrintable(r.error)); // retry got NoSuchUpload, object checked
+        QCOMPARE(s3.count("COMPLETE"), 2);
+        QCOMPARE(s3.objects.value(r.key).data, data);
+
+        // The object disappears from R2 later: reported, record reset, the next start sends it anew.
+        s3.fault = {};
+        s3.objects.clear();
+        const auto lost = run(u, file);
+        QCOMPARE(lost.outcome, Uploader::Outcome::Failed);
+        QVERIFY(lost.error.contains(QStringLiteral("no longer has")));
+        QCOMPARE(run(u, file).outcome, Uploader::Outcome::Uploaded);
+        QCOMPARE(s3.objects.value(r.key).data, data);
+    }
+
+    void repeatedStartWhileBusyIsIgnored()
+    {
+        FakeS3 s3;
+        const QString file = writeFile(QStringLiteral("busy.zip"), randomBytes(4 * 128 * 1024, 9));
+        Uploader u(s3.settings(), s3.credentials(), smallParts(128 * 1024));
+        QSignalSpy spy(&u, &Uploader::finished);
+        u.start(file, QStringLiteral("S1"));
+        QVERIFY(u.busy());
+        u.start(file, QStringLiteral("S1"));
+        u.testConnection();
+        QVERIFY(spy.wait(30000));
+        QTest::qWait(200);
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(s3.count("CREATE"), 1);
+    }
+
+    void connectionTestTouchesOnlyItsOwnObject()
+    {
+        FakeS3 s3;
+        s3.objects.insert(QStringLiteral("captures/S0/keep.zip"), {QByteArray("data"), "\"e\"", "application/zip", {}});
+        Uploader u(s3.settings(), s3.credentials(), smallParts());
+        QSignalSpy spy(&u, &Uploader::connectionTested);
+        u.testConnection();
+        QVERIFY(spy.wait(10000));
+        QVERIFY2(spy.first().at(0).toBool(), qPrintable(spy.first().at(1).toString()));
+        QCOMPARE(s3.objects.keys(), QStringList{QStringLiteral("captures/S0/keep.zip")});
+        for (const auto& line : s3.log) QVERIFY2(line.contains(" captures/_connection-test/"), line.constData());
+        QCOMPARE(s3.log.size(), 3);
+
+        Uploader wrong(s3.settings(), {s3.accessKeyId, QStringLiteral("nope")}, smallParts());
+        QSignalSpy spy2(&wrong, &Uploader::connectionTested);
+        wrong.testConnection();
+        QVERIFY(spy2.wait(10000));
+        QVERIFY(!spy2.first().at(0).toBool());
+        QVERIFY(spy2.first().at(1).toString().contains(QStringLiteral("rejected")));
+    }
+
+    void downloadCheckAndAbandon()
+    {
+        FakeS3 s3;
+        const qint64 part = 128 * 1024;
+        const QByteArray data = randomBytes(3 * part + 7, 10);
+        const QString file = writeFile(QStringLiteral("check.zip"), data);
+        Uploader u(s3.settings(), s3.credentials(), smallParts(part));
+        const auto r = run(u, file);
+        QCOMPARE(r.outcome, Uploader::Outcome::Uploaded);
+        QSignalSpy verified(&u, &Uploader::downloadVerified);
+        u.verifyByDownload(file);
+        QVERIFY(verified.wait(10000));
+        QVERIFY2(verified.last().at(0).toBool(), qPrintable(verified.last().at(1).toString()));
+        s3.objects[r.key].data[5] = char(s3.objects[r.key].data[5] ^ 1);
+        u.verifyByDownload(file);
+        QVERIFY(verified.wait(10000));
+        QVERIFY(!verified.last().at(0).toBool());
+        QVERIFY(verified.last().at(1).toString().contains(QStringLiteral("FAILED")));
+
+        // Abandon an unfinished multipart upload: removed on R2 and locally; the ZIP stays.
+        const QString file2 = writeFile(QStringLiteral("abandon.zip"), randomBytes(6 * part, 11));
+        Uploader v(s3.settings(), s3.credentials(), smallParts(part));
+        connect(&v, &Uploader::progressChanged, &v, [&v](const Uploader::Progress& p) { if (p.partsDone >= 2) v.requestCancel(); });
+        QCOMPARE(run(v, file2).outcome, Uploader::Outcome::Canceled);
+        QCOMPARE(s3.uploads.size(), 1);
+        QSignalSpy abandoned(&v, &Uploader::abandoned);
+        v.abandon(file2);
+        QVERIFY(abandoned.wait(10000));
+        QVERIFY(abandoned.first().at(0).toBool());
+        QVERIFY(s3.uploads.isEmpty());
+        QVERIFY(!QFile::exists(R2::UploadState::pathFor(file2)));
+        QVERIFY(QFile::exists(file2));
+        // A completed upload is never "abandoned".
+        QSignalSpy abandoned2(&u, &Uploader::abandoned);
+        u.abandon(file);
+        QVERIFY(!abandoned2.isEmpty() || abandoned2.wait(10000));
+        QVERIFY(!abandoned2.first().at(0).toBool());
+        QVERIFY(s3.objects.contains(r.key));
+    }
+
+    void missingCredentialsAndChangedFile()
+    {
+        FakeS3 s3;
+        const QString file = writeFile(QStringLiteral("nokey.zip"), randomBytes(1000, 12));
+        Uploader u(s3.settings(), {}, smallParts());
+        const auto r = run(u, file);
+        QCOMPARE(r.outcome, Uploader::Outcome::CredentialsRejected);
+        QVERIFY(s3.log.isEmpty());
+
+        // The file is replaced by different content after a partial upload: a new key, a new upload.
+        const qint64 part = 128 * 1024;
+        const QString file2 = writeFile(QStringLiteral("changing.zip"), randomBytes(4 * part, 13));
+        Uploader v(s3.settings(), s3.credentials(), smallParts(part));
+        const auto stop = connect(&v, &Uploader::progressChanged, &v, [&v](const Uploader::Progress& p) {
+            if (p.partsDone >= 1) v.requestCancel();
+        });
+        const auto first = run(v, file2);
+        QCOMPARE(first.outcome, Uploader::Outcome::Canceled);
+        disconnect(stop);
+        const QByteArray other = randomBytes(4 * part, 14);
+        writeFile(QStringLiteral("changing.zip"), other);
+        const auto second = run(v, file2);
+        QCOMPARE(second.outcome, Uploader::Outcome::Uploaded);
+        QVERIFY(second.key != first.key);
+        QCOMPARE(second.partsReused, 0);
+        QCOMPARE(s3.objects.value(second.key).data, other);
+    }
+};
+
+QTEST_MAIN(R2Test)
+#include "tst_r2.moc"
