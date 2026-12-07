@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "claude-issue5-20261207T075546Z-96a046cb",
-  "owner": "Claude Code",
-  "owner_session_id": "33b35553-7c6d-4956-bfab-5ec1c53f7aec",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-installer-upload-20261207T080008Z",
+  "owner": "ChatGPT (browser)",
+  "owner_session_id": "UNKNOWN",
   "target_branch": "main",
-  "target_head_at_acquisition": "880509159a1ef9b5d58b5c94ee782e38457f204b",
+  "target_head_at_acquisition": "d3efc44e951882dacb4b97aaf30cf1bdeab8e812",
   "scope": [
-    "Issue #5: push claude/issue5-mod-linux-20261207 (scripts/README.md only), fast-forward main, comment on #5"
+    "Update Issue #2 installer and simple persistent R2 upload settings; no code or credentials"
   ],
-  "acquired_at_utc": "2026-12-07T07:55:46Z",
-  "previous_lock_id": "claude-issue2-comment-20261207T075121Z",
-  "released_at_utc": "2026-12-07T07:56:20.537492+00:00",
-  "target_head_at_release": "d3efc44e951882dacb4b97aaf30cf1bdeab8e812",
-  "release_reason": "Issue #5: main fast-forwarded to README commit and read back; report posted on #5."
+  "acquired_at_utc": "2026-12-07T08:00:08Z",
+  "previous_lock_id": "claude-issue5-20261207T075546Z-96a046cb"
 }
