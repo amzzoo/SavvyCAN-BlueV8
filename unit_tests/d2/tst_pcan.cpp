@@ -3816,6 +3816,7 @@ private slots:
         QVERIFY(s.disk.isEmpty()); QVERIFY(!s.diskActive.known()); QVERIFY(!s.diskWhy.isEmpty());
 #endif
         // No capture folder: the disk is UNKNOWN with a reason, CPU and memory still measured.
+        publish(Snapshot{}); // drop the first sampler's latest: only the new sampler's own samples count
         Sampler none(200);
         none.start(QThread::LowestPriority);
         QTRY_VERIFY_WITH_TIMEOUT(tryLatest(&s) && s.sequence >= 2, 5000);
