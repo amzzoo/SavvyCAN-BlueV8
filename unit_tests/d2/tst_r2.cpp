@@ -7,6 +7,12 @@
 #include "fake_s3.h"
 #include "r2client.h"
 #include "r2upload.h"
+#include "r2dialogs.h"
+#include <QCoreApplication>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSettings>
 #include <QFile>
 #include <QJsonDocument>
 #include <QRandomGenerator>
@@ -71,6 +77,11 @@ private slots:
     void initTestCase()
     {
         QVERIFY(mDir.isValid());
+        // Keep R2 settings of this test away from the user's real settings.
+        QCoreApplication::setOrganizationName(QStringLiteral("BlueV8Test"));
+        QCoreApplication::setApplicationName(QStringLiteral("r2-test"));
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, mDir.path());
         mBackend.save = [this](const QString& t, const R2::Credentials& c, QString*) { mStore.insert(t, c); return true; };
         mBackend.load = [this](const QString& t, QString*) -> std::optional<R2::Credentials> {
             if (!mStore.contains(t)) return std::nullopt;
@@ -502,6 +513,130 @@ private slots:
         QVERIFY(second.key != first.key);
         QCOMPARE(second.partsReused, 0);
         QCOMPARE(s3.objects.value(second.key).data, other);
+    }
+    void settingsDialogSaveTestClear()
+    {
+        FakeS3 s3;
+        s3.settings().save();
+        R2::CredentialStore::setBackendForTest(&mBackend);
+        mStore.clear();
+        R2SettingsDialog dialog;
+        auto* keyId = dialog.findChild<QLineEdit*>(QStringLiteral("r2KeyId"));
+        auto* secret = dialog.findChild<QLineEdit*>(QStringLiteral("r2Secret"));
+        QVERIFY(keyId && secret);
+        QCOMPARE(dialog.findChild<QLineEdit*>(QStringLiteral("r2Endpoint"))->text(), s3.settings().endpoint);
+        QCOMPARE(secret->echoMode(), QLineEdit::Password);
+        QVERIFY(dialog.findChild<QLabel*>(QStringLiteral("r2KeyState"))->text().contains(QStringLiteral("No key saved")));
+
+        keyId->setText(s3.accessKeyId);
+        QVERIFY(!dialog.saveAll()); // secret missing
+        QVERIFY(mStore.isEmpty());
+        secret->setText(s3.secret);
+        QVERIFY(dialog.saveAll());
+        QCOMPARE(mStore.value(s3.settings().credentialTarget()).secretAccessKey, s3.secret);
+        QVERIFY(secret->text().isEmpty() && keyId->text().isEmpty()); // not left on screen
+        const QString state = dialog.findChild<QLabel*>(QStringLiteral("r2KeyState"))->text();
+        QVERIFY(state.contains(R2::maskedKeyId(s3.accessKeyId)) && !state.contains(s3.secret));
+
+        QSignalSpy tested(&dialog, &R2SettingsDialog::connectionTested);
+        dialog.findChild<QPushButton*>(QStringLiteral("r2Test"))->click(); // uses the saved key
+        QVERIFY(tested.wait(10000));
+        QVERIFY2(tested.first().at(0).toBool(), qPrintable(dialog.statusText()));
+        QVERIFY(s3.objects.isEmpty());
+
+        dialog.findChild<QPushButton*>(QStringLiteral("r2Clear"))->click();
+        QVERIFY(mStore.isEmpty());
+        QVERIFY(!dialog.findChild<QPushButton*>(QStringLiteral("r2Clear"))->isEnabled());
+        R2::CredentialStore::setBackendForTest(nullptr);
+    }
+
+    void uploadDialogUploadVerifyCancelDiscard()
+    {
+        FakeS3 s3;
+        s3.settings().save();
+        R2::CredentialStore::setBackendForTest(&mBackend);
+        mStore.clear();
+        const qint64 part = 128 * 1024;
+        R2UploadDialog::optionsForTest = [part] { return smallParts(part); };
+        const QByteArray data = randomBytes(5 * part + 99, 20);
+        const QString file = writeFile(QStringLiteral("2026-12-07_120000.zip"), data);
+        {
+            // No key saved yet: nothing is sent, the operator is told what to do.
+            R2UploadDialog dialog(file, QStringLiteral("2026-12-07_120000"));
+            dialog.startUpload();
+            QVERIFY(!dialog.running());
+            QVERIFY(dialog.statusText().contains(QStringLiteral("No R2 key")));
+            QVERIFY(s3.log.isEmpty());
+        }
+        QVERIFY(R2::CredentialStore::save(s3.settings().credentialTarget(), s3.credentials()));
+        {
+            R2UploadDialog dialog(file, QStringLiteral("2026-12-07_120000"));
+            dialog.show();
+            QVERIFY(s3.log.isEmpty()); // opening the window sends nothing
+            QSignalSpy done(&dialog, &R2UploadDialog::uploadFinished);
+            dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->click();
+            QVERIFY(dialog.running());
+            QVERIFY(done.wait(30000));
+            QCOMPARE(dialog.lastResult().outcome, Uploader::Outcome::Uploaded);
+            QVERIFY2(dialog.statusText().startsWith(QStringLiteral("Uploaded and verified")), qPrintable(dialog.statusText()));
+            QCOMPARE(dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->text(), QStringLiteral("Check again"));
+            QCOMPARE(s3.objects.value(dialog.lastResult().key).data, data);
+            QVERIFY(dialog.lastResult().key.startsWith(QStringLiteral("captures/2026-12-07_120000/")));
+            auto* verify = dialog.findChild<QPushButton*>(QStringLiteral("r2Verify"));
+            QVERIFY(verify->isEnabled());
+            QSignalSpy op(&dialog, &R2UploadDialog::operationFinished);
+            verify->click();
+            QVERIFY(op.wait(10000));
+            QVERIFY2(op.first().at(0).toBool(), qPrintable(dialog.statusText()));
+        }
+        {
+            // Reopened later: the record says it is done.
+            R2UploadDialog dialog(file, QStringLiteral("2026-12-07_120000"));
+            QVERIFY(dialog.statusText().startsWith(QStringLiteral("Uploaded and verified on")));
+        }
+
+        // Cancel a running upload, close refused while running, then discard the unfinished upload.
+        const QString file2 = writeFile(QStringLiteral("2026-12-07_130000.zip"), randomBytes(6 * part, 21));
+        s3.fault = [](const FakeS3::Request& r) {
+            return r.kind == "PART" && r.part >= 3 ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{};
+        };
+        R2UploadDialog dialog(file2, QStringLiteral("2026-12-07_130000"));
+        dialog.confirmForTest = [](const QString&) { return false; };
+        dialog.show();
+        QSignalSpy done(&dialog, &R2UploadDialog::uploadFinished);
+        {
+            // Cancel pressed at once, before the upload thread has begun: still canceled.
+            dialog.startUpload();
+            dialog.cancelUpload();
+            QVERIFY(done.wait(10000));
+            QCOMPARE(dialog.lastResult().outcome, Uploader::Outcome::Canceled);
+            done.clear();
+        }
+        s3.log.clear();
+        dialog.startUpload();
+        QTRY_VERIFY_WITH_TIMEOUT(s3.count("PART") >= 3, 10000);
+        dialog.close(); // "stop the upload?" -> No: stays open, keeps running
+        QVERIFY(dialog.isVisible() && dialog.running());
+        QVERIFY(dialog.findChild<QPushButton*>(QStringLiteral("r2Cancel"))->isEnabled());
+        dialog.findChild<QPushButton*>(QStringLiteral("r2Cancel"))->click();
+        QVERIFY2(done.wait(10000), qPrintable(dialog.statusText()));
+        QCOMPARE(dialog.lastResult().outcome, Uploader::Outcome::Canceled);
+        QCOMPARE(dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->text(), QStringLiteral("Resume upload"));
+        auto* discard = dialog.findChild<QPushButton*>(QStringLiteral("r2Discard"));
+        QVERIFY(discard->isEnabled());
+        s3.fault = {};
+        discard->click(); // confirm -> No: nothing happens
+        QCOMPARE(s3.uploads.size(), 1);
+        dialog.confirmForTest = [](const QString&) { return true; };
+        QSignalSpy op(&dialog, &R2UploadDialog::operationFinished);
+        discard->click();
+        QVERIFY(op.wait(10000));
+        QVERIFY(op.first().at(0).toBool());
+        QVERIFY(s3.uploads.isEmpty());
+        QVERIFY(QFile::exists(file2));
+        QCOMPARE(dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->text(), QStringLiteral("Upload"));
+        R2UploadDialog::optionsForTest = {};
+        R2::CredentialStore::setBackendForTest(nullptr);
     }
 };
 

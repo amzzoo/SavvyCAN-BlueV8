@@ -1,0 +1,97 @@
+// BlueV8 issue #2; Claude Code. R2 upload windows:
+// - R2SettingsDialog: endpoint/bucket/region/prefix prefilled; the S3 Access Key ID and Secret Access
+//   Key are entered once and kept in the Windows Credential Manager. Test Connection, Save,
+//   Clear saved key. The secret is masked and never shown again after saving.
+// - R2UploadDialog: uploads one session ZIP after the operator presses Upload, with total progress,
+//   bytes, speed, time left, status, Cancel/resume, Verify by download and Discard unfinished
+//   upload. The upload runs on its own thread (r2upload.h).
+#ifndef R2DIALOGS_H
+#define R2DIALOGS_H
+#include "r2upload.h"
+#include <QDialog>
+#include <QPointer>
+#include <functional>
+#include <optional>
+
+class QCheckBox;
+class QLabel;
+class QLineEdit;
+class QProgressBar;
+class QPushButton;
+class QThread;
+
+class R2SettingsDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    explicit R2SettingsDialog(QWidget* parent = nullptr);
+    ~R2SettingsDialog() override;
+    bool saveAll();     // Save button; false (with status text) when nothing usable was saved
+    void testConnection();
+    void clearKey();
+    QString statusText() const;
+
+signals:
+    void connectionTested(bool ok, const QString& message);
+    void saved();
+
+private:
+    R2::Settings currentSettings() const;
+    void refreshKeyState();
+    QLineEdit *mEndpoint, *mBucket, *mRegion, *mPrefix, *mKeyId, *mSecret;
+    QCheckBox* mShowSecret;
+    QLabel *mKeyState, *mStatus;
+    QPushButton *mTest, *mSave, *mClear;
+    QPointer<R2::Uploader> mTester;
+};
+
+class R2UploadDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    // sessionId names the object folder on R2 (the session folder name).
+    R2UploadDialog(const QString& zipPath, const QString& sessionId, QWidget* parent = nullptr);
+    ~R2UploadDialog() override;
+
+    void startUpload();
+    void cancelUpload();
+    void verifyByDownload();
+    void discardUnfinished();
+    bool running() const { return mRunning; }
+    QString statusText() const;
+    const R2::Uploader::Result& lastResult() const { return mResult; }
+
+    // Test seams: options for the uploader, and the answer to yes/no questions (stop on close, discard).
+    static std::function<R2::Uploader::Options()> optionsForTest;
+    std::function<bool(const QString& question)> confirmForTest;
+
+signals:
+    void uploadFinished(const R2::Uploader::Result& result);
+    void operationFinished(bool ok, const QString& message);
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
+    void reject() override;
+
+private:
+    void ensureUploader(const R2::Credentials& credentials);
+    std::optional<R2::Credentials> credentialsOrAsk();
+    void showProgress(const R2::Uploader::Progress& p);
+    void finished(const R2::Uploader::Result& result);
+    void refreshButtons();
+    void setStatus(const QString& text, bool error = false);
+    bool confirm(const QString& question);
+    void loadRecord();
+    QLabel* mNote;
+
+    QString mZipPath, mSessionId;
+    QLabel *mFile, *mDestination, *mPhase, *mBytes, *mSpeed, *mStatus;
+    QProgressBar* mBar;
+    QPushButton *mUpload, *mCancel, *mVerify, *mDiscard, *mSettings, *mClose;
+    QThread* mThread = nullptr;
+    R2::Uploader* mUploader = nullptr; // lives on mThread
+    R2::Settings mUploaderSettings;
+    bool mRunning = false;
+    R2::Uploader::Result mResult;
+};
+#endif

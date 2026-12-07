@@ -1,6 +1,7 @@
 // BlueV8 issue #2; Claude Code. See acceptancepanel.h.
 #include "acceptancepanel.h"
 #include "connections/capturelocation.h"
+#include "r2dialogs.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -54,6 +55,13 @@ AcceptancePanel::AcceptancePanel(QWidget* parent) : QWidget(parent)
     layout->addWidget(mSummary, 1);
     layout->addWidget(mDetailsButton);
     layout->addWidget(mZipButton);
+    mUploadButton = new QPushButton(tr("Upload to R2…"), this);
+    mUploadButton->setObjectName(QStringLiteral("btnSessionUpload"));
+    mUploadButton->setToolTip(tr("Upload the verified ZIP to the private R2 bucket. Shows the destination first; "
+                                 "nothing is sent until you press Upload."));
+    mUploadButton->setEnabled(false);
+    layout->addWidget(mUploadButton);
+    connect(mUploadButton, &QPushButton::clicked, this, &AcceptancePanel::uploadZip);
     layout->addWidget(mAgain);
     mSummary->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
     mSummary->setOpenExternalLinks(true);
@@ -81,6 +89,7 @@ void AcceptancePanel::updateButtons()
 {
     mAgain->setEnabled(!mCaptureBusy && !mZipCancel);
     mZipButton->setEnabled(!mCaptureBusy && !mCancel && !mZipCancel && !mReport.folder.isEmpty());
+    mUploadButton->setEnabled(!mCaptureBusy && !mZipCancel && mZip.ok && QFileInfo::exists(mZip.zipPath));
 }
 
 void AcceptancePanel::packZip()
@@ -251,4 +260,20 @@ void AcceptancePanel::showDetails()
     updateDetails();
     mDetails->show();
     mDetails->raise();
+}
+
+void AcceptancePanel::uploadZip()
+{
+    if (!mZip.ok || mZipCancel) return;
+    if (mUploadDialog && mUploadDialog->property("zipPath").toString() != mZip.zipPath && !mUploadDialog->running())
+        mUploadDialog->close();
+    if (!mUploadDialog) {
+        const QString session = mReport.sessionId.isEmpty() ? QFileInfo(mZip.zipPath).completeBaseName() : mReport.sessionId;
+        mUploadDialog = new R2UploadDialog(mZip.zipPath, session, window());
+        mUploadDialog->setProperty("zipPath", mZip.zipPath);
+        mUploadDialog->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    mUploadDialog->show();
+    mUploadDialog->raise();
+    mUploadDialog->activateWindow();
 }

@@ -43,6 +43,8 @@ add_executable(bluev8_d2_fake tst_pcan.cpp
     "${ROOT}/sessionacceptance.cpp" "${ROOT}/sessionacceptance.h"
     "${ROOT}/acceptancepanel.cpp" "${ROOT}/acceptancepanel.h"
     "${ROOT}/sessionzip.cpp" "${ROOT}/sessionzip.h"
+    "${ROOT}/r2client.cpp" "${ROOT}/r2client.h" "${ROOT}/r2upload.cpp" "${ROOT}/r2upload.h"
+    "${ROOT}/r2dialogs.cpp" "${ROOT}/r2dialogs.h"
     "${ROOT}/third_party/miniz/miniz.c" "${ROOT}/third_party/miniz/miniz.h"
     "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp")
 target_include_directories(bluev8_d2_fake PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PCAN_BASIC_INCLUDE_DIR}")
@@ -63,7 +65,8 @@ set_tests_properties(bluev8_d2_fake PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offs
 
 # Issue #2 R2 upload: SigV4, credential seam and the uploader against an in-process fake S3.
 add_executable(bluev8_d2_r2 tst_r2.cpp fake_s3.h
-    "${ROOT}/r2client.cpp" "${ROOT}/r2client.h" "${ROOT}/r2upload.cpp" "${ROOT}/r2upload.h")
+    "${ROOT}/r2client.cpp" "${ROOT}/r2client.h" "${ROOT}/r2upload.cpp" "${ROOT}/r2upload.h"
+    "${ROOT}/r2dialogs.cpp" "${ROOT}/r2dialogs.h")
 target_include_directories(bluev8_d2_r2 PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(bluev8_d2_r2 PRIVATE Qt6::Core Qt6::Network Qt6::Test Qt6::Widgets)
 if(BLUEV8_ASAN_UBSAN)

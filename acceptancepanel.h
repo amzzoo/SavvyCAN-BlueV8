@@ -15,6 +15,7 @@
 #include <memory>
 
 class QDialog;
+class R2UploadDialog;
 class QLabel;
 class QPushButton;
 class QTextBrowser;
@@ -36,6 +37,9 @@ public:
     void packZip();
 
     bool packing() const { return bool(mZipCancel); }
+    // Opens the R2 upload window for the verified ZIP (r2dialogs.h); nothing is sent until Upload.
+    void uploadZip();
+    R2UploadDialog* uploadDialog() const { return mUploadDialog; }
     const SessionZip::Result& zipResult() const { return mZip; }
 
     bool checking() const { return bool(mCancel); }
@@ -57,6 +61,8 @@ private:
     QPushButton* mDetailsButton = nullptr;
     QPushButton* mAgain = nullptr;
     QPushButton* mZipButton = nullptr;
+    QPushButton* mUploadButton = nullptr;
+    QPointer<R2UploadDialog> mUploadDialog;
     void updateButtons();
     void zipFinished(const SessionZip::Result& result);
     std::shared_ptr<std::atomic_bool> mZipCancel; // set while packing

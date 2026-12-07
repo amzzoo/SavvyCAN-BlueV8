@@ -31,6 +31,9 @@
 #include <QPointer>
 #include <QMutex>
 #include "captureerrorslot.h"
+#include "r2dialogs.h"
+#include "connections/capturelocation.h"
+#include <QFileDialog>
 #include <QLineEdit>
 #include <QUrl>
 #include <QDesktopServices>
@@ -363,6 +366,28 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->actionDBC_Comparison, &QAction::triggered, this, &MainWindow::showDBCComparisonWindow);
     connect(ui->actionScripting_INterface, &QAction::triggered, this, &MainWindow::showScriptingWindow);
     connect(ui->actionPreferences, &QAction::triggered, this, &MainWindow::showSettingsDialog);
+    {
+        // Issue #2: capture upload to the private R2 bucket (r2dialogs.h).
+        auto* uploadAction = new QAction(tr("Upload a capture ZIP to R2…"), this);
+        uploadAction->setObjectName(QStringLiteral("actionUploadCaptureZip"));
+        auto* r2SettingsAction = new QAction(tr("R2 Upload Settings…"), this);
+        r2SettingsAction->setObjectName(QStringLiteral("actionR2UploadSettings"));
+        ui->menuFile->insertAction(ui->actionGitHub_Account, uploadAction);
+        ui->menuFile->insertAction(ui->actionGitHub_Account, r2SettingsAction);
+        connect(uploadAction, &QAction::triggered, this, [this] {
+            const QString zip = QFileDialog::getOpenFileName(this, tr("Choose a capture ZIP to upload"), CaptureLocation::root(),
+                                                             tr("Capture ZIP (*.zip)"));
+            if (zip.isEmpty()) return;
+            auto* dialog = new R2UploadDialog(zip, QFileInfo(zip).completeBaseName(), this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->show();
+        });
+        connect(r2SettingsAction, &QAction::triggered, this, [this] {
+            auto* dialog = new R2SettingsDialog(this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->show();
+        });
+    }
     connect(ui->actionUDS_Firmware_Update, &QAction::triggered, this, &MainWindow::showUDSFirmwareUploaderWindow);
     connect(ui->actionDBC_File_Manager, &QAction::triggered, this, &MainWindow::showDBCFileWindow);
     connect(ui->actionFuzzing, &QAction::triggered, this, &MainWindow::showFuzzingWindow);

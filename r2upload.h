@@ -117,7 +117,9 @@ public:
     Q_INVOKABLE void verifyByDownload(const QString& filePath);
     // Aborts this file's unfinished multipart upload on R2 (if any) and deletes the local state file.
     Q_INVOKABLE void abandon(const QString& filePath);
-    void requestCancel(); // any thread; a running upload keeps its state for a later start()
+    // Any thread; a running upload keeps its state for a later start(). Cancels only the operation
+    // running when called: to also cancel a start() still queued for this thread, queue this too.
+    Q_INVOKABLE void requestCancel();
     Q_INVOKABLE void setCredentials(const R2::Credentials& credentials);
 
     bool busy() const { return mBusy; }
