@@ -1,16 +1,17 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#2 Windows 启动/连接/采集前预检与交付易用性修复（2026-12-07，分支 `claude/issue2-preflight-usability-20261207`）
+## 当前 Checkpoint：#2 Windows 启动/连接/采集前预检与交付易用性修复（2026-12-07，分支 `codex/d2-windows-claude-issue2-preflight-20261207`，已合并 main）
 
 - 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：用户在执行会话中指示「读 SavvyCAN-BlueV8 2号 修bug」，指向 GitHub #2；#2 维护者评论 2026-12-06T20:11Z「预检优先」与 21:21Z「交付易用性紧急修复」。规则源 Blob `c153662d` 与执行副本一致。本机无主工作区 `~/SavvyCAN-BlueV8/` 共享锁（该路径不在本主机），记 N/A；远程写入按 `codex/remote-operation-lock` 协作锁执行。
 - 根因（源码 + PEAK 官方 ReadMe，SDK 5.1.0.1194 锁定哈希）：旧 loader 只加载 `applicationDirPath()/PCANBasic.dll`，而 PEAK Device Driver Setup 把 x64 DLL 装在 `Windows\System32`，所以装了官方驱动的客户机照样“加载失败”；且错误要到 Start 才暴露。
 - 已改：新 `connections/pcanruntime.*`：按 EXE 目录→System32 的绝对路径查找，读 PE 头辨架构，`LoadLibraryExW` 区分文件不存在/依赖缺失(126)/架构不符(193)/缺导出，进程内缓存，失败可 Recheck；只读探测 API 版本、驱动（NODRIVER）、已连接通道、PCAN_USBBUS1 condition、通道/驱动版本，不调用 Initialize/Write/SetValue。新 `systemreadiness.*`：采集目录可写（临时文件探测后删除）、磁盘剩余（<1 GiB 警告、<256 MiB 严重，显示实际字节）、电池/AC（无电池台式机 N/A，未知不报警，未接 AC 或 <30% 提示，<15% 且未接 AC 严重）。新 `readinesspanel.*`：主窗口 System Readiness 摘要（启动时后台检查、不弹框）、Details/Recheck、采集目录 Open/Copy/Change/Old Captures；Start 前后台预检（依赖缺失、设备未检测/被占用、目录不可写直接拒绝且不建会话目录；磁盘/电量警告需确认）；采集中 30 s 低频监控，仅在跨阈值时非模态提示，不删任何数据。Add Connection 选 PCAN-Basic 即显示依赖/设备状态与 PEAK 下载入口，依赖缺失与设备未插分开标示，配置仍可保存。
 - 交付易用性：采集默认写 EXE 同级 `captures/`（可选目录并持久化；旧 AppLocalData 目录保留并提供入口，不迁移/删除）；连接增删改/移动/Reset/总线设置后立即保存，重启恢复但不自动初始化或开始采集；一次性迁移把旧版首启写入的 `SaveRestoreConnections=false`/`AskOnCapture=true` 改为新默认，之后尊重用户在 Preferences 的选择；开始采集默认不弹备注对话框；会话目录链接补 `LinksAccessibleByMouse` 并在打开失败时显示完整路径；CI 客户制品改为上传已校验的文件夹（GitHub 下载本身即唯一 ZIP），README 改为指导安装 PEAK Device Driver Setup，不需手工复制 DLL。PCANBasic.dll 仍不随包分发（PEAK 许可限原厂硬件、再分发 UNKNOWN）。
 - 实际测试（Linux x64 / Qt 6.8.3 / GCC，Fake PCAN；不是 Windows/硬件）：基线 main D2 Fake 184 PASS/0 FAIL/5 SKIP；本分支 D2 Fake **194 PASS/0 FAIL/5 SKIP**（新增 10 项：PE/查找顺序、各类加载失败分类、只读探测各状态、磁盘阈值边界与目录可写、电源规则、Start 前拒绝/确认、采集中只在变化时提示、Add Connection 即时状态、默认值迁移与采集目录、连接即时保存与恢复不启动）。P1（同机，仅构建 bluev8_p1_isolation/logging/ui 三个目标）：Isolation **73 PASS/0 FAIL/0 SKIP**、Logging **43/0/0**、UI **16/0/0**。首轮 Isolation 72/1：captureNonFatalFailureHeadline 点 Start 后只等 startInFlight 为假，但 Start 现在先跑异步预检，那时采集还没开始；已改为等待采集真正 active，产品逻辑未改、未放宽超时。P1 Protocol/Network 本机未跑。tst_logging 已加入预检测试隔离（不依赖本机磁盘/电池/PCAN DLL、不弹框）。
-- 未执行：Windows CI（MSVC/真实 `LoadLibraryExW`/GetSystemPowerStatus/打包）、干净 Windows 客户全流程、装 PEAK 驱动的 Windows、真实 PCAN 设备；这些不由 Linux Fake 结果替代。
+- Windows CI：[Run 47709903579](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/47709903579) SUCCESS，源码 `e97c4d0`。x64 正式应用与 D2/D1/P1 构建、windeployqt 均 exit0；Qt JUnit：D2 Fake 199、D1 11、P1 Protocol 51、Network 5、UI 16、Logging 31、Isolation 35 PASS，各 0 FAIL/0 SKIP。另已下载并核对便携包制品（28,057,133 字节）：单层 ZIP，63 个文件全在 `BlueV8-SavvyCAN-win64-e97c4d0/` 下，没有内嵌 .zip，不含 PCANBasic.dll，README 已写 captures/ 与 System Readiness。
+- 未执行：干净 Windows 客户全流程、装 PEAK 驱动的 Windows、真实 PCAN 设备；这些不由 Linux Fake 结果替代。
 - 未完成/协调：(1) 采集状态区现有中文文案（`refreshCaptureControls`、默认场景“巡航”等）未改英文：#4 分支正改写同一批字符串，避免冲突，待 #4 合入后统一处理；(2) #2 其余项（TRC 分卷验收、会话验收面板、一键 ZIP、R2 上传、Start 失败目录误导、会话元数据/时间基准）尚未开始；(3) #4 分支合入时 `pcanbasicconnection.cpp` NativeApi 段与本分支相邻行会有小冲突（#4 增加 CAN_Write 解析），按两边都保留解决。
-- 下一步：推送本分支并触发 Windows CI；CI 全部通过且无新风险后按长期授权合并 main；之后在干净 Windows 与装 PEAK 驱动的 Windows 各走一次客户流程（缺 DLL、设备未插/插入、目录不可写、重启恢复配置）。
+- 下一步：已按长期授权快进合并 main（本分支名改为 `codex/d2-windows-*`，以便 Windows Job 运行）。还要在干净 Windows 与装 PEAK 驱动的 Windows 各走一次客户流程（缺 DLL、设备未插/插入、目录不可写、重启恢复配置）。
 
 
 ## 当前 Checkpoint：现有分支已收敛进 main，此后从 main 开分支（2026-12-06，issue #3）
