@@ -4,6 +4,7 @@
 #include <QThread>
 #include <QLockFile>
 #include <QFileInfo>
+#include <QDateTime>
 #include <QJsonObject>
 #include <QIODevice>
 #include <QMutex>
@@ -65,7 +66,31 @@ struct State {
     std::atomic<quint64> dataFrames{0}, statusFrames{0}, errorFrames{0}, rtrFrames{0}, errorSequence{0};
     std::atomic<qint64> lastReadOK{-1}, lastErrorAt{-1}, maxDrainMs{0};
     TraceOperation traceBeforeClose, traceClose, traceAfterClose;
+    // Issue #2 time base. Written only by the Reader (observeClock); read by the diagnostics thread.
+    // The last accepted frame's PCAN-Basic timestamp (microseconds since Windows boot) and this
+    // process's steady clock right after it was read; clockSequence is odd while they change.
+    std::atomic<quint64> clockSequence{0};
+    std::atomic<qint64> clockPcanUs{-1}, clockHostMs{-1};
+    std::atomic<qint64> firstClockPcanUs{-1}, firstClockHostMs{-1}; // first frame of the session, set once
+    QJsonObject pcanIdentity; // guarded by textMutex; PcanRuntime::identity() after CAN_Initialize
 };
+// Reader thread only, per accepted frame: a few atomic stores, no I/O.
+inline void observeClock(State& s, qint64 pcanUs, qint64 hostMs)
+{
+    s.clockSequence.fetch_add(1);
+    s.clockPcanUs = pcanUs;
+    s.clockHostMs = hostMs;
+    s.clockSequence.fetch_add(1);
+    if (s.firstClockHostMs.load(std::memory_order_relaxed) < 0) {
+        s.firstClockPcanUs = pcanUs; // published before the host value that marks it set
+        s.firstClockHostMs = hostMs;
+    }
+}
+// Issue #2 session metadata that needs no PCAN API: software build, host time zone at a given
+// UTC instant, and what each clock in session.json/health.jsonl/TRC means.
+QJsonObject softwareInfo();
+QJsonObject hostTime(const QDateTime& utc);
+QJsonObject clockDomains();
 }
 
 class PcanDiagnostics final : public QThread

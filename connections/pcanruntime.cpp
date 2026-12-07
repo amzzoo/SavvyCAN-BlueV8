@@ -5,9 +5,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QDateTime>
+#include <QJsonObject>
 #include <QMutex>
 #include <QtEndian>
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 namespace PcanRuntime {
@@ -219,6 +222,69 @@ QString describe(const DllReport& report)
     return text;
 }
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <winver.h>
+#pragma comment(lib, "version.lib")
+// Path and file version of the PCANBasic.dll mapped into this process, if any.
+static void loadedDll(QJsonObject* out)
+{
+    out->insert("dll_path", "UNKNOWN");
+    out->insert("dll_file_version", "UNKNOWN");
+    HMODULE module = GetModuleHandleW(L"PCANBasic.dll");
+    if (!module) return;
+    wchar_t path[MAX_PATH * 2] = {};
+    const DWORD n = GetModuleFileNameW(module, path, DWORD(std::size(path)));
+    if (n == 0 || n >= std::size(path)) return;
+    out->insert("dll_path", QDir::toNativeSeparators(QString::fromWCharArray(path, int(n))));
+    DWORD ignored = 0;
+    const DWORD size = GetFileVersionInfoSizeW(path, &ignored);
+    if (!size) return;
+    std::vector<char> data(size);
+    VS_FIXEDFILEINFO* info = nullptr;
+    UINT length = 0;
+    if (GetFileVersionInfoW(path, 0, size, data.data()) &&
+        VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &length) && info && length >= sizeof(*info)) {
+        out->insert("dll_file_version", QStringLiteral("%1.%2.%3.%4")
+            .arg(HIWORD(info->dwFileVersionMS)).arg(LOWORD(info->dwFileVersionMS))
+            .arg(HIWORD(info->dwFileVersionLS)).arg(LOWORD(info->dwFileVersionLS)));
+    }
+}
+#endif
+
+QJsonObject identity(PCANBasicApi* api, quint16 channel)
+{
+    QJsonObject o;
+    const auto text = [api](TPCANHandle handle, TPCANParameter parameter) -> QJsonValue {
+        TPCANStatus status = PCAN_ERROR_OK;
+        const QString value = api ? getText(api, handle, parameter, &status) : QString();
+        if (!value.isEmpty()) return value;
+        return api ? QStringLiteral("UNKNOWN (status %1)").arg(hex(status)) : QStringLiteral("UNKNOWN");
+    };
+    const auto number = [api](TPCANHandle handle, TPCANParameter parameter) -> QJsonValue {
+        DWORD value = 0;
+        const TPCANStatus status = api ? api->get(handle, parameter, &value, sizeof(value)) : PCAN_ERROR_UNKNOWN;
+        if (status == PCAN_ERROR_OK) return qint64(value);
+        return api ? QStringLiteral("UNKNOWN (status %1)").arg(hex(status)) : QStringLiteral("UNKNOWN");
+    };
+    o.insert("api_version", text(PCAN_NONEBUS, PCAN_API_VERSION));
+    o.insert("channel_version", text(channel, PCAN_CHANNEL_VERSION)); // driver/channel version string
+    o.insert("hardware_name", text(channel, PCAN_HARDWARE_NAME));
+    o.insert("firmware_version", text(channel, PCAN_FIRMWARE_VERSION));
+    o.insert("device_part_number", text(channel, PCAN_DEVICE_PART_NUMBER));
+    o.insert("device_guid", text(channel, PCAN_DEVICE_GUID));
+    o.insert("device_id", number(channel, PCAN_DEVICE_ID));
+    o.insert("controller_number", number(channel, PCAN_CONTROLLER_NUMBER));
+#ifdef Q_OS_WIN
+    loadedDll(&o);
+#else
+    o.insert("dll_path", "UNKNOWN");
+    o.insert("dll_file_version", "UNKNOWN");
+#endif
+    o.insert("read_utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+    return o;
+}
+
 QList<Item> probe(PCANBasicApi* api, const DllReport& dll)
 {
     Item runtime{QStringLiteral("pcan_runtime"), QStringLiteral("PCAN-Basic runtime (PCANBasic.dll)")};
@@ -311,19 +377,36 @@ QList<Item> probe(PCANBasicApi* api, const DllReport& dll)
 
 #ifdef BLUEV8_PCAN_TEST_HOOKS
 namespace {
+// check() runs on the readiness panel's background threads while a test may replace the override
+// on the GUI thread: the std::function is only read or written under this lock (an unlocked
+// assignment during a copy corrupted the heap on Windows, exit code 0xc0000374).
+QMutex& checkOverrideMutex()
+{
+    static QMutex mutex;
+    return mutex;
+}
 std::function<QList<Item>(bool)>& checkOverride()
 {
     static std::function<QList<Item>(bool)> override;
     return override;
 }
 }
-void setCheckForTest(std::function<QList<Item>(bool)> check) { checkOverride() = std::move(check); }
+void setCheckForTest(std::function<QList<Item>(bool)> check)
+{
+    QMutexLocker lock(&checkOverrideMutex());
+    checkOverride() = std::move(check);
+}
 #endif
 
 QList<Item> check(bool refresh)
 {
 #ifdef BLUEV8_PCAN_TEST_HOOKS
-    if (checkOverride()) return checkOverride()(refresh);
+    std::function<QList<Item>(bool)> override;
+    {
+        QMutexLocker lock(&checkOverrideMutex());
+        override = checkOverride();
+    }
+    if (override) return override(refresh);
 #endif
     const DllReport report = dll(refresh);
     const auto api = report.problem == Problem::None ? nativeApi() : nullptr;

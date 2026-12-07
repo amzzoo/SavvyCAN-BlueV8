@@ -1,10 +1,15 @@
 #include <QScopeGuard>
 #ifdef BLUEV8_NATIVE_PCAN
 #include "connections/pcandiagnostics.h"
+#include "connections/pcanbasicconnection.h"
 #endif
+#include <QBoxLayout>
+#include <QEvent>
+#include <QLineEdit>
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "readinesspanel.h"
+#include "acceptancepanel.h"
 #include "connections/capturelocation.h"
 #include "can_structs.h"
 #include <QDateTime>
@@ -31,6 +36,9 @@
 #include <QMutex>
 #include "captureerrorslot.h"
 #include "afm/afmsimpanel.h"
+#include "r2dialogs.h"
+#include "connections/capturelocation.h"
+#include <QFileDialog>
 #include <QLineEdit>
 #include <QUrl>
 #include <QDesktopServices>
@@ -58,6 +66,9 @@ struct CaptureUiState {
     // never queues GUI events and a stalled GUI never blocks the emitter.
     std::shared_ptr<CaptureErrorSlot> backend = std::make_shared<CaptureErrorSlot>();
     quint64 errorBase = 0; // backend->count when the current session was started
+    // Issue #2: folder shown when Start was last clicked. While the connection still reports it,
+    // that Start made no new session, so the folder is labelled as the previous session.
+    QString priorDirectory;
 };
 void bindCaptureErrors(CaptureUiState& state, CANConnection* connection)
 {
@@ -83,7 +94,7 @@ CANConnection* captureConnection(int& count)
 void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simulationBusy)
 {
     int count = 0; auto* connection = captureConnection(count);
-    if (state.owner != connection) { state.owner = connection; state.error.clear(); }
+    if (state.owner != connection) { state.owner = connection; state.error.clear(); state.priorDirectory.clear(); }
     bindCaptureErrors(state, connection);
     bool otherConnections = false;
     for (auto* candidate : CANConManager::getInstance()->getConnections())
@@ -177,9 +188,12 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
 
     if (simulationBlocks) status = QObject::tr("AFM 模拟运行中，采集不可启动；") + status;
     ui->lblTraceCaptureStatus->setText(status);
-    ui->lblTraceCaptureDirectory->setText(info.directory.isEmpty() ? QString() :
-        QObject::tr("保存位置：<a href=\"%1\">打开采集文件夹</a>")
-            .arg(QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped()));
+    const QString folderLink = QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped();
+    const bool previousSession = !starting && !info.directory.isEmpty() && info.directory == state.priorDirectory;
+    ui->lblTraceCaptureDirectory->setText(info.directory.isEmpty() ? QString() : previousSession ?
+        QObject::tr("This Start did not create a new session. Previous session (files kept): "
+                    "<a href=\"%1\">Open its folder</a>").arg(folderLink) :
+        QObject::tr("保存位置：<a href=\"%1\">打开采集文件夹</a>").arg(folderLink));
     ui->lblTraceCaptureDirectory->setToolTip(info.directory);
 }
 }
@@ -187,6 +201,35 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
 MainWindow *MainWindow::getReference()
 {
     return selfRef;
+}
+
+namespace {
+// Issue #2: the optional trial/video fields follow the scenario box (editable only while no
+// capture is starting, running or stopping) without touching the capture-control logic.
+class EnabledMirror final : public QObject
+{
+public:
+    EnabledMirror(QWidget* source, QList<QWidget*> targets) : QObject(source), mSource(source), mTargets(std::move(targets))
+    {
+        source->installEventFilter(this);
+        sync();
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (watched == mSource && event->type() == QEvent::EnabledChange) sync();
+        return false;
+    }
+private:
+    void sync() { for (auto* w : mTargets) w->setEnabled(mSource->isEnabled()); }
+    QWidget* mSource;
+    QList<QWidget*> mTargets;
+};
+QBoxLayout* layoutHolding(QWidget* root, QWidget* widget)
+{
+    for (auto* layout : root->findChildren<QBoxLayout*>())
+        if (layout->indexOf(widget) >= 0) return layout;
+    return nullptr;
+}
 }
 
 MainWindow::MainWindow(QWidget *parent) :
@@ -202,10 +245,33 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->lblTraceCaptureStatus->setSizePolicy(captureStatusPolicy);
     ui->lblTraceCaptureStatus->setTextFormat(Qt::PlainText);
     ui->cbCaptureScenario->lineEdit()->setMaxLength(80);
+    {
+        // Issue #2 session metadata: optional trial number and related video file name, written to
+        // session.json as typed (UNKNOWN when empty); never uploaded or published by themselves.
+        auto* trial = new QLineEdit(this);
+        trial->setObjectName(QStringLiteral("leCaptureTrialId"));
+        trial->setPlaceholderText(tr("试验编号（可选）"));
+        trial->setMaxLength(60);
+        trial->setToolTip(tr("Optional trial number, saved in this session's session.json."));
+        auto* video = new QLineEdit(this);
+        video->setObjectName(QStringLiteral("leCaptureVideoName"));
+        video->setPlaceholderText(tr("关联视频文件名（可选）"));
+        video->setMaxLength(200);
+        video->setToolTip(tr("Optional name of a video recorded alongside, saved in session.json. The video itself is not copied or uploaded."));
+        if (auto* row = layoutHolding(ui->centralWidget, ui->cbCaptureScenario)) {
+            const int at = row->indexOf(ui->cbCaptureScenario);
+            row->insertWidget(at + 1, trial);
+            row->insertWidget(at + 2, video);
+        }
+        new EnabledMirror(ui->cbCaptureScenario, {trial, video});
+    }
     // Issue #2: readiness summary and capture folder; checked at startup without blocking.
     readinessPanel = new ReadinessPanel(this);
     ui->verticalLayout_2->insertWidget(1, readinessPanel);
     readinessPanel->refresh();
+    // Issue #2: each stopped session is checked once, in the background, after its files are final.
+    acceptancePanel = new AcceptancePanel(this);
+    ui->verticalLayout_2->insertWidget(2, acceptancePanel);
     // The session link is opened here so a failure is reported with the real path.
     connect(ui->lblTraceCaptureDirectory, &QLabel::linkActivated, this, [this](const QString& link) {
         const QString path = QUrl(link).toLocalFile();
@@ -214,6 +280,13 @@ MainWindow::MainWindow(QWidget *parent) :
                                  tr("Windows could not open the folder. Its full path is:\n%1").arg(QDir::toNativeSeparators(path)));
     });
     auto captureUi = std::make_shared<CaptureUiState>();
+    connect(&updateTimer, &QTimer::timeout, this, [this] {
+        int count = 0;
+        if (auto* connection = captureConnection(count)) {
+            const auto state = connection->captureControlState();
+            if (!state.liveInput) acceptancePanel->observe(state);
+        }
+    });
     connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); });
     auto captureClicked = std::make_shared<std::function<void(bool)>>();
     connect(ui->btnTraceCapture, &QPushButton::clicked, this, [captureClicked] { (*captureClicked)(false); });
@@ -229,6 +302,7 @@ MainWindow::MainWindow(QWidget *parent) :
             refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
         }
         const bool stopping = info.active || info.releaseUnknown || info.stopPending;
+        if (!stopping && !preflightPassed) captureUi->priorDirectory = info.directory;
         const QString scenario = ui->cbCaptureScenario->currentText().simplified();
         if (!stopping && afmPanel && afmPanel->isBusy()) {
             captureUi->error = tr("AFM 模拟运行中，请先停止模拟"); refreshCaptureControls(ui, *captureUi, true); return;
@@ -261,6 +335,14 @@ MainWindow::MainWindow(QWidget *parent) :
         // The GUI owns queue consumption; discard only old published display
         // records before starting a new session, never the producer's index.
         if (!stopping) connection->getQueue().discardPending();
+#ifdef BLUEV8_NATIVE_PCAN
+        if (!stopping && connection->getType() == CANCon::PCAN_BASIC) {
+            const auto* trial = findChild<QLineEdit*>(QStringLiteral("leCaptureTrialId"));
+            const auto* video = findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName"));
+            static_cast<PCANBasicConnection*>(connection)->setCaptureLabels(trial ? trial->text() : QString(),
+                                                                             video ? video->text() : QString());
+        }
+#endif
         const bool ok = stopping ? connection->requestCaptureStop() : connection->startCapture(scenario);
         if (!ok) captureUi->error = stopping ? tr("停止未完成，请重试停止") : tr("启动失败，请检查连接状态");
         captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy());
@@ -269,8 +351,12 @@ MainWindow::MainWindow(QWidget *parent) :
     afmPanel = new AfmSimPanel(AfmSimPanel::defaultConfig([this] { return *model->getListReference(); }),
                                ui->rightPanelWidget);
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), afmPanel);
-    connect(afmPanel, &AfmSimPanel::busyChanged, this, [this, captureUi] {
-        refreshCaptureControls(ui, *captureUi, afmPanel->isBusy());
+    connect(afmPanel, &AfmSimPanel::busyChanged, this, [this, captureUi](bool busy) {
+        refreshCaptureControls(ui, *captureUi, busy);
+        if (!busy && mCloseAfterAfm) {
+            mCloseAfterAfm = false;
+            QTimer::singleShot(0, this, [this] { close(); });
+        }
     });
 #if QT_VERSION < QT_VERSION_CHECK( 6, 0, 0 )
     qRegisterMetaTypeStreamOperators<QVector<QString>>();
@@ -385,6 +471,28 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->actionDBC_Comparison, &QAction::triggered, this, &MainWindow::showDBCComparisonWindow);
     connect(ui->actionScripting_INterface, &QAction::triggered, this, &MainWindow::showScriptingWindow);
     connect(ui->actionPreferences, &QAction::triggered, this, &MainWindow::showSettingsDialog);
+    {
+        // Issue #2: capture upload to the private R2 bucket (r2dialogs.h).
+        auto* uploadAction = new QAction(tr("Upload a capture ZIP to R2…"), this);
+        uploadAction->setObjectName(QStringLiteral("actionUploadCaptureZip"));
+        auto* r2SettingsAction = new QAction(tr("R2 Upload Settings…"), this);
+        r2SettingsAction->setObjectName(QStringLiteral("actionR2UploadSettings"));
+        ui->menuFile->insertAction(ui->actionGitHub_Account, uploadAction);
+        ui->menuFile->insertAction(ui->actionGitHub_Account, r2SettingsAction);
+        connect(uploadAction, &QAction::triggered, this, [this] {
+            const QString zip = QFileDialog::getOpenFileName(this, tr("Choose a capture ZIP to upload"), CaptureLocation::root(),
+                                                             tr("Capture ZIP (*.zip)"));
+            if (zip.isEmpty()) return;
+            auto* dialog = new R2UploadDialog(zip, QFileInfo(zip).completeBaseName(), this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->show();
+        });
+        connect(r2SettingsAction, &QAction::triggered, this, [this] {
+            auto* dialog = new R2SettingsDialog(this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->show();
+        });
+    }
     connect(ui->actionUDS_Firmware_Update, &QAction::triggered, this, &MainWindow::showUDSFirmwareUploaderWindow);
     connect(ui->actionDBC_File_Manager, &QAction::triggered, this, &MainWindow::showDBCFileWindow);
     connect(ui->actionFuzzing, &QAction::triggered, this, &MainWindow::showFuzzingWindow);
@@ -773,6 +881,13 @@ void MainWindow::closeEvent(QCloseEvent *event)
     // A modal confirmation can process another close event. Only one preflight
     // or asynchronous retirement transaction may run at a time.
     if (mClosePreflightInProgress || mClosePending) { event->ignore(); return; }
+    // Keep the driver and logic owners alive until the AFM session has ended.
+    if (afmPanel && afmPanel->isBusy()) {
+        mCloseAfterAfm = true;
+        afmPanel->stopSending();
+        event->ignore();
+        return;
+    }
     mClosePreflightInProgress = true;
     auto preflightFinished = qScopeGuard([this] { mClosePreflightInProgress = false; });
     if (!mClosePrepared) {

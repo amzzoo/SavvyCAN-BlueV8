@@ -48,7 +48,10 @@ public:
     bool startLiveInput(std::shared_ptr<LiveInputSink> sink) override;
     bool supportsActiveLiveInput() const override;
     bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink> sink) override;
-    bool requestActiveOutput(quint64 request) override;
+    void flushActiveOutput(quint64 request) override;
+    // Issue #2: optional trial number and related video file name for the next session.json
+    // (recorded as given; nothing is published). Call before startCapture().
+    void setCaptureLabels(const QString& trialId, const QString& videoName);
     bool stopCapture() override;
     bool requestCaptureStop() override;
     bool requestCaptureRetirement() override;
@@ -111,6 +114,7 @@ private:
     mutable QMutex mCaptureMetadataMutex;
     QMutex mControlMutex; // serialize Start/Stop acceptance without holding it during SDK work
     QString mCaptureScenario = QStringLiteral("巡航");
+    QString mTrialId, mVideoName; // issue #2, optional operator labels; guarded like mCaptureScenario
     std::atomic<bool> mCaptureStopPending{false}, mStopInFlight{false};
     std::atomic<bool> mStartInFlight{false}, mStartSucceeded{false}, mRetirementInFlight{false};
     std::atomic<quint64> mStartRequest{0}, mStartCompleted{0};
@@ -133,7 +137,6 @@ private:
     // Worker only: the live-input session's frame sink, set by its Start and dropped on release.
     std::shared_ptr<LiveInputSink> mStartLiveSink, mLiveSink;
     std::shared_ptr<ActiveLiveInputSink> mStartActiveSink, mActiveSink;
-    std::atomic<bool> mOutputQueued{false};
     std::atomic<bool> mLiveInput{false}; // GUI snapshot: accepted Start or latest session is live input
     bool mClosing = false;
     bool mRetired = false;

@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QCloseEvent>
 #include <QComboBox>
 #include <QCheckBox>
 #include <QLabel>
@@ -20,6 +21,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QUdpSocket>
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <memory>
@@ -1715,7 +1717,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     void pcanActiveBench_data()
     {
         QTest::addColumn<QString>("scenario");
-        for (const auto* name : {"normal", "write-failure", "stop-during-write", "disconnect", "release-unknown"})
+        for (const auto* name : {"normal", "gui-busy", "write-failure", "stop-during-write", "write-timeout",
+                                 "disconnect", "release-unknown"})
             QTest::newRow(name) << QString::fromLatin1(name);
     }
 
@@ -1732,6 +1735,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                 lastChannel = channel;
                 sent.append(*message);
                 ++writes;
+                writeObserved.release();
                 if (holdWrite && !releaseWrite.tryAcquire(1, 6000)) return PCAN_ERROR_RESOURCE;
                 if (result != PCAN_ERROR_OK) return result;
                 Record echo;
@@ -1755,13 +1759,13 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QList<TPCANMsg> sent;
             TPCANHandle lastChannel = PCAN_NONEBUS;
             std::atomic<int> writes{0}, echoesRead{0};
-            QSemaphore releaseWrite;
+            QSemaphore writeObserved, releaseWrite;
             bool holdWrite = false;
             TPCANStatus result = PCAN_ERROR_OK;
         };
 
         const auto api = std::make_shared<ActiveApi>();
-        api->holdWrite = scenario == "stop-during-write";
+        api->holdWrite = scenario == "stop-during-write" || scenario == "write-timeout";
         if (scenario == "write-failure") api->result = PCAN_ERROR_QXMTFULL;
         PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("active-pcan"), api);
         auto *manager = CANConManager::getInstance();
@@ -1780,10 +1784,15 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const QString script = QStringLiteral(
             "function onFrame(f) { sim.output(0x123,[f.data[1]]); sim.output(0x12345,[],true); }"
             "function onStop() { sim.output(0x234,[0x99]); }");
-        auto panel = panelWith(script, frames(20), Input::Live);
+        auto panel = panelWith(script, frames(20), Input::Live, [&](AfmSimPanel::Config &config) {
+            if (scenario == "write-timeout") config.pcanWriteTimeoutMs = 300;
+        });
         auto* original = window->afmPanel;
         window->afmPanel = panel.get();
-        const auto restore = qScopeGuard([&] { window->afmPanel = original; });
+        const auto restore = qScopeGuard([&] {
+            window->afmPanel = original;
+            window->mCloseAfterAfm = false;
+        });
         QVERIFY(!panel->activeBenchBox->isChecked());
         panel->activeBenchBox->setChecked(true);
         panel->startButton->click();
@@ -1797,17 +1806,37 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(!capture.sendFrame(unrelated));
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
 
+        if (scenario == "gui-busy") capture.suspend(true);
         QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection));
+        if (scenario == "gui-busy") {
+            // No GUI events are processed while the device thread receives both writes.
+            QVERIFY(api->writeObserved.tryAcquire(2, 3000));
+            capture.suspend(false);
+        }
         const int expectedWrites = (api->holdWrite || scenario == "write-failure") ? 1 : 2;
         QTRY_COMPARE(api->writes.load(), expectedWrites);
         if (expectedWrites == 2) QTRY_COMPARE(api->echoesRead.load(), 2);
         if (api->holdWrite) {
-            panel->stopButton->click();
-            QVERIFY(panel->isBusy());
+            if (scenario == "stop-during-write") panel->stopButton->click();
+            else QTRY_VERIFY(panel->statusLabel->text().contains("result UNKNOWN"));
             QTRY_VERIFY(panel->mStopAwaitingActiveOutput.has_value());
+            QVERIFY(panel->isBusy());
+            QVERIFY(!panel->startButton->isEnabled());
+            QCOMPARE(api->uninitializes.load(), 0);
             QVERIFY(!capture.startCapture("excluded while driver write is in progress"));
+            if (scenario == "write-timeout") {
+                const auto log = records(*panel);
+                QVERIFY(std::any_of(log.cbegin(), log.cend(), [](const QJsonObject &entry) {
+                    return entry["event"] == QStringLiteral("pcan-write-timeout") &&
+                           entry["result"] == QStringLiteral("UNKNOWN");
+                }));
+                QCloseEvent close;
+                QApplication::sendEvent(window, &close);
+                QVERIFY(!close.isAccepted());
+                QVERIFY(panel->isBusy());
+            }
             api->releaseWrite.release();
-        } else if (scenario == "normal" || scenario == "release-unknown") {
+        } else if (scenario == "normal" || scenario == "gui-busy" || scenario == "release-unknown") {
             if (scenario == "release-unknown")
                 QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->uninitResult = PCAN_ERROR_RESOURCE; },
                                                   Qt::BlockingQueuedConnection));

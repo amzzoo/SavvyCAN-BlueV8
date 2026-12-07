@@ -1,0 +1,289 @@
+// BlueV8 issue #2; Claude Code. See sessionzip.h.
+#include "sessionzip.h"
+#include "sessionacceptance.h"
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QStorageInfo>
+#include <memory>
+#include "third_party/miniz/miniz.h"
+
+namespace SessionZip {
+namespace {
+const QStringList sessionRecords{QStringLiteral("session.json"), QStringLiteral("health.jsonl"),
+                                 QStringLiteral("events.txt"), QStringLiteral("acceptance.json")};
+const QString manifestJson = QStringLiteral("manifest.json");
+const QString manifestSums = QStringLiteral("SHA256SUMS.txt");
+constexpr mz_uint compression = 3; // fast; TRC text still shrinks several times
+
+bool cancelled(const std::atomic_bool* cancel) { return cancel && cancel->load(); }
+
+size_t writeToFile(void* opaque, mz_uint64 offset, const void* data, size_t n)
+{
+    auto* file = static_cast<QFile*>(opaque);
+    if ((file->pos() != qint64(offset) && !file->seek(qint64(offset)))) return 0;
+    return file->write(static_cast<const char*>(data), qint64(n)) == qint64(n) ? n : 0;
+}
+
+size_t readFromFile(void* opaque, mz_uint64 offset, void* data, size_t n)
+{
+    auto* file = static_cast<QFile*>(opaque);
+    if ((file->pos() != qint64(offset) && !file->seek(qint64(offset)))) return 0;
+    const qint64 got = file->read(static_cast<char*>(data), qint64(n));
+    return got < 0 ? 0 : size_t(got);
+}
+
+// One input file streamed into the ZIP; SHA-256 and size are taken from the same bytes.
+struct Source {
+    QFile file;
+    QCryptographicHash hash{QCryptographicHash::Sha256};
+    qint64 hashed = 0;       // bytes hashed, in order
+    bool outOfOrder = false; // miniz read the same bytes again or skipped: hash separately
+    const std::atomic_bool* cancel = nullptr;
+    const Progress* progress = nullptr;
+    qint64 base = 0, total = 0;
+};
+
+size_t readSource(void* opaque, mz_uint64 offset, void* data, size_t n)
+{
+    auto* s = static_cast<Source*>(opaque);
+    if (cancelled(s->cancel)) return 0; // miniz treats a short read as a failure
+    if (s->file.pos() != qint64(offset) && !s->file.seek(qint64(offset))) return 0;
+    const qint64 got = s->file.read(static_cast<char*>(data), qint64(n));
+    if (got <= 0) return 0;
+    if (qint64(offset) == s->hashed) {
+        s->hash.addData(QByteArrayView(static_cast<const char*>(data), got));
+        s->hashed += got;
+        if (s->progress && *s->progress) (*s->progress)(s->base + s->hashed, s->total);
+    } else if (qint64(offset) > s->hashed) {
+        s->outOfOrder = true;
+    }
+    return size_t(got);
+}
+
+QByteArray fileSha256(const QString& path, qint64* bytes)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    if (!h.addData(&f)) return {};
+    if (bytes) *bytes = f.size();
+    return h.result().toHex();
+}
+
+QString sessionPrefix(const QString& folder)
+{
+    QFile f(QDir(folder).filePath(QStringLiteral("session.json")));
+    if (!f.open(QIODevice::ReadOnly) || f.size() > 16 * 1024 * 1024) return {};
+    return QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("trace_filename_prefix")).toString();
+}
+
+QString mzError(mz_zip_archive& zip) { return QString::fromLatin1(mz_zip_get_error_string(mz_zip_get_last_error(&zip))); }
+} // namespace
+
+QStringList sessionFiles(const QString& folder, QString* error)
+{
+    const QDir dir(folder);
+    if (!dir.exists() || !dir.isReadable()) { if (error) *error = QStringLiteral("session folder not readable"); return {}; }
+    QStringList files;
+    for (const auto& volume : Acceptance::traceFiles(folder, sessionPrefix(folder))) files << volume.second;
+    for (const auto& name : sessionRecords)
+        if (QFileInfo(dir.filePath(name)).isFile()) files << dir.absoluteFilePath(name);
+    if (!QFileInfo(dir.filePath(QStringLiteral("session.json"))).isFile()) {
+        if (error) *error = QStringLiteral("no session.json: this is not a capture session folder");
+        return {};
+    }
+    return files;
+}
+
+qint64 spaceNeeded(qint64 inputBytes)
+{
+    // Stored data plus ZIP headers, never less than 64 MiB to spare.
+    return inputBytes + qMax<qint64>(64LL * 1024 * 1024, inputBytes / 50);
+}
+
+QString targetPath(const QString& folder)
+{
+    const QFileInfo info(QDir::cleanPath(folder));
+    const QDir parent = info.dir();
+    QString path = parent.filePath(info.fileName() + QStringLiteral(".zip"));
+    for (int n = 2; QFileInfo::exists(path) || QFileInfo::exists(path + QStringLiteral(".partial")); ++n)
+        path = parent.filePath(QStringLiteral("%1_%2.zip").arg(info.fileName()).arg(n));
+    return path;
+}
+
+Result pack(const QString& folder, const Progress& progress, const std::atomic_bool* cancel,
+            std::function<qint64(const QString&)> freeBytesForTest)
+{
+    Result result;
+    const QStringList files = sessionFiles(folder, &result.error);
+    if (files.isEmpty()) { if (result.error.isEmpty()) result.error = QStringLiteral("nothing to pack"); return result; }
+    qint64 total = 0;
+    for (const auto& f : files) total += QFileInfo(f).size();
+    const QString target = targetPath(folder);
+    const QString partial = target + QStringLiteral(".partial");
+    const QString volume = QFileInfo(target).absolutePath();
+    const qint64 freeBytes = freeBytesForTest ? freeBytesForTest(volume) : QStorageInfo(volume).bytesAvailable();
+    if (freeBytes >= 0 && freeBytes < spaceNeeded(total)) {
+        result.error = QStringLiteral("not enough free space for the ZIP: %1 bytes free, up to %2 bytes needed")
+                           .arg(freeBytes).arg(spaceNeeded(total));
+        return result;
+    }
+
+    QFile out(partial);
+    if (!out.open(QIODevice::ReadWrite | QIODevice::NewOnly)) {
+        result.error = QStringLiteral("cannot create %1: %2").arg(QDir::toNativeSeparators(partial), out.errorString());
+        return result;
+    }
+    bool written = false;
+    auto removePartial = [&] { out.close(); if (!written) QFile::remove(partial); };
+    mz_zip_archive zip;
+    mz_zip_zero_struct(&zip);
+    zip.m_pWrite = writeToFile;
+    zip.m_pIO_opaque = &out;
+    if (!mz_zip_writer_init_v2(&zip, 0, 0)) { result.error = QStringLiteral("ZIP start: ") + mzError(zip); removePartial(); return result; }
+    auto fail = [&](const QString& why) {
+        result.error = why;
+        mz_zip_writer_end(&zip);
+        removePartial();
+        return result;
+    };
+
+    qint64 done = 0;
+    QStringList sums;
+    QJsonArray manifest;
+    for (const auto& path : files) {
+        if (cancelled(cancel)) { result.canceled = true; return fail(QStringLiteral("canceled")); }
+        Source s;
+        s.file.setFileName(path); s.cancel = cancel; s.progress = &progress; s.base = done; s.total = total;
+        if (!s.file.open(QIODevice::ReadOnly)) return fail(QStringLiteral("cannot read %1: %2").arg(QFileInfo(path).fileName(), s.file.errorString()));
+        const qint64 size = s.file.size();
+        const QFileInfo info(path);
+        const QByteArray name = info.fileName().toUtf8();
+        const MZ_TIME_T modified = MZ_TIME_T(info.lastModified().toSecsSinceEpoch());
+        if (!mz_zip_writer_add_read_buf_callback(&zip, name.constData(), readSource, &s, mz_uint64(size), &modified,
+                                                 nullptr, 0, compression, nullptr, 0, nullptr, 0)) {
+            if (cancelled(cancel)) { result.canceled = true; return fail(QStringLiteral("canceled")); }
+            return fail(QStringLiteral("adding %1: %2").arg(info.fileName(), mzError(zip)));
+        }
+        QByteArray sha;
+        if (s.outOfOrder || s.hashed != size) {
+            qint64 again = -1;
+            sha = fileSha256(path, &again);
+            if (again != size) return fail(QStringLiteral("%1 changed while packing").arg(info.fileName()));
+        } else {
+            sha = s.hash.result().toHex();
+        }
+        if (QFileInfo(path).size() != size) return fail(QStringLiteral("%1 changed while packing").arg(info.fileName()));
+        result.entries.append({info.fileName(), size, sha});
+        sums << QStringLiteral("%1  %2").arg(QString::fromLatin1(sha), info.fileName());
+        manifest.append(QJsonObject{{"name", info.fileName()}, {"bytes", size}, {"sha256", QString::fromLatin1(sha)}});
+        done += size;
+    }
+    const QJsonObject index{{"schema", 1}, {"tool", "BlueV8 session ZIP (issue #2)"},
+        {"session_folder", QFileInfo(QDir::cleanPath(folder)).fileName()},
+        {"packed_utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+        {"files", manifest},
+        {"note", "Original files were only read. SHA-256 is of each file as packed."}};
+    const QByteArray indexData = QJsonDocument(index).toJson();
+    const QByteArray sumsData = (sums.join('\n') + '\n').toUtf8();
+    if (!mz_zip_writer_add_mem(&zip, manifestJson.toUtf8().constData(), indexData.constData(), size_t(indexData.size()), compression) ||
+        !mz_zip_writer_add_mem(&zip, manifestSums.toUtf8().constData(), sumsData.constData(), size_t(sumsData.size()), compression))
+        return fail(QStringLiteral("adding manifest: ") + mzError(zip));
+    if (!mz_zip_writer_finalize_archive(&zip)) return fail(QStringLiteral("finishing ZIP: ") + mzError(zip));
+    mz_zip_writer_end(&zip);
+    if (!out.flush()) { result.error = QStringLiteral("writing ZIP: ") + out.errorString(); removePartial(); return result; }
+    out.close();
+
+    QList<Entry> checked;
+    QString why;
+    if (!verify(partial, &why, &checked, cancel)) {
+        result.canceled = cancelled(cancel);
+        result.error = QStringLiteral("ZIP check failed: ") + why;
+        QFile::remove(partial);
+        return result;
+    }
+    QHash<QString, Entry> byName;
+    for (const auto& e : checked) byName.insert(e.name, e);
+    for (const auto& e : result.entries) {
+        const auto it = byName.constFind(e.name);
+        if (it == byName.cend() || it->bytes != e.bytes || it->sha256 != e.sha256) {
+            result.error = QStringLiteral("ZIP check failed: %1 differs from the original").arg(e.name);
+            QFile::remove(partial);
+            return result;
+        }
+    }
+    if (QFileInfo::exists(target) || !QFile::rename(partial, target)) {
+        result.error = QStringLiteral("cannot name the ZIP %1").arg(QDir::toNativeSeparators(target));
+        QFile::remove(partial);
+        return result;
+    }
+    written = true;
+    result.ok = true;
+    result.zipPath = target;
+    result.zipBytes = QFileInfo(target).size();
+    return result;
+}
+
+bool verify(const QString& zipPath, QString* error, QList<Entry>* entries, const std::atomic_bool* cancel)
+{
+    auto failed = [&](const QString& why) { if (error) *error = why; return false; };
+    QFile in(zipPath);
+    if (!in.open(QIODevice::ReadOnly)) return failed(QStringLiteral("cannot open: ") + in.errorString());
+    mz_zip_archive zip;
+    mz_zip_zero_struct(&zip);
+    zip.m_pRead = readFromFile;
+    zip.m_pIO_opaque = &in;
+    if (!mz_zip_reader_init(&zip, mz_uint64(in.size()), 0)) return failed(QStringLiteral("not a readable ZIP: ") + mzError(zip));
+    std::unique_ptr<mz_zip_archive, void (*)(mz_zip_archive*)> guard(&zip, [](mz_zip_archive* z) { mz_zip_reader_end(z); });
+    QHash<QString, QByteArray> listed; // from manifest.json
+    QHash<QString, qint64> listedBytes;
+    QList<Entry> found;
+    std::unique_ptr<char[]> buffer(new char[1 << 16]);
+    const mz_uint count = mz_zip_reader_get_num_files(&zip);
+    for (mz_uint i = 0; i < count; ++i) {
+        if (cancelled(cancel)) return failed(QStringLiteral("canceled"));
+        mz_zip_archive_file_stat stat;
+        if (!mz_zip_reader_file_stat(&zip, i, &stat)) return failed(QStringLiteral("entry %1: ").arg(i) + mzError(zip));
+        const QString name = QString::fromUtf8(stat.m_filename);
+        auto* it = mz_zip_reader_extract_iter_new(&zip, i, 0);
+        if (!it) return failed(name + QStringLiteral(": ") + mzError(zip));
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        QByteArray small; // manifest.json is kept to read the list
+        qint64 bytes = 0;
+        for (;;) {
+            const size_t n = mz_zip_reader_extract_iter_read(it, buffer.get(), 1 << 16);
+            if (n == 0) break;
+            hash.addData(QByteArrayView(buffer.get(), qsizetype(n)));
+            if (name == manifestJson && small.size() < 16 * 1024 * 1024) small.append(buffer.get(), qsizetype(n));
+            bytes += qint64(n);
+        }
+        // Frees the iterator and reports a CRC or size mismatch found while reading.
+        if (!mz_zip_reader_extract_iter_free(it) || bytes != qint64(stat.m_uncomp_size))
+            return failed(name + QStringLiteral(": data does not match its CRC/size"));
+        if (name == manifestJson) {
+            for (const auto& v : QJsonDocument::fromJson(small).object().value(QStringLiteral("files")).toArray()) {
+                const auto o = v.toObject();
+                listed.insert(o.value(QStringLiteral("name")).toString(), o.value(QStringLiteral("sha256")).toString().toLatin1());
+                listedBytes.insert(o.value(QStringLiteral("name")).toString(), o.value(QStringLiteral("bytes")).toInteger(-1));
+            }
+        } else if (name != manifestSums) {
+            found.append({name, bytes, hash.result().toHex()});
+        }
+    }
+    if (listed.isEmpty()) return failed(QStringLiteral("manifest.json missing or empty"));
+    if (listed.size() != found.size()) return failed(QStringLiteral("manifest lists %1 files, ZIP holds %2").arg(listed.size()).arg(found.size()));
+    for (const auto& e : found)
+        if (listed.value(e.name) != e.sha256 || listedBytes.value(e.name, -2) != e.bytes)
+            return failed(e.name + QStringLiteral(": SHA-256 or size differs from manifest.json"));
+    if (entries) *entries = found;
+    return true;
+}
+
+} // namespace SessionZip

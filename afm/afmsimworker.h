@@ -86,6 +86,7 @@ public:
     bool writesAllowed() const override { return !stopping && !mOutputDisarmed; }
     void flushOutputs(const std::function<CANConnection::LiveWriteResult(const CommFrame&)>& write) override;
     std::atomic<bool> activeFlushRunning{false};
+    std::atomic<qint64> activeWriteStartedMs{-1};
     std::atomic<quint64> driverAccepted{0}, driverFailed{0};
 
     // Microseconds since this run started, on a monotonic clock.
@@ -133,6 +134,7 @@ private:
     int mOutputCapacity;
     quint64 mOutputDropped = 0;
     std::atomic<bool> mOutputDisarmed{false};
+    std::atomic<bool> mPcanOutputWakePending{false};
 
     QMutex mEngineMutex;
     QJSEngine *mEngine = nullptr;
@@ -166,7 +168,7 @@ public:
     static constexpr qint64 TickUs = 10000;         // onTick every 10 ms
     static constexpr qint64 MaxTickGapUs = 1000000; // larger gaps are skipped, not filled
 
-    explicit AfmSimWorker(std::shared_ptr<AfmSimShared> shared);
+    explicit AfmSimWorker(std::shared_ptr<AfmSimShared> shared, bool pcanOutput = false);
     ~AfmSimWorker() override;
 
     // Thread-safe: asks the simulation thread to process newly offered input.
@@ -197,6 +199,7 @@ private:
     void destroyEngine();
 
     std::shared_ptr<AfmSimShared> mShared;
+    const bool mPcanOutput;
     QJSEngine *mEngine = nullptr;
     QTimer *mClock = nullptr; // live: the run clock's tick
     QJSValue mTake, mCall, mOnFrame, mOnTick, mOnStop;

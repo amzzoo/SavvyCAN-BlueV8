@@ -75,15 +75,17 @@ void CANConManager::add(CANConnection* pConn_p)
     mConns.append(pConn_p);
     mConnFrameCount[pConn_p] = 0;
     mConnHadFrames[pConn_p]  = false;
+    emit connectionListChanged();
 }
 
 
 void CANConManager::remove(CANConnection* pConn_p)
 {
     //disconnect(pConn_p, 0, this, 0);
-    mConns.removeOne(pConn_p);
+    const bool removed = mConns.removeOne(pConn_p);
     mConnFrameCount.remove(pConn_p);
     mConnHadFrames.remove(pConn_p);
+    if (removed) emit connectionListChanged();
 }
 
 void CANConManager::replace(int idx, CANConnection* pConn_p)
@@ -94,6 +96,7 @@ void CANConManager::replace(int idx, CANConnection* pConn_p)
     mConnHadFrames.remove(original);
     mConnFrameCount[pConn_p] = 0;
     mConnHadFrames[pConn_p]  = false;
+    emit connectionListChanged();
     delete original; original = NULL;
 }
 
@@ -102,8 +105,10 @@ bool CANConManager::moveConnection(int from, int to)
     if (from < 0 || to < 0 || from >= mConns.size() || to >= mConns.size())
         return false;
 
-    if (from != to)
+    if (from != to) {
         mConns.move(from, to);
+        emit connectionListChanged();
+    }
     return true;
 }
 

@@ -153,7 +153,12 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
         mArmedPcan = checked && canArmActiveBench(connections, live) ? connections.first() : nullptr;
         refresh();
     });
-    connect(CANConManager::getInstance(), &CANConManager::framesReceived, this, &AfmSimPanel::framesReceived);
+    auto *manager = CANConManager::getInstance();
+    connect(manager, &CANConManager::framesReceived, this, &AfmSimPanel::framesReceived);
+    connect(manager, &CANConManager::connectionListChanged, this, [this, manager] {
+        if (mState == State::Running && manager->getConnections() != mConnectionSet)
+            requestStop(tr("the connections changed"));
+    });
     connect(&mTimer, &QTimer::timeout, this, &AfmSimPanel::watch);
     mTimer.start(100);
 
@@ -318,6 +323,8 @@ void AfmSimPanel::startSending()
     mFault.clear();
     mStopText.clear();
     mStopRequestedMs = -1;
+    mThreadQuitRequestedMs = -1;
+    mActiveWriteTimedOut = false;
     mStopAwaitingActiveOutput.reset();
     mLiveUsed = pcan != nullptr;
     mLiveRetryMs = -1;
@@ -328,10 +335,17 @@ void AfmSimPanel::startSending()
     mShared = shared;
     mThread = new QThread;
     mThread->setObjectName(QStringLiteral("AFM simulation"));
-    mWorker = new AfmSimWorker(mShared);
+    mWorker = new AfmSimWorker(mShared, active);
     mWorker->moveToThread(mThread);
     connect(mThread, &QThread::finished, mWorker, &QObject::deleteLater);
-    connect(mWorker, &AfmSimWorker::outputsReady, this, &AfmSimPanel::sendOutputs);
+    if (active) {
+        // The PCAN object is the receiver, so Qt drops stale calls when it is destroyed.
+        connect(mWorker, &AfmSimWorker::outputsReady, pcan, [pcan, liveRequest] {
+            pcan->flushActiveOutput(liveRequest);
+        }, Qt::QueuedConnection);
+    } else {
+        connect(mWorker, &AfmSimWorker::outputsReady, this, &AfmSimPanel::sendOutputs);
+    }
     // A report is taken only for the run it belongs to: a thread that was given up on (watch())
     // can still deliver one after a later run has started.
     const std::shared_ptr<AfmSimShared> run = mShared;
@@ -430,15 +444,6 @@ void AfmSimPanel::framesReceived(CANConnection *connection, QVector<CommFrame> &
 void AfmSimPanel::sendOutputs()
 {
     if (!mShared) return;
-    if (mMode == Mode::BenchPcanActive) {
-        if (mState != State::Running || !mShared->writesAllowed()) return;
-        if (!mLiveSource || CANConManager::getInstance()->getConnections() != mConnectionSet) {
-            requestStop(tr("the connections changed"));
-        } else if (!mLiveSource->requestActiveOutput(mLiveStartRequest)) {
-            requestStop(tr("active PCAN output could not be queued"));
-        }
-        return;
-    }
     const QVector<AfmSimOutput> outputs = mShared->takeOutputs();
     if (outputs.isEmpty()) return;
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
@@ -467,13 +472,14 @@ void AfmSimPanel::faulted(const QString &error)
 void AfmSimPanel::finished(const AfmSimSummary &summary)
 {
     if (mState != State::Stopping && mState != State::Running) return;
-    closeRun(summary, ulong(qMax(0, mConfig.threadEndMs)));
+    closeRun(summary);
 }
 
 // The logic has ended, or is given up on (watch()): the stop record is written and the run
 // goes on to settle(), which waits for the thread and the PCAN session.
-void AfmSimPanel::closeRun(const AfmSimSummary &summary, unsigned long threadWaitMs)
+void AfmSimPanel::closeRun(AfmSimSummary summary)
 {
+    if (summary.fault.isEmpty()) summary.fault = mFault;
     if (mMode == Mode::BenchPcanActive) {
         if (mShared->activeFlushRunning) {
             mStopAwaitingActiveOutput = summary;
@@ -505,7 +511,8 @@ void AfmSimPanel::closeRun(const AfmSimSummary &summary, unsigned long threadWai
     if (!summary.fault.isEmpty()) mStopText += tr("\nFAULT: %1").arg(summary.fault);
     if (!recorded) mStopText += tr("\nWARNING: stop record not written: %1").arg(error);
     mState = State::Releasing; // the logic has ended; the thread and the PCAN session follow
-    if (!endThread(threadWaitMs)) mState = State::ThreadStuck;
+    mThreadQuitRequestedMs = AfmSimShared::nowMs();
+    mThread->quit(); // settle() checks completion asynchronously
     settle();
 }
 
@@ -515,8 +522,12 @@ void AfmSimPanel::settle()
 {
     if (mThread) {
         if (!mThread->isFinished()) {
-            mState = State::ThreadStuck;
-            statusLabel->setText(mStopText + tr("\nThe simulation thread has not ended yet; Start stays disabled until it does"));
+            if (AfmSimShared::nowMs() - mThreadQuitRequestedMs >= mConfig.threadEndMs)
+                mState = State::ThreadStuck;
+            const QString wait = mState == State::ThreadStuck
+                ? tr("\nThe simulation thread has not ended yet; Start stays disabled until it does")
+                : tr("\nWaiting for the simulation thread to exit…");
+            statusLabel->setText(mStopText + wait);
             return;
         }
         delete mThread; // the worker was deleted on its own thread as it finished
@@ -675,6 +686,23 @@ bool AfmSimPanel::appendRecord(QJsonObject record, QString *error) const
 
 void AfmSimPanel::watch()
 {
+    if ((mState == State::Running || mState == State::Stopping) &&
+        mMode == Mode::BenchPcanActive && !mActiveWriteTimedOut) {
+        const auto started = mShared->activeWriteStartedMs.load();
+        const auto elapsed = AfmSimShared::nowMs() - started;
+        if (started >= 0 && elapsed >= mConfig.pcanWriteTimeoutMs &&
+            mShared->activeWriteStartedMs.load() == started) {
+            mActiveWriteTimedOut = true;
+            mFault = tr("PCAN driver write timed out; result UNKNOWN");
+            requestStop(tr("PCAN driver write timeout"));
+            QString error;
+            if (!appendRecord({{QStringLiteral("event"), QStringLiteral("pcan-write-timeout")},
+                               {QStringLiteral("result"), QStringLiteral("UNKNOWN")},
+                               {QStringLiteral("pcanStartRequest"), qint64(mLiveStartRequest)},
+                               {QStringLiteral("elapsedMs"), elapsed}}, &error))
+                mFault += tr("; timeout record not written (%1)").arg(error);
+        }
+    }
     if (mState == State::Running || mState == State::Stopping) mShared->interruptIfOverdue(mConfig.callLimitMs);
     // The interrupt ends JavaScript. It does not reach inside one long built-in operation, and
     // nothing reaches a thread blocked elsewhere. Stop is normally answered within the call in
@@ -692,7 +720,7 @@ void AfmSimPanel::watch()
     if (mStopAwaitingActiveOutput && !mShared->activeFlushRunning) {
         const auto summary = std::move(*mStopAwaitingActiveOutput);
         mStopAwaitingActiveOutput.reset();
-        closeRun(summary, 0);
+        closeRun(summary);
     }
     if (mState == State::Stopping && !mStopAwaitingActiveOutput && !mShared->ended
         && (callHung || AfmSimShared::nowMs() - mStopRequestedMs > allowanceMs)) {
@@ -705,7 +733,7 @@ void AfmSimPanel::watch()
         const quint64 seen = summary.inputFrames + summary.errorFrames + summary.remoteFrames + summary.invalidFrames;
         summary.unprocessed = accepted > seen ? accepted - seen : 0;
         if (summary.fault.isEmpty()) summary.fault = mFault.isEmpty() ? tr("the logic did not end after Stop") : mFault;
-        closeRun(summary, 0);
+        closeRun(summary);
     }
     if (mState == State::Running) {
         const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
@@ -772,7 +800,11 @@ void AfmSimPanel::refresh()
                                  .arg(input).arg(now.inputFrames).arg(now.outputs).arg(progress)
                                  .arg(mTransmit ? mSuppressed + failed + now.outputDropped : now.outputs) + pcan);
     } else if (mState == State::Stopping) {
-        statusLabel->setText(mStopAwaitingActiveOutput ? tr("Stopping (%1); waiting for the PCAN driver write to return…").arg(mStopReason)
-                                                      : tr("Stopping (%1); waiting for the logic to end…").arg(mStopReason));
+        if (mActiveWriteTimedOut && mShared->activeFlushRunning)
+            statusLabel->setText(mFault + tr("\nWaiting for the driver before releasing the device. Start is disabled and closing waits for release."));
+        else
+            statusLabel->setText(mStopAwaitingActiveOutput
+                ? tr("Stopping (%1); waiting for the PCAN driver write to return…").arg(mStopReason)
+                : tr("Stopping (%1); waiting for the logic to end…").arg(mStopReason));
     }
 }

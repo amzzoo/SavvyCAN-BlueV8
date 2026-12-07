@@ -30,11 +30,17 @@
 #include "connections/newconnectiondialog.h"
 #include "systemreadiness.h"
 #include "readinesspanel.h"
+#include "sessionacceptance.h"
+#include "acceptancepanel.h"
+#include "sessionzip.h"
+#include "r2dialogs.h"
+#include <QCryptographicHash>
 #include <QLabel>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QtEndian>
 #include <utility>
+#include "../qtest_serialized_messages.h"
 // Configuration-only substitute for another backend; no device I/O is performed.
 class SavedBusConnection final : public CANConnection
 {
@@ -258,6 +264,7 @@ class PcanTest : public QObject
     }
 private slots:
     void initTestCase() {
+        BlueV8Test::serializeQtTestMessages();
         QVERIFY(isolatedSettings.isValid());
         QCoreApplication::setOrganizationName("BlueV8D2Regression");
         QCoreApplication::setApplicationName("IsolatedPcanQtTest");
@@ -581,6 +588,33 @@ private slots:
         QVERIFY(old.isNull()); QVERIFY(oldWorker.isNull()); QCOMPARE(api->uninitializes.load(),1);
         QVERIFY(!api->wrongThread.load());
         if(action=="reset") QCOMPARE(guiApis.size(),2);
+    }
+    void failedStartDoesNotReportPreviousSession() {
+        // Issue #2: a new Start that cannot create its own session folder reports no folder,
+        // never the previous session's; the previous session's files stay where they were.
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        QVERIFY(startAndWait(c,"first")); QVERIFY(c.stopCapture());
+        const QString first=c.sessionDirectory(); QVERIFY(!first.isEmpty());
+        QCOMPARE(c.captureControlState().directory,first);
+        const QByteArray firstJournal=contents(QDir(first).filePath("session.json")); QVERIFY(!firstJournal.isEmpty());
+        // A plain file where the capture root should be: the new session folder cannot be made.
+        const QString blocker=QDir(dir.path()).filePath("not-a-folder");
+        { QFile f(blocker); QVERIFY(f.open(QIODevice::WriteOnly)); }
+        worker(c,[&] { c.mCaptureRoot=blocker; });
+        QVERIFY(c.startCapture("second"));
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().startInFlight,4000);
+        auto state=c.captureControlState();
+        QVERIFY(!state.startSucceeded); QCOMPARE(state.startCompleted,state.startRequest);
+        QVERIFY(state.failed); QVERIFY(state.directory.isEmpty()); QVERIFY(c.sessionDirectory().isEmpty());
+        QCOMPARE(api->initializes.load(),1); // the failed attempt never reached the SDK
+        QCOMPARE(contents(QDir(first).filePath("session.json")),firstJournal);
+        // The next Start that works reports its own new folder.
+        worker(c,[&] { c.mCaptureRoot=dir.path(); });
+        QVERIFY(startAndWait(c,"third"));
+        const QString third=c.sessionDirectory();
+        QVERIFY(!third.isEmpty()); QVERIFY(third!=first); QCOMPARE(c.captureControlState().directory,third);
+        QVERIFY(c.stopCapture()); QVERIFY(QDir(first).exists()); QVERIFY(!api->wrongThread.load());
     }
     void startCaptureAsyncLifecycle() {
         QTemporaryDir dir; auto api = std::make_shared<FakeApi>();
@@ -2113,6 +2147,221 @@ private slots:
             QVERIFY(c.mHealth->lastFailure.contains("Verify Trace location"));
         }
     }
+    // ---- Issue #2 session check (sessionacceptance.*, acceptancepanel.*). Synthetic data only.
+    static QByteArray trcHeader(const QByteArray& start = "46363.5") {
+        return ";$FILEVERSION=1.1\r\n;$STARTTIME=" + start + "\r\n;\r\n;   Message Number\r\n"
+               ";---+--   ----+----  --+--  ----+---  +  -+ -- -- -- -- -- -- --\r\n";
+    }
+    static QByteArray trcRecord(qint64 n, double ms, const QByteArray& rest = "Rx         0123  8  00 11 22 33 44 55 66 77") {
+        return QByteArray::number(n).rightJustified(6, ' ') + ")" + QByteArray::number(ms, 'f', 1).rightJustified(12, ' ') + "  " + rest + "\r\n";
+    }
+    static void writeFile(const QString& path, const QByteArray& data) {
+        QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); QCOMPARE(f.write(data), qint64(data.size()));
+    }
+    static QByteArray sha(const QString& path) {
+        QFile f(path); if (!f.open(QIODevice::ReadOnly)) return {};
+        QCryptographicHash h(QCryptographicHash::Sha256); h.addData(&f); return h.result();
+    }
+    static const Acceptance::Row* row(const Acceptance::Report& r, const QString& title) {
+        for (const auto& x : r.rows) if (x.title == title) return &x;
+        return nullptr;
+    }
+    void acceptanceVolumeValid() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QByteArray data = trcHeader();
+        data += trcRecord(1, 0.0);
+        data += trcRecord(2, 0.5, "Rx     18FF0001  3  01 02 03");
+        data += trcRecord(3, 0.5, "Rx         0456  2  RTR");
+        data += trcRecord(4, 1.2, "Error  00000001  4  00 00 00 00");
+        data += trcRecord(5, 1.9, "Warng  FFFFFFFF  4  00 00 00 08");
+        const QString path = dir.filePath("PCAN_USBBUS1_1.trc"); writeFile(path, data);
+        const auto v = Acceptance::checkVolume(path);
+        QCOMPARE(v.version, QString("1.1")); QVERIFY(v.startValid); QCOMPARE(v.startTime, QString("46363.5"));
+        QCOMPARE(v.records, qint64(5)); QCOMPARE(v.dataFrames, qint64(2)); QCOMPARE(v.remoteFrames, qint64(1));
+        QCOMPARE(v.errorRecords, qint64(1)); QCOMPARE(v.warningRecords, qint64(1));
+        QCOMPARE(v.malformed, qint64(0)); QCOMPARE(v.numberGaps, qint64(0)); QCOMPARE(v.timeBackwards, qint64(0));
+        QCOMPARE(v.firstNumber, qint64(1)); QCOMPARE(v.lastNumber, qint64(5)); QCOMPARE(v.bytes, qint64(data.size()));
+        QVERIFY(v.lastLineComplete); QCOMPARE(v.issueCount, qint64(0));
+    }
+    void acceptanceVolumeProblems() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QByteArray data = trcHeader();
+        data += trcRecord(1, 10.0);                          // line 6
+        data += trcRecord(2, 11.0, "Rx  0123  9  00");       // line 7: bad DLC
+        data += trcRecord(5, 12.0);                          // line 8: 2..4 skipped (line 7 is not a record)
+        data += trcRecord(6, 11.5);                          // line 9: time goes back
+        data += trcRecord(6, 13.0);                          // line 10: number repeated
+        data += QByteArray(5000, 'x') + "\r\n";              // line 11: over-long line
+        data += trcRecord(7, 14.0).chopped(2);               // line 12: no line end
+        const QString path = dir.filePath("cut.trc"); writeFile(path, data);
+        const auto v = Acceptance::checkVolume(path);
+        QCOMPARE(v.malformed, qint64(2)); QCOMPARE(v.numberGaps, qint64(3)); QCOMPARE(v.numberBackwards, qint64(1));
+        QCOMPARE(v.timeBackwards, qint64(1)); QVERIFY(!v.lastLineComplete); QCOMPARE(v.records, qint64(5));
+        QList<qint64> lines; for (const auto& i : v.issues) lines << i.line;
+        QCOMPARE(lines, (QList<qint64>{7, 8, 9, 10, 11, 12}));
+        // Headers missing entirely.
+        const QString bare = dir.filePath("bare.trc"); writeFile(bare, trcRecord(1, 0.0));
+        const auto b = Acceptance::checkVolume(bare);
+        QVERIFY(b.version.isEmpty()); QVERIFY(b.startTime.isEmpty()); QCOMPARE(b.records, qint64(1)); QCOMPARE(b.issueCount, qint64(3));
+    }
+    void acceptanceSessionReport() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString prefix = "20261207T100000000_cruise_";
+        QJsonObject session{{"session_id", "s-1"}, {"trace_filename_prefix", prefix}, {"end_reason", "normal_stop"},
+            {"started_utc", "2026-12-07T10:00:00.000Z"}, {"ended_utc", "2026-12-07T10:01:00.000Z"},
+            {"trace_final", QJsonObject{{"state", "confirmed_off"}}}, {"diagnostic_incomplete", false},
+            {"final_state", QJsonObject{{"received", 4}, {"capture_failure", false}, {"resource_release_unknown", false},
+                                        {"error_frames", 0}, {"trace_total_bytes", 10}}}};
+        writeFile(dir.filePath("session.json"), QJsonDocument(session).toJson());
+        writeFile(dir.filePath("health.jsonl"), "{\"runtime_evidence\":{\"read_overrun_occurrences\":0,\"read_qoverrun_occurrences\":0}}\n");
+        const QString one = dir.filePath(prefix + "PCAN_USBBUS1_1.trc"), two = dir.filePath(prefix + "PCAN_USBBUS1_2.trc");
+        writeFile(one, trcHeader("46363.5") + trcRecord(1, 0.0) + trcRecord(2, 1.0));
+        writeFile(two, trcHeader("46363.6") + trcRecord(1, 0.0) + trcRecord(2, 3.0));
+        const QByteArray oneHash = sha(one), twoHash = sha(two);
+        auto r = Acceptance::checkSession(dir.path());
+        QVERIFY(r.sessionJsonRead); QCOMPARE(r.sessionId, QString("s-1"));
+        QCOMPARE(r.trace.volumes.size(), 2); QCOMPARE(r.trace.totalRecords(), qint64(4)); QCOMPARE(r.failures(), 0);
+        QCOMPARE(row(r, "Records vs frames received")->mark, Acceptance::Mark::Pass);
+        QCOMPARE(row(r, "Between volumes")->mark, Acceptance::Mark::Unknown); // SDK seam semantics not verified
+        QCOMPARE(row(r, "Size recorded during capture")->mark, Acceptance::Mark::Info);
+        QVERIFY(row(r, "Size recorded during capture")->detail.contains(QString::number(r.trace.totalBytes())));
+        QVERIFY(r.headline().contains("Completeness not proven"));
+        QString error; QVERIFY(Acceptance::save(r, &error));
+        const auto saved = QJsonDocument::fromJson(contents(dir.filePath("acceptance.json"))).object();
+        QCOMPARE(saved["trc_total_records"].toInteger(), qint64(4));
+        QVERIFY(saved["completeness"].toString().startsWith("UNKNOWN"));
+        QCOMPARE(sha(one), oneHash); QCOMPARE(sha(two), twoHash); // originals only read
+
+        // A missing middle volume, a foreign TRC and a count mismatch are reported, never repaired.
+        QVERIFY(QFile::rename(two, dir.filePath(prefix + "PCAN_USBBUS1_3.trc")));
+        writeFile(dir.filePath("other.trc"), trcHeader() + trcRecord(1, 0.0));
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(r.trace.missingIndexes, QList<int>{2});
+        QCOMPARE(row(r, "Volume sequence")->mark, Acceptance::Mark::Fail);
+        QCOMPARE(r.trace.unexpectedFiles, QStringList{"other.trc"});
+        QCOMPARE(row(r, "Other TRC files")->mark, Acceptance::Mark::Unknown);
+        QVERIFY(r.headline().contains("problem"));
+        QVERIFY(QFile::exists(dir.filePath(prefix + "PCAN_USBBUS1_3.trc")));
+
+        // Received frames but no TRC at all is a failure; an overrun is a failure.
+        for (const auto& f : QDir(dir.path()).entryList({"*.trc"})) QVERIFY(QFile::remove(dir.filePath(f)));
+        writeFile(dir.filePath("health.jsonl"), "{\"runtime_evidence\":{\"read_overrun_occurrences\":0,\"read_qoverrun_occurrences\":2}}\n");
+        r = Acceptance::checkSession(dir.path());
+        QCOMPARE(row(r, "TRC volumes")->mark, Acceptance::Mark::Fail);
+        QCOMPARE(row(r, "Driver overruns")->mark, Acceptance::Mark::Fail);
+        // No session.json: capture state UNKNOWN, still a report.
+        QVERIFY(QFile::remove(dir.filePath("session.json")));
+        r = Acceptance::checkSession(dir.path());
+        QVERIFY(!r.sessionJsonRead); QCOMPARE(row(r, "Session record")->mark, Acceptance::Mark::Unknown);
+    }
+    void acceptancePanelAfterStop() {
+        // End to end with the Fake backend: the panel checks a session once, only after it has fully ended.
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1", 500000, dir.path(), api);
+        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked);
+        QVERIFY(startAndWait(c, "panel"));
+        panel.observe(c.captureControlState());
+        QVERIFY(!panel.checking()); QCOMPARE(checked.count(), 0);
+        const QString session = c.sessionDirectory();
+        writeFile(QDir(session).filePath("PCAN_USBBUS1_1.trc"), trcHeader() + trcRecord(1, 0.0));
+        QVERIFY(c.stopCapture());
+        panel.observe(c.captureControlState());
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 5000);
+        QCOMPARE(checked.at(0).at(0).toString(), session);
+        QVERIFY(QFile::exists(QDir(session).filePath("acceptance.json")));
+        QCOMPARE(panel.report().trace.volumes.size(), 1);
+        QVERIFY(panel.report().trace.volumes[0].name.endsWith("PCAN_USBBUS1_1.trc")); // renamed at Stop
+        panel.observe(c.captureControlState()); QTest::qWait(100);
+        QCOMPARE(checked.count(), 1); // once per session
+        panel.chooseFolderForTest = [&] { return session; };
+        panel.chooseFolder();
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 5000);
+        auto* upload = panel.findChild<QPushButton*>("btnSessionUpload");
+        QVERIFY(upload && !upload->isEnabled()); // no verified ZIP yet
+        QSignalSpy packed(&panel, &AcceptancePanel::packed);
+        panel.packZip();
+        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000);
+        QVERIFY2(packed.at(0).at(0).toBool(), qPrintable(panel.zipResult().error));
+        QVERIFY(SessionZip::verify(panel.zipResult().zipPath));
+        // Issue #2 R2: the verified ZIP can be uploaded; opening the window sends nothing by itself.
+        QVERIFY(upload->isEnabled());
+        upload->click();
+        QVERIFY(panel.uploadDialog() && panel.uploadDialog()->isVisible() && !panel.uploadDialog()->running());
+        QVERIFY(!QFile::exists(panel.zipResult().zipPath + ".r2upload.json"));
+        panel.uploadDialog()->close();
+        QStringList names; for (const auto& e : panel.zipResult().entries) names << e.name;
+        QVERIFY(names.contains("acceptance.json")); QVERIFY(names.contains("session.json"));
+        QVERIFY(!api->wrongThread.load());
+    }
+    static QString makeZipSession(const QString& root, const QString& name) {
+        const QString folder = QDir(root).filePath(name);
+        if (!QDir().mkpath(folder)) return {};
+        const QString prefix = QStringLiteral("20261207T100000000_冷车_");
+        QJsonObject session{{"session_id", name}, {"trace_filename_prefix", prefix}};
+        writeFile(QDir(folder).filePath("session.json"), QJsonDocument(session).toJson());
+        writeFile(QDir(folder).filePath("health.jsonl"), "{}\n");
+        writeFile(QDir(folder).filePath("events.txt"), "session begin\n");
+        writeFile(QDir(folder).filePath("acceptance.json"), "{}\n");
+        writeFile(QDir(folder).filePath("active.lock"), "lock");                 // never packed
+        writeFile(QDir(folder).filePath("other.trc"), trcHeader());              // foreign: never packed
+        QByteArray big = trcHeader();
+        for (int i = 1; i <= 250000; ++i) big += trcRecord(i, i * 0.1);           // ~20 MB, many read chunks
+        writeFile(QDir(folder).filePath(prefix + "PCAN_USBBUS1_1.trc"), big);
+        writeFile(QDir(folder).filePath(prefix + "PCAN_USBBUS1_2.trc"), trcHeader() + trcRecord(1, 0.0));
+        return folder;
+    }
+    void sessionZipPackAndVerify() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = makeZipSession(root.path(), "session-a");
+        QVERIFY(!folder.isEmpty());
+        QHash<QString, QByteArray> before;
+        for (const auto& f : QDir(folder).entryList(QDir::Files)) before.insert(f, sha(QDir(folder).filePath(f)));
+        qint64 lastDone = -1, lastTotal = -1;
+        const auto r = SessionZip::pack(folder, [&](qint64 d, qint64 t) { QVERIFY(d >= lastDone); lastDone = d; lastTotal = t; });
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(r.zipPath, QDir(root.path()).filePath("session-a.zip"));
+        QVERIFY(QFile::exists(r.zipPath)); QVERIFY(!QFile::exists(r.zipPath + ".partial"));
+        QCOMPARE(lastDone, lastTotal);
+        QStringList names; for (const auto& e : r.entries) names << e.name;
+        QCOMPARE(names, (QStringList{QStringLiteral("20261207T100000000_冷车_PCAN_USBBUS1_1.trc"),
+                                     QStringLiteral("20261207T100000000_冷车_PCAN_USBBUS1_2.trc"),
+                                     "session.json", "health.jsonl", "events.txt", "acceptance.json"}));
+        for (const auto& e : r.entries) QCOMPARE(QByteArray::fromHex(e.sha256), before.value(e.name));
+        QVERIFY(r.zipBytes < r.entries[0].bytes / 3); // TRC text compresses
+        QString error; QList<SessionZip::Entry> listed;
+        QVERIFY2(SessionZip::verify(r.zipPath, &error, &listed), qPrintable(error));
+        QCOMPARE(listed.size(), 6);
+        for (const auto& f : QDir(folder).entryList(QDir::Files)) QCOMPARE(sha(QDir(folder).filePath(f)), before.value(f));
+        QCOMPARE(QDir(folder).entryList(QDir::Files).size(), before.size()); // nothing added to the session folder
+        // A second ZIP never overwrites the first.
+        const auto again = SessionZip::pack(folder);
+        QVERIFY2(again.ok, qPrintable(again.error));
+        QCOMPARE(again.zipPath, QDir(root.path()).filePath("session-a_2.zip"));
+        QVERIFY(SessionZip::verify(r.zipPath));
+    }
+    void sessionZipFailuresKeepOriginals() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = makeZipSession(root.path(), "session-b");
+        const QString trc = QDir(folder).filePath(QStringLiteral("20261207T100000000_冷车_PCAN_USBBUS1_1.trc"));
+        const QByteArray original = sha(trc);
+        auto noZip = [&] { return QDir(root.path()).entryList({"*.zip", "*.partial"}, QDir::Files).isEmpty(); };
+        auto r = SessionZip::pack(folder, {}, nullptr, [](const QString&) { return qint64(1024); });
+        QVERIFY(!r.ok); QVERIFY(r.error.contains("free space")); QVERIFY(noZip());
+        std::atomic_bool cancel{true};
+        r = SessionZip::pack(folder, {}, &cancel);
+        QVERIFY(!r.ok); QVERIFY(r.canceled); QVERIFY(noZip());
+        std::atomic_bool later{false};
+        r = SessionZip::pack(folder, [&](qint64 d, qint64) { if (d > 1000000) later = true; }, &later);
+        QVERIFY(!r.ok); QVERIFY(r.canceled); QVERIFY(noZip());
+        QString error;
+        QVERIFY(SessionZip::sessionFiles(root.path(), &error).isEmpty()); QVERIFY(error.contains("session.json"));
+        // A damaged ZIP is caught by the check.
+        r = SessionZip::pack(folder); QVERIFY2(r.ok, qPrintable(r.error));
+        QFile zip(r.zipPath); QVERIFY(zip.open(QIODevice::ReadWrite));
+        QVERIFY(zip.seek(2000)); char b = 0; QVERIFY(zip.getChar(&b)); QVERIFY(zip.seek(2000)); QVERIFY(zip.putChar(char(b ^ 0x5a))); zip.close();
+        QVERIFY(!SessionZip::verify(r.zipPath, &error)); QVERIFY(!error.isEmpty());
+        QCOMPARE(sha(trc), original);
+    }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.
         QTemporaryDir dir; QVERIFY(dir.isValid());
@@ -2709,6 +2958,56 @@ private slots:
         QCOMPARE(evidence["runtime_evidence"].toObject()["raw_health_text_not_saved"].toInteger(),qint64(2));
         QVERIFY(evidence["diagnostic_incomplete"].toBool());
         QVERIFY(evidence["event_preservation"].toString().contains("raw text not saved"));
+    }
+    void sessionMetadataAndTimeBase() {
+        // Issue #2: build/software, host time zone, clock meanings, PCAN identity (UNKNOWN when the
+        // SDK refuses), optional operator labels, and first/last frame clock pairs.
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        api->texts[PCAN_API_VERSION]="4.10.1.968"; api->texts[PCAN_CHANNEL_VERSION]="PCAN-USB driver 8.20.0";
+        api->texts[PCAN_HARDWARE_NAME]="PCAN-USB";
+        api->values[PCAN_DEVICE_ID]=7; api->failGet=PCAN_FIRMWARE_VERSION;
+        FakeApi::Record r; r.msg.ID=0x100; r.msg.LEN=1; r.stamp={10,0,500}; api->records.push_back(r); // {millis, millis_overflow, micros}
+        r.stamp={3010,0,250}; api->records.push_back(r);
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        c.setCaptureLabels("  T-042  ", "GX010123.MP4");
+        c.start();
+        QTRY_VERIFY_WITH_TIMEOUT(c.mHealth->received.load()==2,2000);
+        QTRY_VERIFY_WITH_TIMEOUT(contents(QDir(c.sessionDirectory()).filePath("health.jsonl")).contains("\"clock_last_frame\":{"),4000);
+        c.stop(); const auto o=QJsonDocument::fromJson(journal(c)).object();
+        QCOMPARE(o["trial_id"].toString(),QString("T-042"));
+        QCOMPARE(o["video_name"].toString(),QString("GX010123.MP4"));
+        const auto software=o["software"].toObject();
+        QVERIFY(!software["build_sha"].toString().isEmpty());
+        QCOMPARE(software["qt_runtime"].toString(),QString::fromLatin1(qVersion()));
+        const auto host=o["host_time"].toObject();
+        QCOMPARE(host["utc"].toString(),o["started_utc"].toString());
+        QVERIFY(host.contains("utc_offset_s")); QVERIFY(!host["time_zone_id"].toString().isEmpty());
+        QCOMPARE(QDateTime::fromString(host["local"].toString(),Qt::ISODateWithMs).toUTC(),
+                 QDateTime::fromString(host["utc"].toString(),Qt::ISODateWithMs));
+        QVERIFY(o["clock_domains"].toObject().contains("pcan_us"));
+        const auto id=o["pcan_identity"].toObject();
+        QCOMPARE(id["api_version"].toString(),QString("4.10.1.968"));
+        QCOMPARE(id["channel_version"].toString(),QString("PCAN-USB driver 8.20.0"));
+        QCOMPARE(id["hardware_name"].toString(),QString("PCAN-USB"));
+        QCOMPARE(id["device_id"].toInteger(),qint64(7));
+        QVERIFY(id["firmware_version"].toString().startsWith("UNKNOWN (status"));
+        QVERIFY(id["device_guid"].toString().startsWith("UNKNOWN"));
+        QVERIFY(id.contains("dll_path")); QVERIFY(id.contains("dll_file_version"));
+        const auto first=o["clock_first_frame"].toObject(), last=o["clock_last_frame"].toObject();
+        QCOMPARE(first["pcan_us"].toInteger(),qint64(10*1000+500));
+        QCOMPARE(last["pcan_us"].toInteger(),qint64(3010*1000+250));
+        QVERIFY(first["host_mono_ms"].toInteger()>0);
+        QVERIFY(last["host_mono_ms"].toInteger()>=first["host_mono_ms"].toInteger());
+        QVERIFY(o["started_mono_ms"].toInteger()<=first["host_mono_ms"].toInteger());
+    }
+    void sessionMetadataWithoutLabelsOrFrames() {
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start(); c.stop();
+        const auto o=QJsonDocument::fromJson(journal(c)).object();
+        QCOMPARE(o["trial_id"].toString(),QString("UNKNOWN"));
+        QCOMPARE(o["video_name"].toString(),QString("UNKNOWN"));
+        QVERIFY(o["clock_first_frame"].isNull()); QVERIFY(o["clock_last_frame"].isNull());
+        QVERIFY(o["pcan_identity"].toObject()["api_version"].toString().startsWith("UNKNOWN (status"));
     }
     void watchdogTraceFailure() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();

@@ -197,6 +197,7 @@ private:
     bool useHexAndDec;
     bool allowCapture;
     class ReadinessPanel *readinessPanel = nullptr; // issue #2: System Readiness and capture folder
+    class AcceptancePanel *acceptancePanel = nullptr; // issue #2: session check after Stop
     bool ignoreDBCColors;
     bool CSVAbsTime;
     bool bDirty; //have frames been added or subtracted since the last save/load?
@@ -276,6 +277,7 @@ private:
     QPoint contextMenuPosition;
     bool rowExpansionActive = false;
     bool mClosePending = false;
+    bool mCloseAfterAfm = false;
     bool mClosePreflightInProgress = false, mClosePrepared = false;
     struct ConfirmedDBC { QPointer<DBCFile> file; quint64 revision; };
     QList<ConfirmedDBC> mCloseConfirmedDBC;

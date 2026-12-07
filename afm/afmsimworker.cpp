@@ -151,6 +151,7 @@ void AfmSimShared::flushOutputs(const std::function<CANConnection::LiveWriteResu
 {
     using Result = CANConnection::LiveWriteResult;
     activeFlushRunning = true;
+    mPcanOutputWakePending = false;
     const auto finish = qScopeGuard([this] { activeFlushRunning = false; });
     if (!writesAllowed()) return;
     for (const AfmSimOutput& output : takeOutputs()) {
@@ -160,7 +161,9 @@ void AfmSimShared::flushOutputs(const std::function<CANConnection::LiveWriteResu
         frame.setExtendedFrameFormat(output.extended);
         frame.setPayload(output.data);
         frame.setBus(0);
+        activeWriteStartedMs = nowMs();
         const auto result = write(frame);
+        activeWriteStartedMs = -1;
         if (result == Result::Accepted) ++driverAccepted;
         else {
             if (result == Result::Failed) ++driverFailed;
@@ -231,7 +234,8 @@ AfmSimSummary AfmSimShared::snapshot() const
 
 // ---- AfmSimWorker ----------------------------------------------------------------------
 
-AfmSimWorker::AfmSimWorker(std::shared_ptr<AfmSimShared> shared) : mShared(std::move(shared))
+AfmSimWorker::AfmSimWorker(std::shared_ptr<AfmSimShared> shared, bool pcanOutput)
+    : mShared(std::move(shared)), mPcanOutput(pcanOutput)
 {
 }
 
@@ -466,7 +470,10 @@ void AfmSimWorker::notifyOutputs()
 {
     if (!mOutputsQueued) return;
     mOutputsQueued = false;
-    emit outputsReady(); // the selected transport consumes the bounded queue
+    // A blocked PCAN worker can have only one notification queued behind its current
+    // flush. It clears the flag before taking the batch, so arrivals after the take wake it again.
+    if (!mPcanOutput || (mShared->writesAllowed() && !mShared->mPcanOutputWakePending.exchange(true)))
+        emit outputsReady();
 }
 
 void AfmSimWorker::finish()

@@ -184,19 +184,13 @@ bool PCANBasicConnection::startActiveLiveInput(std::shared_ptr<ActiveLiveInputSi
     return requestStart(QString(), sink, sink);
 }
 
-bool PCANBasicConnection::requestActiveOutput(quint64 request)
+void PCANBasicConnection::flushActiveOutput(quint64 request)
 {
-    if (request != mStartRequest || !mLiveInput || mCaptureStopPending) return false;
-    if (mOutputQueued.exchange(true)) return true;
-    if (QMetaObject::invokeMethod(this, [this, request] {
-        mOutputQueued = false;
-        if (!mActiveSink || request != mStartRequest || mCaptureStopPending || !mReading) return;
-        // A failed SDK write can release the session inside this batch.
-        const auto sink = mActiveSink;
-        sink->flushOutputs([this, request](const CommFrame& frame) { return writeActiveFrame(request, frame); });
-    }, Qt::QueuedConnection)) return true;
-    mOutputQueued = false;
-    return false;
+    if (QThread::currentThread() != thread() || request != mStartRequest || !mActiveSink ||
+        mCaptureStopPending || !mReading) return;
+    // A failed SDK write can release the session inside this batch.
+    const auto sink = mActiveSink;
+    sink->flushOutputs([this, request](const CommFrame& frame) { return writeActiveFrame(request, frame); });
 }
 
 CANConnection::LiveWriteResult PCANBasicConnection::writeActiveFrame(quint64 request, const CommFrame& frame)
@@ -684,6 +678,9 @@ void PCANBasicConnection::piStarted()
     mRuntimeLogging = false; mDiagnosticsComplete = false;
     mCaptureStarted = false;
     ++mGeneration;
+    // Issue #2: from here on this is a new attempt. If it fails before its own folder exists,
+    // it reports no folder rather than the previous session's; that session stays on disk.
+    { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory.clear(); }
     mClock.start(); mFailure = false; mDisplayDropped = 0; mReportedDisplayDropped = 0; mLastStatus = PCAN_ERROR_OK;
     QString root = mCaptureRoot;
     if (root.isEmpty()) root = CaptureLocation::root(); // captures/ beside the exe unless the user chose a folder
@@ -692,14 +689,21 @@ void PCANBasicConnection::piStarted()
     if (!dir.mkpath(".") || !dir.mkdir(name)) {
         mFailure = true; emit error("Cannot create independent PCAN capture directory: " + root); return;
     }
-    QString scenario;
-    { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory = dir.filePath(name); scenario = mCaptureScenario; }
-    QJsonObject metadata{{"session_id", name}, {"started_utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+    QString scenario, trialId, videoName;
+    { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory = dir.filePath(name); scenario = mCaptureScenario;
+      trialId = mTrialId; videoName = mVideoName; }
+    const QDateTime startedUtc = QDateTime::currentDateTimeUtc();
+    QJsonObject metadata{{"session_id", name}, {"started_utc", startedUtc.toString(Qt::ISODateWithMs)},
         {"started_mono_ms", PcanHealth::nowMs()}, {"port", getPort()}, {"bitrate", requestedBitrate()},
         {"mode", "passive Classic CAN"},
         {"health_file", "health.jsonl"}, {"events_file", "events.txt"},
         {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"},
-        {"event_preservation", "latest sampled text only; intermediate events not journalled; Status/Error raw text not saved"}};
+        {"event_preservation", "latest sampled text only; intermediate events not journalled; Status/Error raw text not saved"},
+        // Issue #2: software build, host time zone, clock meanings and optional operator labels.
+        {"software", PcanHealth::softwareInfo()}, {"host_time", PcanHealth::hostTime(startedUtc)},
+        {"clock_domains", PcanHealth::clockDomains()},
+        {"trial_id", live || trialId.isEmpty() ? QStringLiteral("UNKNOWN") : trialId},
+        {"video_name", live || videoName.isEmpty() ? QStringLiteral("UNKNOWN") : videoName}};
     if (live) {
         metadata.insert("mode", active ? "active Classic CAN isolated bench (AFM)"
                                        : "passive Classic CAN live input for the AFM simulation (issue #4)");
@@ -761,6 +765,11 @@ void PCANBasicConnection::piStarted()
     s = mApi->get(mChannel,PCAN_LISTEN_ONLY,&listen,sizeof(listen));
     if (s != PCAN_ERROR_OK || listen != listenOnly) { fail("listen-only AFTER initialize verification",s); return; }
     if (active && !mActiveSink->writesAllowed()) { release("active_start_canceled"); return; }
+    { // Issue #2: versions and device identity for session.json; GetValue only, failures become UNKNOWN.
+        const QJsonObject identity = PcanRuntime::identity(mApi.get(), mChannel);
+        QMutexLocker lock(&mHealth->textMutex);
+        mHealth->pcanIdentity = identity;
+    }
     // RECEIVE_STATUS gates all message kinds and is pre-initializable. Do not
     // assume its documented ON default (or the RTR default) still holds.
     if (!setChecked(PCAN_RECEIVE_STATUS,PCAN_PARAMETER_ON,"receive status") ||
@@ -821,11 +830,19 @@ void PCANBasicConnection::piStarted()
     drain(); // catches frames queued before event registration
 }
 
+void PCANBasicConnection::setCaptureLabels(const QString& trialId, const QString& videoName)
+{
+    QMutexLocker lock(&mCaptureMetadataMutex);
+    mTrialId = trialId.simplified().left(200);
+    mVideoName = videoName.simplified().left(260);
+}
+
 void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stamp, TPCANStatus rc)
 {
     if (mActiveSink && (msg.MSGTYPE & PCAN_MESSAGE_ECHO)) return;
     const quint64 us = quint64(stamp.micros) + quint64(stamp.millis)*1000ULL + quint64(stamp.millis_overflow)*0x100000000ULL*1000ULL;
     ++mHealth->received; // accepted API output, including health/RTR; not proof of Trace completeness
+    PcanHealth::observeClock(*mHealth, qint64(us), PcanHealth::nowMs()); // issue #2 time base pairs
     // Exclusive classification matches the existing Status-before-Error handling.
     if (msg.MSGTYPE & PCAN_MESSAGE_STATUS) ++mHealth->statusFrames;
     else if (msg.MSGTYPE & PCAN_MESSAGE_ERRFRAME) ++mHealth->errorFrames;

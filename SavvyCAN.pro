@@ -54,6 +54,13 @@ SOURCES += main.cpp\
     re/dbccomparatorwindow.cpp \
     mainwindow.cpp \
     readinesspanel.cpp \
+    acceptancepanel.cpp \
+    sessionacceptance.cpp \
+    sessionzip.cpp \
+    r2client.cpp \
+    r2upload.cpp \
+    r2dialogs.cpp \
+    third_party/miniz/miniz.c \
     systemreadiness.cpp \
     canframemodel.cpp \
     simplecrypt.cpp \
@@ -139,6 +146,13 @@ HEADERS  += mainwindow.h \
     third_party/monocypher/monocypher.h \
     third_party/monocypher/monocypher-ed25519.h \
     readinesspanel.h \
+    acceptancepanel.h \
+    sessionacceptance.h \
+    sessionzip.h \
+    r2client.h \
+    r2upload.h \
+    r2dialogs.h \
+    third_party/miniz/miniz.h \
     systemreadiness.h \
     connections/capturelocation.h \
     captureerrorslot.h \

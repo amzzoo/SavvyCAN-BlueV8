@@ -93,8 +93,8 @@ public:
     };
     virtual bool supportsActiveLiveInput() const { return false; }
     virtual bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink>) { return false; }
-    // Request a coalesced flush on the device worker, bound to the accepted Start ID.
-    virtual bool requestActiveOutput(quint64) { return false; }
+    // Device worker only. The queued notification belongs to this Start ID.
+    virtual void flushActiveOutput(quint64) {}
 
     // Issue #4: as startCapture, but Trace stays OFF (nothing recorded). The AFM simulation owns
     // this session: it starts it at Start and ends it with requestCaptureStop at Stop. Every

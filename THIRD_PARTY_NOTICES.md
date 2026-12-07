@@ -9,6 +9,7 @@
 - **SimpleCrypt**：2011 Andre Somers，`simplecrypt.cpp/.h`原三条件BSD式声明及免责声明保留。
 - **JSEdit**：2010/2011 Ariya Hidayat，`jsedit.cpp/.h`原两条件BSD式声明保留，包括既有免责声明占位文字；不擅自替权利人重写。
 - **Monocypher 4.0.3**（2026-12-06，Claude Code引入，issue #4）：Copyright (c) 2017–2020 Loup Vaillant等，以各文件头为准。`third_party/monocypher/`收录官方发布包`monocypher-4.0.3.tar.gz`（SHA-256 `8cc9bc341a66249016db9bd70e9142d8d0aef9945973744b1ac05dbc55d8ee66`）中的`src/monocypher.c/.h`、`src/optional/monocypher-ed25519.c/.h`及[LICENCE.md](third_party/monocypher/LICENCE.md)，未修改。这些文件与上游Git标签`4.0.3`的差异仅在首行版本注释（及LICENCE末尾说明tests目录的段落），已核对。许可为BSD-2-Clause或CC0-1.0二选一；本项目保留原文件头及完整LICENCE，按BSD-2-Clause保留声明。用途仅限AFM逻辑包的RFC 8032 Ed25519（SHA-512）验签。选4.0.3是因为官方披露并修复了旧版本签名端在特定编译条件下的时间侧信道（[disclosures](https://monocypher.org/quality-assurance/disclosures)）。若日后分发二进制，须附带BSD声明。
+- **miniz 3.0.2**（2026-12-07 Claude Code 为 #2 一键 ZIP 引入）：`third_party/miniz/` 的 `miniz.c`、`miniz.h` 与 [LICENSE](third_party/miniz/LICENSE) 原样取自上游发布包 https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip（SHA-256 `ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5`），MIT 许可，Copyright 2013-2014 RAD Game Tools and Valve Software、2010-2014 Rich Geldreich and Tenacious Software LLC。只用于写入/读回会话 ZIP；二进制分发须随附该 LICENSE。
 
 ## Noun Project 图标署名
 
@@ -21,5 +22,7 @@
 `icons/`、`images/LaunchScreen.png`及`help/images/`为上游图标/截图；`images/{NavBack,NavForward,PauseHS,PlayHS,ReverseHS,StopHS,move_up,move_down}.png`的独立画师/外部图标包来源未记载，按上游源码包原状保留、适用根许可范围判断，不称权利链已独立证明。`examples/`18项为上游公开样例，保留上下文；不称BlueV8实车数据或推定制造商已批准。准确路径、引入commit、许可依据与残余问题见逐文件清单。
 
 Qt/libusb运行时、PCAN SDK/驱动和以后安装包的链接/再分发要求不由私有源码归档结论覆盖；本候选无新增原生SDK或驱动。私有GitHub不豁免第三方权利，日后公开或提供二进制前须重审。
+
+**Windows 安装版（#2，2026-12-07）：** `BlueV8-Setup-x64.exe` 由 CI 用 NSIS 3 制作（`tools/ci/bluev8-setup.nsi`；维护者决定改用 NSIS，不再用 Inno Setup）。NSIS 许可（https://nsis.sourceforge.io/License ，2026-12-07 读取）：NSIS 本体、插件和头文件为 zlib/libpng 许可，允许任何用途包括商用、免费，致谢「appreciated but is not required」；安装包内含的 LZMA 解压模块为 CPL 1.0，但附有特别例外，明确允许把它链接进自己的程序而不受 CPL 约束（只有修改 LZMA 模块本身才适用 CPL）。只用 NSIS 自带的 MUI2 界面，未加第三方插件。安装包里的内容与便携包相同，不含 PCANBasic.dll 或 PEAK 驱动。
 
 详细结果：[组件逐项审查](reports/IP_Evidence/THIRD_PARTY_COMPONENTS.md)、[511文件清单](reports/IP_Evidence/THIRD_PARTY_FILE_REVIEW.json)、[上游来源](reports/IP_Evidence/UPSTREAM_PROVENANCE.md)。

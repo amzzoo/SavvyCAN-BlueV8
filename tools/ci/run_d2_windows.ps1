@@ -1,10 +1,10 @@
-# D2 build validation and the customer portable ZIP (Package). Requires Windows x64, PowerShell 7, MSVC, Qt 6.8.3.
+# D2 build validation, the customer portable ZIP (Package) and the per-user installer (Installer). Requires Windows x64, PowerShell 7, MSVC, Qt 6.8.3.
 # The workflow prepares the pinned SDK separately; no PEAK driver is installed.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$QtRoot,
     [string]$BuildRoot = 'build/d2-windows',
-    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','SoakAfm','RepeatAfm','Finalize','Package','CacheStats')]
+    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','SoakAfm','RepeatAfm','Finalize','Package','Installer','CacheStats')]
     [string]$Stage = 'All',
     [switch]$Focused = ($env:BLUEV8_D2_FOCUSED_VALIDATION -eq 'true')
 )
@@ -46,6 +46,41 @@ function Invoke-Logged {
         Get-Content (Join-Path $logPath "$Name.log") -Tail 80 | Write-Output
         throw "$Name failed with exit $commandExit; original log retained"
     }
+}
+function Test-PackageStart {
+    # Starts SavvyCAN.exe from $Dir with a minimal environment (no Qt/MSVC on PATH) and checks that it stays up
+    # for 15 s and loads Qt and the MSVC runtime from $Dir only. Returns the evidence; .ok is the verdict.
+    param([string]$Dir)
+    $dir = $Dir
+    $psi = [Diagnostics.ProcessStartInfo]::new((Join-Path $dir 'SavvyCAN.exe'))
+    $psi.UseShellExecute = $false
+    $psi.WorkingDirectory = $dir
+    $keep = @('SystemRoot','windir','SystemDrive','TEMP','TMP','USERPROFILE','APPDATA','LOCALAPPDATA','ProgramData',
+              'USERNAME','USERDOMAIN','COMPUTERNAME','HOMEDRIVE','HOMEPATH','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','OS')
+    $psi.Environment.Clear()
+    foreach ($k in $keep) { $v = [Environment]::GetEnvironmentVariable($k); if ($v) { $psi.Environment[$k] = $v } }
+    $psi.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+    $proc = [Diagnostics.Process]::Start($psi)
+    $alive = -not $proc.WaitForExit(15000)
+    $result = [ordered]@{ alive_after_15s = $alive }
+    try {
+        if ($alive) {
+            $proc.Refresh()
+            $mods = @($proc.Modules | ForEach-Object { $_.FileName })
+            $inPkg = { param($leaf) @($mods | Where-Object { (Split-Path $_ -Leaf) -ieq $leaf -and $_.StartsWith($dir, 'OrdinalIgnoreCase') }).Count -gt 0 }
+            $result.window_title = $proc.MainWindowTitle
+            $result.qwindows_from_package = & $inPkg 'qwindows.dll'
+            $result.qt6core_from_package = & $inPkg 'Qt6Core.dll'
+            $result.vcruntime_from_package = & $inPkg 'vcruntime140.dll'
+            $result.modules_from_qt_install = @($mods | Where-Object { $_.StartsWith($qtPath, 'OrdinalIgnoreCase') })
+            $result.modules = $mods
+        } else { $result.exit_code = $proc.ExitCode }
+    } finally {
+        if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(10000) }
+    }
+    $result.ok = [bool]($alive -and $result.Contains('qwindows_from_package') -and $result.qwindows_from_package -and
+        $result.qt6core_from_package -and $result.vcruntime_from_package -and $result.modules_from_qt_install.Count -eq 0)
+    return $result
 }
 function Save-NinjaTiming {
     param([string]$Name, [string]$TestPath)
@@ -282,11 +317,20 @@ try {
         'traceStorageFinalMetadata(query-failure)','traceStorageStopDuringQuery','traceStorageSlowQueryCooldown',
         'traceStorageEmptyVolumeDoesNotProveGrowth','traceStorageLockedVolumeIsQueryFailure',
         'traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
-        'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal',
+        'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal','failedStartDoesNotReportPreviousSession',
+        'acceptanceVolumeValid','acceptanceVolumeProblems','acceptanceSessionReport','acceptancePanelAfterStop',
+        'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)','liveInputSession',
         'liveInputSessionFault(busoff-read)','liveInputSessionFault(busoff-status)','liveInputSessionFault(read-error)',
-        'liveInputRefusesTraceAlreadyOn','liveInputSinkIndependentOfDisplay') }
+        'liveInputRefusesTraceAlreadyOn','liveInputSinkIndependentOfDisplay') '^bluev8_d2_fake$'
+        # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
+        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
+            'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
+            'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
+            'completionAnswerLostAndUploadLost','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
+            'downloadCheckAndAbandon','missingCredentialsAndChangedFile','settingsDialogSaveTestClear',
+            'uploadDialogUploadVerifyCancelDiscard') '^bluev8_d2_r2$' 'r2-qt' }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         $p1Cases = if ($Focused) { @('logging','isolation','afm','afm_isolation') }
@@ -294,7 +338,7 @@ try {
         foreach ($case in $p1Cases) {
             $required = if ($case -eq 'isolation') { @('csvFailureKeepsPcanCapture(row)',
                 'csvFailureKeepsPcanCapture(filtered-row)','csvFailureKeepsPcanCapture(flush)',
-                'csvFailureKeepsPcanCapture(header)','captureControlsStartStopAndScenario','captureNonFatalFailureHeadline','captureErrorSlotNeverBlocksEmitter',
+                'csvFailureKeepsPcanCapture(header)','captureControlsStartStopAndScenario','captureRefusedStartShowsPreviousSessionAsPrevious','captureNonFatalFailureHeadline','captureErrorSlotNeverBlocksEmitter',
                 'captureControlFailures(initialize)','captureControlFailures(trace-enable)',
                 'captureControlFailures(release)','captureControlFailures(filename-conflict)',
                 'captureAsyncStopBlockedSdk(Read)','captureAsyncStopBlockedSdk(Uninitialize)',
@@ -328,8 +372,8 @@ try {
                 'startRecordFailureReleasesTheSession','benchVirtualPluginRoundTrip','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion',
                 'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing',
-                'pcanActiveBench(normal)','pcanActiveBench(write-failure)',
-                'pcanActiveBench(stop-during-write)','pcanActiveBench(disconnect)',
+                'pcanActiveBench(normal)','pcanActiveBench(gui-busy)','pcanActiveBench(write-failure)',
+                'pcanActiveBench(stop-during-write)','pcanActiveBench(write-timeout)','pcanActiveBench(disconnect)',
                 'pcanActiveBench(release-unknown)') } elseif ($case -eq 'ui') { @(
                 'senderGetsCopiesNotTheLiveList') } else { @() }
             # Only the afm case downloads the published package from the public update channel (issue #4).
@@ -437,10 +481,12 @@ try {
         Copy-Item LICENSE (Join-Path $stageDir 'LICENSE-SavvyCAN-MIT.txt')
         Copy-Item THIRD_PARTY_NOTICES.md $stageDir
         Copy-Item -Recurse LICENSES (Join-Path $stageDir 'LICENSES')
+        Copy-Item third_party/miniz/LICENSE (Join-Path $stageDir 'LICENSES/miniz-LICENSE.txt')
+        Copy-Item third_party/monocypher/LICENCE.md (Join-Path $stageDir 'LICENSES/monocypher-LICENCE.md')
         $run = if ($env:GITHUB_RUN_ID) { "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" } else { 'local build' }
         @"
-BlueV8 SavvyCAN - Windows x64 portable package
-==============================================
+BlueV8 SavvyCAN - Windows x64
+=============================
 
 Build: commit $commit, Qt 6.8.3 (MSVC 2022 x64), MSVC tools $env:VCToolsVersion, Release.
 CI run: $run
@@ -448,13 +494,17 @@ CI run: $run
 What it is
 - SavvyCAN with the BlueV8 native PEAK PCAN-Basic backend for passive (listen-only) CAN capture,
   recorded with the official PEAK Trace (.trc). It does not transmit on the bus.
-- No installer: unzip once and run SavvyCAN.exe. Captures are saved in the "captures" folder next to
+- Install with BlueV8-Setup-x64.exe (no admin rights; installs for the current user under
+  %LOCALAPPDATA%\Programs\BlueV8 SavvyCAN, with Start menu and optional desktop shortcuts), or unzip the
+  portable package once and run SavvyCAN.exe. Captures are saved in the "captures" folder next to
   SavvyCAN.exe; "Change..." in the main window picks another folder (remembered). If this folder is not
   writable (e.g. under C:\Program Files), BlueV8 says so before any capture starts.
 - At start the main window shows "System Readiness": PCAN driver/DLL, adapter, capture folder, free disk
   space and battery/AC. "Details..." explains each item and what to do.
 - Connections are saved as soon as they are added or changed, and restored at the next start (not
   started automatically: press Start to capture).
+- Upgrading: run the newer BlueV8-Setup-x64.exe; settings and captures are kept. Uninstalling (Windows
+  Settings > Apps) removes the program files only: the captures folder and settings are left in place.
 
 Requirements
 - Windows 10 or 11, 64-bit.
@@ -507,36 +557,13 @@ Integrity
             (Get-FileHash -Algorithm SHA256 (Join-Path $dir $rel)).Hash.ToLowerInvariant() -ne $h
         }
         if ($bad) { throw "Extracted files do not match SHA256SUMS: $($bad -join '; ')" }
-        $psi = [Diagnostics.ProcessStartInfo]::new((Join-Path $dir 'SavvyCAN.exe'))
-        $psi.UseShellExecute = $false
-        $psi.WorkingDirectory = $dir
-        $keep = @('SystemRoot','windir','SystemDrive','TEMP','TMP','USERPROFILE','APPDATA','LOCALAPPDATA','ProgramData',
-                  'USERNAME','USERDOMAIN','COMPUTERNAME','HOMEDRIVE','HOMEPATH','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','OS')
-        $psi.Environment.Clear()
-        foreach ($k in $keep) { $v = [Environment]::GetEnvironmentVariable($k); if ($v) { $psi.Environment[$k] = $v } }
-        $psi.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
-        $proc = [Diagnostics.Process]::Start($psi)
-        $alive = -not $proc.WaitForExit(15000)
+        $check = Test-PackageStart $dir
+        $alive = $check.alive_after_15s
         $result = [ordered]@{ package = "$name.zip"; zip_sha256 = $zipHash; files = $files.Count
-                              zip_bytes = (Get-Item $zip).Length; alive_after_15s = $alive }
-        try {
-            if ($alive) {
-                $proc.Refresh()
-                $mods = @($proc.Modules | ForEach-Object { $_.FileName })
-                $inPkg = { param($leaf) @($mods | Where-Object { (Split-Path $_ -Leaf) -ieq $leaf -and $_.StartsWith($dir, 'OrdinalIgnoreCase') }).Count -gt 0 }
-                $result.window_title = $proc.MainWindowTitle
-                $result.qwindows_from_package = & $inPkg 'qwindows.dll'
-                $result.qt6core_from_package = & $inPkg 'Qt6Core.dll'
-                $result.vcruntime_from_package = & $inPkg 'vcruntime140.dll'
-                $result.modules_from_qt_install = @($mods | Where-Object { $_.StartsWith($qtPath, 'OrdinalIgnoreCase') })
-                $result.modules = $mods
-            } else { $result.exit_code = $proc.ExitCode }
-        } finally {
-            if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(10000) }
-        }
+                              zip_bytes = (Get-Item $zip).Length }
+        foreach ($k in $check.Keys) { $result[$k] = $check[$k] }
         $result | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $logPath 'package-start-check.json')
-        $ok = $alive -and $result.qwindows_from_package -and $result.qt6core_from_package -and
-              $result.vcruntime_from_package -and $result.modules_from_qt_install.Count -eq 0
+        $ok = $result.ok
         Write-Output ("package {0}.zip: {1} files, {2:N1} MiB, sha256 {3}; start check {4}" -f
             $name, $files.Count, ((Get-Item $zip).Length / 1MB), $zipHash, ($(if ($ok) { 'PASS' } else { 'FAIL' })))
         if ($env:GITHUB_STEP_SUMMARY) {
@@ -556,6 +583,116 @@ Integrity
         }
         if ($bad) { throw "Artifact folder does not match SHA256SUMS: $($bad -join '; ')" }
         if (Get-ChildItem -Recurse -File $artifactRoot -Include '*.zip') { throw 'The customer artifact must not contain a ZIP' }
+    }
+
+    if ($Stage -in @('All','Installer')) {
+        # Per-user NSIS installer (issue #2, maintainer 2026-12-07) built from the verified package folder, then checked on
+        # this runner: silent install → SHA256SUMS → start check → upgrade keeps user data → uninstall keeps user data.
+        $commit = if ($env:GITHUB_SHA) { $env:GITHUB_SHA } else { (git rev-parse HEAD).Trim() }
+        $short = $commit.Substring(0,7)
+        $src = Join-Path $buildPath "package-artifact/BlueV8-SavvyCAN-win64-$short"
+        if (-not (Test-Path (Join-Path $src 'SHA256SUMS.txt'))) { throw "Package folder $src not found: run -Stage Package first" }
+        # NSIS (maintainer 2026-12-07: free for commercial use; Inno Setup no longer used).
+        $findNsis = { @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe") |
+                      Where-Object { Test-Path $_ } | Select-Object -First 1 }
+        $makensis = & $findNsis
+        if (-not $makensis) {
+            Invoke-Logged 'choco-nsis' 'choco' @('install','nsis','-y','--no-progress')
+            $makensis = & $findNsis
+            if (-not $makensis) { throw 'NSIS (makensis.exe) not found after installation' }
+        }
+        $nsisVersion = (& $makensis '/VERSION' | Select-Object -First 1).Trim()
+        $outDir = Join-Path $buildPath 'installer'
+        if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+        $null = New-Item -ItemType Directory -Force $outDir
+        $work = Join-Path $buildPath 'installer-work'
+        if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+        $null = New-Item -ItemType Directory -Force $work
+        # NSIS reads a text page as UTF-8 only with a BOM.
+        $info = Join-Path $work 'README-installer.txt'
+        [IO.File]::WriteAllText($info, [IO.File]::ReadAllText((Join-Path $src 'README.txt')), [Text.UTF8Encoding]::new($true))
+        # Uninstall list: exactly the shipped files (SHA256SUMS.txt plus itself), then their folders deepest first,
+        # removed only when empty. Never a recursive delete, so captures\ and other user files stay.
+        $shippedFiles = @(Get-Content (Join-Path $src 'SHA256SUMS.txt') | ForEach-Object { ($_ -split '  ', 2)[1] }) + @('SHA256SUMS.txt')
+        $dirs = @($shippedFiles | ForEach-Object { $d = Split-Path $_ -Parent; while ($d) { $d; $d = Split-Path $d -Parent } } |
+                  Sort-Object -Unique | Sort-Object { $_.Length } -Descending)
+        $nsisPath = { param([string]$Rel) $Rel.Replace('/','\').Replace('$','$$') } # '$' starts an NSIS variable
+        $lines = @($shippedFiles | ForEach-Object { 'Delete "$INSTDIR\' + (& $nsisPath $_) + '"' }) +
+                 @($dirs | ForEach-Object { 'RMDir "$INSTDIR\' + (& $nsisPath $_) + '"' })
+        $uninstallList = Join-Path $work 'uninstall-files.nsh'
+        [IO.File]::WriteAllLines($uninstallList, [string[]]$lines, [Text.UTF8Encoding]::new($true))
+        $runNo = if ($env:GITHUB_RUN_NUMBER) { $env:GITHUB_RUN_NUMBER } else { '0' }
+        $win = { param([string]$Path) [IO.Path]::GetFullPath($Path) }
+        Invoke-Logged 'makensis' $makensis @('/V3', "/DSrcDir=$(& $win $src)", "/DOutDir=$(& $win $outDir)", "/DAppVer=0.0.0.$runNo",
+            "/DCommit=$short", "/DInfoFile=$(& $win $info)", "/DUninstallList=$(& $win $uninstallList)",
+            (Join-Path $repoRoot 'tools/ci/bluev8-setup.nsi'))
+        $setup = Join-Path $outDir 'BlueV8-Setup-x64.exe'
+        if (-not (Test-Path $setup)) { throw 'makensis did not produce BlueV8-Setup-x64.exe' }
+        $setupHash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
+        "$setupHash  BlueV8-Setup-x64.exe" | Set-Content -Encoding ascii "$setup.sha256"
+
+        $runSetup = { param([string]$Exe, [string[]]$SetupArgs, [string]$Log)
+            $p = Start-Process -FilePath $Exe -ArgumentList $SetupArgs -Wait -PassThru
+            if ($p.ExitCode -ne 0) {
+                if ($Log -and (Test-Path $Log)) { Get-Content $Log -Tail 60 | Write-Output }
+                throw "$(Split-Path $Exe -Leaf) exited with $($p.ExitCode)"
+            }
+        }
+        $inst = Join-Path ([IO.Path]::GetTempPath()) "bluev8-install-$([Guid]::NewGuid().ToString('N'))"
+        # NSIS silent install: /S, and /D=<dir> last and unquoted (it may contain spaces).
+        & $runSetup $setup @('/S', "/D=$inst") $null
+        $bad = Get-Content (Join-Path $inst 'SHA256SUMS.txt') | Where-Object {
+            $h, $rel = $_ -split '  ', 2
+            -not (Test-Path (Join-Path $inst $rel)) -or (Get-FileHash -Algorithm SHA256 (Join-Path $inst $rel)).Hash.ToLowerInvariant() -ne $h
+        }
+        if ($bad) { throw "Installed files do not match SHA256SUMS: $($bad -join '; ')" }
+        $uninstaller = Join-Path $inst 'uninstall.exe'
+        $result = [ordered]@{ setup = 'BlueV8-Setup-x64.exe'; setup_sha256 = $setupHash; setup_bytes = (Get-Item $setup).Length
+                              nsis = $nsisVersion; install_dir = $inst; installed_files_match = $true
+                              uninstaller_present = (Test-Path $uninstaller) }
+        $check = Test-PackageStart $inst
+        foreach ($k in $check.Keys) { $result["start_$k"] = $check[$k] }
+
+        # User data stand-ins: a capture and a file in captures\ must survive upgrade and uninstall.
+        $captures = Join-Path $inst 'captures'
+        $null = New-Item -ItemType Directory -Force (Join-Path $captures 'session-ci')
+        $marker = Join-Path $captures 'session-ci/trace.trc'
+        Set-Content -Encoding ascii $marker 'BlueV8 installer check: user data must survive upgrade and uninstall'
+        $markerHash = (Get-FileHash -Algorithm SHA256 $marker).Hash
+        # Upgrade: no /D, so the folder recorded by the first install must be used.
+        & $runSetup $setup @('/S') $null
+        $result.upgrade_keeps_capture = (Test-Path $marker) -and (Get-FileHash -Algorithm SHA256 $marker).Hash -eq $markerHash
+        $result.upgrade_exe_present = Test-Path (Join-Path $inst 'SavvyCAN.exe')
+
+        $result.registered_install_dir = (Get-ItemProperty 'HKCU:\Software\BlueV8\SavvyCAN Installer' -ErrorAction SilentlyContinue).InstallDir
+        $result.registered_uninstall = [bool](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BlueV8 SavvyCAN' -ErrorAction SilentlyContinue)
+        & $runSetup $uninstaller @('/S') $null
+        # The uninstaller re-launches itself from %TEMP%; wait for it to finish removing files.
+        $deadline = [DateTime]::UtcNow.AddSeconds(90)
+        while ((Test-Path (Join-Path $inst 'SavvyCAN.exe')) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
+        Start-Sleep -Seconds 3
+        $result.uninstall_removed_exe = -not (Test-Path (Join-Path $inst 'SavvyCAN.exe'))
+        $result.uninstall_removed_uninstaller = -not (Test-Path $uninstaller)
+        $result.uninstall_cleared_registry = -not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BlueV8 SavvyCAN')
+        $result.uninstall_keeps_capture = (Test-Path $marker) -and (Get-FileHash -Algorithm SHA256 $marker).Hash -eq $markerHash
+        # Anything the app wrote itself (captures, logs) is user data and may stay; no installed file may stay.
+        $shipped = $shippedFiles + @('uninstall.exe')
+        $result.left_after_uninstall = @(Get-ChildItem -Recurse -File $inst -ErrorAction SilentlyContinue |
+            ForEach-Object { [IO.Path]::GetRelativePath($inst, $_.FullName).Replace('\','/') })
+        $result.installed_files_left = @($result.left_after_uninstall | Where-Object { $shipped -contains $_ })
+        $result | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $logPath 'installer-check.json')
+        $ok = $result.start_ok -and $result.uninstaller_present -and $result.upgrade_keeps_capture -and $result.upgrade_exe_present -and
+              $result.registered_install_dir -eq $inst -and $result.registered_uninstall -and
+              $result.uninstall_removed_exe -and $result.uninstall_removed_uninstaller -and $result.uninstall_cleared_registry -and
+              $result.uninstall_keeps_capture -and
+              $result.installed_files_left.Count -eq 0
+        Write-Output ("installer BlueV8-Setup-x64.exe: {0:N1} MiB, sha256 {1}, NSIS {2}; install/start/upgrade/uninstall check {3}" -f
+            ((Get-Item $setup).Length / 1MB), $setupHash, $nsisVersion, ($(if ($ok) { 'PASS' } else { 'FAIL' })))
+        if ($env:GITHUB_STEP_SUMMARY) {
+            "Installer ``BlueV8-Setup-x64.exe`` sha256 ``$setupHash``; install/start/upgrade/uninstall check: $(if ($ok) { 'PASS' } else { 'FAIL' })" |
+                Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+        }
+        if (-not $ok) { throw 'Installer check failed; see installer-check.json' }
     }
 } finally {
     Pop-Location

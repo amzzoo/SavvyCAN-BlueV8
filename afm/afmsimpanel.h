@@ -53,6 +53,7 @@ public:
         int outputCapacity = 4096; // queued outputs for the selected bench transport
         int callLimitMs = 250;  // longer JavaScript calls are interrupted
         int threadEndMs = 5000; // longer and the thread is reported stuck (retried, never dropped)
+        int pcanWriteTimeoutMs = 2000; // close output admission and report the pending SDK result as UNKNOWN
     };
     enum class Input { Live, Replay }; // inputBox index
     // Application data folder, built-in keys and the public update channel.
@@ -93,7 +94,7 @@ private:
     void sendOutputs();
     void faulted(const QString &error);
     void finished(const AfmSimSummary &summary);
-    void closeRun(const AfmSimSummary &summary, unsigned long threadWaitMs);
+    void closeRun(AfmSimSummary summary);
     void finishUpdate(const QByteArray &data, const QString &error);
     void requestStop(const QString &reason);
     QString liveInputProblem() const;
@@ -118,7 +119,8 @@ private:
     std::shared_ptr<AfmSimShared> mShared;
     QTimer mTimer;
     QDateTime mStarted;
-    qint64 mStopRequestedMs = -1;
+    qint64 mStopRequestedMs = -1, mThreadQuitRequestedMs = -1;
+    bool mActiveWriteTimedOut = false;
     bool mLive = false, mTransmit = false; // this run's input and output
     std::optional<AfmSimSummary> mStopAwaitingActiveOutput;
     QString mStopText; // the stop summary shown once the run has fully ended

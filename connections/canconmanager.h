@@ -71,6 +71,7 @@ public:
 signals:
     void framesReceived(CANConnection* pConn_p, QVector<CommFrame>& pFrames);
     void connectionStatusUpdated(int conns);
+    void connectionListChanged();
 
 private slots:
     void refreshCanList();
