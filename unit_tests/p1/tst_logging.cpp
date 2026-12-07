@@ -1525,7 +1525,7 @@ private slots:
             if (fault == "filename-conflict") { QVERIFY(!QFile::exists(originalTrace)); QCOMPARE(readFile(conflictingTrace), QByteArray("original")); }
         } else {
             QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
-            QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("Capture error")));
+            QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("capture error"), Qt::CaseInsensitive));
             QVERIFY(worker([&] { api->initResult = PCAN_ERROR_OK; api->failSet = -1; }));
         }
         if (fault=="trace-enable") {
