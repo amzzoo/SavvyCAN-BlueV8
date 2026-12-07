@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-installer-upload-20261207T080008Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Update Issue #2 installer and simple persistent R2 upload settings; no code or credentials"
   ],
   "acquired_at_utc": "2026-12-07T08:00:08Z",
-  "previous_lock_id": "claude-issue5-20261207T075546Z-96a046cb"
+  "previous_lock_id": "claude-issue5-20261207T075546Z-96a046cb",
+  "released_at_utc": "2026-12-07T08:02:11.719Z",
+  "target_head_at_release": "d3efc44e951882dacb4b97aaf30cf1bdeab8e812",
+  "release_reason": "Issue #2 installer and upload requirements posted and verified; no product edits or credentials."
 }
