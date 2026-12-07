@@ -1,6 +1,13 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#2 英文 UI 已合并 main（2026-12-07）
+
+- 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」。
+- 本批（分支 `codex/d2-windows-claude-issue2-englishui-20261207` 头 b245f57，普通 merge 进 main fe31fd9）：199a097 采集区/状态/健康/System Load/场景（Cruise/Idle/Accelerate/Decelerate，默认 Cruise 进文件名）改英文，连续记录 Stop 的备注对话框改跟 AskOnCapture（默认关）；a23b717 Codex 复核 7489571132 实际菜单 Stop 回归 stopNotesDialogFollowsCaptureSetting；6c05e4f 该用例补进 CMake P1 logging 参数（原先没跑）；b245f57 trace-enable 断言按健康行小写 "capture error" 大小写不敏感匹配。
+- 验证：Windows CI [Run 47876859490](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/47876859490)（分支头 b245f57）通过。合并结果与分支头只差 AGENTS.md 规则同步与本档。本机只做单文件语法检查。
+- 未做（不宣称）：PCAN 真实台架验收（#4 AFM 实时输入、#2 采集）；真实 R2 上传/测速/续传/下载 SHA（#7，等维护者提供凭据位置）。
+
 ## 当前 Checkpoint：#4 已合 main；#2 增量审计 A1–A6 与 #4 审计 B1 及其复核已修并合并 main（2026-12-07）
 
 - 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：#2 增量审计 issuecomment-7488363509、#4 审计 issuecomment-7488364927；用户 2026-12-07「我把 codex 停了，你一个人做，自己合并」；长期授权「验证、审查后可合并 main」。
@@ -8,7 +15,7 @@
 - 本批（分支 `codex/d2-windows-claude-issue2-audit3-20261207` 头 98444cb，普通 merge 进 main）：A3/A4 System Load 单采样线程代际+目录纪元 4065907；A1/A6 R2 上传线程退役不强删、Test Connection 统一准入 3a637db；A5 isFinalZip 按中央目录核对清单结构 2261a63；A2 哈希后被改的 ZIP 不以旧 SHA-256 上传 6fe86ce；B1 实时会话先停文件操作、Trace-off 只跳过 TRC 检查 193b1c7；复核 7488908618（线程交接无竞态、ZIP 条目一一对应）bc14c45；7489133028（GUI 线程不无期限 wait）cbc4f9c；7489223792（采样线程完全结束后才删除、测试等待有上限）40da3e4；7489070158（移除最后一条连接后面板 busy 清除）acc15a0；7489314844（采样线程只调用自己的测试钩子副本）4427e36；7489394445（busy 汇总所有采集连接，新 P1 isolation 用例 captureBusyCountsEveryConnection）98444cb。
 - 验证：Windows CI [Run 47872821535](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/47872821535)（分支头 98444cb）D2 Windows x64 编译与 Fake API 作业通过（含 CI 必需清单中的新用例）。合并结果与分支头只差 AGENTS.md 规则同步 c365cbd。本机只做单文件语法检查。
 - 未做（不宣称）：PCAN 真实台架验收（#4 AFM 实时输入、#2 采集）；真实 R2 上传/测速/续传/下载 SHA（#7，等维护者提供凭据位置）。
-- 进行中：#2 英文 UI，分支 `codex/d2-windows-claude-issue2-englishui-20261207`（199a097 英文界面+Stop 备注默认不弹，a23b717 实际 Stop 回归），Windows CI Run 47873493000。
+- 后续：#2 英文 UI 见上一 Checkpoint（已合 main）。
 
 ## 当前 Checkpoint：#2 System Load 监控已合并 main（2026-12-07）
 
