@@ -1955,7 +1955,22 @@ private slots:
             if (fault==entry.first+"_mismatch") api->mismatch=entry.second;
         }
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        QStringList errors; QMutex mutex;
+        QObject::connect(&c,&CANConnection::error,[&](const QString& m) { QMutexLocker l(&mutex); errors<<m; });
         c.start(); QCOMPARE(c.getStatus(),CANCon::NOT_CONNECTED); QVERIFY(c.hasCaptureFailure());
+        { // #2 F2: an SDK error keeps its real code; an application check (SDK returned OK, or no
+          // SDK call) is labelled as such and never stored or shown as a PCAN status code.
+            const bool appCheck=fault=="dll" || fault=="occupied" || fault.endsWith("_mismatch") ||
+                                fault=="post_listen" || fault=="trace_verify";
+            QString failure; { QMutexLocker l(&c.mHealth->textMutex); failure=c.mHealth->lastFailure; }
+            QCOMPARE(failure.contains("application check failed"),appCheck);
+            if (appCheck) QCOMPARE(quint32(c.mHealth->lastError.load()),quint32(PCAN_ERROR_OK));
+            else QVERIFY(quint32(c.mHealth->lastError.load())!=quint32(PCAN_ERROR_OK));
+            QMutexLocker l(&mutex);
+            QVERIFY(!errors.isEmpty());
+            QCOMPARE(errors.first().contains("(PCAN 0x"),!appCheck);
+            QVERIFY(!errors.first().contains("(PCAN 0x00000000)"));
+        }
         c.stop(); QVERIFY(!api->wrongThread);
         const bool before=fault=="dll" || fault=="occupied" || fault.startsWith("listen_");
         QCOMPARE(api->initializes.load(),before ? 0 : 1);
@@ -2484,6 +2499,25 @@ private slots:
         QVERIFY(!fs.contains("final_drain_exit") && !fs.contains("final_drain_reads"));
         QCOMPARE(fs["read_errors"].toInt(),1);
         QCOMPARE(fs["read_ok"].toInt()+fs["read_empty"].toInt()+fs["read_errors"].toInt(),api->reads.load());
+    }
+    void applicationCheckKeepsEarlierSdkError() {
+        // #2 F2: a later readback mismatch (SDK returned OK) must not overwrite the earlier real SDK error.
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start();
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED);
+        quint32 code=0; qint64 at=-1, atAfter=-2; QString failure;
+        worker(c,[&] {
+            c.fail("injected SDK status",PCAN_ERROR_BUSHEAVY,false);
+            at=c.mHealth->lastErrorAt.load();
+            c.fail("injected readback mismatch",PCAN_ERROR_OK,false);
+            code=quint32(c.mHealth->lastError.load()); atAfter=c.mHealth->lastErrorAt.load();
+            QMutexLocker l(&c.mHealth->textMutex); failure=c.mHealth->lastFailure;
+        });
+        QCOMPARE(code,quint32(PCAN_ERROR_BUSHEAVY));
+        QCOMPARE(atAfter,at);
+        QVERIFY(failure.contains("injected readback mismatch") && failure.contains("application check failed"));
+        QVERIFY(c.hasCaptureFailure());
+        c.stop();
     }
     void storageSuspectInCaptureState() {
         // A latched storage advisory must reach the capture snapshot so the GUI never

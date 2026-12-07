@@ -425,7 +425,9 @@ bool PCANBasicConnection::prepareForDestruction()
 
 void PCANBasicConnection::recordError(TPCANStatus code)
 {
-    if (!mHealth) return;
+    // lastError holds real SDK returns only. An application-level failure (SDK returned
+    // OK but a readback/condition was wrong, or no SDK call at all) must not replace it.
+    if (!mHealth || code == PCAN_ERROR_OK) return;
     ++mHealth->errorSequence;
     mHealth->lastError = code; mHealth->lastErrorAt = PcanHealth::nowMs();
     ++mHealth->errorSequence;
@@ -528,12 +530,16 @@ void PCANBasicConnection::publishStatus(CANCon::status s)
 }
 void PCANBasicConnection::fail(const QString& reason, TPCANStatus code, bool stopCapture)
 {
+    // code is the SDK's own return. PCAN_ERROR_OK marks an application-level failure:
+    // never substitute a synthetic PCAN code for it, and never present it as an SDK error.
     recordError(code);
     if (mHealth) mHealth->captureFailure = true;
     const bool alreadyFailed = mFailure.exchange(true);
-    if (mHealth) { QMutexLocker lock(&mHealth->textMutex); mHealth->lastFailure = reason; }
-    event(reason + "; capture completeness FAILED/UNKNOWN", code);
-    emit error(reason + QString(" (PCAN 0x%1); completeness FAILED/UNKNOWN").arg(quint32(code),8,16,QChar('0')));
+    const QString text = code == PCAN_ERROR_OK ? reason + "; application check failed (no SDK error code)" : reason;
+    if (mHealth) { QMutexLocker lock(&mHealth->textMutex); mHealth->lastFailure = text; }
+    event(text + "; capture completeness FAILED/UNKNOWN", code);
+    emit error(code == PCAN_ERROR_OK ? text + "; completeness FAILED/UNKNOWN"
+        : reason + QString(" (PCAN 0x%1); completeness FAILED/UNKNOWN").arg(quint32(code),8,16,QChar('0')));
     if (stopCapture) release();
     else if (!alreadyFailed) publishStatus(getStatus()); // refresh the visible integrity warning
 }
@@ -543,8 +549,9 @@ bool PCANBasicConnection::setChecked(TPCANParameter p, DWORD value, const char* 
     if (s != PCAN_ERROR_OK) { fail(QString("Set %1").arg(name),s); return false; }
     DWORD actual = ~value;
     s = mApi->get(mChannel,p,&actual,sizeof(actual));
-    if (s != PCAN_ERROR_OK || actual != value) {
-        fail(QString("Verify %1 requested=%2 actual=%3").arg(name).arg(value).arg(actual),s);
+    if (s != PCAN_ERROR_OK) { fail(QString("Verify %1 readback (CAN_GetValue)").arg(name),s); return false; }
+    if (actual != value) {
+        fail(QString("Verify %1 requested=%2 actual=%3; SDK returned OK").arg(name).arg(value).arg(actual),PCAN_ERROR_OK);
         return false;
     }
     return true;
@@ -616,9 +623,9 @@ void PCANBasicConnection::piStarted()
     }
     if (!event("session begin; passive Classic CAN; Trace 1.1 100us; completeness UNKNOWN; port=" + getPort())) { release(); return; }
     mRuntimeLogging = true; // all subsequent event() calls are memory-only, including startup/fatal release
-    if (!mApi || !mApi->available()) { fail(mApi ? mApi->loadError() : "No PCAN API",PCAN_ERROR_NODRIVER); return; }
+    if (!mApi || !mApi->available()) { fail(mApi ? mApi->loadError() : "No PCAN API",PCAN_ERROR_OK); return; }
     if (getPort() != "PCAN_USBBUS1" || !baudrate(mBusData[0].mBus.getSpeed())) {
-        fail("Only PCAN_USBBUS1 and supported Classic bitrates allowed",PCAN_ERROR_ILLPARAMVAL); return;
+        fail("Only PCAN_USBBUS1 and supported Classic bitrates allowed",PCAN_ERROR_OK); return;
     }
     DWORD condition = 0;
     auto s = mApi->get(mChannel,PCAN_CHANNEL_CONDITION,&condition,sizeof(condition));
@@ -633,7 +640,8 @@ void PCANBasicConnection::piStarted()
     if (s != PCAN_ERROR_OK) { fail("CAN_Initialize",s); return; }
     DWORD listen = 0;
     s = mApi->get(mChannel,PCAN_LISTEN_ONLY,&listen,sizeof(listen));
-    if (s != PCAN_ERROR_OK || listen != PCAN_PARAMETER_ON) { fail("listen-only AFTER initialize verification",s); return; }
+    if (s != PCAN_ERROR_OK) { fail("listen-only AFTER initialize readback",s); return; }
+    if (listen != PCAN_PARAMETER_ON) { fail("listen-only AFTER initialize verification; SDK returned OK",PCAN_ERROR_OK); return; }
     { // Issue #2: versions and device identity for session.json; GetValue only, failures become UNKNOWN.
         const QJsonObject identity = PcanRuntime::identity(mApi.get(), mChannel);
         QMutexLocker lock(&mHealth->textMutex);
@@ -648,7 +656,7 @@ void PCANBasicConnection::piStarted()
     // No DATA_LENGTH flag and CAN_Initialize (not FD): official trace format is 1.1.
     QByteArray location = QDir::toNativeSeparators(QFileInfo(mSessionDirectory).absoluteFilePath()).toLocal8Bit();
     if (QString::fromLocal8Bit(location) != QDir::toNativeSeparators(QFileInfo(mSessionDirectory).absoluteFilePath())) {
-        fail("Trace path cannot be represented by native API ANSI path",PCAN_ERROR_ILLPARAMVAL); return;
+        fail("Trace path cannot be represented by native API ANSI path",PCAN_ERROR_OK); return;
     }
     s = mApi->set(mChannel,PCAN_TRACE_LOCATION,location.data(),DWORD(location.size()+1));
     if (s != PCAN_ERROR_OK) { fail("Trace location",s); return; }
@@ -664,10 +672,10 @@ void PCANBasicConnection::piStarted()
         };
         const QString actual = end < 0 ? QString() : QString::fromLocal8Bit(readback.left(end));
         const QString requested = QString::fromLocal8Bit(location);
-        if (s != PCAN_ERROR_OK || end < 0 ||
-            normalized(actual).compare(normalized(requested), Qt::CaseInsensitive) != 0) {
+        if (s != PCAN_ERROR_OK) { fail("Verify Trace location readback (CAN_GetValue)", s); return; }
+        if (end < 0 || normalized(actual).compare(normalized(requested), Qt::CaseInsensitive) != 0) {
             fail("Verify Trace location requested=" + requested + " actual=" +
-                 (end < 0 ? QStringLiteral("<unterminated>") : actual), s);
+                 (end < 0 ? QStringLiteral("<unterminated>") : actual) + "; SDK returned OK", PCAN_ERROR_OK);
             return;
         }
     }
@@ -675,7 +683,7 @@ void PCANBasicConnection::piStarted()
         !setChecked(PCAN_TRACE_CONFIGURE,TRACE_FILE_SEGMENTED,"Trace segmented 1.1")) return;
 #ifdef Q_OS_WIN
     mReceiveEvent = CreateEventW(nullptr,FALSE,FALSE,nullptr);
-    if (!mReceiveEvent) { fail("CreateEvent failed Windows=" + QString::number(GetLastError()),PCAN_ERROR_RESOURCE); return; }
+    if (!mReceiveEvent) { fail("CreateEvent failed Windows=" + QString::number(GetLastError()),PCAN_ERROR_OK); return; }
     s = mApi->set(mChannel,PCAN_RECEIVE_EVENT,&mReceiveEvent,sizeof(mReceiveEvent));
     if (s != PCAN_ERROR_OK) { fail("Register receive event",s); return; }
     if (!mNotifier) {
