@@ -24,6 +24,7 @@
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
 #include "fake_pcan_api.h"
+#include "../qtest_serialized_messages.h"
 
 // Opt-in, GUI-thread-only observations. Keep a bounded buffer so logging does
 // not add synchronous file I/O to the event being measured.
@@ -162,6 +163,7 @@ class TestP1Logging : public QObject {
     }
 private slots:
     void initTestCase() {
+        BlueV8Test::serializeQtTestMessages();
         QVERIFY(settings.isValid());
         QCoreApplication::setOrganizationName("BlueV8-Soak-Isolated");
         QCoreApplication::setApplicationName("Soak-20min");
