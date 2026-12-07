@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "codex-issue4-release-fix-20261207T080721Z-39cfea8e",
   "owner": "Codex",
   "owner_session_id": "01a24cef-c32c-7362-9f6e-9eec39cfea8e",
@@ -11,5 +11,8 @@
     "Issue #4 AFM device release retry state fix; no compile or CI"
   ],
   "acquired_at_utc": "2026-12-07T08:07:21Z",
-  "previous_lock_id": "chatgpt-installer-upload-20261207T080008Z"
+  "previous_lock_id": "chatgpt-installer-upload-20261207T080008Z",
+  "released_at_utc": "2026-12-07T08:09:20Z",
+  "target_head_at_release": "2affe7ce94c1a7396b137b6756b404a19b0e6180",
+  "release_reason": "Single-file AFM release retry fix published and read back. No local compile or additional CI."
 }
