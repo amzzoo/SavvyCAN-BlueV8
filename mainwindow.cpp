@@ -330,7 +330,9 @@ MainWindow::MainWindow(QWidget *parent) :
         systemLoadBar->setCaptureFolder(loadFolder);
         systemLoadBar->setCapture(load);
         acceptancePanel->setLiveBusy(captureBusy); // file checks and ZIPs stop for any live session
-        if (haveConnection) acceptancePanel->observe(observed, checkSession);
+        // Codex 7489070158: observed every tick, with or without a connection, so a connection
+        // removed right after its retirement cannot leave the panel's busy state latched.
+        acceptancePanel->observe(observed, haveConnection && checkSession);
         R2UploadDialog::setCaptureBusy(captureBusy); // capture first: uploads pause, resume after Stop
     };
     connect(&updateTimer, &QTimer::timeout, this, [captureTick] { (*captureTick)(); });

@@ -2699,6 +2699,15 @@ private slots:
         QTest::qWait(300); QCOMPARE(checked.count(), 5); // the Trace-off session was not checked
         idle.directory = b;
         panel.observe(idle); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 6, 5000); // a TRC session still is
+        // Codex 7489070158: the only PCAN connection is removed right after its retirement was seen
+        // busy. The main window then observes an empty state (no connection): busy clears at once
+        // and an earlier session can be checked and packed again.
+        panel.observe(busy); QVERIFY(panel.captureBusy()); QVERIFY(!zip->isEnabled());
+        panel.observe(CANConnection::CaptureControlState(), false);
+        QVERIFY(!panel.captureBusy());
+        QTest::qWait(100); QCOMPARE(checked.count(), 6); // nothing auto-checked without a connection
+        QVERIFY(panel.checkFolder(a)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 7, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(zip->isEnabled(), 5000); // file work allowed again
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.
