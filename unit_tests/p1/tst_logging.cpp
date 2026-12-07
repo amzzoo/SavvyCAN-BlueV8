@@ -31,6 +31,7 @@
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
 #include "readinesspanel.h"
+#include "lognotesdialog.h"
 #include "acceptancepanel.h"
 #include "r2dialogs.h"
 #include <QUrl>
@@ -579,6 +580,31 @@ private slots:
         QCOMPARE(P1LoggingFaults::flushCalls(), flushes);
         QCOMPARE(window->findChildren<QMessageBox*>().size(), 0);
         QCOMPARE(readFile(filename), bytes);
+    }
+    // Issue #2 (Codex 7489571132): the real menu Stop asks for notes only when capture notes are
+    // chosen (default off); the save-log setting no longer opens it.
+    void stopNotesDialogFollowsCaptureSetting() {
+        QSettings s;
+        auto restore = qScopeGuard([] { QSettings r; r.setValue("LogNotes/AskOnCapture", false); r.setValue("LogNotes/AskOnSave", false); });
+        int shown = 0;
+        QTimer closer; closer.setInterval(10);
+        connect(&closer, &QTimer::timeout, window, [&] {
+            if (auto* d = qobject_cast<LogNotesDialog*>(QApplication::activeModalWidget())) { ++shown; d->reject(); }
+        });
+        closer.start();
+        s.remove("LogNotes/AskOnCapture"); s.setValue("LogNotes/AskOnSave", true); // defaults; save-log asking on
+        QVERIFY(!LogNotesDialog::askOnCapture());
+        chooseLog(false, true, path());
+        QVERIFY(window->continuousLogging);
+        window->logReceivedFrame(nullptr, {frame(0)});
+        window->handleContinousLogging(); // actual menu Stop
+        QVERIFY(!window->continuousLogging); QCOMPARE(shown, 0);
+        chooseLog(false, true, path()); // Start with capture notes still off: no Start dialog either
+        QVERIFY(window->continuousLogging); QCOMPARE(shown, 0);
+        s.setValue("LogNotes/AskOnCapture", true); // chosen in Preferences during the capture
+        window->logReceivedFrame(nullptr, {frame(1)});
+        window->handleContinousLogging();
+        QVERIFY(!window->continuousLogging); QCOMPARE(shown, 1); // the Stop dialog, closed = no notes
     }
     void menuStartStopAndModeSwitch() {
         QStringList files;

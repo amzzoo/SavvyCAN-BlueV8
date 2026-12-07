@@ -358,6 +358,7 @@ try {
                 'captureRemovalRestoresDisplayToggle','captureBusyCountsEveryConnection','captureStopDuringContinuousInput',
                 'captureExitWithIncompleteTraceFiles(missing)','captureExitWithIncompleteTraceFiles(empty)',
                 'captureExitWithIncompleteTraceFiles(collision)') } elseif ($case -eq 'logging') { @(
+                'stopNotesDialogFollowsCaptureSetting',
                 'signalBitfieldDirtyRevision(integer-clean)','signalBitfieldDirtyRevision(integer-dirty)',
                 'signalBitfieldDirtyRevision(single-clamped)','signalBitfieldDirtyRevision(double-clamped)',
                 'signalEmptyUndoPreservesDirty','multipleCSVFailuresAcknowledgement(no-new-failure)',
