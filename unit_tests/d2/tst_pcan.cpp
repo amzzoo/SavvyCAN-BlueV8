@@ -2672,6 +2672,26 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 4, 5000);
         QCOMPARE(checked.at(3).at(0).toString(), a);
         panel.observe(idle); QTest::qWait(100); QCOMPARE(checked.count(), 4); // still once per session
+        // Issue #4 audit 7488364927: live work the capture state does not show yet (an AFM run
+        // starting, the pre-Start check) stops a ZIP at once and blocks new file work; a Trace-off
+        // live session is never checked as a TRC session, while its busy state still applies.
+        QVERIFY(panel.checkFolder(big)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 5, 10000);
+        panel.packZip(); QVERIFY(panel.packing());
+        panel.setLiveBusy(true);
+        QVERIFY(panel.captureBusy());
+        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 3, 10000); QVERIFY(!packed.at(2).at(0).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.packing(), 10000);
+        QVERIFY(!panel.checkFolder(b)); panel.packZip(); QVERIFY(!panel.packing());
+        QVERIFY(!zip->isEnabled()); QVERIFY(!upload->isEnabled());
+        CANConnection::CaptureControlState live; live.supported = live.active = live.liveInput = true; live.directory = b;
+        panel.setLiveBusy(false);
+        panel.observe(live, false);
+        QVERIFY(panel.captureBusy()); // the live session itself is busy even though it is not checked
+        live.active = false;
+        panel.observe(live, false); QVERIFY(!panel.captureBusy());
+        QTest::qWait(300); QCOMPARE(checked.count(), 5); // the Trace-off session was not checked
+        idle.directory = b;
+        panel.observe(idle); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 6, 5000); // a TRC session still is
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.

@@ -149,16 +149,28 @@ void AcceptancePanel::zipFinished(const SessionZip::Result& result)
 
 QString AcceptancePanel::headline() const { return mSummary->text(); }
 
-void AcceptancePanel::observe(const CANConnection::CaptureControlState& info)
+void AcceptancePanel::setLiveBusy(bool busy)
 {
-    mCaptureBusy = info.active || info.startInFlight || info.stopInFlight || info.stopPending || info.releaseUnknown;
+    mLiveBusy = busy;
+    applyBusy();
+}
+
+void AcceptancePanel::applyBusy()
+{
+    mCaptureBusy = mLiveBusy || mStateBusy;
     updateButtons();
     if (mCaptureBusy) {
-        // A new capture has the disk to itself: stop any check or ZIP of an earlier session.
+        // A live session has the disk to itself: stop any check or ZIP of an earlier session.
         if (mCancel) mCancel->store(true);
         if (mZipCancel) mZipCancel->store(true);
-        return;
     }
+}
+
+void AcceptancePanel::observe(const CANConnection::CaptureControlState& info, bool checkSession)
+{
+    mStateBusy = info.active || info.startInFlight || info.stopInFlight || info.stopPending || info.releaseUnknown;
+    applyBusy();
+    if (mCaptureBusy || !checkSession) return;
     if (info.directory.isEmpty() || info.directory == mAutoChecked) return;
     if (!info.deviceReleased || !info.diagnosticsComplete || !info.namingComplete || info.namingPending) return;
     // Marked only once the check is under way: while an earlier session's canceled ZIP is

@@ -29,7 +29,13 @@ public:
 
     // Called with the capture state on every UI tick. Starts one check per session folder
     // once the session has fully ended (device released, diagnostics and naming done).
-    void observe(const CANConnection::CaptureControlState& info);
+    // The session's own busy state always applies (cancels and disables file work); the automatic
+    // TRC check runs only when checkSession (a Trace-off AFM live session is never checked).
+    void observe(const CANConnection::CaptureControlState& info, bool checkSession = true);
+    // Issue #4 audit: any live work the capture state does not show yet (AFM starting or running,
+    // the pre-Start check). While set, file checks and ZIPs are canceled and none may start.
+    void setLiveBusy(bool busy);
+    bool captureBusy() const { return mCaptureBusy; }
     // true when the check started or was queued; false when refused (capture or ZIP busy).
     bool checkFolder(const QString& folder);
     void chooseFolder();
@@ -78,5 +84,7 @@ private:
     QString mPendingFolder; // asked for while another check was running
     std::shared_ptr<std::atomic_bool> mCancel; // set while a check runs
     bool mCaptureBusy = false;
+    bool mLiveBusy = false, mStateBusy = false;
+    void applyBusy();
 };
 #endif
