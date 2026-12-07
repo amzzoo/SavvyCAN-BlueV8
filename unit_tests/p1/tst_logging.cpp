@@ -1418,6 +1418,8 @@ private slots:
             QVERIFY(!capture.prepareForDestruction()); // failed cleanup cannot retire/replace the owner
             QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
             QVERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("重试")));
+            // Long Stop/health text must not squeeze the capture button to 0 px (it could not be clicked).
+            QVERIFY(window->ui->btnTraceCapture->height() > 0 && window->ui->btnTraceCapture->width() > 0);
             QSignalSpy clicks(window->ui->btnTraceCapture, &QAbstractButton::clicked);
             const auto rectText = [](const QRect& r) { return QString("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()); };
             const auto widgetName = [](QWidget* w) { return w ? QString("%1/%2").arg(w->metaObject()->className(), w->objectName()) : QString("none"); };

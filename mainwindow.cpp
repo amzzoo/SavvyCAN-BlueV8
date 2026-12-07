@@ -1,3 +1,5 @@
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QScopeGuard>
 #ifdef BLUEV8_NATIVE_PCAN
 #include "connections/pcandiagnostics.h"
@@ -261,6 +263,19 @@ MainWindow::MainWindow(QWidget *parent) :
     // Issue #2: System Load beside the capture controls; its own low-priority sampler thread.
     systemLoadBar = new SystemLoadBar(this);
     ui->verticalLayout_2->insertWidget(2, systemLoadBar);
+    {
+        // Issue #2: the panels above the splitter (wrapped Stop/health text, readiness, System Load,
+        // acceptance) can need more height than the screen has; the right panel then scrolls instead
+        // of being squeezed until the capture button is 0 px high and can no longer be clicked.
+        auto* scroll = new QScrollArea;
+        scroll->setObjectName(QStringLiteral("rightPanelScroll"));
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        QWidget* panel = ui->splitterMain->replaceWidget(ui->splitterMain->indexOf(ui->rightPanelWidget), scroll);
+        scroll->setWidget(panel);
+        scroll->setMinimumWidth(panel->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
+    }
     // The session link is opened here so a failure is reported with the real path.
     connect(ui->lblTraceCaptureDirectory, &QLabel::linkActivated, this, [this](const QString& link) {
         const QString path = QUrl(link).toLocalFile();
