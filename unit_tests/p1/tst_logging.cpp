@@ -31,6 +31,7 @@
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
 #include "readinesspanel.h"
+#include <QUrl>
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
 #include "connections/pcanruntime.h"
 #endif
@@ -633,6 +634,54 @@ private slots:
         }
     }
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
+    void captureRefusedStartShowsPreviousSessionAsPrevious() {
+        // Issue #2: when a new Start is refused before it makes a session, the folder link
+        // still points at the last session and must say so; nothing is deleted.
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("refused-start"), api);
+        auto *manager = CANConManager::getInstance(); manager->add(&capture);
+        auto cleanup = qScopeGuard([&] {
+            window->readinessPanel->systemChecksForTest = [](const QString&) { return QList<Readiness::Item>{}; };
+            QVERIFY(QTest::qWaitFor([&] { const auto s=capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; },4000));
+            manager->remove(&capture); capture.prepareForDestruction();
+        });
+        auto link = [](const QString& folder) { return QUrl::fromLocalFile(folder).toString(QUrl::FullyEncoded).toHtmlEscaped(); };
+        auto* folder = window->ui->lblTraceCaptureDirectory;
+        const QString previous = QStringLiteral("Previous session");
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
+        const QString first = capture.sessionDirectory();
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTRY_VERIFY(folder->text().contains(link(first)));
+        QVERIFY(!folder->text().contains(previous));
+
+        window->readinessPanel->systemChecksForTest = [](const QString&) {
+            return QList<Readiness::Item>{{QStringLiteral("capture_folder"), QStringLiteral("Capture folder"),
+                Readiness::Level::ActionRequired, QStringLiteral("test fixture: not writable"), QStringLiteral("Choose another folder")}};
+        };
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTRY_VERIFY(folder->text().contains(previous));
+        QVERIFY(folder->text().contains(link(first)));
+        QCOMPARE(api->initializes.load(), 1); QCOMPARE(capture.sessionDirectory(), first);
+        QVERIFY(QFile::exists(first + "/session.json"));
+
+        window->readinessPanel->systemChecksForTest = [](const QString&) { return QList<Readiness::Item>{}; };
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
+        const QString second = capture.sessionDirectory(); QVERIFY(second != first);
+        QTRY_VERIFY(folder->text().contains(link(second)));
+        QVERIFY(!folder->text().contains(previous));
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
+        QVERIFY(!folder->text().contains(previous)); QVERIFY(QFile::exists(first + "/session.json"));
+    }
     void captureControlsStartStopAndScenario() {
         auto api = std::make_shared<FakeApi>();
         PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("controls"), api);

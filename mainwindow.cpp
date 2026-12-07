@@ -57,6 +57,9 @@ struct CaptureUiState {
     // never queues GUI events and a stalled GUI never blocks the emitter.
     std::shared_ptr<CaptureErrorSlot> backend = std::make_shared<CaptureErrorSlot>();
     quint64 errorBase = 0; // backend->count when the current session was started
+    // Issue #2: folder shown when Start was last clicked. While the connection still reports it,
+    // that Start made no new session, so the folder is labelled as the previous session.
+    QString priorDirectory;
 };
 void bindCaptureErrors(CaptureUiState& state, CANConnection* connection)
 {
@@ -82,7 +85,7 @@ CANConnection* captureConnection(int& count)
 void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
 {
     int count = 0; auto* connection = captureConnection(count);
-    if (state.owner != connection) { state.owner = connection; state.error.clear(); }
+    if (state.owner != connection) { state.owner = connection; state.error.clear(); state.priorDirectory.clear(); }
     bindCaptureErrors(state, connection);
     bool otherConnections = false;
     for (auto* candidate : CANConManager::getInstance()->getConnections())
@@ -161,9 +164,12 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state)
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
     ui->lblTraceCaptureStatus->setText(status);
-    ui->lblTraceCaptureDirectory->setText(info.directory.isEmpty() ? QString() :
-        QObject::tr("保存位置：<a href=\"%1\">打开采集文件夹</a>")
-            .arg(QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped()));
+    const QString folderLink = QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped();
+    const bool previousSession = !starting && !info.directory.isEmpty() && info.directory == state.priorDirectory;
+    ui->lblTraceCaptureDirectory->setText(info.directory.isEmpty() ? QString() : previousSession ?
+        QObject::tr("This Start did not create a new session. Previous session (files kept): "
+                    "<a href=\"%1\">Open its folder</a>").arg(folderLink) :
+        QObject::tr("保存位置：<a href=\"%1\">打开采集文件夹</a>").arg(folderLink));
     ui->lblTraceCaptureDirectory->setToolTip(info.directory);
 }
 }
@@ -209,6 +215,7 @@ MainWindow::MainWindow(QWidget *parent) :
         const auto info = connection->captureControlState();
         if (info.stopInFlight || info.startInFlight) return;
         const bool stopping = info.active || info.releaseUnknown || info.stopPending;
+        if (!stopping && !preflightPassed) captureUi->priorDirectory = info.directory;
         const QString scenario = ui->cbCaptureScenario->currentText().simplified();
         if (!stopping && scenario.isEmpty()) {
             captureUi->error = tr("请输入采集场景"); refreshCaptureControls(ui, *captureUi); return;

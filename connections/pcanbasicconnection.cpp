@@ -561,6 +561,9 @@ void PCANBasicConnection::piStarted()
     mRuntimeLogging = false; mDiagnosticsComplete = false;
     mCaptureStarted = false;
     ++mGeneration;
+    // Issue #2: from here on this is a new attempt. If it fails before its own folder exists,
+    // it reports no folder rather than the previous session's; that session stays on disk.
+    { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory.clear(); }
     mClock.start(); mFailure = false; mDisplayDropped = 0; mReportedDisplayDropped = 0; mLastStatus = PCAN_ERROR_OK;
     QString root = mCaptureRoot;
     if (root.isEmpty()) root = CaptureLocation::root(); // captures/ beside the exe unless the user chose a folder
