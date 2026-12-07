@@ -6,6 +6,8 @@
 #define ACCEPTANCEPANEL_H
 #include "connections/canconnection.h"
 #include "sessionacceptance.h"
+#include "sessionzip.h"
+#include <QTimer>
 #include <QPointer>
 #include <QWidget>
 #include <atomic>
@@ -30,6 +32,11 @@ public:
     void checkFolder(const QString& folder);
     void chooseFolder();
     void showDetails();
+    // Packs the checked session folder into a verified ZIP beside it (sessionzip.h).
+    void packZip();
+
+    bool packing() const { return bool(mZipCancel); }
+    const SessionZip::Result& zipResult() const { return mZip; }
 
     bool checking() const { return bool(mCancel); }
     const Acceptance::Report& report() const { return mReport; }
@@ -40,6 +47,7 @@ public:
 
 signals:
     void checked(const QString& folder);
+    void packed(bool ok);
 
 private:
     void finished(const Acceptance::Report& report, bool saved, const QString& saveError);
@@ -48,6 +56,13 @@ private:
     QLabel* mSummary = nullptr;
     QPushButton* mDetailsButton = nullptr;
     QPushButton* mAgain = nullptr;
+    QPushButton* mZipButton = nullptr;
+    void updateButtons();
+    void zipFinished(const SessionZip::Result& result);
+    std::shared_ptr<std::atomic_bool> mZipCancel; // set while packing
+    std::shared_ptr<std::atomic<qint64>> mZipDone, mZipTotal;
+    QTimer mZipProgress;
+    SessionZip::Result mZip;
     QPointer<QDialog> mDetails;
     QTextBrowser* mDetailsText = nullptr;
     Acceptance::Report mReport;

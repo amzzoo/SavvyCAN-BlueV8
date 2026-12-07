@@ -275,6 +275,7 @@ try {
         'traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal',
         'acceptanceVolumeValid','acceptanceVolumeProblems','acceptanceSessionReport','acceptancePanelAfterStop',
+        'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)') }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }

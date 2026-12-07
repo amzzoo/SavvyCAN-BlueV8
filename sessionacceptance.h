@@ -6,6 +6,8 @@
 #define SESSIONACCEPTANCE_H
 #include <QJsonObject>
 #include <QList>
+#include <QPair>
+#include <QStringList>
 #include <QString>
 #include <atomic>
 
@@ -51,6 +53,9 @@ struct TraceResult {
     qint64 totalRecords() const;
 };
 
+// This session's TRC volumes: (suffix index, absolute path) in suffix order; index 0 is a
+// name without _N. Foreign or duplicate .trc names go to unexpected. Nothing is read.
+QList<QPair<int, QString>> traceFiles(const QString& folder, const QString& prefix, QStringList* unexpected = nullptr);
 // Streams one file; memory stays bounded whatever its size.
 Volume checkVolume(const QString& path, const std::atomic_bool* cancel = nullptr);
 // All volumes of one session. prefix is session.json trace_filename_prefix; the

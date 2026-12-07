@@ -118,6 +118,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     mainwindow.cpp mainwindow.h captureerrorslot.h
     readinesspanel.cpp readinesspanel.h systemreadiness.cpp systemreadiness.h connections/capturelocation.h
     acceptancepanel.cpp acceptancepanel.h sessionacceptance.cpp sessionacceptance.h
+    sessionzip.cpp sessionzip.h third_party/miniz/miniz.c third_party/miniz/miniz.h
     motorcontrollerconfigwindow.cpp motorcontrollerconfigwindow.h
     mqtt/qmqtt.h
     mqtt/qmqtt_client.cpp mqtt/qmqtt_client.h mqtt/qmqtt_client_p.cpp mqtt/qmqtt_client_p.h

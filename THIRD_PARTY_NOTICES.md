@@ -8,6 +8,7 @@
 - **Qt派生CommFrame**：`can_structs.h`原注释承认复制修改QCanBusFrame。Qt部分Copyright (C) 2017 The Qt Company Ltd.；[补充来源与许可声明](LICENSES/Qt-QCanBusFrame-NOTICE.txt)记录Qt5.15.2/6.9.0官方开放许可选项，随包保留[LGPL3](LICENSES/LGPL-3.0-only.txt)及上述GPL文本。比较版本不冒称最初复制版本；SavvyCAN/BlueV8增量不归为Qt原创。生产文件本轮未修改。
 - **SimpleCrypt**：2011 Andre Somers，`simplecrypt.cpp/.h`原三条件BSD式声明及免责声明保留。
 - **JSEdit**：2010/2011 Ariya Hidayat，`jsedit.cpp/.h`原两条件BSD式声明保留，包括既有免责声明占位文字；不擅自替权利人重写。
+- **miniz 3.0.2**（2026-12-07 Claude Code 为 #2 一键 ZIP 引入）：`third_party/miniz/` 的 `miniz.c`、`miniz.h` 与 [LICENSE](third_party/miniz/LICENSE) 原样取自上游发布包 https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip（SHA-256 `ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5`），MIT 许可，Copyright 2013-2014 RAD Game Tools and Valve Software、2010-2014 Rich Geldreich and Tenacious Software LLC。只用于写入/读回会话 ZIP；二进制分发须随附该 LICENSE。
 
 ## Noun Project 图标署名
 
