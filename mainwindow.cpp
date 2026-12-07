@@ -225,7 +225,7 @@ MainWindow::MainWindow(QWidget *parent) :
         const auto info = connection->captureControlState();
         if (info.stopInFlight || info.startInFlight) return;
         if (info.liveInput && info.active) { // the AFM simulation owns this session
-            captureUi->error = tr("AFM 模拟正在使用 PCAN 实时输入，请在 AFM 面板停止");
+            captureUi->error.clear(); // AFM already supplies the live session status and Stop guidance.
             refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
         }
         const bool stopping = info.active || info.releaseUnknown || info.stopPending;
