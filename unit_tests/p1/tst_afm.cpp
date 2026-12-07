@@ -1515,9 +1515,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_COMPARE(processed(*panel), quint64(3));
         auto hold = std::make_shared<QSemaphore>(); // shared: the simulation thread may outlive a failed check
         auto unblock = qScopeGuard([hold] { hold->release(); });
-        // Runs on the simulation thread inside finish(), after the panel's queued notice: the
-        // thread is still busy when the panel waits for it to end.
-        connect(panel->mWorker, &AfmSimWorker::finished, panel->mWorker, [hold] { hold->acquire(); }, Qt::DirectConnection);
+        // Qt has emitted QThread::finished, but its finish path still owns the thread.
+        // The GUI must stay responsive until the direct callback returns.
+        connect(panel->mThread, &QThread::finished, panel->mThread,
+                [hold] { (void)hold->tryAcquire(1, 6000); }, Qt::DirectConnection);
         panel->stopButton->click();
         QTRY_VERIFY2(panel->statusLabel->text().contains("has not ended yet"), qPrintable(panel->statusLabel->text()));
         QVERIFY(panel->isBusy());

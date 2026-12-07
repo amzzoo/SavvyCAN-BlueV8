@@ -521,7 +521,7 @@ void AfmSimPanel::closeRun(AfmSimSummary summary)
 void AfmSimPanel::settle()
 {
     if (mThread) {
-        if (!mThread->isFinished()) {
+        if (!mThread->wait(0ul)) { // also covers cleanup after QThread::finished
             if (AfmSimShared::nowMs() - mThreadQuitRequestedMs >= mConfig.threadEndMs)
                 mState = State::ThreadStuck;
             const QString wait = mState == State::ThreadStuck
