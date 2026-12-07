@@ -1418,7 +1418,15 @@ private slots:
             QVERIFY(!capture.prepareForDestruction()); // failed cleanup cannot retire/replace the owner
             QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
             QVERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("重试")));
+            QSignalSpy clicks(window->ui->btnTraceCapture, &QAbstractButton::clicked);
+            const auto widgetName = [](QWidget* w) { return w ? QString("%1/%2").arg(w->metaObject()->className(), w->objectName()) : QString("none"); };
+            const auto beforeFirstRetry = capture.captureControlState();
+            const QString firstRetry = QString("first retry: enabled=%1 down=%2 stop before=%3/%4 modal=%5 popup=%6")
+                .arg(window->ui->btnTraceCapture->isEnabled()).arg(window->ui->btnTraceCapture->isDown())
+                .arg(beforeFirstRetry.stopRequest).arg(beforeFirstRetry.stopCompleted)
+                .arg(widgetName(QApplication::activeModalWidget()), widgetName(QApplication::activePopupWidget()));
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            const QString firstRetryClicks = QString(" clicked=%1 stop after=%2").arg(clicks.count()).arg(capture.captureControlState().stopRequest);
             QTRY_VERIFY(!capture.captureControlState().stopInFlight);
             QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
             QCOMPARE(api->initializes.load(), 1); // retry Stop must never start a session
@@ -1428,13 +1436,14 @@ private slots:
                 QVERIFY(!QFileInfo::exists(conflictingTrace));
             }
             const auto pre = capture.captureControlState();
-            const QString beforeRetry = QString("before retry: button enabled=%1 text=%2 stop=%3/%4 inFlight=%5 health=%6")
+            const QString beforeRetry = firstRetry + firstRetryClicks + QString("; before retry: down=%7 modal=%8 popup=%9 button enabled=%1 text=%2 stop=%3/%4 inFlight=%5 health=%6")
                 .arg(window->ui->btnTraceCapture->isEnabled()).arg(window->ui->btnTraceCapture->text())
-                .arg(pre.stopRequest).arg(pre.stopCompleted).arg(pre.stopInFlight).arg(pre.health);
+                .arg(pre.stopRequest).arg(pre.stopCompleted).arg(pre.stopInFlight).arg(pre.health).arg(window->ui->btnTraceCapture->isDown())
+                .arg(widgetName(QApplication::activeModalWidget()), widgetName(QApplication::activePopupWidget()));
             QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
             const auto post = capture.captureControlState();
-            const QString afterRetry = QString("after retry click: stop=%1/%2 inFlight=%3 status=%4")
-                .arg(post.stopRequest).arg(post.stopCompleted).arg(post.stopInFlight).arg(window->ui->lblTraceCaptureStatus->text());
+            const QString afterRetry = QString("after retry click: clicked=%5 stop=%1/%2 inFlight=%3 status=%4")
+                .arg(post.stopRequest).arg(post.stopCompleted).arg(post.stopInFlight).arg(window->ui->lblTraceCaptureStatus->text().left(200)).arg(clicks.count());
             QTRY_VERIFY(!capture.captureControlState().stopInFlight);
             const auto controlState = [&] { // printed only when the wait below fails
                 const auto st = capture.captureControlState();
