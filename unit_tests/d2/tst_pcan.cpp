@@ -33,6 +33,7 @@
 #include "sessionacceptance.h"
 #include "acceptancepanel.h"
 #include "sessionzip.h"
+#include "third_party/miniz/miniz.h"
 #include "r2dialogs.h"
 #include <QCryptographicHash>
 #include <QLabel>
@@ -2294,6 +2295,85 @@ private slots:
         QVERIFY(zip.seek(2000)); char b = 0; QVERIFY(zip.getChar(&b)); QVERIFY(zip.seek(2000)); QVERIFY(zip.putChar(char(b ^ 0x5a))); zip.close();
         QVERIFY(!SessionZip::verify(r.zipPath, &error)); QVERIFY(!error.isEmpty());
         QCOMPARE(sha(trc), original);
+    }
+    // Audit of issue #2: a small checked session folder (no capture needed).
+    static QString makeCheckedSession(const QString& root, const QString& name) {
+        const QString folder = QDir(root).filePath(name);
+        if (!QDir().mkpath(folder)) return {};
+        const QString prefix = QStringLiteral("20261207T130000000_cruise_");
+        writeFile(QDir(folder).filePath("session.json"), QJsonDocument(QJsonObject{{"session_id", name}, {"trace_filename_prefix", prefix}}).toJson());
+        writeFile(QDir(folder).filePath("health.jsonl"), "{}\n");
+        writeFile(QDir(folder).filePath(prefix + "PCAN_USBBUS1_1.trc"), trcHeader() + trcRecord(1, 0.0) + trcRecord(2, 1.0));
+        writeFile(QDir(folder).filePath(prefix + "PCAN_USBBUS1_2.trc"), trcHeader() + trcRecord(1, 0.0));
+        return folder;
+    }
+    // The ZIP says whether its session check was made from exactly the packed bytes.
+    void sessionZipAcceptanceLink() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = makeCheckedSession(root.path(), "linked"); QVERIFY(!folder.isEmpty());
+        const QString prefix = QStringLiteral("20261207T130000000_cruise_");
+        auto check = [&] { const auto report = Acceptance::checkSession(folder); QVERIFY(Acceptance::save(report)); };
+        auto pack = [&] { const auto r = SessionZip::pack(folder); [&] { QVERIFY2(r.ok, qPrintable(r.error)); }(); return r; };
+        // No check yet: the ZIP is still made (evidence), marked missing.
+        auto r = pack(); QCOMPARE(r.acceptance, QString("missing")); QCOMPARE(r.folder, folder);
+        check();
+        const auto saved = QJsonDocument::fromJson(contents(QDir(folder).filePath("acceptance.json"))).object();
+        QCOMPARE(saved["schema"].toInt(), 2); QCOMPARE(saved["inputs"].toArray().size(), 4); // 2 TRC + session.json + health.jsonl
+        r = pack(); QCOMPARE(r.acceptance, QString("current")); QVERIFY(r.acceptanceDetail.contains("completeness UNKNOWN"));
+        // The manifest inside the ZIP carries the same verdict.
+        { const QByteArray bytes = contents(r.zipPath);
+          mz_zip_archive zip; mz_zip_zero_struct(&zip);
+          QVERIFY(mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0));
+          size_t size = 0; void* data = mz_zip_reader_extract_file_to_heap(&zip, "manifest.json", &size, 0); QVERIFY(data);
+          const auto manifest = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(data), qsizetype(size))).object();
+          mz_free(data); mz_zip_reader_end(&zip);
+          QCOMPARE(manifest["acceptance"].toObject()["status"].toString(), QString("current")); }
+        // A TRC volume changed after the check: stale, named.
+        const QString one = QDir(folder).filePath(prefix + "PCAN_USBBUS1_1.trc");
+        writeFile(one, contents(one) + trcRecord(3, 2.0));
+        r = pack(); QCOMPARE(r.acceptance, QString("stale")); QVERIFY(r.acceptanceDetail.contains("PCAN_USBBUS1_1.trc"));
+        check(); r = pack(); QCOMPARE(r.acceptance, QString("current"));
+        // A volume that appeared after the check was never checked.
+        writeFile(QDir(folder).filePath(prefix + "PCAN_USBBUS1_3.trc"), trcHeader() + trcRecord(1, 0.0));
+        r = pack(); QCOMPARE(r.acceptance, QString("stale")); QVERIFY(r.acceptanceDetail.contains("not checked"));
+        // A check by an older version (no hashes) is not taken as this ZIP's check.
+        check(); writeFile(QDir(folder).filePath("acceptance.json"), "{\"schema\":1,\"failures\":0}\n");
+        r = pack(); QCOMPARE(r.acceptance, QString("stale")); QVERIFY(r.acceptanceDetail.contains("no file hashes"));
+        QVERIFY(QFile::remove(QDir(folder).filePath("acceptance.json")));
+        r = pack(); QCOMPARE(r.acceptance, QString("missing"));
+    }
+    // The panel: the new report comes before the buttons, a ZIP of another folder is not this
+    // report's ZIP, and a new session is still checked when an earlier ZIP was winding down.
+    void acceptancePanelZipOwnership() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString a = makeCheckedSession(root.path(), "a"), b = makeCheckedSession(root.path(), "b");
+        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked), packed(&panel, &AcceptancePanel::packed);
+        auto* zip = panel.findChild<QPushButton*>("btnSessionZip"); auto* upload = panel.findChild<QPushButton*>("btnSessionUpload");
+        QVERIFY(panel.checkFolder(a));
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 5000);
+        QVERIFY(zip->isEnabled()); // enabled with the report it acts on, not one tick later
+        panel.packZip();
+        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000); QVERIFY(packed.at(0).at(0).toBool());
+        QCOMPARE(panel.zipResult().acceptance, QString("current"));
+        QVERIFY(panel.headline().contains("matches the packed files"));
+        QVERIFY(upload->isEnabled());
+        QVERIFY(panel.checkFolder(b));
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 5000);
+        QVERIFY(!panel.zipResult().ok); QVERIFY(!upload->isEnabled()); // a's ZIP is not b's
+        // A ZIP canceled by a new capture may still be winding down when that capture ends:
+        // the new session's automatic check must not be skipped.
+        const QString big = makeZipSession(root.path(), "big");
+        QVERIFY(panel.checkFolder(big)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 3, 10000);
+        panel.packZip(); QVERIFY(panel.packing());
+        CANConnection::CaptureControlState busy; busy.supported = busy.active = true;
+        panel.observe(busy);
+        CANConnection::CaptureControlState idle; idle.supported = true; idle.directory = a;
+        panel.observe(idle);
+        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 2, 10000); QVERIFY(!packed.at(1).at(0).toBool());
+        panel.observe(idle);
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 4, 5000);
+        QCOMPARE(checked.at(3).at(0).toString(), a);
+        panel.observe(idle); QTest::qWait(100); QCOMPARE(checked.count(), 4); // still once per session
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.

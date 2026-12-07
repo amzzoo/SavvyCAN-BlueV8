@@ -28,6 +28,12 @@ struct Result {
     qint64 zipBytes = 0;
     QList<Entry> entries;   // session files, in ZIP order (manifest files not listed)
     QString error;          // what failed; the session's own files are untouched either way
+    QString folder;         // the session folder packed
+    // Issue #2 audit: whether acceptance.json was made from exactly the bytes in this ZIP.
+    // "current" only then; "stale" when any checked file differs or a packed TRC/record was not
+    // checked; "missing" without acceptance.json. A ZIP is made either way (evidence is kept).
+    QString acceptance;
+    QString acceptanceDetail;
 };
 
 // The session files that go into the ZIP, in order. Missing optional files are skipped;

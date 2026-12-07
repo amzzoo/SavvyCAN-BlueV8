@@ -99,6 +99,7 @@ void AcceptancePanel::packZip()
     auto cancel = std::make_shared<std::atomic_bool>(false);
     auto done = std::make_shared<std::atomic<qint64>>(0), total = std::make_shared<std::atomic<qint64>>(0);
     mZipCancel = cancel; mZipDone = done; mZipTotal = total;
+    mZip = {}; // a new ZIP replaces the last one as the one to upload
     updateButtons();
     mSummary->setText(tr("Packing ZIP of %1…").arg(QDir::toNativeSeparators(folder)));
     mZipProgress.start();
@@ -124,13 +125,20 @@ void AcceptancePanel::zipFinished(const SessionZip::Result& result)
     updateButtons();
     if (result.ok) {
         const QString folder = QFileInfo(result.zipPath).absolutePath();
-        mSummary->setText(tr("ZIP ready and verified: %1 (%2 MiB, %3 files + manifest). Original files unchanged. "
-                             "<a href=\"%4\">Open folder</a>")
+        // Only a check made from exactly these bytes is reported as this ZIP's check.
+        const bool checkedZip = result.acceptance == QStringLiteral("current");
+        const QString check = checkedZip
+            ? tr("Session check included and matches the packed files.")
+            : tr("<b style='color:%1'>Session check %2 (%3): this ZIP is kept as evidence but is not a checked package.</b>")
+                  .arg(markColor(Mark::Unknown), result.acceptance.toHtmlEscaped(), result.acceptanceDetail.toHtmlEscaped());
+        mSummary->setText(tr("ZIP ready and verified: %1 (%2 MiB, %3 files + manifest). Original files unchanged. %4 "
+                             "<a href=\"%5\">Open folder</a>")
                               .arg(QFileInfo(result.zipPath).fileName().toHtmlEscaped())
                               .arg(double(result.zipBytes) / (1024.0 * 1024.0), 0, 'f', 1)
                               .arg(result.entries.size())
+                              .arg(check)
                               .arg(QUrl::fromLocalFile(folder).toString(QUrl::FullyEncoded).toHtmlEscaped()));
-        mSummary->setToolTip(QDir::toNativeSeparators(result.zipPath));
+        mSummary->setToolTip(QDir::toNativeSeparators(result.zipPath) + QStringLiteral("\n") + result.acceptanceDetail);
     } else {
         mSummary->setText(QStringLiteral("<b style='color:%1'>%2</b>").arg(markColor(Mark::Fail),
             (result.canceled ? tr("ZIP canceled; no ZIP was kept. Original files unchanged.")
@@ -153,14 +161,15 @@ void AcceptancePanel::observe(const CANConnection::CaptureControlState& info)
     }
     if (info.directory.isEmpty() || info.directory == mAutoChecked) return;
     if (!info.deviceReleased || !info.diagnosticsComplete || !info.namingComplete || info.namingPending) return;
-    mAutoChecked = info.directory;
-    checkFolder(info.directory);
+    // Marked only once the check is under way: while an earlier session's canceled ZIP is
+    // still winding down the check is refused, and the next tick tries again.
+    if (checkFolder(info.directory)) mAutoChecked = info.directory;
 }
 
-void AcceptancePanel::checkFolder(const QString& folder)
+bool AcceptancePanel::checkFolder(const QString& folder)
 {
-    if (folder.isEmpty() || mCaptureBusy || mZipCancel) return;
-    if (mCancel) { mPendingFolder = folder; mCancel->store(true); return; }
+    if (folder.isEmpty() || mCaptureBusy || mZipCancel) return false;
+    if (mCancel) { mPendingFolder = folder; mCancel->store(true); return true; }
     auto cancel = std::make_shared<std::atomic_bool>(false);
     mCancel = cancel;
     mDetailsButton->setEnabled(false);
@@ -181,6 +190,7 @@ void AcceptancePanel::checkFolder(const QString& folder)
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start(QThread::LowPriority);
+    return true;
 }
 
 void AcceptancePanel::finished(const Acceptance::Report& report, bool saved, const QString& saveError)
@@ -192,12 +202,16 @@ void AcceptancePanel::finished(const Acceptance::Report& report, bool saved, con
         return;
     }
     mPendingFolder.clear();
-    updateButtons();
     if (report.trace.canceled) {
+        updateButtons();
         mSummary->setText(tr("Session check stopped (a capture started or another folder was chosen); nothing concluded."));
         return;
     }
+    // The report first, then the buttons that act on it; a ZIP of another folder is not this
+    // report's ZIP and can no longer be uploaded from here.
     mReport = report;
+    if (QDir::cleanPath(mZip.folder) != QDir::cleanPath(report.folder)) mZip = {};
+    updateButtons();
     mSaveNote = saved ? tr("Result saved as acceptance.json in the session folder; TRC files were only read.")
                       : tr("Result could not be saved (%1); TRC files were only read.").arg(saveError);
     const Mark worst = report.failures() ? Mark::Fail : report.unknowns() ? Mark::Unknown : Mark::Pass;

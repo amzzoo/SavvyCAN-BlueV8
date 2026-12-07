@@ -1,5 +1,6 @@
 // BlueV8 issue #2; Claude Code. See sessionacceptance.h.
 #include "sessionacceptance.h"
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -117,6 +118,16 @@ std::optional<qint64> count(const QJsonObject& o, QLatin1StringView key)
     return qint64(d);
 }
 
+bool hashFile(const QString& folder, const QString& name, Input& input)
+{
+    QFile f(QDir(folder).filePath(name));
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    if (!h.addData(&f)) return false;
+    input = {name, f.size(), h.result().toHex()};
+    return true;
+}
+
 QString number(qint64 n) { return QString::number(n); }
 QString bytesText(qint64 n)
 {
@@ -140,17 +151,23 @@ Volume checkVolume(const QString& path, const std::atomic_bool* cancel)
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) { v.readError = true; addIssue(v, 0, QStringLiteral("cannot open: ") + f.errorString()); return v; }
     v.bytes = f.size();
+    QCryptographicHash hash(QCryptographicHash::Sha256); // of every byte read, in order
     qint64 line = 0;
     bool sawRecord = false;
     while (!f.atEnd()) {
         if ((line & 0xfff) == 0 && cancelled(cancel)) return v;
         QByteArray raw = f.readLine(maxLineBytes);
+        hash.addData(raw);
         if (raw.isEmpty() && !f.atEnd()) { v.readError = true; addIssue(v, line + 1, QStringLiteral("read failed: ") + f.errorString()); break; }
         ++line;
         if (!raw.endsWith('\n')) {
             if (f.atEnd()) { v.lastLineComplete = false; addIssue(v, line, QStringLiteral("last line has no line end (file may be cut off)")); }
             else { // over-long line: skip the rest of it
-                while (!f.atEnd()) { const QByteArray more = f.readLine(maxLineBytes); if (more.endsWith('\n') || more.isEmpty()) break; }
+                while (!f.atEnd()) {
+                    const QByteArray more = f.readLine(maxLineBytes);
+                    hash.addData(more);
+                    if (more.endsWith('\n') || more.isEmpty()) break;
+                }
                 ++v.malformed; addIssue(v, line, QStringLiteral("line longer than %1 bytes").arg(maxLineBytes)); continue;
             }
         }
@@ -200,6 +217,7 @@ Volume checkVolume(const QString& path, const std::atomic_bool* cancel)
         }
         v.lastNumber = r.number; v.lastMs = r.ms;
     }
+    if (!v.readError && f.pos() == v.bytes) v.sha256 = hash.result().toHex();
     if (v.version.isEmpty()) addIssue(v, 0, QStringLiteral("no $FILEVERSION header"));
     else if (v.version != QStringLiteral("1.1")) addIssue(v, 0, QStringLiteral("file version is %1, not 1.1").arg(v.version));
     if (v.startTime.isEmpty()) addIssue(v, 0, QStringLiteral("no $STARTTIME header"));
@@ -313,7 +331,11 @@ QJsonObject Report::toJson() const
             {"read_error", v.readError}, {"issue_count", v.issueCount}, {"issues_first", issues}});
     }
     QJsonArray missing; for (int i : trace.missingIndexes) missing.append(i);
-    return QJsonObject{{"schema", 1}, {"tool", "BlueV8 session acceptance (issue #2)"},
+    QJsonArray inputArray;
+    for (const auto& i : inputs)
+        inputArray.append(QJsonObject{{"name", i.name}, {"bytes", i.bytes}, {"sha256", QString::fromLatin1(i.sha256)}});
+    // schema 2 (issue #2 audit): "inputs" ties the result to the exact bytes checked.
+    return QJsonObject{{"schema", 2}, {"tool", "BlueV8 session acceptance (issue #2)"}, {"inputs", inputArray},
         {"session_id", sessionId}, {"checked_utc", checkedUtc}, {"headline", headline()},
         {"failures", failures()}, {"open_questions", unknowns()},
         {"completeness", "UNKNOWN: this check cannot prove that no frame was lost"},
@@ -334,6 +356,12 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
     report.sessionId = s.value("session_id").toString(QFileInfo(folder).fileName());
     report.trace = checkTrace(folder, s.value("trace_filename_prefix").toString(), cancel);
     if (report.trace.canceled) return report;
+    for (const auto& v : report.trace.volumes)
+        if (!v.sha256.isEmpty()) report.inputs.append({v.name, v.bytes, v.sha256});
+    for (const QString& name : {QStringLiteral("session.json"), QStringLiteral("health.jsonl")}) {
+        Input input;
+        if (hashFile(folder, name, input)) report.inputs.append(input);
+    }
     auto add = [&](const QString& group, const QString& title, Mark mark, const QString& detail) {
         report.rows.append({group, title, mark, detail});
     };

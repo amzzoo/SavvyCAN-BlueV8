@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QSet>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -85,6 +86,56 @@ QString sessionPrefix(const QString& folder)
 }
 
 QString mzError(mz_zip_archive& zip) { return QString::fromLatin1(mz_zip_get_error_string(mz_zip_get_last_error(&zip))); }
+
+// acceptance.json belongs to this ZIP only if every file it checked is packed with the same size
+// and SHA-256, every packed TRC volume and record it relies on was checked, and the copy read
+// here is the one packed.
+void linkAcceptance(const QString& folder, Result& r)
+{
+    QHash<QString, const Entry*> packed;
+    for (const auto& e : r.entries) packed.insert(e.name, &e);
+    const Entry* own = packed.value(QStringLiteral("acceptance.json"));
+    if (!own) { r.acceptance = QStringLiteral("missing"); r.acceptanceDetail = QStringLiteral("no acceptance.json: the session was not checked"); return; }
+    QFile f(QDir(folder).filePath(QStringLiteral("acceptance.json")));
+    QByteArray data;
+    if (f.open(QIODevice::ReadOnly) && f.size() <= 16 * 1024 * 1024) data = f.readAll();
+    const QJsonObject o = QJsonDocument::fromJson(data).object();
+    r.acceptance = QStringLiteral("stale");
+    if (QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex() != own->sha256) {
+        r.acceptanceDetail = QStringLiteral("acceptance.json changed while packing"); return;
+    }
+    if (!o.value(QStringLiteral("inputs")).isArray()) {
+        r.acceptanceDetail = QStringLiteral("acceptance.json has no file hashes (made by an older version, or damaged): check the session again");
+        return;
+    }
+    if (o.value(QStringLiteral("canceled")).toBool()) { r.acceptanceDetail = QStringLiteral("the session check was canceled"); return; }
+    QStringList differs, unchecked;
+    QSet<QString> checked;
+    for (const auto& v : o.value(QStringLiteral("inputs")).toArray()) {
+        const QJsonObject i = v.toObject();
+        const QString name = i.value(QStringLiteral("name")).toString();
+        checked.insert(name);
+        const Entry* e = packed.value(name);
+        if (!e || e->bytes != i.value(QStringLiteral("bytes")).toInteger(-1) ||
+            e->sha256 != i.value(QStringLiteral("sha256")).toString().toLatin1())
+            differs << name;
+    }
+    for (const auto& e : r.entries)
+        if ((e.name.endsWith(QStringLiteral(".trc"), Qt::CaseInsensitive) || e.name == QStringLiteral("session.json") ||
+             e.name == QStringLiteral("health.jsonl")) && !checked.contains(e.name))
+            unchecked << e.name;
+    if (!differs.isEmpty() || !unchecked.isEmpty()) {
+        QStringList parts;
+        if (!differs.isEmpty()) parts << QStringLiteral("changed or missing since the check: ") + differs.join(QStringLiteral(", "));
+        if (!unchecked.isEmpty()) parts << QStringLiteral("not checked: ") + unchecked.join(QStringLiteral(", "));
+        r.acceptanceDetail = parts.join(QStringLiteral("; "));
+        return;
+    }
+    r.acceptance = QStringLiteral("current");
+    r.acceptanceDetail = QStringLiteral("checked %1: %2 problem(s), %3 open question(s); completeness UNKNOWN")
+        .arg(o.value(QStringLiteral("checked_utc")).toString())
+        .arg(o.value(QStringLiteral("failures")).toInteger(-1)).arg(o.value(QStringLiteral("open_questions")).toInteger(-1));
+}
 } // namespace
 
 QStringList sessionFiles(const QString& folder, QString* error)
@@ -122,6 +173,7 @@ Result pack(const QString& folder, const Progress& progress, const std::atomic_b
             std::function<qint64(const QString&)> freeBytesForTest)
 {
     Result result;
+    result.folder = folder;
     const QStringList files = sessionFiles(folder, &result.error);
     if (files.isEmpty()) { if (result.error.isEmpty()) result.error = QStringLiteral("nothing to pack"); return result; }
     qint64 total = 0;
@@ -186,7 +238,9 @@ Result pack(const QString& folder, const Progress& progress, const std::atomic_b
         manifest.append(QJsonObject{{"name", info.fileName()}, {"bytes", size}, {"sha256", QString::fromLatin1(sha)}});
         done += size;
     }
+    linkAcceptance(folder, result);
     const QJsonObject index{{"schema", 1}, {"tool", "BlueV8 session ZIP (issue #2)"},
+        {"acceptance", QJsonObject{{"status", result.acceptance}, {"detail", result.acceptanceDetail}}},
         {"session_folder", QFileInfo(QDir::cleanPath(folder)).fileName()},
         {"packed_utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
         {"files", manifest},
@@ -258,6 +312,7 @@ bool verify(const QString& zipPath, QString* error, QList<Entry>* entries, const
         QByteArray small; // manifest.json is kept to read the list
         qint64 bytes = 0;
         for (;;) {
+            if (cancelled(cancel)) { mz_zip_reader_extract_iter_free(it); return failed(QStringLiteral("canceled")); }
             const size_t n = mz_zip_reader_extract_iter_read(it, buffer.get(), 1 << 16);
             if (n == 0) break;
             hash.addData(QByteArrayView(buffer.get(), qsizetype(n)));

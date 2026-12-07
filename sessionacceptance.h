@@ -40,6 +40,7 @@ struct Volume {
     qint64 timeBackwards = 0;     // decreasing time offsets
     bool lastLineComplete = true; // false when the file does not end with a newline
     bool readError = false;
+    QByteArray sha256;            // hex, of the bytes read; empty when not read to the end
     QList<Issue> issues;          // first few only; the counters above are complete
     qint64 issueCount = 0;
 };
@@ -73,12 +74,20 @@ struct Row {
     QString detail;
 };
 
+// A file the check read, as it was read: the check belongs to exactly these bytes.
+struct Input {
+    QString name;
+    qint64 bytes = 0;
+    QByteArray sha256; // hex
+};
+
 struct Report {
     QString folder;
     QString sessionId;
     QString checkedUtc;
     bool sessionJsonRead = false;
     TraceResult trace;
+    QList<Input> inputs; // TRC volumes, session.json and health.jsonl
     QList<Row> rows;
     int failures() const;
     int unknowns() const;
