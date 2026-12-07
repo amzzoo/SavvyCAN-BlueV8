@@ -560,6 +560,33 @@ private slots:
         QVERIFY(!api->wrongThread.load());
         if(action=="reset") QCOMPARE(guiApis.size(),2);
     }
+    void failedStartDoesNotReportPreviousSession() {
+        // Issue #2: a new Start that cannot create its own session folder reports no folder,
+        // never the previous session's; the previous session's files stay where they were.
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        QVERIFY(startAndWait(c,"first")); QVERIFY(c.stopCapture());
+        const QString first=c.sessionDirectory(); QVERIFY(!first.isEmpty());
+        QCOMPARE(c.captureControlState().directory,first);
+        const QByteArray firstJournal=contents(QDir(first).filePath("session.json")); QVERIFY(!firstJournal.isEmpty());
+        // A plain file where the capture root should be: the new session folder cannot be made.
+        const QString blocker=QDir(dir.path()).filePath("not-a-folder");
+        { QFile f(blocker); QVERIFY(f.open(QIODevice::WriteOnly)); }
+        worker(c,[&] { c.mCaptureRoot=blocker; });
+        QVERIFY(c.startCapture("second"));
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().startInFlight,4000);
+        auto state=c.captureControlState();
+        QVERIFY(!state.startSucceeded); QCOMPARE(state.startCompleted,state.startRequest);
+        QVERIFY(state.failed); QVERIFY(state.directory.isEmpty()); QVERIFY(c.sessionDirectory().isEmpty());
+        QCOMPARE(api->initializes.load(),1); // the failed attempt never reached the SDK
+        QCOMPARE(contents(QDir(first).filePath("session.json")),firstJournal);
+        // The next Start that works reports its own new folder.
+        worker(c,[&] { c.mCaptureRoot=dir.path(); });
+        QVERIFY(startAndWait(c,"third"));
+        const QString third=c.sessionDirectory();
+        QVERIFY(!third.isEmpty()); QVERIFY(third!=first); QCOMPARE(c.captureControlState().directory,third);
+        QVERIFY(c.stopCapture()); QVERIFY(QDir(first).exists()); QVERIFY(!api->wrongThread.load());
+    }
     void startCaptureAsyncLifecycle() {
         QTemporaryDir dir; auto api = std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);

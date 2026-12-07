@@ -273,7 +273,7 @@ try {
         'traceStorageFinalMetadata(query-failure)','traceStorageStopDuringQuery','traceStorageSlowQueryCooldown',
         'traceStorageEmptyVolumeDoesNotProveGrowth','traceStorageLockedVolumeIsQueryFailure',
         'traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
-        'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal',
+        'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal','failedStartDoesNotReportPreviousSession',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)') }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
@@ -282,7 +282,7 @@ try {
         foreach ($case in $p1Cases) {
             $required = if ($case -eq 'isolation') { @('csvFailureKeepsPcanCapture(row)',
                 'csvFailureKeepsPcanCapture(filtered-row)','csvFailureKeepsPcanCapture(flush)',
-                'csvFailureKeepsPcanCapture(header)','captureControlsStartStopAndScenario','captureNonFatalFailureHeadline','captureErrorSlotNeverBlocksEmitter',
+                'csvFailureKeepsPcanCapture(header)','captureControlsStartStopAndScenario','captureRefusedStartShowsPreviousSessionAsPrevious','captureNonFatalFailureHeadline','captureErrorSlotNeverBlocksEmitter',
                 'captureControlFailures(initialize)','captureControlFailures(trace-enable)',
                 'captureControlFailures(release)','captureControlFailures(filename-conflict)',
                 'captureAsyncStopBlockedSdk(Read)','captureAsyncStopBlockedSdk(Uninitialize)',
