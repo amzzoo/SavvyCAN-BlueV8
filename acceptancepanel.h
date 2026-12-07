@@ -1,0 +1,60 @@
+// BlueV8 issue #2; Claude Code. Main-window session check: after a capture has fully
+// stopped, its folder is checked once on a background thread (sessionacceptance.h);
+// the result is shown here with a details view, and any earlier session folder can
+// be checked on request. Nothing runs while a capture is active.
+#ifndef ACCEPTANCEPANEL_H
+#define ACCEPTANCEPANEL_H
+#include "connections/canconnection.h"
+#include "sessionacceptance.h"
+#include <QPointer>
+#include <QWidget>
+#include <atomic>
+#include <functional>
+#include <memory>
+
+class QDialog;
+class QLabel;
+class QPushButton;
+class QTextBrowser;
+
+class AcceptancePanel : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit AcceptancePanel(QWidget* parent = nullptr);
+    ~AcceptancePanel() override;
+
+    // Called with the capture state on every UI tick. Starts one check per session folder
+    // once the session has fully ended (device released, diagnostics and naming done).
+    void observe(const CANConnection::CaptureControlState& info);
+    void checkFolder(const QString& folder);
+    void chooseFolder();
+    void showDetails();
+
+    bool checking() const { return bool(mCancel); }
+    const Acceptance::Report& report() const { return mReport; }
+    QString headline() const;
+
+    // Test seam: replaces the folder dialog.
+    std::function<QString()> chooseFolderForTest;
+
+signals:
+    void checked(const QString& folder);
+
+private:
+    void finished(const Acceptance::Report& report, bool saved, const QString& saveError);
+    void updateDetails();
+
+    QLabel* mSummary = nullptr;
+    QPushButton* mDetailsButton = nullptr;
+    QPushButton* mAgain = nullptr;
+    QPointer<QDialog> mDetails;
+    QTextBrowser* mDetailsText = nullptr;
+    Acceptance::Report mReport;
+    QString mSaveNote;
+    QString mAutoChecked;   // last session folder checked automatically
+    QString mPendingFolder; // asked for while another check was running
+    std::shared_ptr<std::atomic_bool> mCancel; // set while a check runs
+    bool mCaptureBusy = false;
+};
+#endif

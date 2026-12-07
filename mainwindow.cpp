@@ -5,6 +5,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "readinesspanel.h"
+#include "acceptancepanel.h"
 #include "connections/capturelocation.h"
 #include "can_structs.h"
 #include <QDateTime>
@@ -196,6 +197,9 @@ MainWindow::MainWindow(QWidget *parent) :
     readinessPanel = new ReadinessPanel(this);
     ui->verticalLayout_2->insertWidget(1, readinessPanel);
     readinessPanel->refresh();
+    // Issue #2: each stopped session is checked once, in the background, after its files are final.
+    acceptancePanel = new AcceptancePanel(this);
+    ui->verticalLayout_2->insertWidget(2, acceptancePanel);
     // The session link is opened here so a failure is reported with the real path.
     connect(ui->lblTraceCaptureDirectory, &QLabel::linkActivated, this, [this](const QString& link) {
         const QString path = QUrl(link).toLocalFile();
@@ -204,6 +208,10 @@ MainWindow::MainWindow(QWidget *parent) :
                                  tr("Windows could not open the folder. Its full path is:\n%1").arg(QDir::toNativeSeparators(path)));
     });
     auto captureUi = std::make_shared<CaptureUiState>();
+    connect(&updateTimer, &QTimer::timeout, this, [this] {
+        int count = 0;
+        if (auto* connection = captureConnection(count)) acceptancePanel->observe(connection->captureControlState());
+    });
     connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi); });
     auto captureClicked = std::make_shared<std::function<void(bool)>>();
     connect(ui->btnTraceCapture, &QPushButton::clicked, this, [captureClicked] { (*captureClicked)(false); });

@@ -197,6 +197,7 @@ private:
     bool useHexAndDec;
     bool allowCapture;
     class ReadinessPanel *readinessPanel = nullptr; // issue #2: System Readiness and capture folder
+    class AcceptancePanel *acceptancePanel = nullptr; // issue #2: session check after Stop
     bool ignoreDBCColors;
     bool CSVAbsTime;
     bool bDirty; //have frames been added or subtracted since the last save/load?
