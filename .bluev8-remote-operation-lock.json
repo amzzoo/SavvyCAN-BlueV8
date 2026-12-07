@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "claude-issue2-comment-20261207T075121Z",
   "owner": "Claude Code",
   "owner_session_id": "45fcd466-f4e8-4ab4-965b-4bb9b296858c",
@@ -11,5 +11,7 @@
     "Issue #2 result comment"
   ],
   "acquired_at_utc": "2026-12-07T07:51:21Z",
-  "previous_lock_id": "claude-issue2-merge-20261207T075050Z-b75d2244"
+  "previous_lock_id": "claude-issue2-merge-20261207T075050Z-b75d2244",
+  "released_at_utc": "2026-12-07T07:51:25.476808+00:00",
+  "release_reason": "Issue #2 result comment posted and read back."
 }
