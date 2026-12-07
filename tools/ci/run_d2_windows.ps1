@@ -477,29 +477,48 @@ Integrity
     }
 
     if ($Stage -in @('All','Installer')) {
-        # Per-user installer (issue #2, maintainer 2026-12-07) built from the verified package folder, then checked on
+        # Per-user NSIS installer (issue #2, maintainer 2026-12-07) built from the verified package folder, then checked on
         # this runner: silent install → SHA256SUMS → start check → upgrade keeps user data → uninstall keeps user data.
         $commit = if ($env:GITHUB_SHA) { $env:GITHUB_SHA } else { (git rev-parse HEAD).Trim() }
         $short = $commit.Substring(0,7)
         $src = Join-Path $buildPath "package-artifact/BlueV8-SavvyCAN-win64-$short"
         if (-not (Test-Path (Join-Path $src 'SHA256SUMS.txt'))) { throw "Package folder $src not found: run -Stage Package first" }
-        $findIscc = { @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+        # NSIS (maintainer 2026-12-07: free for commercial use; Inno Setup no longer used).
+        $findNsis = { @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe") |
                       Where-Object { Test-Path $_ } | Select-Object -First 1 }
-        $iscc = & $findIscc
-        if (-not $iscc) {
-            Invoke-Logged 'choco-innosetup' 'choco' @('install','innosetup','-y','--no-progress')
-            $iscc = & $findIscc
-            if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found after installation' }
+        $makensis = & $findNsis
+        if (-not $makensis) {
+            Invoke-Logged 'choco-nsis' 'choco' @('install','nsis','-y','--no-progress')
+            $makensis = & $findNsis
+            if (-not $makensis) { throw 'NSIS (makensis.exe) not found after installation' }
         }
-        $isccVersion = (Get-Item $iscc).VersionInfo.ProductVersion
+        $nsisVersion = (& $makensis '/VERSION' | Select-Object -First 1).Trim()
         $outDir = Join-Path $buildPath 'installer'
         if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
         $null = New-Item -ItemType Directory -Force $outDir
+        $work = Join-Path $buildPath 'installer-work'
+        if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+        $null = New-Item -ItemType Directory -Force $work
+        # NSIS reads a text page as UTF-8 only with a BOM.
+        $info = Join-Path $work 'README-installer.txt'
+        [IO.File]::WriteAllText($info, [IO.File]::ReadAllText((Join-Path $src 'README.txt')), [Text.UTF8Encoding]::new($true))
+        # Uninstall list: exactly the shipped files (SHA256SUMS.txt plus itself), then their folders deepest first,
+        # removed only when empty. Never a recursive delete, so captures\ and other user files stay.
+        $shippedFiles = @(Get-Content (Join-Path $src 'SHA256SUMS.txt') | ForEach-Object { ($_ -split '  ', 2)[1] }) + @('SHA256SUMS.txt')
+        $dirs = @($shippedFiles | ForEach-Object { $d = Split-Path $_ -Parent; while ($d) { $d; $d = Split-Path $d -Parent } } |
+                  Sort-Object -Unique | Sort-Object { $_.Length } -Descending)
+        $nsisPath = { param([string]$Rel) $Rel.Replace('/','\').Replace('$','$$') } # '$' starts an NSIS variable
+        $lines = @($shippedFiles | ForEach-Object { 'Delete "$INSTDIR\' + (& $nsisPath $_) + '"' }) +
+                 @($dirs | ForEach-Object { 'RMDir "$INSTDIR\' + (& $nsisPath $_) + '"' })
+        $uninstallList = Join-Path $work 'uninstall-files.nsh'
+        [IO.File]::WriteAllLines($uninstallList, [string[]]$lines, [Text.UTF8Encoding]::new($true))
         $runNo = if ($env:GITHUB_RUN_NUMBER) { $env:GITHUB_RUN_NUMBER } else { '0' }
-        Invoke-Logged 'iscc' $iscc @("/DSrcDir=$src", "/DOutDir=$outDir", "/DAppVer=0.0.0.$runNo", "/DCommit=$short",
-            (Join-Path $repoRoot 'tools/ci/bluev8-setup.iss'))
+        $win = { param([string]$Path) [IO.Path]::GetFullPath($Path) }
+        Invoke-Logged 'makensis' $makensis @('/V3', "/DSrcDir=$(& $win $src)", "/DOutDir=$(& $win $outDir)", "/DAppVer=0.0.0.$runNo",
+            "/DCommit=$short", "/DInfoFile=$(& $win $info)", "/DUninstallList=$(& $win $uninstallList)",
+            (Join-Path $repoRoot 'tools/ci/bluev8-setup.nsi'))
         $setup = Join-Path $outDir 'BlueV8-Setup-x64.exe'
-        if (-not (Test-Path $setup)) { throw 'ISCC did not produce BlueV8-Setup-x64.exe' }
+        if (-not (Test-Path $setup)) { throw 'makensis did not produce BlueV8-Setup-x64.exe' }
         $setupHash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
         "$setupHash  BlueV8-Setup-x64.exe" | Set-Content -Encoding ascii "$setup.sha256"
 
@@ -511,16 +530,16 @@ Integrity
             }
         }
         $inst = Join-Path ([IO.Path]::GetTempPath()) "bluev8-install-$([Guid]::NewGuid().ToString('N'))"
-        $silent = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER')
-        & $runSetup $setup ($silent + @("/DIR=`"$inst`"", "/LOG=`"$(Join-Path $logPath 'setup-install.log')`"")) (Join-Path $logPath 'setup-install.log')
+        # NSIS silent install: /S, and /D=<dir> last and unquoted (it may contain spaces).
+        & $runSetup $setup @('/S', "/D=$inst") $null
         $bad = Get-Content (Join-Path $inst 'SHA256SUMS.txt') | Where-Object {
             $h, $rel = $_ -split '  ', 2
             -not (Test-Path (Join-Path $inst $rel)) -or (Get-FileHash -Algorithm SHA256 (Join-Path $inst $rel)).Hash.ToLowerInvariant() -ne $h
         }
         if ($bad) { throw "Installed files do not match SHA256SUMS: $($bad -join '; ')" }
-        $uninstaller = Join-Path $inst 'unins000.exe'
+        $uninstaller = Join-Path $inst 'uninstall.exe'
         $result = [ordered]@{ setup = 'BlueV8-Setup-x64.exe'; setup_sha256 = $setupHash; setup_bytes = (Get-Item $setup).Length
-                              inno_setup = $isccVersion; install_dir = $inst; installed_files_match = $true
+                              nsis = $nsisVersion; install_dir = $inst; installed_files_match = $true
                               uninstaller_present = (Test-Path $uninstaller) }
         $check = Test-PackageStart $inst
         foreach ($k in $check.Keys) { $result["start_$k"] = $check[$k] }
@@ -531,28 +550,35 @@ Integrity
         $marker = Join-Path $captures 'session-ci/trace.trc'
         Set-Content -Encoding ascii $marker 'BlueV8 installer check: user data must survive upgrade and uninstall'
         $markerHash = (Get-FileHash -Algorithm SHA256 $marker).Hash
-        & $runSetup $setup ($silent + @("/DIR=`"$inst`"", "/LOG=`"$(Join-Path $logPath 'setup-upgrade.log')`"")) (Join-Path $logPath 'setup-upgrade.log')
+        # Upgrade: no /D, so the folder recorded by the first install must be used.
+        & $runSetup $setup @('/S') $null
         $result.upgrade_keeps_capture = (Test-Path $marker) -and (Get-FileHash -Algorithm SHA256 $marker).Hash -eq $markerHash
         $result.upgrade_exe_present = Test-Path (Join-Path $inst 'SavvyCAN.exe')
 
-        & $runSetup $uninstaller @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') $null
+        $result.registered_install_dir = (Get-ItemProperty 'HKCU:\Software\BlueV8\SavvyCAN Installer' -ErrorAction SilentlyContinue).InstallDir
+        $result.registered_uninstall = [bool](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BlueV8 SavvyCAN' -ErrorAction SilentlyContinue)
+        & $runSetup $uninstaller @('/S') $null
         # The uninstaller re-launches itself from %TEMP%; wait for it to finish removing files.
         $deadline = [DateTime]::UtcNow.AddSeconds(90)
         while ((Test-Path (Join-Path $inst 'SavvyCAN.exe')) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
         Start-Sleep -Seconds 3
         $result.uninstall_removed_exe = -not (Test-Path (Join-Path $inst 'SavvyCAN.exe'))
+        $result.uninstall_removed_uninstaller = -not (Test-Path $uninstaller)
+        $result.uninstall_cleared_registry = -not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BlueV8 SavvyCAN')
         $result.uninstall_keeps_capture = (Test-Path $marker) -and (Get-FileHash -Algorithm SHA256 $marker).Hash -eq $markerHash
         # Anything the app wrote itself (captures, logs) is user data and may stay; no installed file may stay.
-        $shipped = @(Get-Content (Join-Path $src 'SHA256SUMS.txt') | ForEach-Object { ($_ -split '  ', 2)[1] }) + @('SHA256SUMS.txt')
+        $shipped = $shippedFiles + @('uninstall.exe')
         $result.left_after_uninstall = @(Get-ChildItem -Recurse -File $inst -ErrorAction SilentlyContinue |
             ForEach-Object { [IO.Path]::GetRelativePath($inst, $_.FullName).Replace('\','/') })
         $result.installed_files_left = @($result.left_after_uninstall | Where-Object { $shipped -contains $_ })
         $result | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $logPath 'installer-check.json')
         $ok = $result.start_ok -and $result.uninstaller_present -and $result.upgrade_keeps_capture -and $result.upgrade_exe_present -and
-              $result.uninstall_removed_exe -and $result.uninstall_keeps_capture -and
+              $result.registered_install_dir -eq $inst -and $result.registered_uninstall -and
+              $result.uninstall_removed_exe -and $result.uninstall_removed_uninstaller -and $result.uninstall_cleared_registry -and
+              $result.uninstall_keeps_capture -and
               $result.installed_files_left.Count -eq 0
-        Write-Output ("installer BlueV8-Setup-x64.exe: {0:N1} MiB, sha256 {1}, Inno Setup {2}; install/start/upgrade/uninstall check {3}" -f
-            ((Get-Item $setup).Length / 1MB), $setupHash, $isccVersion, ($(if ($ok) { 'PASS' } else { 'FAIL' })))
+        Write-Output ("installer BlueV8-Setup-x64.exe: {0:N1} MiB, sha256 {1}, NSIS {2}; install/start/upgrade/uninstall check {3}" -f
+            ((Get-Item $setup).Length / 1MB), $setupHash, $nsisVersion, ($(if ($ok) { 'PASS' } else { 'FAIL' })))
         if ($env:GITHUB_STEP_SUMMARY) {
             "Installer ``BlueV8-Setup-x64.exe`` sha256 ``$setupHash``; install/start/upgrade/uninstall check: $(if ($ok) { 'PASS' } else { 'FAIL' })" |
                 Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
