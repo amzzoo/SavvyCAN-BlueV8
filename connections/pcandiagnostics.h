@@ -120,6 +120,7 @@ private:
     std::function<void()> mStorageScanHook;
     std::function<qint64()> mStorageClockForTest;
     std::function<qint64(const QString&)> mTraceSizeProbeForTest; // < 0 simulates a failed size query
+    std::function<void()> mStopRequestedHookForTest; // first requestStop(), on the caller's thread
 #endif
     QJsonObject sample(qint64 now);
     bool storageDue(qint64 now) const;

@@ -92,6 +92,7 @@ private:
     bool setChecked(TPCANParameter, DWORD, const char*);
     void publishStatus(CANCon::status);
     void release(const char* reason = "capture_failure");
+    void publishFinalDrain(int exit, int reads);
     void recordError(TPCANStatus);
     void operation(PcanHealth::Operation);
     QString healthSummary(const std::shared_ptr<PcanHealth::State>&) const;
@@ -131,6 +132,8 @@ private:
     bool mCaptureStarted = false;
     bool mDiagnosticStopPending = false;
     int mLastDrainExit = 0, mLastDrainReads = 0; // worker only; see PcanHealth::State::finalDrainExit
+    bool mFinalDrain = false; // piStop's drain is running and its outcome is not yet published
+    int mDrainReads = 0;      // CAN_Read calls of the running batch, for a release inside it
     quint64 mGeneration = 0;
     TPCANStatus mLastStatus = PCAN_ERROR_OK;
     quint64 mReportedDisplayDropped = 0;

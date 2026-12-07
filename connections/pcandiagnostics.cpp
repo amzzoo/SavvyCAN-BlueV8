@@ -166,6 +166,9 @@ void PcanDiagnostics::requestStop()
     { QMutexLocker lock(&mStorageMutex); mStorageEnabled = false; }
     QMutexLocker lock(&mMutex);
     if (!mStop) {
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+        if (mStopRequestedHookForTest) mStopRequestedHookForTest();
+#endif
         mStopRequestedAt = PcanHealth::nowMs();
         if (mEndedUtc.isEmpty()) {
             mEndedUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);

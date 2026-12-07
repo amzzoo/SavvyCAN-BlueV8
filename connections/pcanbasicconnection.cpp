@@ -782,15 +782,19 @@ void PCANBasicConnection::drain()
 #endif
     bool empty = false;
     int reads = 0;
+    mDrainReads = 0;
     // Record how this batch ended (piStop publishes it for the final drain) without
     // changing the existing 4096-call bound.
     auto recordExit = qScopeGuard([this, &empty, &reads] {
         mLastDrainReads = reads;
         mLastDrainExit = empty ? 1 : (reads >= 4096 && mInitialized && mTrace) ? 2 : 3;
+        // Declared after measureBatch, so this runs first: publish before any deferred requestStop().
+        publishFinalDrain(mLastDrainExit, mLastDrainReads);
     });
     // Yield only to this worker's event loop: stop/health checks must remain serviceable under load.
     for (int n=0; n<4096 && mInitialized && mTrace; ++n) {
         ++reads;
+        mDrainReads = reads;
         TPCANMsg msg{}; TPCANTimestamp stamp{};
         mHealth->readerActive = true;
         mHealth->readerProgress = PcanHealth::nowMs();
@@ -948,6 +952,10 @@ bool PCANBasicConnection::finalizeTraceNames()
 void PCANBasicConnection::release(const char* reason)
 {
     if (mClosing) return;
+    // A release inside the final drain ends it as ended_by_error_or_release. Publish that
+    // (count includes the read that caused it) before markEnded and the stop request,
+    // so Diagnostics never commits final metadata ahead of the final-drain outcome.
+    if (mDraining && mFinalDrain) publishFinalDrain(3, mDrainReads);
     const auto endedUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     const auto endedMono = PcanHealth::nowMs();
     mClosing = true;
@@ -1042,6 +1050,16 @@ void PCANBasicConnection::release(const char* reason)
     }
     mClosing = false;
 }
+void PCANBasicConnection::publishFinalDrain(int exit, int reads)
+{
+    // Once per Stop. Facts only: reaching the call limit means an unread tail is possible,
+    // not proven; an observed empty queue is not a completeness proof either.
+    if (!mFinalDrain || !mHealth || !exit) return;
+    mFinalDrain = false;
+    mHealth->finalDrainReads = reads;
+    mHealth->finalDrainExit = exit; // publication gate, stored after the count
+    event(QString("final drain: %1; CAN_Read calls=%2").arg(PcanHealth::finalDrainName(exit)).arg(reads));
+}
 void PCANBasicConnection::piStop()
 {
     // Drain the queue at the stop boundary; bounded so a live bus cannot prevent stop.
@@ -1050,14 +1068,10 @@ void PCANBasicConnection::piStop()
     // the session is already closed; recording here would overwrite its final event.
     const bool active = mInitialized && mTrace && !mClosing;
     mLastDrainExit = 0; mLastDrainReads = 0; // stays "not_run" if drain() returns early
+    mFinalDrain = active; // drain() publishes the outcome itself, before any stop request
     drain();
+    mFinalDrain = false;
     if (active && mHealth) {
-        // Facts only: reaching the call limit means an unread tail is possible, not proven;
-        // an observed empty queue is not a completeness proof either.
-        mHealth->finalDrainReads = mLastDrainReads;
-        mHealth->finalDrainExit = mLastDrainExit;
-        event(QString("final drain: %1; CAN_Read calls=%2")
-              .arg(PcanHealth::finalDrainName(mLastDrainExit)).arg(mLastDrainReads));
         if (mLastDrainExit == 2) {
             // The bound stays (a Stop must finish), but frames that arrived before the
             // Stop request may remain unread and therefore absent from Trace. That is a

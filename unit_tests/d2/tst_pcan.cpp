@@ -2445,6 +2445,46 @@ private slots:
         QCOMPARE(evidence["final_drain_exit"].toString(),exit);
         QCOMPARE(evidence["final_drain_reads"].toInt(),reads);
     }
+    void finalDrainReleasePublishedBeforeStopRequest() {
+        // A BUSOFF inside the final drain releases the device there. Diagnostics must see
+        // the final-drain outcome before its stop request, not rely on a later refresh.
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,6002); c.start();
+        QCOMPARE(c.getStatus(),CANCon::CONNECTED);
+        int exitAtStop=-1, readsAtStop=-1, stopRequests=0;
+        c.mDiagnostics->mStopRequestedHookForTest=[&] {
+            ++stopRequests; exitAtStop=c.mHealth->finalDrainExit.load(); readsAtStop=c.mHealth->finalDrainReads.load();
+        };
+        int drainReads=0;
+        worker(c,[&] {
+            c.mMonitor->stop();
+            api->data(5);
+            FakeApi::Record busoff; busoff.result=PCAN_ERROR_BUSOFF; busoff.msg.MSGTYPE=PCAN_MESSAGE_STATUS;
+            api->records.push_back(busoff);
+            api->data(5); // after the BUSOFF: must stay unread
+            const int before=api->reads.load();
+            c.stop();
+            drainReads=api->reads.load()-before;
+        });
+        QCOMPARE(drainReads,6);
+        QCOMPARE(api->records.size(),size_t(5));
+        QCOMPARE(stopRequests,1);
+        QCOMPARE(exitAtStop,3);
+        QCOMPARE(readsAtStop,drainReads);
+        QCOMPARE(QString(PcanHealth::finalDrainName(c.mHealth->finalDrainExit.load())),QString("ended_by_error_or_release"));
+        QCOMPARE(c.mHealth->finalDrainReads.load(),drainReads);
+        QVERIFY(c.hasCaptureFailure());
+        QVERIFY(c.mDiagnostics->wait(2000));
+        const auto session=QJsonDocument::fromJson(contents(QDir(c.sessionDirectory()).filePath("session.json"))).object();
+        const auto evidence=session["runtime_evidence"].toObject();
+        QCOMPARE(evidence["final_drain_exit"].toString(),QString("ended_by_error_or_release"));
+        QCOMPARE(evidence["final_drain_reads"].toInt(),drainReads);
+        // final_state carries no final-drain fields; its read counters must match the Fake's calls.
+        const auto fs=session["final_state"].toObject();
+        QVERIFY(!fs.contains("final_drain_exit") && !fs.contains("final_drain_reads"));
+        QCOMPARE(fs["read_errors"].toInt(),1);
+        QCOMPARE(fs["read_ok"].toInt()+fs["read_empty"].toInt()+fs["read_errors"].toInt(),api->reads.load());
+    }
     void storageSuspectInCaptureState() {
         // A latched storage advisory must reach the capture snapshot so the GUI never
         // keeps showing an unqualified "Trace Ready" while raw storage is suspect.
