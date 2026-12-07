@@ -1,17 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "claude-issue2-comment-20261207T075121Z",
+  "status": "ACTIVE",
+  "lock_id": "claude-issue5-20261207T075546Z-96a046cb",
   "owner": "Claude Code",
-  "owner_session_id": "45fcd466-f4e8-4ab4-965b-4bb9b296858c",
-  "target_branch": "issues/2",
-  "target_head_at_acquisition": null,
+  "owner_session_id": "33b35553-7c6d-4956-bfab-5ec1c53f7aec",
+  "target_branch": "main",
+  "target_head_at_acquisition": "880509159a1ef9b5d58b5c94ee782e38457f204b",
   "scope": [
-    "Issue #2 result comment"
+    "Issue #5: push claude/issue5-mod-linux-20261207 (scripts/README.md only), fast-forward main, comment on #5"
   ],
-  "acquired_at_utc": "2026-12-07T07:51:21Z",
-  "previous_lock_id": "claude-issue2-merge-20261207T075050Z-b75d2244",
-  "released_at_utc": "2026-12-07T07:51:25.476808+00:00",
-  "release_reason": "Issue #2 result comment posted and read back."
+  "acquired_at_utc": "2026-12-07T07:55:46Z",
+  "previous_lock_id": "claude-issue2-comment-20261207T075121Z"
 }
