@@ -1923,7 +1923,7 @@ private slots:
         QTest::addColumn<QString>("fault");
         for (auto name : {"dll","occupied","listen_set","listen_get","listen_mismatch","post_listen","initialize","initialize_caution",
                           "receive_set","receive_get","receive_mismatch","rtr_set","rtr_get","rtr_mismatch",
-                          "error_get","error_mismatch","status_get","status_mismatch","error_frames","status_frames","trace_location","trace_location_get","trace_location_mismatch","trace_size","trace_configure","trace_enable","trace_verify"})
+                          "error_get","error_mismatch","status_get","status_mismatch","error_frames","status_frames","trace_location","trace_location_get","trace_location_mismatch","trace_location_unterminated","trace_location_full","trace_size","trace_configure","trace_enable","trace_verify"})
             QTest::newRow(name)<<QString(name);
     }
     void startFailures() {
@@ -1942,6 +1942,8 @@ private slots:
         if(fault=="trace_location") api->failSet=PCAN_TRACE_LOCATION;
         if(fault=="trace_location_get") api->failGet=PCAN_TRACE_LOCATION;
         if(fault=="trace_location_mismatch") api->mismatch=PCAN_TRACE_LOCATION;
+        if(fault=="trace_location_unterminated") api->locationTerminator=FakeApi::LocationUnterminated;
+        if(fault=="trace_location_full") api->locationTerminator=FakeApi::LocationFillsBuffer;
         if(fault=="trace_size") api->failSet=PCAN_TRACE_SIZE;
         if(fault=="trace_configure") api->failSet=PCAN_TRACE_CONFIGURE;
         if(fault=="trace_enable") api->failSet=PCAN_TRACE_STATUS;
@@ -1961,7 +1963,8 @@ private slots:
         { // #2 F2: an SDK error keeps its real code; an application check (SDK returned OK, or no
           // SDK call) is labelled as such and never stored or shown as a PCAN status code.
             const bool appCheck=fault=="dll" || fault=="occupied" || fault.endsWith("_mismatch") ||
-                                fault=="post_listen" || fault=="trace_verify";
+                                fault=="post_listen" || fault=="trace_verify" ||
+                                fault=="trace_location_unterminated" || fault=="trace_location_full";
             QString failure; { QMutexLocker l(&c.mHealth->textMutex); failure=c.mHealth->lastFailure; }
             QCOMPARE(failure.contains("application check failed"),appCheck);
             if (appCheck) QCOMPARE(quint32(c.mHealth->lastError.load()),quint32(PCAN_ERROR_OK));
@@ -1988,6 +1991,9 @@ private slots:
         if (fault.startsWith("trace_location_")) {
             QVERIFY(!api->sets.contains(PCAN_TRACE_SIZE)); // refused before any further Trace setup
             QVERIFY(c.mHealth->lastFailure.contains("Verify Trace location"));
+            // #2 F4: only an SDK-written terminator ends the readback (sentinel-filled buffer).
+            if (fault=="trace_location_unterminated" || fault=="trace_location_full")
+                QVERIFY(c.mHealth->lastFailure.contains("actual=<unterminated>"));
         }
     }
     // ---- Issue #2 session check (sessionacceptance.*, acceptancepanel.*). Synthetic data only.

@@ -664,7 +664,9 @@ void PCANBasicConnection::piStarted()
         // Read back the directory the SDK will actually write to; every other Trace
         // parameter is already verified by setChecked. Bounded buffer, terminator
         // required, compared with Windows path semantics (case/separators/trailing).
-        QByteArray readback(4096, '\0');
+        // Non-NUL sentinel fill: only a terminator the SDK actually wrote can end the
+        // string, so an unterminated or buffer-filling readback is refused.
+        QByteArray readback(4096, '\x01');
         s = mApi->get(mChannel,PCAN_TRACE_LOCATION,readback.data(),DWORD(readback.size()));
         const qsizetype end = readback.indexOf('\0');
         const auto normalized = [](const QString& path) {

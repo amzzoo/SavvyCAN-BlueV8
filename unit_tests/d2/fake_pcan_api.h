@@ -29,6 +29,7 @@ public:
     QList<TPCANParameter> sets;
     QString location;
     QString locationReadback = QStringLiteral("C:\\elsewhere"); // returned when mismatch==PCAN_TRACE_LOCATION
+    enum { LocationTerminated, LocationUnterminated, LocationFillsBuffer } locationTerminator=LocationTerminated;
     std::atomic<int> initializes{0}, uninitializes{0}, reads{0};
     std::atomic<TPCANBaudrate> initializedBitrate{0};
     int failSet=-1, failGet=-1, mismatch=-1;
@@ -65,7 +66,8 @@ public:
         if (p==PCAN_TRACE_LOCATION) { // string parameter: copy with terminator, honor buffer size
             const QByteArray value = p==mismatch ? locationReadback.toLocal8Bit() : location.toLocal8Bit();
             if (n < DWORD(value.size()+1)) return PCAN_ERROR_ILLPARAMVAL;
-            memcpy(v, value.constData(), size_t(value.size()+1));
+            if (locationTerminator==LocationFillsBuffer) { memset(v, 'A', n); return PCAN_ERROR_OK; }
+            memcpy(v, value.constData(), size_t(value.size() + (locationTerminator==LocationUnterminated ? 0 : 1)));
             return PCAN_ERROR_OK;
         }
         if (const auto t=texts.find(p); t!=texts.end()) {
