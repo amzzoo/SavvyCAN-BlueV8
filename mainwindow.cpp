@@ -164,6 +164,8 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
                  QObject::tr(" (Trace not used, no TRC recorded; stop it in the AFM panel)");
         if (info.failed) status += QObject::tr("; an error occurred (details below), input integrity not confirmed");
     }
+    if (info.jsInput && info.active && !info.stopInFlight)
+        status += QObject::tr("; logic running on this capture (passive JS; Trace records every frame)");
     if (info.stopInFlight) {
         status = QObject::tr("Stopping #%1 / %2 ms; %3 %4 ms; device release %5 / diagnostics %6 / naming %7")
             .arg(info.stopRequest).arg(info.stopAgeMs)
@@ -414,7 +416,20 @@ MainWindow::MainWindow(QWidget *parent) :
             static_cast<PCANBasicConnection*>(connection)->setNextSessionRoot(readinessPanel->sessionRoot());
         }
 #endif
-        const bool ok = stopping ? connection->requestCaptureStop() : connection->startCapture(scenario);
+        // Issue #4 7521941631: capture + passive JS in one session (Trace ON, one reader). The AFM
+        // panel decides whether JS runs (its "with Trace Capture" option and an installed logic).
+        std::shared_ptr<CANConnection::LiveInputSink> js;
+        if (!stopping && afmPanel) {
+            QString refused;
+            js = afmPanel->startWithCapture(&refused);
+            if (!refused.isEmpty()) {
+                captureUi->error = tr("Not started: %1. To capture without the logic, uncheck \"Run the logic with Trace Capture\" in the AFM panel").arg(refused);
+                captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel->isBusy()); return;
+            }
+        }
+        const bool ok = stopping ? connection->requestCaptureStop()
+                      : js ? connection->startCaptureWithLiveInput(scenario, js) : connection->startCapture(scenario);
+        if (js) afmPanel->captureStartRequested(ok ? connection->captureControlState().startRequest : 0);
         if (!ok) captureUi->error = stopping ? tr("Stop not complete; please retry Stop") : tr("Start failed; check the connection status");
         captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy());
     };
@@ -623,7 +638,9 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(model, &CommFrameModel::updatedFiltersList, this, &MainWindow::updateFilterList);
     connect(CANConManager::getInstance(), &CANConManager::framesReceived, model,
             [this](CANConnection* connection, const QVector<CommFrame>& frames) {
-        if (afmPanel && afmPanel->isBusy()) return; // the AFM simulation does not refresh the frame list
+        // The AFM simulation does not refresh the frame list (a replay reads it); a JS run on a
+        // capture takes its input from the session, so the capture's list refreshes as usual.
+        if (afmPanel && afmPanel->isBusy() && !afmPanel->runsWithCapture()) return;
         model->addFrames(connection, frames);
     });
     //new implementation for continuous logging

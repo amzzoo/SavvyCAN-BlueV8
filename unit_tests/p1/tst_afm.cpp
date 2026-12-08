@@ -71,6 +71,7 @@ public:
         capture.scenario = scenario;
         capture.active = true;
         capture.liveInput = false;
+        capture.jsInput = false;
         capture.traceClosure = TraceClosure::Active;
         capture.startCompleted = ++capture.startRequest;
         capture.startSucceeded = true;
@@ -78,12 +79,23 @@ public:
     }
     // 【Claude Code（Opus 5.5）】Issue #4: a live-input session, Trace never on. It opens at once
     // unless holdStart (then completeStart() finishes it); its frames go to the sink only.
+    // Issue #4 7521941631: a capture (Trace ON, as startCapture) whose frames also go to s.
+    bool startCaptureWithLiveInput(const QString &scenario, std::shared_ptr<LiveInputSink> s) override
+    {
+        ++jsCaptureStarts;
+        if (refuseJsCapture || !s) return false;
+        startCapture(scenario);
+        sink = std::move(s);
+        capture.jsInput = true;
+        return true;
+    }
     bool startLiveInput(std::shared_ptr<LiveInputSink> s) override
     {
         ++liveStarts;
         if (refuseLive || !s) return false;
         sink = std::move(s);
         capture.liveInput = true;
+        capture.jsInput = false;
         capture.traceClosure = TraceClosure::NotStarted;
         ++capture.startRequest;
         capture.startSucceeded = false;
@@ -127,7 +139,8 @@ public:
     CaptureControlState capture;
     std::shared_ptr<LiveInputSink> sink;
     std::atomic<int> sends{0};
-    int captureStarts = 0, liveStarts = 0, captureStops = 0, stopsLeavingUnknown = 0;
+    int captureStarts = 0, liveStarts = 0, captureStops = 0, stopsLeavingUnknown = 0, jsCaptureStarts = 0;
+    bool refuseJsCapture = false;
     bool refuseLive = false, holdStart = false;
     QMutex sentMutex;
     QVector<CommFrame> sent;
@@ -1859,6 +1872,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         manager->add(&capture);
         auto cleanup = qScopeGuard([&] { manager->remove(&capture); });
         auto panel = panelWith(EchoScript, frames(3), Input::Live);
+        panel->withCaptureBox->setChecked(false); // capture only: this test is the exclusion path
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
@@ -1913,6 +1927,70 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(capture.sends.load(), 0);
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
+    }
+
+    // 【Claude Code（Opus 5.5）】Issue #4 7521941631: the default work view. With a logic
+    // installed and "Run the logic with Trace Capture" checked, Trace Capture starts one capture
+    // session (Trace ON) that also feeds the passive JS; the capture button stays the Stop, the
+    // JS ending leaves the capture running, the capture Stop ends the JS, and a refused capture
+    // leaves no JS running. Unchecked, the capture runs alone (mainWindowCaptureExclusion).
+    void mainWindowCaptureWithJs()
+    {
+        auto *original = window->afmPanel;
+        auto *manager = CANConManager::getInstance();
+        FakeConnection capture(QStringLiteral("capture"), CANCon::NONE);
+        capture.capture.supported = true;
+        manager->add(&capture);
+        auto cleanup = qScopeGuard([&] { manager->remove(&capture); });
+        auto panel = panelWith(EchoScript, frames(3), Input::Live);
+        window->afmPanel = panel.get();
+        auto restore = qScopeGuard([&] { window->afmPanel = original; });
+        QVERIFY(panel->withCaptureBox->isChecked());
+        QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
+        window->model->clearFrames();
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(capture.jsCaptureStarts, 1);
+        QCOMPARE(capture.captureStarts, 1); // a normal capture: Trace ON
+        QCOMPARE(capture.liveStarts, 0);    // no Trace-off live session
+        QVERIFY(capture.capture.jsInput);
+        QVERIFY(panel->isBusy());
+        QVERIFY(panel->runsWithCapture());
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled()); // it is the Stop
+        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("logic running on this capture")));
+        QVector<CommFrame> shown = frames(4, 20);
+        capture.offer(shown);
+        QTRY_COMPARE(processed(*panel), quint64(4));
+        emit manager->framesReceived(&capture, shown); // the capture's display copy
+        QTRY_VERIFY(window->model->rowCount() > 0);    // the frame list refreshes with JS on a capture
+
+        panel->stopButton->click(); // the JS ends; the capture is not the panel's to stop
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(capture.captureStops, 0);
+        QVERIFY(capture.capture.active);
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // capture Stop
+        QCOMPARE(capture.captureStops, 1);
+        QVERIFY(!capture.capture.active);
+
+        // The capture Stop ends the JS run that came with it.
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(capture.jsCaptureStarts, 2);
+        QVERIFY(panel->isBusy());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QCOMPARE(capture.captureStops, 2);
+        QTRY_VERIFY(!panel->isBusy());
+
+        // A refused capture leaves no JS run behind.
+        capture.refuseJsCapture = true;
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(capture.jsCaptureStarts, 3);
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(capture.captureStarts, 2);
+        QVERIFY(!capture.capture.active);
     }
 
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
@@ -2137,6 +2215,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         };
         auto *original = window->afmPanel;
         auto panel = panelWith(EchoScript, frames(20), Input::Live);
+        panel->withCaptureBox->setChecked(false); // capture only: this test is the exclusion path
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
@@ -2285,6 +2364,86 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY2(!finalState.isEmpty(), "session.json has no final_state");
         QCOMPARE(finalState["received"].toInt(), 10);    // the reader saw every frame
         QCOMPARE(finalState["data_frames"].toInt(), 10);
+    }
+
+    // 【Claude Code（Opus 5.5）】Issue #4 7521941631: capture and JS in one session through the
+    // production PCAN reader (Fake PCAN API, not a device): the panel hands its sink to a Trace
+    // capture, as the main window does. The JS filter and the JS ending touch only the JS: the
+    // capture keeps reading and recording (Trace ON, TRC file, every frame in final_state).
+    void captureWithJsPcanSession()
+    {
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("pcan-capture-js"), api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        auto cleanup = qScopeGuard([&] {
+            QVERIFY(QTest::qWaitFor([&] { const auto s = capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; }, 4000));
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+        });
+        auto worker = [&](const std::function<void()> &f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
+        auto wakeReader = [&] {
+#ifdef Q_OS_WIN
+            if (api->receiveEvent) SetEvent(api->receiveEvent);
+#endif
+        };
+        auto *original = window->afmPanel;
+        auto panel = panelWith(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x7E8', type: 11, dlc: 8}]};\n")
+                                   + EchoScript, {}, Input::Replay); // the capture overrides the input choice
+        window->afmPanel = panel.get();
+        auto restore = qScopeGuard([&] { window->afmPanel = original; });
+        QVERIFY(panel->withCaptureBox->isChecked()); // default: capture + JS when a logic is installed
+        QString refused;
+        const auto sink = panel->startWithCapture(&refused);
+        QVERIFY2(sink, qPrintable(refused));
+        QVERIFY(panel->runsWithCapture());
+        QVERIFY(capture.startCaptureWithLiveInput(QStringLiteral("baseline-A"), sink));
+        panel->captureStartRequested(capture.captureControlState().startRequest);
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight, 4000);
+        auto state = capture.captureControlState();
+        QVERIFY2(state.active, qPrintable(state.health));
+        QVERIFY(state.jsInput); QVERIFY(!state.liveInput);
+        QCOMPARE(state.traceClosure, CANConnection::TraceClosure::Active);
+        QVERIFY(worker([&] {
+            api->data(6); // 0x321: filtered by the JS, recorded by the capture
+            for (int i = 0; i < 4; ++i) {
+                FakeApi::Record r;
+                r.msg.ID = 0x7E8;
+                r.msg.MSGTYPE = PCAN_MESSAGE_STANDARD;
+                r.msg.LEN = 8;
+                r.msg.DATA[0] = BYTE(i);
+                r.stamp = {1234, 2, 0};
+                api->records.push_back(r);
+            }
+            wakeReader();
+        }));
+        QTRY_COMPARE(processed(*panel) + panel->mShared->filtered.load(), quint64(10));
+        QCOMPARE(processed(*panel), quint64(4));
+
+        // The JS ends (as on a logic fault): the capture goes on and still records every frame.
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        state = capture.captureControlState();
+        QVERIFY(state.active); QVERIFY(!state.stopInFlight);
+        QCOMPARE(state.traceClosure, CANConnection::TraceClosure::Active);
+        QVERIFY(worker([&] { api->data(2); wakeReader(); }));
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().health.contains(QStringLiteral("Received 12;")), 4000);
+        QCOMPARE(processed(*panel) + panel->mShared->filtered.load(), quint64(10)); // nothing after the JS ended
+
+        QVERIFY(capture.requestCaptureStop());
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
+        state = capture.captureControlState();
+        QVERIFY(state.deviceReleased); QVERIFY(!state.failed);
+        QCOMPARE(state.traceClosure, CANConnection::TraceClosure::ConfirmedOff);
+        const QDir session(state.directory);
+        QVERIFY(!session.entryList({QStringLiteral("*.trc")}, QDir::Files).isEmpty());
+        QFile sessionJson(session.filePath(QStringLiteral("session.json")));
+        QVERIFY(sessionJson.open(QIODevice::ReadOnly));
+        const QJsonObject meta = QJsonDocument::fromJson(sessionJson.readAll()).object();
+        QCOMPARE(meta["capture_scenario"].toString(), QStringLiteral("baseline-A"));
+        QVERIFY(meta["js_input"].toString().contains(QStringLiteral("never the TRC")));
+        QCOMPARE(meta["final_state"].toObject()["received"].toInt(), 12); // every frame, filtered or not
+        QCOMPARE(api->values[PCAN_LISTEN_ONLY], DWORD(PCAN_PARAMETER_ON)); // passive: nothing can be sent
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 audit item 7: sustained live input through the

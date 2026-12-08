@@ -69,6 +69,19 @@ public:
     // Running, or stopping and not yet confirmed ended (logic, thread and PCAN release):
     // capture must not start and the frame list is not refreshed.
     bool isBusy() const { return mState != State::Idle; }
+    // Issue #4 7521941631: capture and passive JS in one PCAN session. The main window calls
+    // this right before its own capture Start. With "Run JS with capture" checked and a logic
+    // installed, it starts a passive live run whose input is the capture's frames and returns
+    // the sink for startCaptureWithLiveInput; the capture (Trace ON) stays the main window's.
+    // Returns null with *refused empty when no JS is wanted (capture only), or with *refused
+    // set when the JS run cannot start (the capture should not start either).
+    std::shared_ptr<CANConnection::LiveInputSink> startWithCapture(QString *refused);
+    // The capture Start result for the run startWithCapture began: its request id, or 0 when
+    // the capture was not accepted (the JS run then stops).
+    void captureStartRequested(quint64 request);
+    // This run takes its input from the main window's capture: ending the run never stops
+    // that capture, and the capture is not this panel's to hold.
+    bool runsWithCapture() const { return mState != State::Idle && mCaptureOwned; }
     QString recordPath() const;
 
     void updateLogic();
@@ -77,6 +90,7 @@ public:
 
     QComboBox *inputBox;
     QCheckBox *activeBenchBox;
+    QCheckBox *withCaptureBox; // issue #4 7521941631: run the passive JS with the capture
     QPushButton *updateButton, *startButton, *stopButton;
     QLabel *versionLabel, *modeLabel, *statusLabel;
 
@@ -134,6 +148,9 @@ private:
     QPointer<CANConnection> mLiveSource;
     quint64 mLiveStartRequest = 0;    // its Start request id: a different id is not ours
     bool mLiveReleasePending = false; // Stop not yet accepted by the backend; retried by watch()
+    bool mCaptureOwned = false;       // this run's input is the main window's capture (Trace ON)
+    bool mStartingWithCapture = false; // inside startWithCapture()
+    std::shared_ptr<CANConnection::LiveInputSink> mCaptureSink; // handed out by startWithCapture()
     qint64 mLiveRetryMs = -1;         // last Stop retry for a release that stayed UNKNOWN
     CANConnection::CaptureControlState mLiveAtStop; // counters when the run stopped taking input
 };

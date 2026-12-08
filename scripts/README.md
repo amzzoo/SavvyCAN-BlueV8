@@ -173,3 +173,9 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
 - **挡什么：** `QVERIFY(...)`、`QTRY_COMPARE(...)` 这类宏的参数里出现 `#ifdef` 等指令。GCC 不报错，MSVC 报 C2121，要等 Windows CI 编译 5 分钟才发现；2026-12-08 已出过两次（CI 48027718709、48088863667）。
 - **怎么改：** 把带 `#ifdef` 的代码放进宏之前定义的具名 lambda，宏里只调用它（见 `unit_tests/p1/tst_afm.cpp` 的 `wakeReader`）。
 - **用法：** `python3 tools/ci/check_macro_directives.py [文件…]`，不给文件就查全部受 git 追踪的 C/C++ 文件；有问题印出 `文件:行` 并以 1 退出。D2 Windows CI 在编译前先跑它，本机改测试后提交前也跑一下。
+
+### 本机构建：新加的 Qt Test 用例报 "Function not found"
+
+- **现象：** 新写的测试函数编译进去了，跑的时候 QTest 却报 `Function not found: <名字>`，再构建一次显示 `ninja: no work to do`。
+- **原因：** 构建进行中改了测试源文件。AUTOMOC 已经按旧内容生成了 moc，编译却用了新内容，目标文件比源文件新，ninja 就认为不用再生成。2026-12-08 在 `tst_pcan.cpp` 上遇到过一次。
+- **处理：** `touch` 该测试源文件后重新构建；以后避免在构建进行中改源文件。
