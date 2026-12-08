@@ -128,6 +128,64 @@ var onFrameFilter = {
 
 主动模式的 `sent` 表示 `CAN_Write` 接受进入驱动队列，实际总线交付由另一个台架节点验证。Stop 关闭应用提交并等待在途 SDK 调用与设备释放；PEAK 驱动可能在释放期间继续发送已入队的帧。若 SDK 写入超过默认 2 秒，应用请求 Stop、提示结果 UNKNOWN，并写入 `pcan-write-timeout` 记录。仍在运行的 SDK 调用继续持有设备，应用保持响应，设备释放前禁止重新 Start，并延后关闭主窗口。应从释放确认时刻验证总线无该会话的输出。[PEAK Write](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/2fa5aaec-7451-e977-697b-4316bbeeadc8.htm) · [PEAK Uninitialize](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/3bafa30a-5574-a93b-bc7e-3ec6f395c961.htm)
 
+## 诊断协议接口（isotp / uds，#4 7528165437）
+
+逻辑可以用 SavvyCAN 原有脚本接口的名字和参数发 ISO-TP / UDS 诊断请求。分帧、组帧、流控（FC）和诊断记录都由程序里现有的 C++ ISO-TP、UDS 处理器完成，JS 不用自己拼帧。原始 CAN 接口（`onFrame`、`sim.output`）不变。
+
+**只在 PCAN 发送会话里发送：** 只有 Send Frames > PCAN Send and Diagnostics Session 正在运行时，Start 进入 `send-session` 模式，请求才发到该会话。每一帧（含 FC 和连续帧）都像 Frame Sender 那样交给会话，由会话自己的规则决定是否发送（实车：只允许只读诊断请求、车辆速率限制，UNKNOWN 关闭会话且不重发）。其他模式（回放、BENCH、SHADOW、ACTIVE PCAN、随采集运行）下，每个发送请求都回 `onDiagResult` `refused`（`detail` 以 "no PCAN send session" 开头），不建处理器、不收、不发 FC，被动采集行为不变。
+
+### 函数（冻结的全局对象 `isotp`、`uds`）
+
+| 函数 | 参数 | 返回 |
+|---|---|---|
+| `isotp.setFilter(id, mask, bus)` | 收 `(帧ID & mask) == id` 且在 `bus` 上的 ISO-TP 消息 | `true`；超预算 `false` |
+| `isotp.clearFilters()` | 清除 isotp 的过滤 | 同上 |
+| `isotp.setPaddingByte(byte)` | 单帧/连续帧的填充字节，默认 0xAA | 同上 |
+| `isotp.setRxCallback(fn)` | 收到消息时调用 `fn`；`null` 恢复默认 `gotISOTPMessage` | 无 |
+| `isotp.sendISOTP(bus, id, length, data)` | 发 `data` 的前 `length` 个字节（1..4095）作为一条 ISO-TP 消息 | 请求号（整数 ≥ 1）；超预算 `false` |
+| `uds.setFilter(id, mask, bus)` / `uds.clearFilters()` | 同 isotp，只管 UDS 回调 | 同上 |
+| `uds.setRxCallback(fn)` | 默认 `gotUDSMessage` | 无 |
+| `uds.sendUDS(bus, id, service, subFuncLength, subFunc, length, data)` | 发 `service`（0..255）+ `subFunc` 的 `subFuncLength`（0..4）个字节（大端）+ `data` 的前 `length`（0..4095）个字节；`length` 为 0 时 `data` 可省略 | 同 sendISOTP |
+
+- `bus` 是全局总线号，和 `onFrame` 里 `frame.bus` 一样；不在发送会话上的总线 → `refused`。
+- `id` 大于 0x7FF 时按扩展帧发。参数不合法时抛 RangeError（`setRxCallback` 的参数不是函数或 `null` 时抛 TypeError），和 `sim.output` 一样会让本次运行 FAULT。
+- 预算：每次回调里 `sim.output` 和 isotp/uds 调用合计最多 64 个，超出的返回 `false`，计入 `overflow` / `diag.overflow`。
+- 一次回调里的 isotp/uds 调用按调用顺序执行，在本次回调的 `sim.output` 帧之后。
+- 和原 SavvyCAN 的差别：`sendISOTP` / `sendUDS` 返回请求号而不是状态字符串，发送结果和超时异步经 `onDiagResult` 给出；回调多一个参数 `info`。
+
+### 回调（全局函数，都可以不定义）
+
+- `gotISOTPMessage(bus, id, length, data, info)`：符合 isotp 过滤的完整 ISO-TP 消息（多帧已组好）。`data` 是整个负载。
+- `gotUDSMessage(bus, id, service, subFunc, length, data, info)`：符合 uds 过滤的消息。`service` 是回答的服务字节（肯定回答为请求服务 + 0x40；否定回答 `7F xx NRC` 时为被拒的服务 `xx`，`subFunc` 为 NRC）；`data` 是整个 ISO-TP 负载（服务字节在最前，和原 SavvyCAN 相同）。
+- `info = {request, attribution}`：`attribution` 为 `"matched"`（总线、ID 对、服务和时间都对得上本次运行的请求，`request` 是它的请求号）、`"uncertain"`（服务和时间对得上，但 ID 对不是已知的诊断地址对，`request` 为 0）或 `"unrelated"`（`request` 为 0）。
+- `onDiagResult(r)`：
+  - 发送结果 `r = {request, protocol: "isotp"|"uds", event: "send", state, detail}`。`state` 为 `"queued"`（已进会话队列）、`"accepted"`（驱动接受）、`"refused"`（会话、处理器拒绝，或没有发送会话）、`"failed"`、`"not sent"`、`"UNKNOWN"`、`"late accepted"`、`"late failed"`。每个请求先来一次（通常 `queued` 或 `refused`），`queued` 的随后再来最终状态。多帧请求的状态是首帧的；之后有连续帧被会话拒绝时再来一次 `refused`，`detail` 以 "ISO-TP transfer aborted" 开头，剩下的帧不发。
+  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（5000 ms，ECU 回 `7F xx 78` 时顺延）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。
+- 回调里抛异常和其他回调一样：本次运行 FAULT 并停止。Stop 之后不再调用任何诊断回调，晚到的回答不处理、不发 FC。
+
+### 记录
+
+停止记录里有 `diag` 段（有诊断调用时）：`requests`、`refused`、`answered`（有 matched 最终回答的请求）、`timeouts`、`eventsDropped`（回调队列满而没送给逻辑的消息/结果）、`overflow`、`notSent`（运行的诊断已结束后才取到的请求）。请求和回答的原始字节在发送会话的诊断记录里（`docs/pcan-send-session.md`）。
+
+### 示例：读 VIN（UDS 22 F190）
+
+```js
+var vinRequest = 0;
+function onStart() { uds.setFilter(0x7E8, 0x7FF, 0); }
+function onFrame(f) {
+    if (!vinRequest) vinRequest = uds.sendUDS(0, 0x7E0, 0x22, 2, 0xF190, 0);
+}
+function gotUDSMessage(bus, id, service, subFunc, length, data, info) {
+    if (info.request !== vinRequest || service !== 0x62) return;
+    sim.note("VIN " + String.fromCharCode.apply(null, data.slice(3)));
+}
+function onDiagResult(r) {
+    if (r.event === "timeout" || r.state === "refused") sim.note("VIN request " + r.request + ": " + r.event + " " + (r.state || "") + " " + r.detail);
+}
+```
+
+OBD-II 也走 isotp，例如 `isotp.sendISOTP(0, 0x7DF, 2, [0x09, 0x02])`（功能寻址，窗口内每个 ECU 的回答都给 `gotISOTPMessage`）。
+
 ## 异常与停止
 
 以下情况都会使本次运行以 FAULT 停止，原因记为 `logic fault`：

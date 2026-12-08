@@ -1,4 +1,5 @@
 #include "afm/afmsimpanel.h"
+#include "afm/afmdiagbridge.h"
 
 #include "connections/canconmanager.h"
 #include "connections/pcansendsink.h"
@@ -248,6 +249,8 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
 AfmSimPanel::~AfmSimPanel()
 {
     mTimer.stop();
+    delete mDiagBridge; // before the panel it asks whether the run may send
+    mDiagBridge = nullptr;
     if (!mThread) return;
     // Application exit during a run: end it without onStop, keep its record. A ThreadStuck
     // run is recorded already and its worker may be deleted by now: only a live run's is touched.
@@ -527,12 +530,17 @@ void AfmSimPanel::startSending()
     connect(mWorker, &AfmSimWorker::finished, this, [this, run](const AfmSimSummary &summary) {
         if (run == mShared) finished(summary);
     });
+    const bool diagnostics = mode == Mode::SendSession;
+    if (diagnostics)
+        mDiagBridge = new AfmDiagBridge(mShared, session, pcanBusBase, session->getNumBuses(),
+                                        [this] { return sessionWritable(); }, this);
     mThread->start();
     const QString script = logic.script;
     AfmSimWorker *worker = mWorker;
     const bool transmit = mTransmit;
-    QMetaObject::invokeMethod(worker, [worker, script, replay, live, transmit] { worker->begin(script, replay, live, transmit); },
-                              Qt::QueuedConnection);
+    QMetaObject::invokeMethod(worker, [worker, script, replay, live, transmit, diagnostics] {
+        worker->begin(script, replay, live, transmit, diagnostics);
+    }, Qt::QueuedConnection);
     mState = State::Running;
     emit busyChanged(true);
     refresh();
@@ -550,6 +558,7 @@ void AfmSimPanel::requestStop(const QString &reason)
     mStopReason = reason;
     mStopRequestedMs = AfmSimShared::nowMs();
     mShared->stopping = true; // from here on no input is taken and no output is sent
+    endDiagnostics();         // nor any diagnostic request
     // No more input is taken from here on: these are the counters the record uses.
     if (mLiveUsed && mLiveSource) mLiveAtStop = mLiveSource->captureControlState();
     releaseLiveInput();
@@ -691,14 +700,11 @@ void AfmSimPanel::sendOutputs()
 {
     if (!mShared) return;
     const QVector<AfmSimOutput> outputs = mShared->takeOutputs();
-    if (outputs.isEmpty()) return;
-    const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
     if (mMode == Mode::SendSession) {
         // Each output goes to the send session as a Frame Sender frame does; the session's own
         // rules decide whether it is queued, and its report has the driver result.
         for (const AfmSimOutput &output : outputs) {
-            if (mState != State::Running || !mTransmit || connections != mConnectionSet || !mSessionConnection
-                || !mSessionSink || mSessionSink->isClosed() || mSessionConnection->sendSession() != mSessionSink) {
+            if (!sessionWritable()) {
                 ++mSuppressed;
                 continue;
             }
@@ -715,8 +721,17 @@ void AfmSimPanel::sendOutputs()
                 mSessionRefusal = ticket.detail;
             }
         }
+        // Then the call's isotp/uds requests, on the same session (after its sim.output frames).
+        const QVector<AfmDiagCommand> commands = mShared->takeDiagCommands();
+        if (mDiagBridge) {
+            mDiagBridge->run(commands);
+        } else {
+            for (const AfmDiagCommand &command : commands) mShared->diagNotSent += command.isSend();
+        }
         return;
     }
+    if (outputs.isEmpty()) return;
+    const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
     if (mState != State::Running || !mTransmit || connections != mConnectionSet
         || modeFor(connections) != Mode::BenchVirtual) {
         mSuppressed += quint64(outputs.size());
@@ -731,6 +746,20 @@ void AfmSimPanel::sendOutputs()
         frame.setBus(0);
         ++(CANConManager::getInstance()->sendFrame(frame) ? mSent : mSendFailed);
     }
+}
+
+void AfmSimPanel::endDiagnostics()
+{
+    if (!mDiagBridge) return;
+    mDiagBridge->deleteLater(); // nothing more reaches the logic: the run is stopping
+    mDiagBridge = nullptr;
+}
+
+bool AfmSimPanel::sessionWritable() const
+{
+    return mState == State::Running && mTransmit && CANConManager::getInstance()->getConnections() == mConnectionSet
+        && mSessionConnection && mSessionSink && !mSessionSink->isClosed()
+        && mSessionConnection->sendSession() == mSessionSink;
 }
 
 void AfmSimPanel::faulted(const QString &error)
@@ -750,6 +779,7 @@ void AfmSimPanel::finished(const AfmSimSummary &summary)
 void AfmSimPanel::closeRun(AfmSimSummary summary)
 {
     if (summary.fault.isEmpty()) summary.fault = mFault;
+    endDiagnostics();
     if (mMode == Mode::BenchPcanActive) {
         if (mShared->activeFlushRunning) {
             mStopAwaitingActiveOutput = summary;
@@ -785,6 +815,10 @@ void AfmSimPanel::closeRun(AfmSimSummary summary)
         mStopText += tr("\nINSUFFICIENT INPUT (logic): %1").arg(summary.insufficient.join(QStringLiteral("; ")));
     if (!mSessionRefusal.isEmpty())
         mStopText += tr("\nRefused by the send session: %1 (last: %2)").arg(mSendFailed).arg(mSessionRefusal);
+    if (mShared->diagRequests || mShared->diagOverflow)
+        mStopText += tr("\nDiagnostics (isotp/uds): %1 requests, %2 refused, %3 answered, %4 timed out")
+                         .arg(mShared->diagRequests.load()).arg(mShared->diagRefused.load())
+                         .arg(mShared->diagAnswered.load()).arg(mShared->diagTimeouts.load());
     if (!summary.fault.isEmpty()) mStopText += tr("\nFAULT: %1").arg(summary.fault);
     if (!recorded) mStopText += tr("\nWARNING: stop record not written: %1").arg(error);
     mState = State::Releasing; // the logic has ended; the thread and the PCAN session follow
@@ -941,6 +975,15 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
                        {QStringLiteral("insufficient"), toArray(summary.insufficient)},
                        {QStringLiteral("notes"), toArray(summary.notes)},
                        {QStringLiteral("fault"), summary.fault}};
+    if (mShared && (mShared->diagRequests || mShared->diagOverflow))
+        record.insert(QStringLiteral("diag"), QJsonObject{
+            {QStringLiteral("requests"), qint64(mShared->diagRequests.load())},
+            {QStringLiteral("refused"), qint64(mShared->diagRefused.load())},
+            {QStringLiteral("answered"), qint64(mShared->diagAnswered.load())},
+            {QStringLiteral("timeouts"), qint64(mShared->diagTimeouts.load())},
+            {QStringLiteral("eventsDropped"), qint64(mShared->diagEventsDropped.load())},
+            {QStringLiteral("overflow"), qint64(mShared->diagOverflow.load())},
+            {QStringLiteral("notSent"), qint64(mShared->diagNotSent.load())}});
     if (mLiveUsed) {
         QJsonObject pcan{{QStringLiteral("startRequest"), qint64(mLiveStartRequest)},
                          {QStringLiteral("countersAvailable"), pcanCounters},

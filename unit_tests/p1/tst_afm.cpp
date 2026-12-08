@@ -2672,6 +2672,193 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY(panel->startButton->isHidden()); // the session ended: back to the daily view
     }
 
+    // Issue #4 7528165437: isotp/uds in the logic, on the C++ ISO-TP and UDS handlers and the
+    // vehicle send session (Fake PCAN). Single-frame request, multi-frame VIN answer (flow
+    // control sent by the handler), a write request refused by the read-only session, a request
+    // without an answer (timeout), an exception in a callback (FAULT), and Stop with a request open.
+    void sendSessionDiagnosticProtocols()
+    {
+        class WriteApi : public FakeApi
+        {
+        public:
+            bool supportsWrite() const override { return true; }
+            TPCANStatus write(TPCANHandle channel, TPCANMsg* message) override
+            {
+                (void)channel;
+                checkThread();
+                sent.append(*message);
+                ++writes;
+                return PCAN_ERROR_OK;
+            }
+            QList<TPCANMsg> sent;
+            std::atomic<int> writes{0};
+        };
+        const auto api = std::make_shared<WriteApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("send-session-diag"), api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        const auto cleanup = qScopeGuard([&] {
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            if (capture.captureControlState().active) (void)capture.requestCaptureStop();
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.active && !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+        });
+        const QString script = QStringLiteral(R"JS(
+            var n = 0;
+            function onStart() { isotp.setFilter(0x7E8, 0x7FF, 0); uds.setFilter(0x7E8, 0x7FF, 0); }
+            function onFrame(f) {
+                n++;
+                var r;
+                if (n === 1) r = uds.sendUDS(0, 0x7E0, 0x22, 2, 0xF190, 0);
+                else if (n === 2) r = isotp.sendISOTP(0, 0x7E0, 4, [0x2E, 0xF1, 0x90, 0x01]);
+                else if (n === 3) r = isotp.sendISOTP(0, 0x7E0, 3, [0x22, 0xF1, 0x91]);
+                else if (n === 4) r = uds.sendUDS(0, 0x7E0, 0x3E, 1, 0x00, 0);
+                sim.note("request " + r);
+            }
+            function onDiagResult(r) { sim.note(r.event + " " + r.request + " " + r.protocol + (r.state ? " " + r.state : "")); }
+            function gotISOTPMessage(bus, id, length, data, info) {
+                sim.note("isotp " + id.toString(16) + " " + length + " " + info.attribution + " " + info.request);
+            }
+            function gotUDSMessage(bus, id, service, subFunc, length, data, info) {
+                if (service === 0x7E) throw new Error("boom");
+                sim.note("uds " + service.toString(16) + " " + subFunc.toString(16) + " " + length + " " + info.attribution
+                         + " " + info.request + " " + String.fromCharCode.apply(null, data.slice(3)));
+            }
+        )JS");
+        auto panel = panelWith(script, {}, Input::Live);
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        QVERIFY(capture.startSendSession(sink));
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
+        QTRY_VERIFY(!panel->startButton->isHidden());
+
+        const auto answer = [&](const std::vector<int> &bytes) {
+            return QMetaObject::invokeMethod(&capture, [&api, bytes] {
+                FakeApi::Record r;
+                r.msg.ID = 0x7E8;
+                r.msg.LEN = 8;
+                r.msg.MSGTYPE = PCAN_MESSAGE_STANDARD;
+                for (int i = 0; i < 8; ++i) r.msg.DATA[i] = BYTE(i < int(bytes.size()) ? bytes[size_t(i)] : 0xAA);
+                r.stamp = {1234, 1, 567};
+                api->records.push_back(r);
+            }, Qt::BlockingQueuedConnection);
+        };
+        const auto frame = [&] { return QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection); };
+        const auto notes = [&] { return panel->mShared ? panel->mShared->snapshot().notes : QStringList(); };
+
+        panel->startButton->click();
+        QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
+        // 1: UDS 22 F190 as one single frame; the VIN comes back in three frames.
+        int before = api->writes.load();
+        QVERIFY(frame());
+        QTRY_COMPARE(api->writes.load(), before + 1);
+        QCOMPARE(api->sent.last().ID, DWORD(0x7E0));
+        QCOMPARE(QByteArray(reinterpret_cast<const char *>(api->sent.last().DATA), 8),
+                 QByteArray::fromHex("0322F190AAAAAAAA"));
+        QVERIFY(answer({0x10, 0x14, 0x62, 0xF1, 0x90, '1', 'G', '1'}));
+        QTRY_COMPARE(api->writes.load(), before + 2); // the handler's flow control
+        QCOMPARE(api->sent.last().ID, DWORD(0x7E0));
+        QCOMPARE(api->sent.last().DATA[0], BYTE(0x30));
+        QVERIFY(answer({0x21, 'Y', 'Y', '2', '2', 'G', '9', '6'}));
+        QVERIFY(answer({0x22, '5', '1', '0', '4', '3', '7', '8'}));
+        QTRY_VERIFY2(notes().contains(QStringLiteral("uds 62 f1 20 matched 1 1G1YY22G965104378")), qPrintable(notes().join('|')));
+        QVERIFY(notes().contains(QStringLiteral("isotp 7e8 20 matched 1")));
+        QVERIFY(notes().contains(QStringLiteral("request 1")));
+        QVERIFY(notes().contains(QStringLiteral("send 1 uds queued")));
+        // 2: a write request: the read-only session refuses it, nothing goes out.
+        before = api->writes.load();
+        QVERIFY(frame());
+        QTRY_VERIFY2(notes().contains(QStringLiteral("send 2 isotp refused")), qPrintable(notes().join('|')));
+        QTest::qWait(200);
+        QCOMPARE(api->writes.load(), before);
+        // 3: a read nobody answers: timeout when the handler's response window (5 s) ends.
+        QVERIFY(frame());
+        QTRY_COMPARE(api->writes.load(), before + 1);
+        QCOMPARE(api->sent.last().DATA[1], BYTE(0x22));
+        QTRY_VERIFY_WITH_TIMEOUT(notes().contains(QStringLiteral("timeout 3 isotp")), 8000);
+        // 4: tester present; the answer's callback throws: FAULT, the run ends.
+        QVERIFY(frame());
+        QTRY_COMPARE(api->writes.load(), before + 2);
+        QVERIFY(answer({0x02, 0x7E, 0x00}));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        const QJsonObject stop = lastStop(*panel);
+        QVERIFY2(stop["fault"].toString().contains(QStringLiteral("gotUDSMessage")), qPrintable(stop["fault"].toString()));
+        QVERIFY(stop["fault"].toString().contains(QStringLiteral("boom")));
+        QVERIFY(stop["notes"].toArray().contains(QStringLiteral("isotp 7e8 2 matched 4")));
+        QCOMPARE(stop["diag"]["requests"].toInt(), 4);
+        QCOMPARE(stop["diag"]["refused"].toInt(), 1);
+        QCOMPARE(stop["diag"]["answered"].toInt(), 2);
+        QCOMPARE(stop["diag"]["timeouts"].toInt(), 1);
+        QVERIFY(!sink->isClosed()); // the run's end leaves the session open
+
+        // Stop with a request waiting: its answer reaches no callback.
+        panel->startButton->click();
+        QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
+        before = api->writes.load();
+        QVERIFY(frame());
+        QTRY_COMPARE(api->writes.load(), before + 1);
+        panel->stopButton->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        QVERIFY(answer({0x10, 0x14, 0x62, 0xF1, 0x90, '1', 'G', '1'}));
+        QTest::qWait(300);
+        QCOMPARE(api->writes.load(), before + 1); // no flow control: nothing listens any more
+        const QJsonObject stopped = lastStop(*panel);
+        QCOMPARE(stopped["diag"]["requests"].toInt(), 1);
+        QCOMPARE(stopped["diag"]["answered"].toInt(), 0);
+        QVERIFY(stopped["fault"].toString().isEmpty());
+        sink->close(QStringLiteral("stopped by the operator"));
+        QVERIFY(capture.requestCaptureStop());
+    }
+
+    // Without a PCAN send session (here a replay) every isotp/uds send is refused.
+    void diagnosticProtocolsNeedSendSession()
+    {
+        const QString script = QStringLiteral(R"JS(
+            var sent = false;
+            function onFrame(f) {
+                if (sent) return;
+                sent = true;
+                sim.note("request " + isotp.sendISOTP(0, 0x7E0, 3, [0x22, 0xF1, 0x90]));
+                sim.note("filter " + uds.setFilter(0x7E8, 0x7FF, 0));
+            }
+            function onDiagResult(r) { sim.note(r.event + " " + r.request + " " + r.state + ": " + r.detail); }
+        )JS");
+        QVector<CommFrame> input;
+        for (int i = 0; i < 3; ++i) input.append(frame(i));
+        const Replay result = replay(script, input);
+        QVERIFY(result.finished);
+        QVERIFY2(result.summary.fault.isEmpty(), qPrintable(result.summary.fault));
+        QVERIFY(result.summary.notes.contains(QStringLiteral("request 1")));
+        QVERIFY(result.summary.notes.contains(QStringLiteral("filter true")));
+        bool refused = false;
+        for (const QString &note : result.summary.notes)
+            refused |= note.startsWith(QStringLiteral("send 1 refused: no PCAN send session"));
+        QVERIFY2(refused, qPrintable(result.summary.notes.join('|')));
+    }
+
+    // Arguments are checked as sim.output's are: a wrong one throws (the run faults).
+    void diagnosticProtocolArguments()
+    {
+        const QVector<CommFrame> input{frame(0)};
+        const char *const bad[] = {"isotp.sendISOTP(0, 0x7E0, 0, [])", "isotp.sendISOTP(0, 0x7E0, 3, [0x22, 0xF1])",
+                                   "uds.sendUDS(0, 0x7E0, 0x100, 1, 0, 0)", "uds.sendUDS(0, 0x7E0, 0x22, 5, 0, 0)",
+                                   "isotp.setFilter(0x7E8, 0x7FF, -1)", "isotp.setRxCallback(1)"};
+        for (const char *call : bad) {
+            const Replay result = replay(QStringLiteral("function onFrame(f) { %1; }").arg(QLatin1String(call)), input);
+            QVERIFY2(result.summary.fault.contains(QStringLiteral("onFrame")), call);
+        }
+        // isotp/uds cannot be replaced by the logic.
+        const Replay frozen = replay(QStringLiteral("function onFrame(f) { isotp.sendISOTP = null; uds = 1; "
+                                                    "sim.note(typeof isotp.sendISOTP + ' ' + typeof uds); }"), input);
+        QVERIFY(frozen.summary.notes.contains(QStringLiteral("function object")) || !frozen.summary.fault.isEmpty());
+    }
+
     void pcanCaptureAndSimulationExclusive()
     {
         // Production PCAN reader and capture controls with the injected SDK API (Fake PCAN,

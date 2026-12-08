@@ -48,6 +48,7 @@ qt_standard_project_setup()
 
 qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     afm/afmlogic.cpp afm/afmlogic.h
+    afm/afmdiagbridge.cpp afm/afmdiagbridge.h
     afm/afmsimpanel.cpp afm/afmsimpanel.h
     afm/afmframefilter.cpp afm/afmframefilter.h
     afm/afmsimworker.cpp afm/afmsimworker.h

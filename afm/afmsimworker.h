@@ -199,7 +199,9 @@ private:
 
 // Runs one logic script in its own QJSEngine on the simulation thread. The logic gets no
 // Qt objects and no extensions: frames in (onFrame/onTick) and one frozen `sim` object out
-// (output, flagInsufficient, note). One worker serves one Start..Stop run and is deleted
+// (output, flagInsufficient, note); frozen `isotp` and `uds` objects send diagnostic requests
+// through the diagnostics bridge, answered by gotISOTPMessage/gotUDSMessage/onDiagResult (only
+// on a PCAN send session; refused otherwise). One worker serves one Start..Stop run and is deleted
 // on its thread when that thread finishes.
 //
 // A run has exactly one input (issue #4):
