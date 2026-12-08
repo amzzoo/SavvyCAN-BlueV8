@@ -27,6 +27,7 @@
 #include "dbc/dbcloadsavewindow.h"
 #include "re/fuzzingwindow.h"
 #include "re/udsscanwindow.h"
+#include "re/obd2window.h"
 #include "re/sniffer/snifferwindow.h"
 #include "re/isotp_interpreterwindow.h"
 #include "motorcontrollerconfigwindow.h"
@@ -116,6 +117,7 @@ private slots:
     void showFuzzingWindow();
     void showMCConfigWindow();
     void showUDSScanWindow();
+    void showObd2Window();
     void showISOInterpreterWindow();
     void showSnifferWindow();
     void showBisectWindow();
@@ -256,6 +258,7 @@ private:
     DBCLoadSaveWindow *dbcFileWindow;
     FuzzingWindow *fuzzingWindow;
     UDSScanWindow *udsScanWindow;
+    Obd2Window *obd2Window;
     ISOTP_InterpreterWindow *isoWindow;
     SnifferWindow* snifferWindow;
     MotorControllerConfigWindow *motorctrlConfigWindow;
@@ -313,6 +316,8 @@ private:
     void closeEvent(QCloseEvent *event);
     void killEmAll();
     void killWindow(QDialog *win);
+    bool attachObd2Dbc(const QString &path, int bus, const QList<quint32> &ecus, QString *error);
+    bool graphObd2Signals(int bus, const QList<Obd2Window::GraphSignal> &sigs, QString *error);
     void readSettings();
     void writeSettings();
     bool eventFilter(QObject *obj, QEvent *event);

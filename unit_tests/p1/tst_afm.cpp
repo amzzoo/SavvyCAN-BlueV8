@@ -436,14 +436,14 @@ private slots:
         if (qtTestMessageHandler) qInstallMessageHandler(qtTestMessageHandler);
     }
 
-    // Issue #4 7522385094: daily diagnostics use the JS interface; the OBD-II Poller window and
-    // its menu entry are gone, the UDS Scanner and ISO-TP decoder stay.
-    void obd2PollerEntryRemoved()
+    // Issue #4 7523539011: SavvyCAN's own tools stay, though BlueV8's daily view does not use
+    // them; only BlueV8's send-session OBD-II button was removed (7522385094).
+    void upstreamToolsKept()
     {
         QStringList texts;
         for (auto *action : window->findChildren<QAction *>()) texts << action->text().remove('&');
-        QVERIFY2(!texts.contains("OBD-II Poller"), qPrintable(texts.join(", ")));
-        QVERIFY(texts.contains("UDS Scanner")); QVERIFY(texts.contains("ISO-TP Decoder"));
+        for (const char *tool : {"OBD-II Poller", "UDS Scanner", "ISO-TP Decoder", "Custom", "Playback", "Fuzzing"})
+            QVERIFY2(texts.contains(QLatin1String(tool)), tool);
     }
     void ed25519Rfc8032Vectors()
     {
