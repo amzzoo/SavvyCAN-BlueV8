@@ -1,6 +1,18 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：main 99d51cc（JS 诊断协议接口、车辆发送速率参数已合并；公开安装包 installer-99d51cc）（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），本机 Windows 会话 savvycan-bluev8-8a（session 3accb81e），受 job 1434a78f 委托。BlueV8 开发归 job 1434a78f（AGENTS.md「整个项目由一个会话做」）。
+- main：`99d51cc`。
+- 最新公开安装包：Releases [installer-99d51cc](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-99d51cc)。普通构建，没有内置凭据。SHA256 `570d7a08868bd72dac8e0e722b742bb386e42464c813271ff4f136472be32746`，不登录下载核对一致；`releases/latest` 也指向它。发法见 `scripts/README.md`「安装包发到公开 Releases」。
+- 已合并：
+  - JS 诊断协议接口（`isotp.*` / `uds.*`，见 `afm/API.md`）：main `4ee9b45`，安装包 installer-4ee9b45，#4 [7531101752](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7531101752)。
+  - 车辆发送速率参数：车辆会话用自己的「Vehicle rate limit」（默认 50/s，1–50）和「Vehicle burst」（默认 10，1–10），按设置生效。main `99d51cc`，CI [48161412440](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48161412440)，#4 [7531687789](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7531687789)。
+- 进行中：[7526447639](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7526447639) 剩下的运行参数可调。job 1434a78f 的子代理在做，分支 `codex/d2-windows-claude-issue4-params-20261208`，认领见 #4 [7531139515](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7531139515)。
+- 卡住：#12 内置凭据的私有安装包。私有仓库 `amzzoo/savvycan-cap` 还没有 Actions secret，要维护者在那里建 `AFM_CHANNEL_TOKEN`、`R2ID`、`R2KEY`，或者一个 `BLUEV8_BUILTIN_CREDENTIALS_JSON`（#12 [7529601393](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/12#issuecomment-7529601393)）。
+- 未做（不宣称）：真实 PCAN、台架、实车都没验收过。
+
 ## 当前 Checkpoint：#4 7522801141（日常界面）+ 7522881382（发送明细上限 1000）已合并 main（2026-12-08）
 
 - 更新：2026-12-08（UTC），Claude Code（Opus 5.5），本机 Linux AWS，job 45fcd466。授权：#4 留言 7522801141、7522881382（API 作者 amzzoo/OWNER）。
