@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-diagnostic-files-input-filter-20261208T122849Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-diagnostic-integrity-audit-20261208T153857Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "main",
-  "target_head_at_acquisition": "0e10132ff494f9e583f1dcb3a4fb82169c7bdc1b",
+  "target_head_at_acquisition": "23d0615412b329b035cb7cc9a31f3eb74d3db677",
   "scope": [
-    "Issue #4 diagnostic logging and passive/offline input filter"
+    "Issue #4 diagnostic evidence integrity and shutdown audit"
   ],
-  "acquired_at_utc": "2026-12-08T12:28:49Z",
-  "previous_lock_id": "chatgpt-bench-profile-20261208T111000Z",
-  "released_at_utc": "2026-12-08T12:30:16.450Z",
-  "target_head_at_release": "0e10132ff494f9e583f1dcb3a4fb82169c7bdc1b",
-  "release_reason": "Issue #4 diagnostic logging and input filtering comment 7516969432 posted and verified; no product edits."
+  "acquired_at_utc": "2026-12-08T15:38:57Z",
+  "previous_lock_id": "chatgpt-diagnostic-files-input-filter-20261208T122849Z"
 }
