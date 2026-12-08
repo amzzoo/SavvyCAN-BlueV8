@@ -348,7 +348,8 @@ try {
         'sendDiagnosticAnswersBypassDisplay','sendDeliveryIsBounded','sendTicketsCarryFinalState','sendDequeuedTicketSettledOnce',
         'obd2ReplyTimeoutStartsWhenDriverTakesRequest','obd2RequestAnswerLoopThroughSession',
         'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession',
-        'diagnosticsAnswerAttribution','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose') '^bluev8_d2_fake$'
+        'diagnosticsAnswerAttribution','isotpLateAnswerOfReplacedRequest','isotpResponseWindowFromDriverResult',
+        'isotpFlowControlWaitTimeoutAndAbort','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
         Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',

@@ -55,17 +55,26 @@ public:
     // (DiagnosticSettings), never above it.
     static constexpr int DefaultResponseWindowMs = 5000;
     void setResponseWindow(int ms) { responseWindowMs = ms; }
+    // Issue #4 7533156359 item 3: how long a multi-frame request waits for the receiver's flow
+    // control after its first frame or a block (N_Bs, ISO 15765-2); without one the rest is not sent.
+    static constexpr int FlowControlTimeoutMs = 1000;
     // Whether a received message answers the request this handler is waiting for. Physical
     // requests (0x7E0-0x7E7, 0x18DAttss) wait for one final answer, functional ones (0x7DF,
     // 0x18DBttss) for answers until the window ends; a new request replaces the old one.
-    // Matched: bus, ID pair, service and time all fit. Uncertain: service and time fit but the ID
-    // pair is not one whose answer ID is known. Unrelated: anything else, also after the request
-    // was answered or timed out, and after the diagnostics record changed.
+    // Issue #4 7533156359 item 2: the window starts when the driver took the request (or its call
+    // went UNKNOWN); before that, in the send queue, it does not run, and a request the driver
+    // failed or that was not sent waits for nothing.
+    // Matched: bus, ID pair, service, the request parameter the answer repeats (PID, DID,
+    // sub-function; 7533156359 item 1) and time all fit, and no earlier request still inside its
+    // window could have it. Uncertain: it may answer this request or an earlier one still inside
+    // its window, but that is not certain (unknown ID pair, answer too short to show the repeated
+    // parameter, or an earlier request fits as well). Unrelated: anything else, also after the
+    // request was answered or timed out, and after the diagnostics record changed.
     // consume false: only look (an answer thrown away does not end the wait).
     ISOTP_MESSAGE::Attribution attribute(const ISOTP_MESSAGE& msg, quint64* ticket = nullptr, bool consume = true);
     // Issue #4 7528165437: whether the request with this first-frame ticket is still waiting for
     // an answer (open, inside its window, same diagnostics record); a request whose window ended
-    // is closed here.
+    // is closed here. One still waiting for its driver result is waiting.
     bool awaitingAnswer(quint64 ticket);
 
 public slots:
@@ -79,7 +88,8 @@ public slots:
 signals:
     void newISOMessage(ISOTP_MESSAGE msg);
     // The final state of a Queued ticket from sendISOTPFrame, or (id 0) a multi-frame
-    // transfer aborted because a later frame was not admitted.
+    // transfer aborted: a later frame was not admitted (Refused), or the flow control did not
+    // come, said overflow or was invalid (Failed; 7533156359 item 3).
     void sendResult(const SendTicket& result);
 
 private:
@@ -103,8 +113,11 @@ private:
     const QVector<CommFrame> &modelFrames;
     bool useExtendedAddressing;
     bool isReceiving;
-    bool waitingForFlow;
-    int framesUntilFlow;
+    bool waitingForFlow = false;
+    int framesUntilFlow = -1;
+    qint64 flowDeadline = 0; // while waitingForFlow: when the flow control is overdue
+    void waitForFlow();
+    void abortTransfer(TransmitState state, const QString& detail);
     bool processAll;
     bool issueFlowMsgs;
     bool sendPartialMessages;
@@ -135,9 +148,14 @@ private:
         int bus = 0;
         quint32 id = 0;
         QByteArray request;
-        qint64 deadline = 0;
+        qint64 deadline = 0; // 0 while waiting for the driver result: the window has not started
         quint64 session = 0;
     } pending;
+    // Issue #4 7533156359 item 1: requests replaced by a newer one before their answer, kept until
+    // their window ends so that a late answer to one is not taken for the newer request's.
+    QList<Pending> replaced;
+    void dropEnded(qint64 now);
+    void requestTransmitted(const SendTicket& result);
     int responseWindowMs = DefaultResponseWindowMs;
     void notePartialDiscarded(const ISOTP_MESSAGE& msg);
     static qint64 steadyMs();

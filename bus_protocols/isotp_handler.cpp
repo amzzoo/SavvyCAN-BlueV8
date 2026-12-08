@@ -107,18 +107,72 @@ void ISOTP_HANDLER::transmitResult(const SendTicket &result)
     }
     // UNKNOWN may still be followed by the late result of the same call.
     if (result.state != TransmitState::Unknown) { issuedTickets.remove(result.id); flowTickets.remove(result.id); }
-    if (!flow) emit sendResult(result);
+    if (flow) return;
+    requestTransmitted(result);
+    emit sendResult(result);
+}
+
+// Issue #4 7533156359 item 2: a request waits for its answer from when the driver took it, or
+// its call went UNKNOWN (it may be on the bus); waiting in the send queue or for the driver is not
+// the ECU's time. One the driver failed, or that was not sent, waits for nothing. Never resent.
+void ISOTP_HANDLER::requestTransmitted(const SendTicket &result)
+{
+    const auto update = [&](Pending &p) {
+        if (!p.open || p.ticket != result.id) return;
+        switch (result.state) {
+        case TransmitState::Accepted:
+        case TransmitState::Unknown:
+        case TransmitState::LateAccepted:
+            if (!p.deadline) p.deadline = steadyMs() + responseWindowMs;
+            break;
+        case TransmitState::Failed:
+        case TransmitState::NotSent:
+        case TransmitState::LateFailed:
+            p.open = false;
+            break;
+        case TransmitState::Refused:
+        case TransmitState::Queued:
+            break;
+        }
+    };
+    update(pending);
+    for (Pending &p : replaced) update(p);
+}
+
+void ISOTP_HANDLER::dropEnded(qint64 now)
+{
+    const quint64 session = DiagnosticNotes::session();
+    replaced.removeIf([&](const Pending &p) { return !p.open || (p.deadline && now > p.deadline) || p.session != session; });
 }
 
 SendTicket ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
 {
+    // Issue #4 7533156359 item 3: one transfer at a time. What is left of an unfinished multi-frame
+    // request (waiting for flow control) is not sent after a new request: it would go out in the
+    // middle of the new message. That request never reached the receiver whole: no answer comes.
+    if (waitingForFlow || !sendingFrames.isEmpty()) {
+        frameTimer.stop();
+        sendingFrames.clear();
+        waitingForFlow = false;
+        if (pending.ticket == requestTicket) pending.open = false;
+        DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("aborted"),
+            QJsonObject{{"handler", noteHandler}, {"request_ticket", qint64(requestTicket)},
+                        {"detail", "ISO-TP transfer aborted, replaced by a new request: the rest is not sent"}});
+    }
+    // Issue #4 7533156359 item 1: an earlier request still waiting keeps its window, so that its
+    // late answer is not taken for this one's (attribute()).
+    const qint64 now = steadyMs();
+    dropEnded(now);
+    if (pending.open && (!pending.deadline || now <= pending.deadline) && pending.session == DiagnosticNotes::session())
+        replaced.append(pending);
+    pending.open = false;
     const SendTicket ticket = sendISOTPFrameUnrecorded(bus, ID, data);
     requestTicket = ticket.id;
-    // The request answers are tied to (attribute()); a refused one was never on the bus.
+    // The request answers are tied to (attribute()); a refused one was never on the bus. Its
+    // window starts now when the driver took the frame at once, else with its driver result.
     if (ticket.state != TransmitState::Refused)
-        pending = Pending{true, ticket.id, bus, quint32(ID), data.left(16), steadyMs() + responseWindowMs, DiagnosticNotes::session()};
-    else
-        pending.open = false;
+        pending = Pending{true, ticket.id, bus, quint32(ID), data.left(16), ticket.pending() ? 0 : steadyMs() + responseWindowMs,
+                          DiagnosticNotes::session()};
     if (DiagnosticNotes::active()) {
         // The raw request and what became of its first (or only) frame. The final state of a
         // Queued ticket follows as a "transmit" entry with the same ticket number.
@@ -157,6 +211,58 @@ Pair answerIdFits(quint32 request, quint32 answer)
     return Pair::Unknown;
 }
 bool functionalRequest(quint32 id) { return id == 0x7DF || (id > 0x7FF && (id & 0xFFFF0000u) == 0x18DB0000u); }
+
+enum class Fit { No, Unsure, Yes };
+// Issue #4 7533156359 item 1: the request parameter a positive answer repeats: the PID, TID, MID
+// or InfoType (SAE J1979; one of those asked for), the sub-function (ISO 14229-1; bit 7 only asks
+// for no answer), the data or routine identifier (a read of several: one of those asked for), the
+// block sequence counter. Unsure when the answer or the request is too short to show it; services
+// that repeat nothing give Yes.
+Fit echoFits(const QByteArray &request, const QByteArray &answer)
+{
+    int size = 0, step = 0; // step: the parameters asked for repeat every step bytes (any may come first)
+    quint8 firstMask = 0xFF;
+    switch (quint8(request[0])) {
+    case 0x01: case 0x05: case 0x06: case 0x08: case 0x09: size = 1; step = 1; break;
+    case 0x02: size = 1; step = 2; break; // PID, frame number pairs
+    case 0x22: size = 2; step = 2; break;
+    case 0x24: case 0x2E: case 0x2F: size = 2; break;
+    case 0x36: size = 1; break;
+    case 0x31: size = 3; firstMask = 0x7F; break; // sub-function and routine identifier
+    case 0x10: case 0x11: case 0x19: case 0x27: case 0x28: case 0x2C: case 0x3E: case 0x85: case 0x87:
+        size = 1; firstMask = 0x7F; break;
+    default: return Fit::Yes;
+    }
+    if (request.size() < 1 + size || answer.size() < 1 + size) return Fit::Unsure;
+    const auto repeats = [&](int at) {
+        for (int i = 0; i < size; ++i) {
+            const quint8 mask = i ? 0xFF : firstMask;
+            if ((quint8(request[at + i]) & mask) != (quint8(answer[1 + i]) & mask)) return false;
+        }
+        return true;
+    };
+    if (!step) return repeats(1) ? Fit::Yes : Fit::No;
+    for (int at = 1; at + size <= request.size(); at += step)
+        if (repeats(at)) return Fit::Yes;
+    return Fit::No;
+}
+// Whether an answer may be the one to a request: bus, service, ID pair, repeated parameter and time.
+Fit answerFits(int bus, quint32 id, const QByteArray &request, qint64 deadline, const ISOTP_MESSAGE &msg, qint64 now)
+{
+    if (deadline && now > deadline) return Fit::No;
+    if (int(msg.getBus()) != bus) return Fit::No;
+    const QByteArray &answer = msg.payload();
+    if (answer.isEmpty() || request.isEmpty()) return Fit::No;
+    const quint8 service = quint8(request[0]);
+    const bool negative = quint8(answer[0]) == 0x7F;
+    if (negative ? (answer.size() < 2 || quint8(answer[1]) != service) : quint8(answer[0]) != quint8(service + 0x40))
+        return Fit::No;
+    const Pair pair = answerIdFits(id, msg.frameId());
+    if (pair == Pair::Wrong) return Fit::No;
+    const Fit echo = negative ? Fit::Yes : echoFits(request, answer); // a negative answer repeats only the service
+    if (echo == Fit::No) return Fit::No;
+    return pair == Pair::Known && echo == Fit::Yes ? Fit::Yes : Fit::Unsure;
+}
 } // namespace
 
 qint64 ISOTP_HANDLER::steadyMs()
@@ -168,19 +274,20 @@ ISOTP_MESSAGE::Attribution ISOTP_HANDLER::attribute(const ISOTP_MESSAGE &msg, qu
 {
     using A = ISOTP_MESSAGE::Attribution;
     if (ticket) *ticket = 0;
-    if (!msg.isReceived() || !pending.open) return A::Unrelated;
+    if (!msg.isReceived()) return A::Unrelated;
     const qint64 now = steadyMs();
-    if (now > pending.deadline || pending.session != DiagnosticNotes::session()) { pending.open = false; return A::Unrelated; }
-    if (int(msg.getBus()) != pending.bus) return A::Unrelated;
+    dropEnded(now);
+    if (pending.open && ((pending.deadline && now > pending.deadline) || pending.session != DiagnosticNotes::session()))
+        pending.open = false;
+    const Fit fit = pending.open ? answerFits(pending.bus, pending.id, pending.request, pending.deadline, msg, now) : Fit::No;
+    // Issue #4 7533156359 item 1: an earlier request still inside its window may have this answer.
+    bool earlier = false;
+    for (const Pending &p : std::as_const(replaced))
+        earlier = earlier || answerFits(p.bus, p.id, p.request, p.deadline, msg, now) != Fit::No;
+    if (fit == Fit::No) return earlier ? A::Uncertain : A::Unrelated;
+    if (fit == Fit::Unsure || earlier) return A::Uncertain;
     const QByteArray &answer = msg.payload();
-    if (answer.isEmpty() || pending.request.isEmpty()) return A::Unrelated;
-    const quint8 service = quint8(pending.request[0]);
     const bool negative = quint8(answer[0]) == 0x7F;
-    if (negative ? (answer.size() < 2 || quint8(answer[1]) != service) : quint8(answer[0]) != quint8(service + 0x40))
-        return A::Unrelated;
-    const Pair pair = answerIdFits(pending.id, msg.frameId());
-    if (pair == Pair::Wrong) return A::Unrelated;
-    if (pair == Pair::Unknown) return A::Uncertain;
     if (ticket) *ticket = pending.ticket;
     if (!consume) return A::Matched;
     if (negative && answer.size() >= 3 && quint8(answer[2]) == 0x78) pending.deadline = now + responseWindowMs; // still to come
@@ -191,7 +298,7 @@ ISOTP_MESSAGE::Attribution ISOTP_HANDLER::attribute(const ISOTP_MESSAGE &msg, qu
 bool ISOTP_HANDLER::awaitingAnswer(quint64 ticket)
 {
     if (!pending.open || pending.ticket != ticket) return false;
-    if (steadyMs() > pending.deadline || pending.session != DiagnosticNotes::session()) {
+    if ((pending.deadline && steadyMs() > pending.deadline) || pending.session != DiagnosticNotes::session()) {
         pending.open = false;
         return false;
     }
@@ -275,10 +382,7 @@ SendTicket ISOTP_HANDLER::sendISOTPFrameUnrecorded(int bus, int ID, const QByteA
         const SendTicket first = sendFrameTracked(frame);
         if (first.state == TransmitState::Refused) return first; //nothing else of this message is sent
         //Queue up the rest of the frames
-        waitingForFlow = true;
-        frameTimer.setInterval(200); //wait a while for the flow frame to come in
-        frameTimer.setTimerType(Qt::PreciseTimer);
-        frameTimer.start();
+        waitForFlow(); //the consecutive frames go out after the receiver's flow control
         while (currByte < data.length())
         {
             for (int b = 0; b < 8; b++) bytes[b] = padByte;
@@ -501,6 +605,9 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
 
     case 3: //flow control messages
         if (frameDataBytes.size() < frameInfo.cfAndSfPciOffset + 2) return;
+        // Issue #4 7533156359 item 3 (ISO 15765-2): only a transfer waiting for flow control takes
+        // one; any other is ignored.
+        if (!waitingForFlow) break;
         switch (frameLen) //actually flow control type in this case
         {
         case 0: //continue to send frames but maybe change inter-frame delay
@@ -512,18 +619,16 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
             if (canData[frameInfo.cfAndSfPciOffset + 1] < 0xF1) frameTimer.start(canData[frameInfo.cfAndSfPciOffset + 1]); //set proper delay between frames
             else frameTimer.start(1); //can't do sub-millisecond sending with this code so just use 1ms timing
             break;
-        case 1: //wait - do not send any more frames until other side says so
-            waitingForFlow = true;
-            frameTimer.stop(); //quit sending frames for now
+        case 1: //wait - do not send any more frames until other side says so, for at most N_Bs again
+            waitForFlow();
             break;
-        case 2: //overflow or abort. Assume this means abort and quit sending
-            frameTimer.stop();
-            sendingFrames.clear();
-            waitingForFlow = false;
+        case 2: //overflow: the receiver cannot take the message, the rest is not sent
+            abortTransfer(TransmitState::Failed, QStringLiteral("the receiver's flow control said overflow"));
+            break;
+        default: //not a flow status of ISO 15765-2: the rest is not sent
+            abortTransfer(TransmitState::Failed, QStringLiteral("invalid flow control (flow status %1)").arg(frameLen));
             break;
         }
-        waitingForFlow = false;
-
         break;
     }
 }
@@ -556,52 +661,65 @@ void ISOTP_HANDLER::checkNeedFlush(const ReceptionKey &key)
     }
 }
 
+// ISO 15765-2: after the first frame and after each block the sender waits for the receiver's
+// flow control, for at most N_Bs.
+void ISOTP_HANDLER::waitForFlow()
+{
+    waitingForFlow = true;
+    flowDeadline = steadyMs() + FlowControlTimeoutMs;
+    frameTimer.setTimerType(Qt::PreciseTimer);
+    frameTimer.start(FlowControlTimeoutMs);
+}
+
+// The rest of the multi-frame request being sent is not sent, and the request waits for no answer
+// (the receiver never got it whole).
+void ISOTP_HANDLER::abortTransfer(TransmitState state, const QString &detail)
+{
+    frameTimer.stop();
+    sendingFrames.clear();
+    waitingForFlow = false;
+    if (pending.ticket == requestTicket) pending.open = false;
+    SendTicket aborted;
+    aborted.state = state;
+    aborted.detail = QStringLiteral("ISO-TP transfer aborted, ") + detail;
+    DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("aborted"),
+        QJsonObject{{"handler", noteHandler}, {"request_ticket", qint64(requestTicket)},
+                    {"state", transmitStateName(aborted.state)}, {"detail", aborted.detail}});
+    emit sendResult(aborted);
+}
+
 void ISOTP_HANDLER::frameTimerTick()
 {
-    CommFrame frame;
-    if (!waitingForFlow)
+    if (waitingForFlow)
     {
-        if (!sendingFrames.isEmpty())
-        {
-            frame = sendingFrames.takeFirst();
-            const SendTicket ticket = sendFrameTracked(frame);
-            if (DiagnosticNotes::active())
-                DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("consecutive_frame"),
-                    QJsonObject{{"handler", noteHandler}, {"request_ticket", qint64(requestTicket)},
-                                {"ticket", qint64(ticket.id)}, {"state", transmitStateName(ticket.state)},
-                                {"detail", ticket.detail}, {"frames_left", int(sendingFrames.size())}});
-            if (ticket.state == TransmitState::Refused)
-            {
-                //a later frame of the message was not admitted: the rest is not sent
-                frameTimer.stop();
-                sendingFrames.clear();
-                SendTicket aborted = ticket;
-                aborted.id = 0;
-                aborted.detail = QStringLiteral("ISO-TP transfer aborted, consecutive frame not admitted: ") + ticket.detail;
-                DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("aborted"),
-                    QJsonObject{{"handler", noteHandler}, {"request_ticket", qint64(requestTicket)},
-                                {"state", transmitStateName(aborted.state)}, {"detail", aborted.detail}});
-                emit sendResult(aborted);
-                return;
-            }
-            if (framesUntilFlow > -1) framesUntilFlow--;
-            if (framesUntilFlow == 0) //stop sending and wait for another flow control message
-            {
-                frameTimer.stop(); //we absolutely will not send anything until other side says to.
-                waitingForFlow = true;
-            }
-        }
-        else //no more frames to send
-        {
-            frameTimer.stop();
-        }
+        // Issue #4 7533156359 item 3: no flow control within N_Bs: the rest is not sent (SavvyCAN
+        // sent it anyway at 20 ms intervals). A tick before then keeps waiting.
+        const qint64 left = flowDeadline - steadyMs();
+        if (left > 0) frameTimer.start(int(left));
+        else abortTransfer(TransmitState::Failed, QStringLiteral("no flow control within %1 ms (N_Bs)").arg(FlowControlTimeoutMs));
+        return;
     }
-    else //while waiting for a flow frame we didn't get one during timeout period. Try to send anyway with default timeout
+    if (sendingFrames.isEmpty()) //no more frames to send
     {
-        waitingForFlow = false;
-        framesUntilFlow = -1; //don't count frames, just keep sending
-        frameTimer.setInterval(20); //pretty slow sending which should be OK as a default
+        frameTimer.stop();
+        return;
     }
+    const CommFrame frame = sendingFrames.takeFirst();
+    const SendTicket ticket = sendFrameTracked(frame);
+    if (DiagnosticNotes::active())
+        DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("consecutive_frame"),
+            QJsonObject{{"handler", noteHandler}, {"request_ticket", qint64(requestTicket)},
+                        {"ticket", qint64(ticket.id)}, {"state", transmitStateName(ticket.state)},
+                        {"detail", ticket.detail}, {"frames_left", int(sendingFrames.size())}});
+    if (ticket.state == TransmitState::Refused)
+    {
+        //a later frame of the message was not admitted: the rest is not sent
+        abortTransfer(ticket.state, QStringLiteral("consecutive frame not admitted: ") + ticket.detail);
+        return;
+    }
+    if (framesUntilFlow > -1) framesUntilFlow--;
+    if (sendingFrames.isEmpty()) frameTimer.stop(); //the whole message is sent
+    else if (framesUntilFlow == 0) waitForFlow(); //the block is sent: nothing more until the receiver says so
 }
 
 void ISOTP_HANDLER::setProcessAll(bool state)
