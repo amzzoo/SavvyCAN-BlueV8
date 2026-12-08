@@ -289,7 +289,7 @@ void SendSessionWindow::tick()
     }
     if (mLog && !mRecordFinal && mSessionEnded && mLog->finished()) {
         // diagnostics.jsonl is closed: the report gets the record's last summary, and the
-        // folder can be checked and packed (a send session has no Trace, see AcceptancePanel).
+        // folder can be checked and packed (with its TRC files, see AcceptancePanel).
         mRecordFinal = true;
         saveReport();
         if (!mSessionDirectory.isEmpty()) emit sessionRecorded(mSessionDirectory);

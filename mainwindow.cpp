@@ -159,10 +159,15 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
                      QObject::tr("Not capturing; not recording");
     if (starting) status = QObject::tr("Starting; not recording yet #%1 / %2 ms; %3 %4 ms")
         .arg(info.startRequest).arg(info.startAgeMs).arg(info.operation).arg(info.operationAgeMs);
-    if (liveOpen) {
+    // A send session records TRC like a capture (maintainer 2026-12-08); only the AFM live
+    // input runs without Trace.
+    const bool noTrace = info.liveInput && info.traceClosure == CANConnection::TraceClosure::NotStarted;
+    if (liveOpen && noTrace) {
         status = (starting ? QObject::tr("AFM live input starting") : QObject::tr("AFM simulation running: PCAN live input")) +
                  QObject::tr(" (Trace not used, no TRC recorded; stop it in the AFM panel)");
         if (info.failed) status += QObject::tr("; an error occurred (details below), input integrity not confirmed");
+    } else if (liveOpen && !starting && !info.failed) {
+        status = QObject::tr("Send session running: ") + status + QObject::tr(" (stop it in the send session window)");
     }
     if (info.jsInput && info.active && !info.stopInFlight)
         status += QObject::tr("; logic running on this capture (passive JS; Trace records every frame)");
@@ -183,7 +188,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
         .arg(info.namingComplete ? QObject::tr("complete") : QObject::tr("not complete"));
     status += QObject::tr("; device release %1; Trace closed: %2").arg(info.deviceReleased ? QObject::tr("confirmed") : QObject::tr("not confirmed")).arg(traceClose);
     if (info.retirementReady) status += QObject::tr("; connection retired");
-    if (!info.liveInput) status += QObject::tr("; recorded from Trace Ready to the Stop request; before Start and the end after Stop are not guaranteed; nothing is recorded between sessions");
+    if (!noTrace) status += QObject::tr("; recorded from Trace Ready to the Stop request; before Start and the end after Stop are not guaranteed; nothing is recorded between sessions");
     {
         const auto e = state.backend->snapshot(); // copy under the lock, format outside it
         const quint64 total = e.count - state.errorBase;

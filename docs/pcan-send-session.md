@@ -7,12 +7,17 @@ Diagnostics Session…**.
 | Mode | PCAN | What is sent | For |
 |---|---|---|---|
 | Passive capture (default) | listen-only, Trace on | nothing | recording a vehicle (main window capture controls) |
-| Isolated bench | active (listen-only off) | any valid Classic CAN frame, diagnostic reads and writes | ECUs or simulators **not connected to a vehicle** |
-| Vehicle diagnostics | active (listen-only off) | read-only diagnostic requests only (below) | an authorized, stationary vehicle |
+| Isolated bench | active (listen-only off), Trace on | any valid Classic CAN frame, diagnostic reads and writes | ECUs or simulators **not connected to a vehicle** |
+| Vehicle diagnostics | active (listen-only off), Trace on | read-only diagnostic requests only (below) | an authorized, stationary vehicle |
 
 Sending modes share the existing PCAN session: the same Start/Stop, the same rule that one
 session (capture, AFM simulation or send) owns the PCAN at a time, the same device worker and
-`CAN_Write` call, the same session folder (`session.json`, `events.txt`, `health.jsonl`). Uploads
+`CAN_Write` call, the same session folder (`session.json`, `events.txt`, `health.jsonl`).
+A send session records TRC as a capture does (maintainer 2026-12-08: active diagnostics must
+record TRC): Trace is enabled and verified at Start, checked while it runs, turned off and
+verified at Stop, and the files are named `<start>_SendSession_*.trc` in the session folder.
+It holds the frames sent and received through the session. Only the AFM live input (listen-only
+or isolated bench active, started from the AFM panel) runs without Trace. Uploads
 and file checks pause while a send session runs, as for capture. There is no second transmit
 path.
 
@@ -184,8 +189,8 @@ writer. A writer stuck in the disk is not killed: it keeps the record and ends t
 returns. Until then the file has no final line (UNKNOWN), and the summary written in between says
 it is not finalized.
 
-When the record is closed the acceptance panel checks the ended session by itself (Trace was never
-on, so no TRC file is expected), and `send-session.json` and `diagnostics.jsonl` are hashed by
+When the record is closed the acceptance panel checks the ended session by itself (its TRC files
+as for a capture), and `send-session.json` and `diagnostics.jsonl` are hashed by
 the check and packed by Pack ZIP with the manifest and SHA256 list. Packing and uploading stay
 operator actions; nothing is uploaded by itself.
 
