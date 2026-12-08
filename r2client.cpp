@@ -1,5 +1,6 @@
 // BlueV8 issue #2; Claude Code. See r2client.h.
 #include "r2client.h"
+#include "afm/afmlogic.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QCryptographicHash>
@@ -344,9 +345,17 @@ const Values& compiled()
     return values;
 }
 
-QString gitHubToken(const QString& manual, const Values& builtIn)
+QString gitHubToken(const QString& manual, const QString& apiUrl, const QString& owner,
+                    const QString& repository, const Values& builtIn)
 {
-    return manual.trimmed().isEmpty() ? builtIn.githubToken : manual.trimmed();
+    const QString manualToken = manual.trimmed();
+    if (!manualToken.isEmpty()) return manualToken;
+
+    const QUrl endpoint = QUrl(apiUrl, QUrl::StrictMode).adjusted(QUrl::StripTrailingSlash);
+    const bool defaultChannel = endpoint == QUrl(QStringLiteral("https://api.github.com"))
+                                && owner == QLatin1String(AfmLogic::ChannelOwner)
+                                && repository == QLatin1String(AfmLogic::ChannelRepo);
+    return defaultChannel ? builtIn.githubToken : QString();
 }
 
 std::optional<R2::Credentials> r2(const std::optional<R2::Credentials>& saved, const Values& builtIn)

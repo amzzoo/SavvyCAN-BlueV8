@@ -141,8 +141,16 @@ private slots:
     {
         const auto v = BuiltInCredentials::parse(R"({"AFM_CHANNEL_TOKEN":" ghp_fake ","r2_access_key_id":"AKFAKE","r2_secret_access_key":"s3cr3t"})");
         QCOMPARE(v.githubToken, QStringLiteral("ghp_fake"));
-        QCOMPARE(BuiltInCredentials::gitHubToken(QString(), v), QStringLiteral("ghp_fake"));
-        QCOMPARE(BuiltInCredentials::gitHubToken(QStringLiteral(" mine "), v), QStringLiteral("mine"));
+        const QString api = QStringLiteral("https://api.github.com");
+        const QString owner = QStringLiteral("amzzoo");
+        const QString repo = QStringLiteral("savvycan-cap");
+        const QString customApi = QStringLiteral("https://github.example.test/api/v3");
+        QCOMPARE(BuiltInCredentials::gitHubToken({}, api, owner, repo, v), QStringLiteral("ghp_fake"));
+        QCOMPARE(BuiltInCredentials::gitHubToken(QStringLiteral(" mine "), customApi, owner, repo, v),
+                 QStringLiteral("mine"));
+        QVERIFY(BuiltInCredentials::gitHubToken({}, customApi, owner, repo, v).isEmpty());
+        QVERIFY(BuiltInCredentials::gitHubToken({}, QStringLiteral("http://api.github.com"), owner, repo, v).isEmpty());
+        QVERIFY(BuiltInCredentials::gitHubToken({}, api, owner, QStringLiteral("other-repo"), v).isEmpty());
         const R2::Credentials mine{QStringLiteral("AKMINE"), QStringLiteral("x")};
         QCOMPARE(BuiltInCredentials::r2(mine, v)->accessKeyId, QStringLiteral("AKMINE"));
         QCOMPARE(BuiltInCredentials::r2(std::nullopt, v)->accessKeyId, QStringLiteral("AKFAKE"));

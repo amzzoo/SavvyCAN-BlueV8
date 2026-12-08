@@ -105,7 +105,9 @@ struct Values {
 // {"AFM_CHANNEL_TOKEN":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}; missing fields stay empty.
 Values parse(const QByteArray& json);
 const Values& compiled(); // this build's defaults (empty in an ordinary build)
-QString gitHubToken(const QString& manual, const Values& builtIn = compiled());
+// The embedded token is scoped to the default AFM repository on the official HTTPS API.
+QString gitHubToken(const QString& manual, const QString& apiUrl, const QString& owner,
+                    const QString& repository, const Values& builtIn = compiled());
 std::optional<R2::Credentials> r2(const std::optional<R2::Credentials>& saved, const Values& builtIn = compiled());
 } // namespace BuiltInCredentials
 #endif

@@ -12,7 +12,6 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QRegularExpression>
-#include <QUrl>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -116,12 +115,7 @@ AfmSimPanel::Config AfmSimPanel::defaultConfig(std::function<QVector<CommFrame>(
         auto *client = new GitHubClient;
         const QString apiUrl = GitHubSettings::apiUrl();
         client->setApiUrl(apiUrl);
-        const bool defaultRepository = owner == QLatin1String(AfmLogic::ChannelOwner)
-                                       && repo == QLatin1String(AfmLogic::ChannelRepo)
-                                       && QUrl(apiUrl, QUrl::StrictMode).adjusted(QUrl::StripTrailingSlash)
-                                              == QUrl(QStringLiteral("https://api.github.com"));
-        const QString manualToken = GitHubSettings::token();
-        const QString token = defaultRepository ? BuiltInCredentials::gitHubToken(manualToken) : manualToken;
+        const QString token = BuiltInCredentials::gitHubToken(GitHubSettings::token(), apiUrl, owner, repo);
         if (!token.isEmpty()) client->setToken(token);
         client->download(owner, repo, ref, path, [client, done](const QByteArray &data, const QString &error) {
             client->deleteLater();
