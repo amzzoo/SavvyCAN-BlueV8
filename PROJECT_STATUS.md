@@ -1,6 +1,14 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#4 PCAN 发送与诊断会话（7511654223）已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」；2026-12-07 用户把 #4 交给 Claude Code。
+- 本批（分支 `codex/d2-windows-claude-issue4-diagsend-20261208` 头 3cab724，普通 merge 进 main 3562aa2）：0792aa2 新增 `connections/pcansendsink`（共用现有主动 PCAN 会话的唯一发送路径：有界队列、速率限制、实车只读策略、计数与记录、send-session.json）；PCAN 上 `CANConnection::sendFrame(s)` 只交给已开启的发送会话（不阻塞，没会话仍返回 false）；`writeActiveFrame` 只在 QXMTFULL/XMTFULL 时有界重试，其他状态停会话，调用不返回＝UNKNOWN（关发送、停会话、不重发，迟到结果只记录）；`SendSessionWindow`（Send Frames 菜单：被动默认 / 隔离台架 / 授权实车只读诊断，每次 Start 前确认）；文档 `docs/pcan-send-session.md`；D2 Fake 新用例进 CI 必需清单。3cab724 修 P1 `sustainedLiveLoad` 测试自身的注入计数时序竞态（与本批无关）。
+- 验证：Windows CI [Run 48029972293](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48029972293)（分支头 3cab724）通过；第一次 [48027718709](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48027718709) 挂在上述 P1 测试竞态。本机 Linux D2（Fake）全量通过。
+- 与维护者要求的差别：维护者说「超时也重发 3 次」；本批 UNKNOWN（调用未返回）不重发，因为不能证明帧没发出，只有驱动明确没收下（发送队列满）才重试。
+- 未做（不宣称）：真 PCAN 发送、驱动 QXMTFULL 实况、任何实车使用（需 PCAN-USB + 隔离台架；实车需车主授权和 AGENTS.md 的风险评估）；PCAN 真实台架验收。
+
 ## 当前 Checkpoint：#2 审计 7510993006（System Load 根目录 Stop 后跟随设置）已合并 main（2026-12-08）
 
 - 更新：2026-12-08（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」。
