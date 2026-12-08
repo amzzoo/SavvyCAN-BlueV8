@@ -2274,14 +2274,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         for (const QString &name : {QStringLiteral("session.json"), QStringLiteral("events.txt"), QStringLiteral("health.jsonl")})
             QVERIFY2(session.exists(name), qPrintable(session.filePath(name)));
         QVERIFY(session.entryList({QStringLiteral("*.trc")}, QDir::Files).isEmpty());
-        QFile health(session.filePath(QStringLiteral("health.jsonl")));
-        QVERIFY(health.open(QIODevice::ReadOnly));
-        QJsonObject finalState;
-        for (const QByteArray &line : health.readAll().split('\n')) {
-            const QJsonObject o = QJsonDocument::fromJson(line).object();
-            if (o.contains(QStringLiteral("final_state"))) finalState = o["final_state"].toObject();
-        }
-        QVERIFY2(!finalState.isEmpty(), "health.jsonl has no final_state line");
+        QFile sessionJson(session.filePath(QStringLiteral("session.json"))); // final_state lives here, not in health.jsonl
+        QVERIFY(sessionJson.open(QIODevice::ReadOnly));
+        const QJsonObject finalState = QJsonDocument::fromJson(sessionJson.readAll()).object()["final_state"].toObject();
+        QVERIFY2(!finalState.isEmpty(), "session.json has no final_state");
         QCOMPARE(finalState["received"].toInt(), 10);    // the reader saw every frame
         QCOMPARE(finalState["data_frames"].toInt(), 10);
     }
