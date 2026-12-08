@@ -207,9 +207,53 @@ jobs:
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Prepare
 
+      # #12 7532036517 (maintainer: the EXE exposing the token is acceptable): the application and its installer
+      # carry the default credentials (BuiltInCredentials in r2client.h) from this repository's secrets.
+      # Anything compiled into an EXE can be extracted; the maintainer accepts that and the public
+      # download. Values are never printed; the end of this step reports what the two keys can reach.
+      - name: Write the built-in credentials file
+        if: ${{ github.repository == 'amzzoo/SavvyCAN-BlueV8' }}
+        shell: pwsh
+        env:
+          AFM_CHANNEL_TOKEN: ${{ secrets.AFM_CHANNEL_TOKEN }}
+          R2ID: ${{ secrets.R2ID }}
+          R2KEY: ${{ secrets.R2KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $o = [ordered]@{ AFM_CHANNEL_TOKEN = "$env:AFM_CHANNEL_TOKEN".Trim(); r2_access_key_id = "$env:R2ID".Trim(); r2_secret_access_key = "$env:R2KEY".Trim() }
+          foreach ($v in $o.Values) { if ($v) { "::add-mask::$v" } }
+          $missing = @($o.Keys | Where-Object { -not $o[$_] })
+          if ($missing) { throw "Missing repository secrets for the built-in credentials: $($missing -join ', ')" }
+          $file = Join-Path $env:RUNNER_TEMP 'bluev8-builtin-credentials.json'
+          [pscustomobject]$o | ConvertTo-Json -Compress | Set-Content -NoNewline -Encoding utf8NoBOM $file
+          "BLUEV8_BUILTIN_CREDENTIALS_FILE=$($file.Replace('\','/'))" | Add-Content -Encoding utf8 $env:GITHUB_ENV
+          # What the keys can reach (#12 7532036517 asks to report a scope wider than approved; nothing is blocked).
+          $kind = if ($o.AFM_CHANNEL_TOKEN.StartsWith('github_pat_')) { 'fine-grained' } elseif ($o.AFM_CHANNEL_TOKEN.StartsWith('ghp_')) { 'classic' } else { 'other' }
+          $r = Invoke-WebRequest -UseBasicParsing 'https://api.github.com/repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json?ref=main' `
+            -Headers @{ Authorization = "Bearer $($o.AFM_CHANNEL_TOKEN)"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          $scopes = "$($r.Headers['X-OAuth-Scopes'])"
+          $lines = @("Built-in GitHub token: $kind token, reads the AFM channel (HTTP $($r.StatusCode)); classic scopes: $(if ($scopes) { $scopes } else { 'none reported' })")
+          if (Get-Command aws -ErrorAction SilentlyContinue) {
+            $env:AWS_ACCESS_KEY_ID = $o.r2_access_key_id; $env:AWS_SECRET_ACCESS_KEY = $o.r2_secret_access_key
+            $endpoint = 'https://5d6b524fafd57da2bd6990edc13015c1.r2.cloudflarestorage.com' # R2::Settings default (r2client.cpp)
+            $buckets = aws s3api list-buckets --endpoint-url $endpoint --region auto --query 'length(Buckets)' --output text 2>&1
+            $lines += "Built-in R2 key, list all buckets of the account: $(if ($LASTEXITCODE -eq 0) { "allowed ($buckets buckets): wider than one bucket" } else { 'refused (bucket-scoped key)' })"
+            $objects = aws s3api list-objects-v2 --endpoint-url $endpoint --region auto --bucket bluev8-capture --max-keys 1 --query 'KeyCount' --output text 2>&1
+            $lines += "Built-in R2 key, list objects in bluev8-capture: $(if ($LASTEXITCODE -eq 0) { 'allowed' } else { 'refused' })"
+            Remove-Item Env:AWS_ACCESS_KEY_ID, Env:AWS_SECRET_ACCESS_KEY
+          } else { $lines += 'Built-in R2 key scope: not checked (no aws CLI on the runner)' }
+          $global:LASTEXITCODE = 0
+          $lines | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
       - name: Build complete application
         shell: pwsh
-        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildApp
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildApp
+          # CMake prints this only when it compiled the credentials in (CMakeLists.txt, #12).
+          if ($env:BLUEV8_BUILTIN_CREDENTIALS_FILE -and -not (Select-String -Quiet -SimpleMatch 'default credentials compiled in' build/d2-windows/logs/configure-app.log)) {
+            throw 'The credentials were not compiled in'
+          }
 
       - name: Build selected D2 and P1 test programs
         id: build-d2-tests
@@ -279,7 +323,27 @@ jobs:
       # Issue #2 (maintainer 2026-12-07): per-user installer, checked by install/start/upgrade/uninstall on the runner.
       - name: Build installer and run install/upgrade/uninstall check
         shell: pwsh
-        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Installer
+        run: |
+          # #12: the check after this step reads only the installed program's AFM records.
+          Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $env:APPDATA 'EVTV/SavvyCAN/afm-sim/sessions.jsonl')
+          ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Installer
+
+      # #12 7532036517: the installer check above started the installed program for 15 s. With the
+      # built-in token it downloads and verifies the AFM logic at start without a click
+      # (afm/afmsimpanel.cpp) and records the result in sessions.jsonl. The R2 key: the R2Live step.
+      - name: Check the installed program downloaded and verified the AFM logic with the built-in token
+        if: ${{ env.BLUEV8_BUILTIN_CREDENTIALS_FILE != '' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = Join-Path $env:APPDATA 'EVTV/SavvyCAN/afm-sim/sessions.jsonl'
+          if (-not (Test-Path $file)) { throw "The installed program wrote no AFM record ($file)" }
+          $updates = @(Get-Content $file | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.event -eq 'update' })
+          $updates | ForEach-Object { "AFM update record of the installed program: $($_.result): $($_.message)" }
+          $ok = @($updates | Where-Object { $_.result -eq 'installed' -and $_.logicVersion })
+          if (-not $ok) { throw 'The installed program did not download and verify the AFM logic with the built-in token' }
+          "Installed program: AFM logic v$($ok[0].logicVersion) (sha256 $($ok[0].logicSha256)) downloaded and verified at start with the built-in token" |
+            Tee-Object -Append $env:GITHUB_STEP_SUMMARY
 
       # archive: false uploads the EXE as-is, so the download is the EXE itself, not a ZIP around it.
       - name: Preserve installer (direct EXE download)
