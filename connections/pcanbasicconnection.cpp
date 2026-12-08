@@ -336,9 +336,7 @@ bool PCANBasicConnection::submitActiveFrames(const QList<CommFrame>& frames)
 {
     const auto sink = std::atomic_load(&mSendSink);
     if (!sink || frames.isEmpty()) return false;
-    bool all = true;
-    for (const CommFrame& frame : frames) all = sink->submit(frame) == PcanSendSink::Submit::Queued && all;
-    return all;
+    return sink->submitAll(frames);
 }
 
 bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<LiveInputSink> sink,

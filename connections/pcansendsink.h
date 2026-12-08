@@ -74,6 +74,9 @@ public:
     // A queued frame gets a process-wide ticket id (*ticket); its final state is delivered
     // with that id (takeDelivery).
     Submit submit(const CommFrame& frame, quint64* ticket = nullptr);
+    // As submit for each frame, admitted under one lock with one wake after all of them, so the
+    // device worker never starts on the first before the rest are admitted. True if all queued.
+    bool submitAll(const QList<CommFrame>& frames);
     // Empty when frame may be sent in VehicleReadOnly mode, otherwise the reason it may not.
     static QString vehicleRejection(const CommFrame& frame);
 
@@ -124,6 +127,7 @@ public:
 
 private:
     bool takeToken(); // under mMutex
+    Submit submitLocked(const CommFrame& frame, quint64* ticket, std::function<void()>& wake); // under mMutex
     // Under mMutex; returns the wake to call after unlocking (empty if already pending).
     std::function<void()> pushResult(quint64 id, CANConnection::TransmitState state, const QString& detail);
     std::function<void()> deliveryWake(); // under mMutex

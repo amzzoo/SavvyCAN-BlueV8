@@ -184,10 +184,32 @@ void PcanSendSink::offer(const CommFrame& frame)
 
 PcanSendSink::Submit PcanSendSink::submit(const CommFrame& frame, quint64* ticket)
 {
-    if (ticket) *ticket = 0;
     std::function<void()> wake;
+    Submit result;
     {
         QMutexLocker lock(&mMutex);
+        result = submitLocked(frame, ticket, wake);
+    }
+    if (wake) wake();
+    return result;
+}
+
+bool PcanSendSink::submitAll(const QList<CommFrame>& frames)
+{
+    std::function<void()> wake;
+    bool all = !frames.isEmpty();
+    {
+        QMutexLocker lock(&mMutex);
+        for (const CommFrame& frame : frames) all = submitLocked(frame, nullptr, wake) == Submit::Queued && all;
+    }
+    if (wake) wake();
+    return all;
+}
+
+PcanSendSink::Submit PcanSendSink::submitLocked(const CommFrame& frame, quint64* ticket, std::function<void()>& wake)
+{
+    if (ticket) *ticket = 0;
+    {
         ++mCounters.submitted;
         if (mClosed.load()) { ++mCounters.closed; return Submit::Closed; }
         QString why;
@@ -214,7 +236,6 @@ PcanSendSink::Submit PcanSendSink::submit(const CommFrame& frame, quint64* ticke
             wake = mWake;
         }
     }
-    if (wake) wake();
     return Submit::Queued;
 }
 
