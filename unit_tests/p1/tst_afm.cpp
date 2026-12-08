@@ -1265,7 +1265,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY2(parse(QStringLiteral("{mode: 'INCLUDE', rules: [{id: '0x100-0x1FF', type: 11, dlc: 8},"
                                       " {id: ['0x7E8', 0x7E9, '0x18DAF1xx', {value: '0x18DB0000', mask: '0x1FFF0000'}, {from: 0x200, to: '0x20F'}]},"
                                       " {dlc: '0-1'}, {id: '0x1FFFFFFF', type: '29'}]}"), &f, &error), qPrintable(error));
-        QCOMPARE(f.mode(), AfmFrameFilter::Mode::Include);
+        QVERIFY(f.mode() == AfmFrameFilter::Mode::Include);
         QCOMPARE(f.ruleCount(), 4);
         QCOMPARE(f.describe(), QStringLiteral("INCLUDE [id 0x100-0x1ff & type 11 & dlc 8] | [id 0x7e8, 0x7e9, 0x18daf100/0x1fffff00,"
                                               " 0x18db0000/0x1fff0000, 0x200-0x20f] | [dlc 0-1] | [id 0x1fffffff & type 29]"));
@@ -1337,8 +1337,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
 
     // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: offline replay with an onFrameFilter.
     // Only matching frames reach onFrame; filtered frames still move the frame clock, so onTick
-    // runs exactly as without a filter (the last frame, at 99 ms, is filtered: ticks 10..90 ms
-    // still run); processed + filtered = loaded frames, nothing counted as dropped or
+    // runs exactly as without a filter (every frame from 81 ms on is filtered: the 90 ms tick
+    // is due only through them, and still runs); processed + filtered = loaded frames, nothing counted as dropped or
     // unprocessed; the stop record names the filter. A filter that removes everything is
     // INSUFFICIENT; an invalid filter refuses the logic at load.
     void onFrameFilterReplayKeepsTicksAndCounts()
@@ -1349,8 +1349,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             "function onTick(ms) { ticks++; }\n"
             "function onStop() { sim.note('seen=' + seen + ' wanted=' + wanted + ' ticks=' + ticks); }\n");
         QVector<CommFrame> input = frames(100); // 0x123, 3 bytes, at n ms
-        for (int n = 0; n < input.size(); n += 4) input[n].setFrameId(0x456);
-        input[99].setFrameId(0x456);
+        for (int n = 0; n < input.size(); n += 4) input[n].setFrameId(0x456); // 25 frames
+        for (int n = 81; n < input.size(); ++n) input[n].setFrameId(0x456);  // 15 more
         input[50].setPayload(QByteArray(8, '\x50')); // 0x123 but 8 bytes: filtered by dlc
         auto run = [&](const QString &filter, quint64 processedFrames, quint64 filteredFrames) {
             auto panel = panelWith(filter + body, input);
@@ -1372,13 +1372,13 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         };
         const auto [all, allStatus] = run(QString(), 100, 0);
         QCOMPARE(all["input"]["onFrameFilter"].toString(), QStringLiteral("ALL"));
-        QCOMPARE(all["notes"].toArray(), QJsonArray({"seen=100 wanted=73 ticks=9"}));
+        QCOMPARE(all["notes"].toArray(), QJsonArray({"seen=100 wanted=59 ticks=9"}));
         QVERIFY2(!allStatus.contains("filtered"), qPrintable(allStatus));
-        const auto [some, someStatus] = run(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x123', type: 11, dlc: 3}]};\n"), 73, 27);
+        const auto [some, someStatus] = run(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x123', type: 11, dlc: 3}]};\n"), 59, 41);
         QCOMPARE(some["input"]["onFrameFilter"].toString(), QStringLiteral("INCLUDE [id 0x123 & type 11 & dlc 3]"));
-        QCOMPARE(some["notes"].toArray(), QJsonArray({"seen=73 wanted=73 ticks=9"}));
+        QCOMPARE(some["notes"].toArray(), QJsonArray({"seen=59 wanted=59 ticks=9"}));
         QVERIFY(some["input"]["verdict"].toString().startsWith("LOADED FRAMES PROCESSED"));
-        QVERIFY2(someStatus.contains("27 frames filtered"), qPrintable(someStatus));
+        QVERIFY2(someStatus.contains("41 frames filtered"), qPrintable(someStatus));
         const auto [none, noneStatus] = run(QStringLiteral("var onFrameFilter = {mode: 'EXCLUDE', rules: [{dlc: '0-8'}]};\n"), 0, 100);
         QCOMPARE(none["notes"].toArray(), QJsonArray({"seen=0 wanted=0 ticks=9"}));
         QVERIFY2(none["input"]["verdict"].toString().startsWith("INSUFFICIENT: no input frames passed the logic's onFrameFilter"),
