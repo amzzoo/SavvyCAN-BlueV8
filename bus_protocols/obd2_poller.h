@@ -22,6 +22,9 @@
  *   the next goes out when the reply arrives or the wait for it times out, and never faster than the request rate
  *   limit allows.
  * - Only read-only services (Mode 01 and Mode 09) are ever sent; anything else is refused.
+ * - Issue #4 audit 7514603428: a request is first submitted; the wait for its reply (the reply timeout) starts only
+ *   when the connection reports the driver took it. Until then the send timeout applies. A request refused, failed,
+ *   not sent or of UNKNOWN outcome ends with requestNotSent and is never resent.
  *
  * The poller sets the ISO-TP handler's filters, flow control and reception, so give it a handler of its own. It
  * doesn't take ownership of the handler. Timing comes from the clock passed in (milliseconds, only differences
@@ -61,11 +64,13 @@ public:
         int timeouts = 0;
         int negativeReplies = 0;    //not counting "response pending"
         int repliesLastSecond = 0;
+        int notSent = 0;            //refused, failed, not sent, UNKNOWN or no driver result in time
     };
 
     static const int DEFAULT_REPLY_TIMEOUT_MS = 50;     //P2 of ISO 15765-4
     static const int DEFAULT_PENDING_TIMEOUT_MS = 5000; //P2* after a "response pending" reply
     static const int DEFAULT_MAX_REQUEST_RATE = 20;     //requests a second
+    static const int DEFAULT_SEND_TIMEOUT_MS = 1000;    //submitted -> driver accepted (queue wait + driver call)
 
     explicit Obd2Poller(ISOTP_HANDLER *isotp, Clock clock = Clock(), QObject *parent = nullptr);
     ~Obd2Poller();
@@ -77,6 +82,7 @@ public:
     Addressing addressing() const { return addressMode; }
     void setReplyTimeout(int ms);
     void setPendingTimeout(int ms);
+    void setSendTimeout(int ms);
     void setMaxRequestRate(int perSecond);
     void setPollList(const QList<PollItem> &items);
 
@@ -108,6 +114,7 @@ signals:
     void pidUnsupported(quint32 ecuReplyId, quint8 pid);
     void vehicleInfoRead(quint32 ecuReplyId, quint8 pid, const QString &text);
     void requestTimedOut(quint32 ecuReplyId, const QByteArray &request);
+    void requestNotSent(quint32 ecuReplyId, const QByteArray &request, const QString &why);
     void negativeReply(quint32 ecuReplyId, quint8 service, quint8 code);
     void replyReceived(quint32 ecuReplyId, const QByteArray &payload); //every reply, positive or negative
     void statsChanged();
@@ -128,11 +135,15 @@ private:
         Request request{0, QByteArray(), Kind::OneOff};
         qint64 deadline = 0;
         bool gotReply = false;
+        bool submitted = false;     //admitted by the connection, driver result still to come
+        quint64 ticket = 0;
     };
 
     void configureHandler();
     void reset();
     void gotISOTPMessage(const ISOTP_MESSAGE &msg);
+    void gotSendResult(const SendTicket &result);
+    void notSent(const QString &why);
     void handleMode01(quint32 ecuReplyId, const QByteArray &payload);
     void handleNegative(quint32 ecuReplyId, const QByteArray &payload, qint64 now);
     bool replyMatchesOutstanding(quint32 ecuReplyId, const QByteArray &payload) const;
@@ -149,12 +160,13 @@ private:
     Clock clock;
     QElapsedTimer elapsed;
     QTimer timer;
-    QMetaObject::Connection isotpConnection;
+    QMetaObject::Connection isotpConnection, sendResultConnection;
 
     int busNum = 0;
     Addressing addressMode = Addressing::Standard11Bit;
     int replyTimeoutMs = DEFAULT_REPLY_TIMEOUT_MS;
     int pendingTimeoutMs = DEFAULT_PENDING_TIMEOUT_MS;
+    int sendTimeoutMs = DEFAULT_SEND_TIMEOUT_MS;
     int maxRequestRate = DEFAULT_MAX_REQUEST_RATE;
 
     QList<PollItem> pollList;

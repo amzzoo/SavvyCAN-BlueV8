@@ -339,7 +339,9 @@ try {
         'sendRetriesOnlyWhenNotTaken','sendRetryLimitAndHardErrors(qxmtfull-exhausted)','sendRetryLimitAndHardErrors(no-retries)',
         'sendRetryLimitAndHardErrors(busoff-not-retried)','sendRetryLimitAndHardErrors(unknown-status-not-retried)',
         'sendUnknownIsNeverResent(late-accepted)','sendUnknownIsNeverResent(late-not-taken)','sendUnknownIsNeverResent(late-error)',
-        'sendStopDuringRetryBackoff','sendVehicleModeRefusesWriteServices','sendSessionWindowModesAndUnknownStop') '^bluev8_d2_fake$'
+        'sendStopDuringRetryBackoff','sendVehicleModeRefusesWriteServices','sendSessionWindowModesAndUnknownStop',
+        'sendDiagnosticAnswersBypassDisplay','sendDeliveryIsBounded','sendTicketsCarryFinalState',
+        'obd2ReplyTimeoutStartsWhenDriverTakesRequest','obd2RequestAnswerLoopThroughSession') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
         Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',

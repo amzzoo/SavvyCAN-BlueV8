@@ -5,18 +5,23 @@
 
 ISOTP_HANDLER* HandlerFactory::createISOTPHandler()
 {
-    return new ISOTP_HANDLER(*MainWindow::getReference()->getCommFrameModel()->getListReference(),
-            /* canSendCallback */ [](const CommFrame& pFrame){ CANConManager::getInstance()->sendFrame(pFrame); },
+    // Issue #4 audit 7514603428: sending says what became of each frame (submitFrame and
+    // frameTransmitResult), and received frames come by protocolFramesReceived, which a PCAN
+    // send session feeds independent of the display queue.
+    auto *handler = new ISOTP_HANDLER(*MainWindow::getReference()->getCommFrameModel()->getListReference(),
+            /* canSendCallback */ ISOTP_HANDLER::TicketSendCallback([](const CommFrame& pFrame){ return CANConManager::getInstance()->submitFrame(pFrame); }),
             /* getNoOfBusesCallback */ [](void){  return CANConManager::getInstance()->getNumBuses(); },
             /* pendingConn */ [](ISOTP_HANDLER* handler) -> QMetaObject::Connection {
             return QObject::connect(
                     CANConManager::getInstance(),
-                    &CANConManager::framesReceived,
+                    &CANConManager::protocolFramesReceived,
                     handler,
-                    [handler](void*, const QVector<CommFrame>& frames){
+                    [handler](CANConnection*, const QVector<CommFrame>& frames){
                     handler->rapidFrames(frames);
                     });
-            });
+            }, 0);
+    QObject::connect(CANConManager::getInstance(), &CANConManager::frameTransmitResult, handler, &ISOTP_HANDLER::transmitResult);
+    return handler;
 }
 
 UDS_HANDLER* HandlerFactory::createUDSHandler() {

@@ -46,7 +46,8 @@ public:
 public slots:
     void setFilter(QJSValue id, QJSValue mask, QJSValue bus);
     void clearFilters();
-    void sendISOTP(QJSValue bus, QJSValue id, QJSValue length, QJSValue data);
+    // Issue #4 audit 7514603428: "queued", "accepted" or "refused: why" (queued is not sent).
+    QString sendISOTP(QJSValue bus, QJSValue id, QJSValue length, QJSValue data);
     void setRxCallback(QJSValue cb);
     void setPaddingByte(QJSValue byt);
 private slots:
@@ -65,7 +66,7 @@ public:
 public slots:
     void setFilter(QJSValue id, QJSValue mask, QJSValue bus);
     void clearFilters();
-    void sendUDS(QJSValue bus, QJSValue id, QJSValue service, QJSValue sublen, QJSValue subFunc, QJSValue length, QJSValue data);
+    QString sendUDS(QJSValue bus, QJSValue id, QJSValue service, QJSValue sublen, QJSValue subFunc, QJSValue length, QJSValue data);
     void setRxCallback(QJSValue cb);
 private slots:
     void newUDSMessage(UDS_MESSAGE msg);

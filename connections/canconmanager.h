@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QSet>
 #include <QMutex>
 
 #include "canconnection.h"
@@ -45,6 +46,21 @@ public:
 
     //just the multi-frame version of above function.
     bool sendFrames(const QList<CommFrame>& pFrames);
+    // Issue #4 audit 7514603428: as sendFrame, but says what became of the frame (see
+    // CANConnection::SendTicket). A Queued ticket's final state comes later through
+    // frameTransmitResult with the same id. Never blocks.
+    CANConnection::SendTicket submitFrame(const CommFrame& pFrame);
+
+    // Issue #4 audit 7514603428: protocolFramesReceived carries the received frames the protocol
+    // handlers (ISO-TP, UDS, OBD-II) use. It follows the display path, except for a connection
+    // whose frames come by its session (a PCAN send session): then only deliverProtocolFrames
+    // emits them, so a paused or full display never drops a diagnostic answer, and no frame is
+    // given twice. Switching first hands over what the display queue already holds (GUI thread).
+    void setProtocolFramesBySession(CANConnection* pConn_p, bool bySession);
+    bool protocolFramesBySession(CANConnection* pConn_p) const { return mProtocolBySession.contains(pConn_p); }
+    // GUI thread. Connection-local bus numbers; fixed up here as for the display path.
+    void deliverProtocolFrames(CANConnection* pConn_p, QVector<CommFrame> frames);
+    void deliverTransmitResults(const QList<CANConnection::SendTicket>& results);
 
     /**
      * @brief Add a new filter for the targetted frames. If a frame matches it will immediately be sent via the targettedFrameReceived signal
@@ -70,6 +86,8 @@ public:
 
 signals:
     void framesReceived(CANConnection* pConn_p, QVector<CommFrame>& pFrames);
+    void protocolFramesReceived(CANConnection* pConn_p, const QVector<CommFrame>& pFrames);
+    void frameTransmitResult(const CANConnection::SendTicket& result);
     void connectionStatusUpdated(int conns);
     void connectionListChanged();
 
@@ -94,6 +112,7 @@ private:
     QMutex                 mutex;
     QHash<CANConnection*, int>  mConnFrameCount;  // frames received in current 5-s window
     QHash<CANConnection*, bool> mConnHadFrames;   // true once a frame was seen since last connect
+    QSet<CANConnection*>        mProtocolBySession;
     int                         mAutoReconnectTick = 0;
 };
 

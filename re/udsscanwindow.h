@@ -66,6 +66,7 @@ private slots:
     void scanSelected();
     void saveResults();
     void timeOut();
+    void gotSendResult(const SendTicket &result);
     void adaptiveToggled();
     void changedScanType();
     void numBytesChanged();
@@ -104,6 +105,11 @@ private:
     void startScan();
     void stopScan();
     void sendNextMsg();
+    // Issue #4 audit 7514603428: the request was not sent (refused, failed, not sent or UNKNOWN).
+    // A refusal goes on with the next request; any other outcome ends the scan (never resent).
+    void notSent(const QString &why, bool stopScanning);
+    quint64 pendingTicket = 0;  // queued request whose driver result is still to come
+    QTimer *sendDeadline = nullptr;
     void sendOnBuses(UDS_MESSAGE frame, int buses);
     void setupNodes(uint32_t replyID);
     void dumpNode(QTreeWidgetItem* item, QFile *file, int indent);

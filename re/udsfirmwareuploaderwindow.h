@@ -88,6 +88,7 @@ private:
     void populateNodeCombo();
     void autoFillFromNode(int index);
     void logMessage(const QString &msg);
+    void sendChecked(const UDS_MESSAGE &msg);
     void setState(UPLOAD_STATE newState);
     void startUpload();
     void stopUpload(bool resetState = true);

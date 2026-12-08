@@ -55,6 +55,7 @@ public:
     bool startSendSession(std::shared_ptr<PcanSendSink> sink) override;
     std::shared_ptr<PcanSendSink> sendSession() const { return std::atomic_load(&mSendSink); }
     bool submitActiveFrames(const QList<CommFrame>& frames) override;
+    SendTicket submitFrame(const CommFrame& frame) override;
     void flushActiveOutput(quint64 request) override;
     // Issue #2: optional trial number and related video file name for the next session.json
     // (recorded as given; nothing is published). Call before startCapture().

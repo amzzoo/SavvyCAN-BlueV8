@@ -91,6 +91,35 @@ and result, and up to 500 records of every refused, retried, failed, not-sent or
 (UTC, ID, data, attempts, status, result). `events.txt` names the session mode at its start. The
 window shows the same counters.
 
+## Answers and send results (issue #4 audit 7514603428)
+
+- **Answers do not depend on the display.** Every frame the send session receives goes, on the
+  reader's thread, into the session's bounded delivery (8192 frames) and from there to the ISO-TP,
+  UDS and OBD-II handlers (`CANConManager::protocolFramesReceived`). Pausing the display or a full
+  display queue no longer drops a diagnostic answer. For a connection in a send session the
+  handlers get frames only this way, never also from the display path, so no frame is handled
+  twice; other sessions (capture, AFM) keep the display path. If the GUI falls 8192 frames behind,
+  the rest are counted as `receive_dropped` (and recorded once), never passed off as received.
+- **Queued is not sent.** `CANConManager::submitFrame` returns a ticket: *refused* (with the reason:
+  no send session, the read-only policy, queue full, rate limit, sending closed), *queued* (admitted
+  only), or a final state. A queued ticket's final state follows with the same id through
+  `CANConManager::frameTransmitResult`: *accepted* (the driver took it), *failed*, *not sent*
+  (sending closed first), *UNKNOWN*, then *late accepted* / *late failed* for that same call. Other
+  connection types answer *accepted* for what their `sendFrame` took (they give no driver
+  confirmation) and *refused* otherwise.
+- `ISOTP_HANDLER::sendISOTPFrame` and `UDS_HANDLER::sendUDSFrame` return the ticket of the
+  request's first frame; a refused first frame sends nothing else of the message, and a refused
+  later frame aborts the transfer. Final states come through their `sendResult` signal.
+- **OBD-II:** a request is submitted, then the reply timeout (P2, default 50 ms) starts only when
+  the driver has taken it. Until then the send timeout applies (default 1000 ms: queue wait and
+  driver call). Refused, failed, not sent, UNKNOWN or no driver result in time ends the request
+  with `requestNotSent` (shown as *Not sent* in the OBD-II window); it is never resent.
+- **UDS Scanner:** the reply wait starts when the driver has taken the request. A refused request
+  is listed as *Not sent* and the scan goes on with the next one; failed, not sent or UNKNOWN (or
+  no driver result within 5 s) is listed and ends the scan. The firmware uploader logs every
+  request that was not sent. Script `sendISOTP`/`sendUDS` return the state (`queued`, `accepted`
+  or `refused: …`).
+
 ## API
 
 - `CANConnection::sendFrame(s)` on a PCAN connection hands frames to the armed send session without
@@ -111,7 +140,11 @@ table, settings ranges and persistence, queue and rate bounds, no sending withou
 passive live input, sending through the session, retry only on transmit-full with exactly one
 frame on the bus, retry limit and no retry on other errors, UNKNOWN never resent with late
 accepted / not taken / error, Stop during the retry wait, vehicle mode refusing write services,
-and the window's mode gating, watchdog stop and report.
+and the window's mode gating, watchdog stop and report. Issue #4 audit 7514603428 (D2 Fake): answers reach the handlers with the
+display paused and exactly once with it on, bounded delivery and its count, ticket states for
+refused / failed / UNKNOWN with its late result / not sent, the OBD-II reply timeout starting only
+when the driver took the request (send timeout, failure and refusal never resent), and an OBD-II
+request/answer loop through a vehicle read-only session with the display paused.
 
 Not verified: a real PCAN-USB transmitting on a bench, the real driver's `QXMTFULL`/`XMTFULL`
 behaviour under load, and any use on a vehicle (needs the hardware, a bench, and for a vehicle

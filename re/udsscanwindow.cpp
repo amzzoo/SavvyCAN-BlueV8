@@ -51,6 +51,15 @@ UDSScanWindow::UDSScanWindow(const QVector<CommFrame> *frames, QWidget *parent) 
 
     connect(MainWindow::getReference(), SIGNAL(framesUpdated(int)), this, SLOT(updatedFrames(int)));
     connect(udsHandler, &UDS_HANDLER::newUDSMessage, this, &UDSScanWindow::gotUDSReply);
+    connect(udsHandler, &UDS_HANDLER::sendResult, this, &UDSScanWindow::gotSendResult);
+    //the reply wait (waitTimer) starts when the driver takes the request; until then this applies
+    sendDeadline = new QTimer(this);
+    sendDeadline->setSingleShot(true);
+    sendDeadline->setInterval(5000);
+    connect(sendDeadline, &QTimer::timeout, this, [this]() {
+        pendingTicket = 0;
+        notSent(tr("no driver result within %1 ms; outcome UNKNOWN, not resent").arg(sendDeadline->interval()), true);
+    });
     connect(ui->btnScanAll, &QPushButton::clicked, this, &UDSScanWindow::scanAll);
     connect(ui->btnScanSelected, &QPushButton::clicked, this, &UDSScanWindow::scanSelected);
     connect(waitTimer, &QTimer::timeout, this, &UDSScanWindow::timeOut);
@@ -618,6 +627,8 @@ void UDSScanWindow::startScan()
 void UDSScanWindow::stopScan()
 {
     waitTimer->stop();
+    pendingTicket = 0;
+    sendDeadline->stop();
     sendingFrames.clear();
     udsHandler->setReception(false);
     udsHandler->setProcessAllIDs(false);
@@ -913,13 +924,61 @@ void UDSScanWindow::timeOut()
     sendNextMsg();
 }
 
+void UDSScanWindow::gotSendResult(const SendTicket &result)
+{
+    if (!currentlyRunning || !pendingTicket || result.id != pendingTicket) return;
+    pendingTicket = 0;
+    sendDeadline->stop();
+    if (result.state == TransmitState::Accepted)
+    {
+        waitTimer->start(); //now the ECU's reply time
+        return;
+    }
+    notSent(transmitStateName(result.state) + ": " + result.detail, true);
+}
+
+void UDSScanWindow::notSent(const QString &why, bool stopScanning)
+{
+    if (currIdx >= 0 && currIdx < sendingFrames.count())
+    {
+        const UDS_MESSAGE &msg = sendingFrames[currIdx];
+        auto *item = new QTreeWidgetItem();
+        item->setText(0, tr("Not sent: ID 0x%1 service 0x%2 subfunction 0x%3: %4")
+                             .arg(msg.frameId(), 0, 16).arg(msg.service, 0, 16).arg(msg.subFunc, 0, 16).arg(why));
+        item->setForeground(0, QBrush(Qt::red));
+        ui->treeResults->addTopLevelItem(item);
+    }
+    if (stopScanning)
+    {
+        stopScan();
+        return;
+    }
+    QTimer::singleShot(0, this, [this]() { if (currentlyRunning) sendNextMsg(); }); //no recursion over long lists
+}
+
 void UDSScanWindow::sendNextMsg()
 {
     currIdx++;
+    pendingTicket = 0;
+    sendDeadline->stop();
     if (currIdx < sendingFrames.count())
     {
-        udsHandler->sendUDSFrame(sendingFrames[currIdx]);
-        waitTimer->start();
+        const SendTicket ticket = udsHandler->sendUDSFrame(sendingFrames[currIdx]);
+        if (ticket.pending())
+        {
+            waitTimer->stop(); //queued is not sent: wait for the driver result first
+            pendingTicket = ticket.id;
+            sendDeadline->start();
+        }
+        else if (ticket.accepted())
+        {
+            waitTimer->start();
+        }
+        else
+        {
+            waitTimer->stop();
+            notSent(transmitStateName(ticket.state) + ": " + ticket.detail, ticket.state != TransmitState::Refused);
+        }
     }
     else
     {

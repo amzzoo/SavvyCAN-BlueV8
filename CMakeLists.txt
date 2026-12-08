@@ -74,7 +74,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     connections/canconconst.h
     connections/canconfactory.cpp connections/canconfactory.h
     connections/canconmanager.cpp connections/canconmanager.h
-    connections/canconnection.cpp connections/canconnection.h
+    connections/canconnection.cpp connections/canconnection.h connections/sendticket.h
     connections/pcansendsink.cpp connections/pcansendsink.h
     connections/canconnectionmodel.cpp connections/canconnectionmodel.h
     connections/canlogserver.cpp connections/canlogserver.h
@@ -312,7 +312,7 @@ if(BUILD_TESTS)
         test/tst_lfqueue.cpp test/tst_lfqueue.h
         test/tst_cancon.cpp test/tst_cancon.h
         connections/canconfactory.cpp connections/canconfactory.h
-        connections/canconnection.cpp connections/canconnection.h
+        connections/canconnection.cpp connections/canconnection.h connections/sendticket.h
         connections/gvretserial.cpp connections/gvretserial.h
         connections/socketcand.cpp connections/socketcand.h
         connections/canconconst.h

@@ -33,12 +33,14 @@ Obd2Poller::Obd2Poller(ISOTP_HANDLER *isotp, Clock clock, QObject *parent)
     connect(&timer, &QTimer::timeout, this, &Obd2Poller::service);
 
     isotpConnection = connect(isotp, &ISOTP_HANDLER::newISOMessage, this, &Obd2Poller::gotISOTPMessage);
+    sendResultConnection = connect(isotp, &ISOTP_HANDLER::sendResult, this, &Obd2Poller::gotSendResult);
     configureHandler();
 }
 
 Obd2Poller::~Obd2Poller()
 {
     disconnect(isotpConnection);
+    disconnect(sendResultConnection);
 }
 
 void Obd2Poller::configureHandler()
@@ -85,6 +87,11 @@ void Obd2Poller::setReplyTimeout(int ms)
 void Obd2Poller::setPendingTimeout(int ms)
 {
     pendingTimeoutMs = qMax(1, ms);
+}
+
+void Obd2Poller::setSendTimeout(int ms)
+{
+    sendTimeoutMs = qMax(1, ms);
 }
 
 void Obd2Poller::setMaxRequestRate(int perSecond)
@@ -171,7 +178,12 @@ void Obd2Poller::service()
 {
     qint64 now = clock();
 
-    if (outstanding.active && now >= outstanding.deadline)
+    if (outstanding.active && outstanding.submitted && now >= outstanding.deadline)
+    {
+        //the connection never said the driver took it: its outcome is UNKNOWN, so it is not resent
+        notSent(QStringLiteral("no driver result within %1 ms of submitting; outcome UNKNOWN, not resent").arg(sendTimeoutMs));
+    }
+    else if (outstanding.active && now >= outstanding.deadline)
     {
         //a request to all ECUs always waits the whole time; it only timed out if nobody answered
         if (outstanding.request.ecuReplyId != 0 || !outstanding.gotReply)
@@ -244,17 +256,55 @@ bool Obd2Poller::sendRequest(const Request &req, qint64 now)
     //checked again here so nothing that bypasses request() can send a writing service
     if (req.payload.isEmpty() || !isServiceAllowed(static_cast<quint8>(req.payload[0]))) return false;
 
+    outstanding = Outstanding();
     outstanding.active = true;
     outstanding.request = req;
-    outstanding.deadline = now + replyTimeoutMs;
-    outstanding.gotReply = false;
     hasSent = true;
     lastSendTime = now;
     statistics.requests++;
 
-    isotp->sendISOTPFrame(busNum, static_cast<int>(requestIdFor(req.ecuReplyId)), req.payload);
+    const SendTicket ticket = isotp->sendISOTPFrame(busNum, static_cast<int>(requestIdFor(req.ecuReplyId)), req.payload);
+    if (ticket.pending())
+    {
+        //admitted only: the reply timeout starts when the driver takes it (gotSendResult)
+        outstanding.submitted = true;
+        outstanding.ticket = ticket.id;
+        outstanding.deadline = now + sendTimeoutMs;
+    }
+    else if (ticket.accepted())
+    {
+        outstanding.deadline = now + replyTimeoutMs;
+    }
+    else
+    {
+        notSent(transmitStateName(ticket.state) + QStringLiteral(": ") + ticket.detail);
+        return false;
+    }
     emit statsChanged();
     return true;
+}
+
+void Obd2Poller::gotSendResult(const SendTicket &result)
+{
+    if (!outstanding.active || !outstanding.submitted || result.id != outstanding.ticket) return;
+    if (result.state == TransmitState::Accepted)
+    {
+        outstanding.submitted = false;
+        outstanding.deadline = clock() + replyTimeoutMs; //now the ECU's reply time
+        startTimer();
+        return;
+    }
+    notSent(transmitStateName(result.state) + QStringLiteral(": ") + result.detail);
+    service();
+}
+
+void Obd2Poller::notSent(const QString &why)
+{
+    const Request req = outstanding.request;
+    statistics.notSent++;
+    emit requestNotSent(req.ecuReplyId, req.payload, why);
+    emit statsChanged();
+    finishOutstanding();
 }
 
 void Obd2Poller::finishOutstanding()
@@ -329,6 +379,12 @@ void Obd2Poller::gotISOTPMessage(const ISOTP_MESSAGE &msg)
     {
         bool matches = replyMatchesOutstanding(id, payload);
         if (matches) outstanding.gotReply = true;
+        if (matches && outstanding.submitted)
+        {
+            //the answer came before the driver result was delivered: it was sent
+            outstanding.submitted = false;
+            outstanding.deadline = now + replyTimeoutMs;
+        }
 
         if (replyService == OBD2::SHOW_CURRENT_DATA + OBD2::POSITIVE_REPLY_OFFSET)
         {
@@ -391,7 +447,11 @@ void Obd2Poller::handleNegative(quint32 ecuReplyId, const QByteArray &payload, q
 
     if (code == NRC_RESPONSE_PENDING)
     {
-        if (forOutstanding) outstanding.deadline = now + pendingTimeoutMs;
+        if (forOutstanding)
+        {
+            outstanding.submitted = false; //an answer proves the request was sent
+            outstanding.deadline = now + pendingTimeoutMs;
+        }
         return;
     }
 

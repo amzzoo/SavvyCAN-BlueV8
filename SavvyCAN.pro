@@ -227,6 +227,7 @@ HEADERS  += mainwindow.h \
     utils/lfqueue.h \
     motorcontrollerconfigwindow.h \
     connections/canconnection.h \
+    connections/sendticket.h \
     connections/pcansendsink.h \
     connections/serialbusconnection.h \
     connections/canconconst.h \

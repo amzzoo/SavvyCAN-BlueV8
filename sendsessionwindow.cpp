@@ -311,6 +311,7 @@ void SendSessionWindow::refresh()
                    .arg(c.accepted).arg(c.acceptedAfterRetry).arg(c.retries).arg(c.failed).arg(c.notSent).arg(c.unknown)
                    .arg(c.lateAccepted).arg(c.lateFailed).arg(c.rejected).arg(c.queueFull).arg(c.rateLimited)
                    .arg(c.lastResult.isEmpty() ? tr("—") : c.lastResult);
+        text += tr("\nReceived %1 (not delivered: %2)").arg(c.received).arg(c.receiveDropped);
         if (!c.lastRejection.isEmpty()) text += tr("\nLast refused: %1").arg(c.lastRejection);
         if (!mSessionDirectory.isEmpty()) text += tr("\nRecord: %1/send-session.json").arg(mSessionDirectory);
     }

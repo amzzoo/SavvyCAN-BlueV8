@@ -156,6 +156,8 @@ private:
     QLabel *lblVin;
 
     QHash<RowKey, int> rows;    //table row of each (ECU, PID)
+private:
+    QString lastNotSent; //issue #4 audit 7514603428: why the latest request was not sent
 };
 
 #endif // OBD2WINDOW_H

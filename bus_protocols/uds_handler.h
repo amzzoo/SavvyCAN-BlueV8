@@ -95,7 +95,9 @@ public:
     ~UDS_HANDLER();
     void setExtendedAddressing(bool mode);
     void setReception(bool mode); //set whether to accept and forward frames or not
-    void sendUDSFrame(const UDS_MESSAGE &msg);
+    // Issue #4 audit 7514603428: the ISO-TP ticket of the request (refused, queued or final);
+    // a queued request's final state follows through sendResult.
+    SendTicket sendUDSFrame(const UDS_MESSAGE &msg);
     void setProcessAllIDs(bool state);
     void setFlowCtrl(bool state);
     void addFilter(uint32_t pBusId, uint32_t ID, uint32_t mask);
@@ -116,6 +118,7 @@ public slots:
 
 signals:
     void newUDSMessage(UDS_MESSAGE msg);
+    void sendResult(const SendTicket &result);
 
 private:
     QList<ISOTP_MESSAGE> messageBuffer;

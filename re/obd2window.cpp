@@ -64,6 +64,9 @@ Obd2Window::Obd2Window(Obd2Poller *poller, int numBuses, QWidget *parent)
     connect(poller, &Obd2Poller::pidUpdated, this, &Obd2Window::pidUpdated);
     connect(poller, &Obd2Poller::pidUnsupported, this, &Obd2Window::pidUnsupported);
     connect(poller, &Obd2Poller::requestTimedOut, this, &Obd2Window::requestTimedOut);
+    connect(poller, &Obd2Poller::requestNotSent, this, [this](quint32, const QByteArray &, const QString &why) {
+        lastNotSent = why; //shown with the counts (statsChanged follows)
+    });
     connect(poller, &Obd2Poller::vehicleInfoRead, this, &Obd2Window::vehicleInfoRead);
     connect(poller, &Obd2Poller::statsChanged, this, &Obd2Window::statsChanged);
 
@@ -615,9 +618,11 @@ void Obd2Window::statsChanged()
 {
     if (poller->isDiscovering()) return;
     const Obd2Poller::Stats &s = poller->stats();
-    lblStatus->setText(tr("Requests: %1   Answers: %2   Timeouts: %3   Refused: %4   Answers in the last second: %5")
-                           .arg(s.requests).arg(s.replies).arg(s.timeouts).arg(s.negativeReplies)
-                           .arg(s.repliesLastSecond));
+    QString text = tr("Requests: %1   Answers: %2   Timeouts: %3   Refused: %4   Answers in the last second: %5")
+                       .arg(s.requests).arg(s.replies).arg(s.timeouts).arg(s.negativeReplies)
+                       .arg(s.repliesLastSecond);
+    if (s.notSent) text += tr("   Not sent: %1 (last: %2)").arg(s.notSent).arg(lastNotSent);
+    lblStatus->setText(text);
 }
 
 QJsonObject Obd2Window::pollSetToJson() const

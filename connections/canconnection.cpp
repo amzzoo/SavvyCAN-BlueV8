@@ -236,6 +236,18 @@ void CANConnection::setBusSettings(int pBusIdx, CANBus pBus)
 }
 
 
+CANConnection::SendTicket CANConnection::submitFrame(const CommFrame& frame)
+{
+    SendTicket ticket;
+    if (sendFrame(frame)) {
+        ticket.state = TransmitState::Accepted;
+        ticket.detail = QStringLiteral("handed to the connection (no driver confirmation on this connection type)");
+    } else {
+        ticket.detail = QStringLiteral("refused by the connection");
+    }
+    return ticket;
+}
+
 bool CANConnection::sendFrame(const CommFrame& pFrame)
 {
     // PCAN: never the generic thread dispatch or local Tx echo. Only an armed active
