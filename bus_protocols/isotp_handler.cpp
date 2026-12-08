@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <QJsonObject>
 #include <atomic>
+#include <chrono>
 
 #define CAN_FRAME_SIZE  8
 #define FF_PCI_SIZE 2
@@ -112,8 +113,12 @@ void ISOTP_HANDLER::transmitResult(const SendTicket &result)
 SendTicket ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
 {
     const SendTicket ticket = sendISOTPFrameUnrecorded(bus, ID, data);
-    if (ticket.state != TransmitState::Refused) requestSent = true;
     requestTicket = ticket.id;
+    // The request answers are tied to (attribute()); a refused one was never on the bus.
+    if (ticket.state != TransmitState::Refused)
+        pending = Pending{true, ticket.id, bus, quint32(ID), data.left(16), steadyMs() + responseWindowMs, DiagnosticNotes::session()};
+    else
+        pending.open = false;
     if (DiagnosticNotes::active()) {
         // The raw request and what became of its first (or only) frame. The final state of a
         // Queued ticket follows as a "transmit" entry with the same ticket number.
@@ -126,17 +131,95 @@ SendTicket ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
     return ticket;
 }
 
-void ISOTP_HANDLER::deliver(const ISOTP_MESSAGE &msg)
+namespace {
+enum class Pair { Known, Wrong, Unknown };
+// Issue #4 7522133770: the answer IDs of the standard diagnostic addressing (ISO 15765-4).
+Pair answerIdFits(quint32 request, quint32 answer)
 {
-    if (requestSent && msg.isReceived() && DiagnosticNotes::active()) {
+    if (request <= 0x7FF && answer <= 0x7FF) {
+        if (request == 0x7DF) return answer >= 0x7E8 && answer <= 0x7EF ? Pair::Known : Pair::Unknown;
+        if (request >= 0x7E0 && request <= 0x7E7) {
+            if (answer == request + 8) return Pair::Known;
+            return answer >= 0x7E8 && answer <= 0x7EF ? Pair::Wrong : Pair::Unknown;
+        }
+        return Pair::Unknown;
+    }
+    if (request > 0x7FF && answer > 0x7FF) {
+        const quint32 kind = request & 0xFFFF0000u, target = (request >> 8) & 0xFF, source = request & 0xFF;
+        const bool answerPhysical = (answer & 0xFFFF0000u) == 0x18DA0000u;
+        const quint32 answerTarget = (answer >> 8) & 0xFF, answerSource = answer & 0xFF;
+        if (kind == 0x18DB0000u) return answerPhysical && answerTarget == source ? Pair::Known : Pair::Unknown;
+        if (kind == 0x18DA0000u) {
+            if (answerPhysical && answerTarget == source) return answerSource == target ? Pair::Known : Pair::Wrong;
+            return Pair::Unknown;
+        }
+    }
+    return Pair::Unknown;
+}
+bool functionalRequest(quint32 id) { return id == 0x7DF || (id > 0x7FF && (id & 0xFFFF0000u) == 0x18DB0000u); }
+} // namespace
+
+qint64 ISOTP_HANDLER::steadyMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+ISOTP_MESSAGE::Attribution ISOTP_HANDLER::attribute(const ISOTP_MESSAGE &msg, quint64 *ticket, bool consume)
+{
+    using A = ISOTP_MESSAGE::Attribution;
+    if (ticket) *ticket = 0;
+    if (!msg.isReceived() || !pending.open) return A::Unrelated;
+    const qint64 now = steadyMs();
+    if (now > pending.deadline || pending.session != DiagnosticNotes::session()) { pending.open = false; return A::Unrelated; }
+    if (int(msg.getBus()) != pending.bus) return A::Unrelated;
+    const QByteArray &answer = msg.payload();
+    if (answer.isEmpty() || pending.request.isEmpty()) return A::Unrelated;
+    const quint8 service = quint8(pending.request[0]);
+    const bool negative = quint8(answer[0]) == 0x7F;
+    if (negative ? (answer.size() < 2 || quint8(answer[1]) != service) : quint8(answer[0]) != quint8(service + 0x40))
+        return A::Unrelated;
+    const Pair pair = answerIdFits(pending.id, msg.frameId());
+    if (pair == Pair::Wrong) return A::Unrelated;
+    if (pair == Pair::Unknown) return A::Uncertain;
+    if (ticket) *ticket = pending.ticket;
+    if (!consume) return A::Matched;
+    if (negative && answer.size() >= 3 && quint8(answer[2]) == 0x78) pending.deadline = now + responseWindowMs; // still to come
+    else if (!functionalRequest(pending.id)) pending.open = false; // answered
+    return A::Matched;
+}
+
+void ISOTP_HANDLER::deliver(const ISOTP_MESSAGE &received)
+{
+    ISOTP_MESSAGE msg = received;
+    msg.attribution = attribute(msg, &msg.requestTicket);
+    // Issue #4 7522133770: the record keeps answers to this handler's request and, marked and
+    // redacted, answers that may be; answers that are not (other services, after the request was
+    // answered or timed out) stay only in the raw capture. A handler that only listens adds nothing.
+    if (msg.attribution != ISOTP_MESSAGE::Attribution::Unrelated && DiagnosticNotes::active()) {
+        const bool matched = msg.attribution == ISOTP_MESSAGE::Attribution::Matched;
         const int bytes = int(msg.payload().size());
         QJsonObject o{{"handler", noteHandler}, {"bus", int(msg.getBus())}, {"id", DiagnosticNotes::hexId(msg.frameId())},
                       {"bytes", bytes}, {"announced_bytes", int(msg.reportedLength)},
-                      {"complete", int(msg.reportedLength) <= bytes}};
-        DiagnosticNotes::putPayload(o, msg.payload());
+                      {"complete", int(msg.reportedLength) <= bytes},
+                      {"attribution", matched ? QStringLiteral("matched") : QStringLiteral("uncertain")}};
+        if (matched) o.insert("request_ticket", qint64(msg.requestTicket));
+        DiagnosticNotes::putAnswer(o, msg.payload(), pending.request, matched);
         DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("response"), o);
     }
     emit newISOMessage(msg);
+}
+
+void ISOTP_HANDLER::notePartialDiscarded(const ISOTP_MESSAGE &msg)
+{
+    if (!DiagnosticNotes::active()) return;
+    const auto attribution = attribute(msg, nullptr, false);
+    if (attribution == ISOTP_MESSAGE::Attribution::Unrelated) return;
+    DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("response_discarded"),
+        QJsonObject{{"handler", noteHandler}, {"bus", int(msg.getBus())},
+                    {"id", DiagnosticNotes::hexId(msg.frameId())}, {"bytes", int(msg.payload().size())},
+                    {"announced_bytes", int(msg.reportedLength)},
+                    {"attribution", attribution == ISOTP_MESSAGE::Attribution::Matched ? QStringLiteral("matched") : QStringLiteral("uncertain")},
+                    {"detail", "incomplete multi-frame answer, not passed on"}});
 }
 
 SendTicket ISOTP_HANDLER::sendISOTPFrameUnrecorded(int bus, int ID, const QByteArray& data)
@@ -456,12 +539,7 @@ void ISOTP_HANDLER::checkNeedFlush(const ReceptionKey &key)
             else
             {
                 qDebug() << "Have a partial message but sending of such is disabled. Throwing it away";
-                if (requestSent && msg->isReceived() && DiagnosticNotes::active())
-                    DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("response_discarded"),
-                        QJsonObject{{"handler", noteHandler}, {"bus", int(msg->getBus())},
-                                    {"id", DiagnosticNotes::hexId(msg->frameId())}, {"bytes", int(msg->payload().size())},
-                                    {"announced_bytes", int(msg->reportedLength)},
-                                    {"detail", "incomplete multi-frame answer, not passed on"}});
+                notePartialDiscarded(*msg);
             }
         }
         messageBuffer.remove(key);
