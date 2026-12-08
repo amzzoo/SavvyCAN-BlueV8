@@ -61,7 +61,7 @@ Saved in the application settings (`ActiveSend/…`), used from the next Start, 
 | Retry wait | 10 | ms | 1–100 | wait before each retry (Stop ends the wait at once) |
 | CAN_Write timeout | 500 | ms | 50–5000 | a call running longer is UNKNOWN |
 | Queue | 256 | frames | 16–4096 | frames waiting for the device worker; more are refused |
-| Rate limit | 200 | frames/s | 1–2000 | admission rate with a 1 s burst; more are refused (vehicle session: at most 50/s, 10 at once, below) |
+| Rate limit | 200 | frames/s | 1–2000 | rate of admission and of `CAN_Write` calls, with a 1 s burst; more are refused (vehicle session: at most 50/s, 10 at once, below) |
 
 Always on and not configurable: stop on any driver error, the UNKNOWN stop, the bounded queue and
 the rate limit.
@@ -72,6 +72,12 @@ A vehicle diagnostics session admits at most **50 frames a second and at most 10
 the rate setting says (a lower setting lowers it further). The isolated bench keeps the setting with a
 1 s burst; passive capture sends nothing and is not affected. The limit in force is shown in the
 window and written to `send-session.json` (`effective_frames_per_second`, `effective_burst`).
+
+The limit holds where frames reach the driver, not only where they are admitted (issue #10). Frames
+admitted while the device worker was busy (a long `CAN_Write`, a large receive batch) wait in the
+queue and go to the driver at the same rate and burst, never as one backlog burst; no allowance
+builds up while a `CAN_Write` call runs. Each time a queued frame waits for its turn it is counted
+(`write_waits`); Stop and UNKNOWN still drop a waiting frame as not sent.
 
 Why these numbers:
 
@@ -110,7 +116,8 @@ not done — see issue #4.)
 
 `send-session.json` in the session folder, written about once a second while sending and at the
 end: mode, settings, counters (submitted, queued, refused, queue full, rate limited, accepted,
-accepted after retry, retries, failed, not sent, UNKNOWN, late accepted, late failed), last status
+accepted after retry, retries, failed, not sent, UNKNOWN, late accepted, late failed; the file also has
+write waits), last status
 and result, and up to 1000 records per session of every refused, retried, failed, not-sent or UNKNOWN frame
 (UTC, ID, data, attempts, status, result). `events.txt` names the session mode at its start. The
 window shows the same counters.
@@ -216,7 +223,8 @@ operator actions; nothing is uploaded by itself.
 ## Verified, and not
 
 Verified in software with the Fake PCAN API (D2 `bluev8_d2_fake`, Windows CI): read-only policy
-table, settings ranges and persistence, queue and rate bounds, no sending without a session or in
+table, settings ranges and persistence, queue and rate bounds (admission, and the driver calls after a
+backlog, issue #10), no sending without a session or in
 passive live input, sending through the session, retry only on transmit-full with exactly one
 frame on the bus, retry limit and no retry on other errors, UNKNOWN never resent with late
 accepted / not taken / error, Stop during the retry wait, vehicle mode refusing write services,

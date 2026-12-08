@@ -9,6 +9,7 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <algorithm>
+#include <cmath>
 
 namespace {
 qint64 monotonicMs()
@@ -102,7 +103,7 @@ QString PcanSendSink::vehicleRejection(const CommFrame& frame)
     }
 }
 
-void PcanSendSink::setWake(std::function<void()> wake)
+void PcanSendSink::setWake(std::function<void(int)> wake)
 {
     QMutexLocker lock(&mMutex);
     mWake = std::move(wake);
@@ -119,16 +120,17 @@ int PcanSendSink::effectiveBurst() const
     return mMode == Mode::VehicleReadOnly ? std::min(effectiveRate(), VehicleBurst) : effectiveRate(); // bench: a 1 s burst
 }
 
-bool PcanSendSink::takeToken()
+bool PcanSendSink::Bucket::take(qint64 now, int rate, int burst, int* waitMs)
 {
-    const qint64 now = nowMs();
-    const double rate = effectiveRate(), burst = effectiveBurst();
-    if (mTokensAtMs < 0) mTokens = burst;
-    else mTokens = std::min(burst, mTokens + double(now - mTokensAtMs) * rate / 1000.0);
-    mTokensAtMs = now;
-    if (mTokens < 1.0) return false;
-    mTokens -= 1.0;
-    return true;
+    if (atMs < 0) tokens = burst;
+    else if (now > atMs) tokens = std::min(double(burst), tokens + double(now - atMs) * rate / 1000.0);
+    atMs = std::max(atMs, now);
+    if (tokens >= 1.0) {
+        tokens -= 1.0;
+        return true;
+    }
+    if (waitMs) *waitMs = std::max(1, int(std::ceil((1.0 - tokens) * 1000.0 / rate)));
+    return false;
 }
 
 namespace { std::atomic<quint64> gNextTicket{0}; }
@@ -235,7 +237,7 @@ PcanSendSink::Submit PcanSendSink::submitLocked(const CommFrame& frame, quint64*
             return Submit::Rejected;
         }
         if (int(mQueue.size()) >= mSettings.queueCapacity) { ++mCounters.queueFull; return Submit::QueueFull; }
-        if (!takeToken()) { ++mCounters.rateLimited; return Submit::RateLimited; }
+        if (!mAdmission.take(nowMs(), effectiveRate(), effectiveBurst())) { ++mCounters.rateLimited; return Submit::RateLimited; }
         Pending queued{frame, ++gNextTicket};
         queued.frame.setBus(0);
         mQueue.push_back(queued);
@@ -243,7 +245,7 @@ PcanSendSink::Submit PcanSendSink::submitLocked(const CommFrame& frame, quint64*
         ++mCounters.queued;
         if (!mWakePending && mWake) {
             mWakePending = true;
-            wake = mWake;
+            wake = [w = mWake] { w(0); };
         }
     }
     return Submit::Queued;
@@ -296,12 +298,29 @@ void PcanSendSink::flushOutputs(const std::function<CANConnection::LiveWriteResu
 {
     for (;;) {
         CommFrame frame;
+        std::function<void(int)> later;
+        int waitMs = 0;
         {
             QMutexLocker lock(&mMutex);
             if (mQueue.empty() || mClosed.load()) { mWakePending = false; return; }
-            frame = mQueue.front().frame;
-            mInFlight = mQueue.front().ticket;
-            mQueue.pop_front();
+            // Issue #10: the admission limit alone does not bound the bus. Frames admitted while
+            // the device worker was busy would all reach the driver at once when it gets back to
+            // the queue; the same limit therefore also applies here, to the driver calls. A frame
+            // that must wait stays first in the queue (Stop still settles it as not sent) and the
+            // owner calls again when it may go; mWakePending stays set until then.
+            if (!mWrites.take(nowMs(), effectiveRate(), effectiveBurst(), &waitMs)) {
+                ++mCounters.writeWaits;
+                later = mWake;
+                if (!later) mWakePending = false;
+            } else {
+                frame = mQueue.front().frame;
+                mInFlight = mQueue.front().ticket;
+                mQueue.pop_front();
+            }
+        }
+        if (waitMs) {
+            if (later) later(waitMs);
+            return;
         }
         const quint64 ticket = mInFlight;
         const auto result = write(frame);
@@ -311,6 +330,9 @@ void PcanSendSink::flushOutputs(const std::function<CANConnection::LiveWriteResu
         std::function<void()> wake;
         {
             QMutexLocker lock(&mMutex);
+            // Issue #10: no tokens build up while the driver call runs; a call that took long
+            // may have put its frame on the bus only as it returned.
+            mWrites.atMs = std::max(mWrites.atMs, nowMs());
             if (ticket && mInFlight == ticket) {
                 mInFlight = 0;
                 ++mCounters.notSent;
@@ -433,6 +455,7 @@ QJsonObject PcanSendSink::report() const
                                  {"write_timeout_ms", mSettings.writeTimeoutMs}, {"queue_capacity", mSettings.queueCapacity},
                                  {"max_frames_per_second", mSettings.maxFramesPerSecond},
                                  {"effective_frames_per_second", effectiveRate()}, {"effective_burst", effectiveBurst()}}},
+        {"rate_rule", "the effective rate and burst bound both admission and the CAN_Write calls: a frame admitted while the device worker was busy waits in the queue for its turn (counted as write_waits) and is not sent with the backlog at once"},
         {"retry_rule", "only PCAN_ERROR_QXMTFULL / PCAN_ERROR_XMTFULL (driver did not take the frame); a call that does not return is UNKNOWN and never resent"},
         {"counters", QJsonObject{{"submitted", qint64(c.submitted)}, {"queued", qint64(c.queued)}, {"refused", qint64(c.rejected)},
                                  {"queue_full", qint64(c.queueFull)}, {"rate_limited", qint64(c.rateLimited)},
@@ -441,7 +464,7 @@ QJsonObject PcanSendSink::report() const
                                  {"failed", qint64(c.failed)}, {"not_sent", qint64(c.notSent)}, {"unknown", qint64(c.unknown)},
                                  {"late_accepted", qint64(c.lateAccepted)}, {"late_failed", qint64(c.lateFailed)},
                                  {"received", qint64(c.received)}, {"receive_dropped", qint64(c.receiveDropped)},
-                                 {"results_dropped", qint64(c.resultsDropped)}}},
+                                 {"results_dropped", qint64(c.resultsDropped)}, {"write_waits", qint64(c.writeWaits)}}},
         {"receive_rule", "every received frame of the session goes to the diagnostic windows through this session, not the display queue (display pause or overflow does not drop it); overflow of the bounded delivery is counted as receive_dropped"},
         {"last_status", QStringLiteral("0x%1").arg(c.lastStatus, 0, 16)},
         {"last_result", c.lastResult},

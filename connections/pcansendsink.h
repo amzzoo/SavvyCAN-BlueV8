@@ -31,7 +31,7 @@ public:
         int backoffMs = 10;           // wait before each retry, ms; 1..100
         int writeTimeoutMs = 500;     // a CAN_Write call running longer is UNKNOWN, ms; 50..5000
         int queueCapacity = 256;      // frames waiting for the device worker; 16..4096
-        int maxFramesPerSecond = 200; // admission rate (1 s burst); 1..2000
+        int maxFramesPerSecond = 200; // admission and driver-call rate (1 s burst); 1..2000
         static constexpr int MinRetries = 0, MaxRetries = 5, MinBackoffMs = 1, MaxBackoffMs = 100,
             MinWriteTimeoutMs = 50, MaxWriteTimeoutMs = 5000, MinQueue = 16, MaxQueue = 4096,
             MinRate = 1, MaxRate = 2000;
@@ -46,6 +46,7 @@ public:
         quint64 accepted = 0, acceptedAfterRetry = 0, retries = 0, failed = 0, notSent = 0;
         quint64 unknown = 0, lateAccepted = 0, lateFailed = 0;
         quint64 received = 0, receiveDropped = 0, resultsDropped = 0; // the delivery below
+        quint64 writeWaits = 0; // times the device worker held a queued frame back for the rate limit
         quint32 lastStatus = 0;
         QString lastResult, lastRejection;
     };
@@ -82,9 +83,11 @@ public:
     // Empty when frame may be sent in VehicleReadOnly mode, otherwise the reason it may not.
     static QString vehicleRejection(const CommFrame& frame);
 
-    // Owner (any thread): wake the device worker when frames are queued. Called at most once
-    // per queued batch until the worker drains it.
-    void setWake(std::function<void()> wake);
+    // Owner (any thread): wake the device worker when frames are queued, delayMs 0, at most once
+    // per queued batch until the worker drains it. Issue #10: flushOutputs also calls it, on the
+    // device thread, with delayMs > 0 when the next frame must wait for the rate limit; the
+    // owner then calls flushOutputs again after that many ms.
+    void setWake(std::function<void(int delayMs)> wake);
     // Closes admission for good: Stop, session end or UNKNOWN. Queued frames are dropped
     // (counted as not sent).
     void close(const QString& why);
@@ -131,13 +134,22 @@ public:
     std::function<qint64()> nowMs;
 
 private:
-    bool takeToken(); // under mMutex
+    // A token bucket. take() is true and uses a token if one is there at now; otherwise it says
+    // in *waitMs when the next one is.
+    struct Bucket
+    {
+        double tokens = 0;
+        qint64 atMs = -1;
+        bool take(qint64 now, int rate, int burst, int* waitMs = nullptr);
+    };
     // Issue #4 7522363555 item 5: a vehicle session has its own, lower bound whatever the setting
     // says (the setting may only lower it further): VehicleMaxRate frames a second with at most
     // VehicleBurst at once. Why these numbers: docs/pcan-send-session.md "Vehicle rate limit".
 public:
     static constexpr int VehicleMaxRate = 50, VehicleBurst = 10;
-    // The admission limit this session applies: rate a second and the largest burst.
+    // The limit this session applies, rate a second and the largest burst: to admission (submit)
+    // and, issue #10, to the driver calls (flushOutputs), so a backlog the device worker sends
+    // late still reaches the bus within it.
     int effectiveRate() const;
     int effectiveBurst() const;
 private:
@@ -160,9 +172,8 @@ private:
     Counters mCounters;
     QList<Record> mRecords;
     quint64 mDroppedRecords = 0;
-    std::function<void()> mWake;
+    std::function<void(int)> mWake;
     bool mWakePending = false;
-    double mTokens = 0;
-    qint64 mTokensAtMs = -1;
+    Bucket mAdmission, mWrites; // under mMutex
     std::atomic<bool> mClosed{false}, mUnknown{false};
 };
