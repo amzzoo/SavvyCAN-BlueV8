@@ -196,24 +196,54 @@ verdict 不会把输入写成可靠：
 
 1. 修改逻辑和回放向量，`replayVectors` 通过。
 2. 人工审查，并取得用户批准。只发布合成、离线或台架测试逻辑，不发布未经审查的实车控制逻辑或敏感数据。
-3. 签名：
-   ```
-   python tools/afm_logic_sign.py sign --key %USERPROFILE%\.bluev8-keys\bluev8-afm-1.key --key-id bluev8-afm-1 --version X.Y.Z --script logic.js --out afm-logic.json
-   python tools/afm_logic_sign.py verify --package afm-logic.json --key-id bluev8-afm-1 --public 4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3
-   ```
-   私钥只放在维护者机器的 `%USERPROFILE%\.bluev8-keys\`（仅当前 Windows 用户可读），不进任何仓库，也不在输出中显示。
-4. 把 `afm-logic.json` 放到更新渠道。默认渠道是公开仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，匿名下载。也可以在 SavvyCAN 设置（QSettings）中改用其他渠道：
+3. 签名：在维护者本地 Mac 上进行，步骤见下面的“签名、发布和换钥”。
+4. 把 `afm-logic.json` 放到更新渠道。默认渠道是 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`。这个仓库 2026-12-08 起改为私有（#4 7523944624），下载需要有权限的 GitHub 凭据。也可以在 SavvyCAN 设置（QSettings）中改用其他渠道：
    - `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath`；
    - 私有渠道另设 `AFM/UpdateUseGitHubSignIn=true`，使用已登录的 GitHub。
 
    无论使用哪个渠道，验签规则都相同。
 5. 客户点 “Update AFM Logic”。程序校验格式、SHA-256、Ed25519 签名和版本号，通过后原子替换安装，失败时保留原版本。安装后的逻辑在下次启动时会再次验签。
 
-### 密钥和已发布的包
+### 签名、发布和换钥
 
-- 内置可信公钥（`AfmLogic::builtInKeys()`）：`bluev8-afm-1` = `4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3`。2026-12-06 由 Claude Code 应维护者要求生成。
-- 已发布：`amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，内容是 `examples/threshold-example.js` v1.1.0（输入中断时不用旧值），脚本 SHA-256 为 `8ef2fe8a…aa5d55`。此前为 v1.0.0（`b131cd11…f397ba`）。
-- 以后修改逻辑只需重新签名并发布，不需要重新编译。只有换密钥（例如私钥遗失或泄露）时，才要修改 `builtInKeys()` 并重新编译。
+发布逻辑包或换钥之前先读本节（AGENTS.md 有指向这里的指引）。私钥内容不写进本仓库或任何文档。
+
+**密钥**（内置可信公钥见 `AfmLogic::builtInKeys()`）：
+
+| 编号 | 公钥（Ed25519，hex） | 私钥保管位置 | 状态 |
+|---|---|---|---|
+| `bluev8-afm-2` | `653c7186b3c2abbdb1eee71f65c35289ac9288fe5947a6749fce5489b376b85c` | 维护者本地 Mac：`~/.bluev8-keys/bluev8-afm-2.key`（2026-12-08 由维护者生成，#4 7523653633） | 当前签名用 |
+| `bluev8-afm-1` | `4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3` | 维护者旧 Windows 机器：`%USERPROFILE%\.bluev8-keys\bluev8-afm-1.key`（2026-12-06 由 Claude Code 生成），只作迁移备份 | 过渡兼容，按下面流程退役 |
+
+私钥只在维护者本地 Mac 上。不进本仓库、`savvycan-cap`、AWS、Windows、CI 或聊天；任何会话都不生成别的密钥，也不索取私钥。私钥文件是一行 64 位 hex 种子，就是 `afm_logic_sign.py keygen` 写出的格式。
+
+**签名工具**：Mac 上用 `~/.bluev8-keys/afm_logic_sign.py`，它就是本仓库的 `tools/afm_logic_sign.py`，纯 Python 标准库，不依赖第三方包。获取或更新方法：
+
+```
+curl -fsSL https://raw.githubusercontent.com/amzzoo/SavvyCAN-BlueV8/main/tools/afm_logic_sign.py -o ~/.bluev8-keys/afm_logic_sign.py
+python3 ~/.bluev8-keys/afm_logic_sign.py selftest
+```
+
+**签名、验签、发布**（在本仓库 main 的工作副本根目录执行；`X.Y.Z` 必须高于渠道上的现有版本，脚本必须是 `afm/examples` 中已审查、带 `.test.json` 的示例）：
+
+```
+python3 ~/.bluev8-keys/afm_logic_sign.py sign --key ~/.bluev8-keys/bluev8-afm-2.key --key-id bluev8-afm-2 --version X.Y.Z --script afm/examples/threshold-example.js --out /tmp/afm-logic.json
+python3 ~/.bluev8-keys/afm_logic_sign.py verify --package /tmp/afm-logic.json --key-id bluev8-afm-2 --public 653c7186b3c2abbdb1eee71f65c35289ac9288fe5947a6749fce5489b376b85c
+gh api -X PUT repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json -f message="AFM logic vX.Y.Z (bluev8-afm-2)" -f content="$(base64 -i /tmp/afm-logic.json)" -f sha="$(gh api repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json --jq .sha)"
+```
+
+发布后在本仓库 main 上手动运行 Windows CI（`gh workflow run fork-build.yml --ref main`）。其中 `liveChannelUpdate` 会从渠道下载这个包，用内置公钥验签，再按示例的 `.test.json` 检查运行结果。
+
+**换钥流程**（当前：`bluev8-afm-1` → `bluev8-afm-2`）：
+
+1. 把新公钥加进 `builtInKeys()`，同时保留旧公钥，然后合并 main（本步，#4 7523653633）。这时用两把钥签的包都能安装。
+2. 包含新公钥的客户端构建发给用户，并确认能用。在这之前，渠道上的包仍然用旧钥签，免得已安装的旧客户端更新中断。
+3. 维护者在 Mac 上用新钥签名、发布一个更高的版本（命令见上），CI 的 `liveChannelUpdate` 通过。
+4. 新包和新客户端都验证过以后，从 `builtInKeys()` 删除旧公钥，表格里改成“已退役”，再发新客户端。旧 Windows 私钥由维护者按已批准的计划处理。
+
+**已发布**：`amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，内容是 `examples/threshold-example.js` v1.1.0（输入中断时不用旧值），用 `bluev8-afm-1` 签名，脚本 SHA-256 为 `8ef2fe8a…aa5d55`。此前为 v1.0.0（`b131cd11…f397ba`）。
+
+以后修改逻辑只需重新签名并发布，不需要重新编译。只有换钥时才改 `builtInKeys()`，然后重新编译。
 
 ### 一键更新的自动验证
 

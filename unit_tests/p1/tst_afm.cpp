@@ -436,6 +436,16 @@ private slots:
         if (qtTestMessageHandler) qInstallMessageHandler(qtTestMessageHandler);
     }
 
+    // Issue #4 7523653633: bluev8-afm-2 (maintainer's Mac) is trusted; bluev8-afm-1 stays
+    // trusted only for the move, so packages already on the channel keep installing.
+    void builtInKeysDuringRotation()
+    {
+        QHash<QString, QByteArray> keys;
+        for (const AfmTrustedKey &key : AfmLogic::builtInKeys()) keys.insert(key.id, key.publicKey.toHex());
+        QCOMPARE(keys.size(), 2);
+        QCOMPARE(keys.value("bluev8-afm-2"), QByteArray("653c7186b3c2abbdb1eee71f65c35289ac9288fe5947a6749fce5489b376b85c"));
+        QCOMPARE(keys.value("bluev8-afm-1"), QByteArray("4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3"));
+    }
     void ed25519Rfc8032Vectors()
     {
         // RFC 8032 section 7.1 TEST 1 and TEST 2; tools/afm_logic_sign.py selftest uses the same.
@@ -614,8 +624,8 @@ private slots:
         if (qgetenv("BLUEV8_AFM_LIVE_CHANNEL") != "1")
             QSKIP("needs the network: set BLUEV8_AFM_LIVE_CHANNEL=1");
         const QList<AfmTrustedKey> keys = AfmLogic::builtInKeys();
-        QCOMPARE(keys.size(), 1);
-        QCOMPARE(keys.first().publicKey.size(), 32);
+        QVERIFY(!keys.isEmpty());
+        for (const AfmTrustedKey &key : keys) QCOMPARE(key.publicKey.size(), 32);
 
         QHash<QString, QString> reviewed; // SHA-256 of an example's logic -> its *.test.json
         const QDir folder(examplesFolder());
