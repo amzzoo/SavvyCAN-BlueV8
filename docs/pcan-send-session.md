@@ -1,44 +1,34 @@
 # PCAN send and diagnostics session (issue #4, 7511654223)
 
-**Daily use (issue #4 7534588370): one Start Capture / Stop Capture in the main window, and it
-only listens.** Start Capture starts the passive capture (listen-only, Trace on, TRC) with the
-signed JS on it; Stop Capture stops both. The main window has no sending mode and nothing in the
-daily UI arms a send session, so nothing is sent: the logic's `sim.output` frames are only counted
-(SHADOW ONLY), and its `isotp`/`uds` requests are refused with the reason recorded ("no PCAN send
-session (not authorized: ...)"). A signature is not a send authorization.
+**Daily use (issue #4 7534909702, maintainer): one Start / Stop in the main window and one
+"Send frames" checkbox, checked by default.** There are no sending modes and no confirmations.
 
-The send session described below (isolated bench, authorized read-only vehicle diagnostics) is
-still in the program and is verified with the Fake PCAN API; it has no entry in the daily UI. Where
-a send session is authorized from now on is the maintainer's decision (#4 7534629331).
+- **Send frames checked:** Start starts the send session (PCAN active, Trace on, TRC saved
+  continuously; the capture's scenario, trial and video labels, the folder checked before Start)
+  and, once it runs, the signed JS logic on it (`send-session` mode, `afm/API.md`): every frame the
+  logic sends (`sim.output`, `isotp`/`uds` requests) goes to the bus. Sending is done only by the
+  JS logic package; SavvyCAN's own Frame Sender, OBD-II Poller, UDS Scanner and Playback are
+  unchanged. Stop ends the logic first (no request after it), then the session. If the logic
+  cannot start on the session, the session is stopped too.
+- **Send frames unchecked:** Start only captures (listen-only, Trace on), with the signed logic
+  passive on it: its frames are counted, not sent.
 
-## Three separate checks
+| Start with | PCAN | What is sent |
+|---|---|---|
+| Send frames checked (default) | active (listen-only off), Trace on | every valid Classic CAN frame the JS logic sends |
+| Send frames unchecked | listen-only, Trace on | nothing |
 
-Every frame the PCAN is asked to send passes three separate checks; a refusal names the check
-(the authorization is checked first, then the format and the policy):
-
-1. **Frame format** (every mode): a valid Classic CAN data frame, at most 8 bytes, an 11- or
-   29-bit ID. `PcanSendSink::submitLocked`: "not a valid Classic CAN data frame".
-2. **Diagnostic service policy** (vehicle diagnostics only): diagnostic request IDs, single-frame
-   read-only services and flow control (list below). `PcanSendSink::vehicleRejection`.
-3. **Send authorization**: the PCAN writes only through a send session armed for this session
-   with its conditions confirmed (below). `PCANBasicConnection::submitFrame` refuses anything else:
-   "not authorized: PCAN sends only through an armed send session, and none is armed". A signed
-   logic, a plain Start or a capture never arms one.
-
-The sending modes:
-
-| Mode | PCAN | What is sent | For |
-|---|---|---|---|
-| Passive capture (default) | listen-only, Trace on | nothing | recording a vehicle (main window capture controls) |
-| Isolated bench | active (listen-only off), Trace on | any valid Classic CAN frame, diagnostic reads and writes | ECUs or simulators **not connected to a vehicle** |
-| Vehicle diagnostics | active (listen-only off), Trace on | read-only diagnostic requests only (below) | an authorized, stationary vehicle |
+The session runs in the `isolated-bench` admission (any valid Classic CAN data frame). The
+`vehicle-diagnostics-read-only` admission below is still in the code, unused by the main window;
+the limits BlueV8 added are being audited for 7534909702 (remove, or make adjustable).
 
 Sending modes share the existing PCAN session: the same Start/Stop, the same rule that one
 session (capture, AFM simulation or send) owns the PCAN at a time, the same device worker and
 `CAN_Write` call, the same session folder (`session.json`, `events.txt`, `health.jsonl`).
 A send session records TRC as a capture does (maintainer 2026-12-08: active diagnostics must
 record TRC): Trace is enabled and verified at Start, checked while it runs, turned off and
-verified at Stop, and the files are named `<start>_SendSession_*.trc` in the session folder.
+verified at Stop, and the files are named `<start>_<scenario>_*.trc` in the session folder (the
+capture scenario of its Start; `SendSession` for a session started without one).
 It holds the frames sent and received through the session. Only the AFM live input (listen-only
 or isolated bench active, started from the AFM panel) runs without Trace. Uploads
 and file checks pause while a send session runs, as for capture. There is no second transmit
@@ -46,17 +36,12 @@ path.
 
 ## Conditions before Start
 
-- **Isolated bench:** confirm the PCAN is on an isolated bench, not a vehicle, and that the PCAN
-  now transmits and acknowledges frames.
-- **Vehicle diagnostics:** confirm you are authorized by the vehicle's owner, the vehicle is
-  stationary and secured (parked, parking brake on, not being driven), and that the PCAN now
-  transmits and acknowledges frames. Any active use of a vehicle bus still needs the risk
-  assessment and approval required by AGENTS.md (法律、安全与来源) before it is done; this
-  software does not replace that.
 - Exactly one PCAN connection that can transmit (official `PCANBasic.dll` with `CAN_Write`), with
-  no capture or AFM run on it.
+  no capture or AFM run on it, and the last send session's records closed.
+- Any active use of a vehicle bus still needs the risk assessment and approval required by
+  AGENTS.md (法律、安全与来源) before it is done; the software does not ask for it.
 
-Closing the window stops a running session. The mode and settings cannot change while it runs. When a session ends (Stop, fault or UNKNOWN) the confirmations are cleared: every new session is confirmed again.
+"Send frames" cannot change while a session runs.
 
 ## Vehicle diagnostics: what is sent
 

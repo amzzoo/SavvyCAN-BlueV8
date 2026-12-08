@@ -385,17 +385,21 @@ void AfmSimPanel::startSending()
     if (mState != State::Idle) return;
     mUpdateNote.clear(); // a run shows only the updates made while it runs
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
-    const bool live = mStartingWithCapture || inputBox->currentIndex() == int(Input::Live);
-    const bool active = activeBenchBox->isChecked();
+    const bool live = mStartingWithCapture || mStartingWithSession || inputBox->currentIndex() == int(Input::Live);
+    // Issue #4 7533294804: a run started with a send session is that session's (SendSession
+    // mode); the development-only active bench option is not used for it.
+    const bool active = !mStartingWithSession && activeBenchBox->isChecked();
     // Active vehicle diagnostics by the logic: a live run on the running PCAN send session.
     CANConnection *session = live && !active && !mStartingWithCapture ? runningSendSession(connections) : nullptr;
     const std::shared_ptr<PcanSendSink> sessionSink = session ? session->sendSession() : nullptr;
     if (!sessionSink) session = nullptr;
     // With a capture the operator has already chosen to go on with the current version (7524744899).
-    QString why = mUpdating && !mStartingWithCapture ? tr("an update is in progress")
+    QString why = mUpdating && !mStartingWithCapture && !mStartingWithSession ? tr("an update is in progress")
                 : !mStore.hasLogic() && !mPinnedLogic.isValid() ? tr("no verified AFM logic is installed")
                 : mLiveReleasePending ? tr("the previous run's PCAN live input is still being released")
                                       : startBlocker(connections, session);
+    // Started with a send session, it runs on that session or not at all (never a session of its own).
+    if (why.isEmpty() && mStartingWithSession && !session) why = tr("the send session is not running");
     // With a capture the JS is passive only: A/B/A2 baselines never get an active sink.
     if (why.isEmpty() && mStartingWithCapture && active)
         why = tr("the active bench option is checked; a run with Trace Capture is passive only");
@@ -411,8 +415,8 @@ void AfmSimPanel::startSending()
     const Mode mode = active ? Mode::BenchPcanActive : session ? Mode::SendSession : modeFor(connections);
     // Replay takes the loaded frames as they are now; live takes none of them.
     const QVector<CommFrame> replay = !live && mConfig.offlineFrames ? mConfig.offlineFrames() : QVector<CommFrame>();
-    // Issue #4 7526447639: the run settings and the ISO-TP response window saved in File > BlueV8
-    // Settings apply from this Start; the start record names them.
+    // Issue #4 7526447639: the run settings and the ISO-TP response window saved in the PCAN Send
+    // and Diagnostics Session window apply from this Start; the start record names them.
     if (mConfig.loadRun) mConfig.run = mConfig.loadRun();
     const int responseWindowMs = DiagnosticSettings::load().isotpResponseWindowMs;
     auto shared = std::make_shared<AfmSimShared>(mConfig.run.inputQueue, mConfig.run.outputQueue);
@@ -608,6 +612,27 @@ std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QStr
         if (refused) *refused = tr("the AFM simulation is running; stop it first");
         return {};
     }
+    const AfmLogicPackage asked = logicForStart(cancelled);
+    if (!asked.isValid()) return {}; // capture only, or No
+    mStartingWithCapture = true;
+    mPinnedLogic = asked;
+    mCaptureSink.reset();
+    startSending();
+    mPinnedLogic = AfmLogicPackage();
+    mStartingWithCapture = false;
+    auto sink = std::move(mCaptureSink);
+    mCaptureSink.reset();
+    if (!sink) {
+        if (refused) *refused = tr("the logic did not start (see the AFM panel)");
+        if (mState != State::Idle) stopSending(); // started without a sink: never leave it running
+    }
+    return sink;
+}
+
+AfmLogicPackage AfmSimPanel::logicForStart(bool *cancelled)
+{
+    if (cancelled) *cancelled = false;
+    if (!withCaptureBox->isChecked()) return {}; // capture only, chosen beforehand
     // Issue #4 7524658816 / 7524744899: without a verified logic in this process, or with a
     // newer one still downloading, the operator decides; No starts nothing. The answer is for
     // what was asked: the logic as it was then (a download may finish while the question is open).
@@ -624,20 +649,26 @@ std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QStr
         if (cancelled) *cancelled = true;
         return {};
     }
-    if (!asked.isValid()) return {}; // capture only
-    mStartingWithCapture = true;
-    mPinnedLogic = asked;
-    mCaptureSink.reset();
+    return asked;
+}
+
+bool AfmSimPanel::startOnSendSession(const AfmLogicPackage &logic, QString *refused)
+{
+    if (refused) refused->clear();
+    if (mState != State::Idle || !logic.isValid()) {
+        if (refused) *refused = mState != State::Idle ? tr("the AFM simulation is running") : tr("no verified AFM logic");
+        return false;
+    }
+    mStartingWithSession = true;
+    mPinnedLogic = logic;
     startSending();
     mPinnedLogic = AfmLogicPackage();
-    mStartingWithCapture = false;
-    auto sink = std::move(mCaptureSink);
-    mCaptureSink.reset();
-    if (!sink) {
-        if (refused) *refused = tr("the logic did not start (see the AFM panel)");
-        if (mState != State::Idle) stopSending(); // started without a sink: never leave it running
+    mStartingWithSession = false;
+    if (mState == State::Idle) {
+        if (refused) *refused = statusLabel->text();
+        return false;
     }
-    return sink;
+    return true;
 }
 
 bool AfmSimPanel::ask(const QString &question)
@@ -1118,9 +1149,11 @@ void AfmSimPanel::refresh()
     const Mode mode = idle ? (activeBenchBox->isChecked() ? Mode::BenchPcanActive
                               : session ? Mode::SendSession : modeFor(connections)) : mMode;
     const std::shared_ptr<PcanSendSink> sink = idle ? (session ? session->sendSession() : nullptr) : mSessionSink;
-    // The run controls are for development, and for a run on a running send session.
-    for (QWidget *widget : std::initializer_list<QWidget *>{modeLabel, startButton, stopButton})
-        widget->setVisible(mConfig.developerControls || mode == Mode::SendSession);
+    // The run controls are for development. Issue #4 7533294804: a run on a send session is started
+    // and stopped by the main window's Start/Stop Capture with the session; its mode is shown.
+    modeLabel->setVisible(mConfig.developerControls || mode == Mode::SendSession);
+    for (QWidget *widget : std::initializer_list<QWidget *>{startButton, stopButton})
+        widget->setVisible(mConfig.developerControls);
     QString text;
     switch (mode) {
     case Mode::SendSession:

@@ -1519,11 +1519,13 @@ private slots:
             QSettings().remove("ActiveSend");
         });
         SendSessionWindow window;
-        auto* start = window.findChild<QPushButton*>("startButton");
-        auto* stop = window.findChild<QPushButton*>("stopButton");
-        auto* vehicle = window.findChild<QRadioButton*>("modeVehicle");
-        auto* bench = window.findChild<QRadioButton*>("modeBench");
-        QVERIFY(start && stop && vehicle && bench);
+        // Issue #4 7534909702: "Send frames", checked by default, is the only choice: no modes,
+        // confirmations or Start/Stop of its own (the main window's Start/Stop start and end it).
+        auto* sendFrames = window.findChild<QCheckBox*>("sendFrames");
+        QVERIFY(sendFrames && sendFrames->isChecked() && window.sendingChosen());
+        for (const char* name : {"startButton", "stopButton", "modePassive", "modeBench", "modeVehicle",
+                                 "confirmBench", "confirmAuthorized", "confirmStationary", "confirmRisk"})
+            QVERIFY2(!window.findChild<QWidget*>(QLatin1String(name)), name);
         // Issue #4 7522385094 / 7523539011: this (BlueV8) window has no OBD-II button; daily
         // diagnostics go through JS. SavvyCAN's own OBD-II Poller (Send Frames menu) is kept.
         QStringList tools;
@@ -1535,30 +1537,25 @@ private slots:
         QSignalSpy settingsAsked(&window, &SendSessionWindow::openSettings);
         window.findChild<QPushButton*>("openSettings")->click();
         QCOMPARE(settingsAsked.count(), 1);
-        QVERIFY(window.findChild<QRadioButton*>("modePassive")->isChecked()); // passive is the default
-        QVERIFY(!start->isEnabled());
         QCOMPARE(SendSessionWindow::sendConnection(), static_cast<CANConnection*>(c));
-        vehicle->setChecked(true);
-        window.findChild<QCheckBox*>("confirmAuthorized")->setChecked(true);
-        window.findChild<QCheckBox*>("confirmStationary")->setChecked(true);
-        QVERIFY(!start->isEnabled()); // every condition, not most of them
-        window.findChild<QCheckBox*>("confirmRisk")->setChecked(true);
-        QVERIFY(start->isEnabled());
+        QString why;
+        QVERIFY2(window.readyToStart(&why), qPrintable(why));
         {
             PcanSendSink::Settings saved; // as File > BlueV8 Settings saves them
             saved.writeTimeoutMs = 50;
             saved.retries = 2;
             saved.save();
         }
-        start->click();
+        QVERIFY(window.startSession(QStringLiteral("bench")));
         QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().active && !c->captureControlState().startInFlight, 4000);
-        QVERIFY(window.running()); QVERIFY(!start->isEnabled()); QVERIFY(stop->isEnabled());
-        QVERIFY(!bench->isEnabled()); // the mode is fixed while sending
-        QCOMPARE(window.session()->mode(), PcanSendSink::Mode::VehicleReadOnly);
+        QVERIFY(window.running());
+        QVERIFY(!sendFrames->isEnabled()); // fixed while sending
+        QVERIFY(!window.readyToStart()); // one session at a time
+        QCOMPARE(window.session()->mode(), PcanSendSink::Mode::IsolatedBench);
         QCOMPARE(window.session()->settings().writeTimeoutMs, 50); // the saved settings, read at Start
-        QVERIFY(!c->sendFrame(canFrame(0x7E0, QByteArray::fromHex("0414FFFFFF")))); // clear DTCs: refused
         api->holdCall = true;
-        QVERIFY(c->sendFrame(canFrame(0x7DF, QByteArray::fromHex("02010C"))));
+        // Any valid Classic CAN frame goes out (no read-only list), a clear-DTC request included.
+        QVERIFY(c->sendFrame(canFrame(0x7E0, QByteArray::fromHex("0414FFFFFF"))));
         QVERIFY(api->writeEntered.tryAcquire(1, 3000));
         // The window's watchdog marks UNKNOWN and requests Stop by itself.
         QTRY_VERIFY_WITH_TIMEOUT(window.session()->unknownRecorded(), 3000);
@@ -1570,14 +1567,11 @@ private slots:
         QFile report(QDir(c->captureControlState().directory).filePath("send-session.json"));
         QVERIFY(report.open(QIODevice::ReadOnly));
         const auto json = QJsonDocument::fromJson(report.readAll()).object();
-        QCOMPARE(json.value("mode").toString(), QStringLiteral("vehicle-diagnostics-read-only"));
+        QCOMPARE(json.value("mode").toString(), QStringLiteral("isolated-bench"));
         const auto counts = json.value("counters").toObject();
         QCOMPARE(counts.value("unknown").toInt(), 1); QCOMPARE(counts.value("late_accepted").toInt(), 1);
-        QCOMPARE(counts.value("refused").toInt(), 1);
         QVERIFY(window.findChild<QLabel*>("statusLabel")->text().contains("UNKNOWN"));
-        QVERIFY(!start->isEnabled()); // a new session needs every condition confirmed again
-        QVERIFY(!window.findChild<QCheckBox*>("confirmAuthorized")->isChecked());
-        QVERIFY(vehicle->isEnabled());
+        QTRY_VERIFY(sendFrames->isEnabled());
         QCOMPARE(c->captureControlState().active, false);
     }
     // Issue #4 7516969432: the send session's diagnostics record.
@@ -1861,13 +1855,7 @@ private slots:
         QObject ctx; QStringList recorded;
         connect(&window, &SendSessionWindow::sessionRecorded, &ctx, [&](const QString& f) { recorded << f; });
         connect(&window, &SendSessionWindow::sessionRecorded, &panel, &AcceptancePanel::sessionRecorded); // as the main window
-        auto* start = window.findChild<QPushButton*>("startButton");
-        window.findChild<QRadioButton*>("modeVehicle")->setChecked(true);
-        window.findChild<QCheckBox*>("confirmAuthorized")->setChecked(true);
-        window.findChild<QCheckBox*>("confirmStationary")->setChecked(true);
-        window.findChild<QCheckBox*>("confirmRisk")->setChecked(true);
-        QVERIFY(start->isEnabled());
-        start->click();
+        QVERIFY(window.startSession(QString())); // Send frames is checked by default (7534909702)
         QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().active && !c->captureControlState().startInFlight, 4000);
         QVERIFY(window.running());
         const QString folder = c->captureControlState().directory;
@@ -1888,7 +1876,7 @@ private slots:
         QVERIFY(poller.request(0x7E9, QByteArray::fromHex("010D"))); // this ECU never answers
         QTRY_VERIFY_WITH_TIMEOUT((poller.service(), timedOut == 1), 4000);
         QVERIFY(recorded.isEmpty()); // not before the session has ended
-        window.findChild<QPushButton*>("stopButton")->click();
+        window.stop();
         QTRY_COMPARE_WITH_TIMEOUT(recorded.size(), 1, 8000);
         QCOMPARE(recorded[0], folder);
         QVERIFY(!window.running()); QVERIFY(window.diagnostics()->finished());
@@ -1896,7 +1884,7 @@ private slots:
         const auto all = diagnosticsLines(folder);
         QVERIFY(all.size() >= 8);
         QCOMPARE(all.first().value("type").toString(), QStringLiteral("header"));
-        QCOMPARE(all.first().value("mode").toString(), QStringLiteral("vehicle-diagnostics-read-only"));
+        QCOMPARE(all.first().value("mode").toString(), QStringLiteral("isolated-bench"));
         qint64 ticket = 0, lastSeq = 0;
         bool sent = false, answered = false, parsed = false, timeout = false, ordered = true;
         for (int i = 1; i + 1 < all.size(); ++i) {

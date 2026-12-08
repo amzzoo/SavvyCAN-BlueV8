@@ -654,8 +654,8 @@ QString AfmSimWorker::collectDiagnostics(const QJSValue &batch)
         if (command.isSend()) ++mShared->diagRequests;
         if (!mDiagnostics) {
             if (command.isSend())
-                refuseLocally(command, QStringLiteral("no PCAN send session (not authorized: no send session is "
-                                                      "armed; Start Capture only listens)"));
+                refuseLocally(command, QStringLiteral("no PCAN send session (isotp/uds run only on a send "
+                                                      "session: Start with Send frames checked)"));
         } else if (mShared->pushDiagCommand(command)) {
             mOutputsQueued = true;
         } else if (command.isSend()) {

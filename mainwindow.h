@@ -208,6 +208,7 @@ private:
     friend class TestP1Logging;
     friend class TestP1Afm;
     class AfmSimPanel *afmPanel = nullptr;
+    class SendSessionWindow *sendSessionWindow = nullptr; // issue #4 7511654223
     void continuousLogFailed();
     bool stopContinuousLog();
     void startContinuousLog(bool filtered);

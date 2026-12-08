@@ -335,7 +335,7 @@ CANConnection::SendTicket PCANBasicConnection::submitFrame(const CommFrame& fram
     SendTicket ticket;
     const auto sink = std::atomic_load(&mSendSink);
     if (!sink) {
-        ticket.detail = QStringLiteral("not authorized: PCAN sends only through an armed send session, and none is armed");
+        ticket.detail = QStringLiteral("PCAN sends only through a send session (Start with Send frames checked)");
         return ticket;
     }
     switch (sink->submit(frame, &ticket.id)) {
@@ -383,7 +383,9 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
         previousJs = mCaptureJs.exchange(bool(captureSink));
         if (!liveInput || sendSession) {
             QMutexLocker metadata(&mCaptureMetadataMutex);
-            mCaptureScenario = sendSession ? QStringLiteral("SendSession") : scenario;
+            // Issue #4 7533294804: a send session started by Start Capture has the capture's scenario.
+            mCaptureScenario = !sendSession ? scenario
+                             : send->scenario().isEmpty() ? QStringLiteral("SendSession") : send->scenario();
         }
     }
 
@@ -848,7 +850,7 @@ void PCANBasicConnection::piStarted()
     const bool live = bool(mStartLiveSink);
     const bool active = bool(mStartActiveSink);
     // Maintainer 2026-12-08 (Windows session, "主动诊断期间仍不记录 TRC ... 立即修改"): a send
-    // session (bench or authorized vehicle diagnostics, issue #4 7511654223) enables and verifies Trace and
+    // session (Start with Send frames checked, issue #4 7534909702) enables and verifies Trace and
     // records TRC as a capture does. Only the AFM live input (listen-only or isolated bench
     // active) runs without Trace.
     const auto send = std::atomic_load(&mSendSink);
@@ -872,7 +874,9 @@ void PCANBasicConnection::piStarted()
     { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory.clear(); }
     mClock.start(); mFailure = false; mDisplayDropped = 0; mReportedDisplayDropped = 0; mLastStatus = PCAN_ERROR_OK;
     QString root = mCaptureRoot;
-    if (!live && root.isEmpty()) {
+    // Issue #4 7533294804: a session that records TRC (a capture, a send session started by Start
+    // Capture) goes in the folder checked before Start and has the operator's labels.
+    if (traced && root.isEmpty()) {
         QMutexLocker lock(&mCaptureMetadataMutex);
         root = mNextSessionRoot; // the Trace capture root checked before Start
     }
@@ -895,8 +899,8 @@ void PCANBasicConnection::piStarted()
         // Issue #2: software build, host time zone, clock meanings and optional operator labels.
         {"software", PcanHealth::softwareInfo()}, {"host_time", PcanHealth::hostTime(startedUtc)},
         {"clock_domains", PcanHealth::clockDomains()},
-        {"trial_id", live || trialId.isEmpty() ? QStringLiteral("UNKNOWN") : trialId},
-        {"video_name", live || videoName.isEmpty() ? QStringLiteral("UNKNOWN") : videoName}};
+        {"trial_id", !traced || trialId.isEmpty() ? QStringLiteral("UNKNOWN") : trialId},
+        {"video_name", !traced || videoName.isEmpty() ? QStringLiteral("UNKNOWN") : videoName}};
     if (live) metadata.insert("mode", active ? mActiveSink->sessionMode()
                                              : QStringLiteral("passive Classic CAN live input for the AFM simulation (issue #4)"));
     if (!traced) {
