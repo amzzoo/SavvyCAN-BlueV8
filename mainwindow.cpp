@@ -585,6 +585,9 @@ MainWindow::MainWindow(QWidget *parent) :
                 connect(sendSessionWindow, &SendSessionWindow::openFrameSender, this, &MainWindow::showFrameSenderWindow);
                 connect(sendSessionWindow, &SendSessionWindow::openObd2, this, &MainWindow::showObd2Window);
                 connect(sendSessionWindow, &SendSessionWindow::openUdsScanner, this, &MainWindow::showUDSScanWindow);
+                // Issue #4 7516969432: a send session has no Trace, but its records are checked and
+                // can be packed like any session once they are final.
+                connect(sendSessionWindow, &SendSessionWindow::sessionRecorded, acceptancePanel, &AcceptancePanel::sessionRecorded);
             }
             sendSessionWindow->show();
             sendSessionWindow->raise();

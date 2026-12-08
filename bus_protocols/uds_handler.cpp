@@ -1,7 +1,9 @@
 #include "uds_handler.h"
 #include "connections/canconmanager.h"
 #include "isotp_handler.h"
+#include "diagnosticnotes.h"
 #include <QDebug>
+#include <QJsonObject>
 #include "utility.h"
 
 static QVector<CODE_STRUCT> UDS_DIAG_CTRL_SUB = {
@@ -246,6 +248,32 @@ void UDS_HANDLER::gotISOTPFrame(const ISOTP_MESSAGE &msg)
     bool result;
     udsMsg = tryISOtoUDS(msg, &result);
 
+    if (result && requestSent && udsMsg.isReceived() && DiagnosticNotes::active())
+    {
+        //the parsed answer; its raw bytes are the "isotp" response entry just before this one
+        QJsonObject o{{"bus", int(udsMsg.getBus())}, {"id", DiagnosticNotes::hexId(udsMsg.frameId())},
+                      {"negative", udsMsg.isErrorReply}, {"bytes", int(udsMsg.payload().size())}};
+        int answered = -1; //the request service this answers
+        if (udsMsg.isErrorReply)
+        {
+            answered = udsMsg.service;
+            o.insert("nrc", DiagnosticNotes::hexByte(quint8(udsMsg.subFunc)));
+            o.insert("nrc_text", getNegativeResponseShort(udsMsg.subFunc));
+            o.insert("pending", udsMsg.subFunc == 0x78);
+        }
+        else
+        {
+            o.insert("response_sid", DiagnosticNotes::hexByte(quint8(udsMsg.service)));
+            if (udsMsg.service >= 0x40) answered = udsMsg.service - 0x40;
+        }
+        if (answered >= 0)
+        {
+            o.insert("service", DiagnosticNotes::hexByte(quint8(answered)));
+            o.insert("service_name", getServiceShortDesc(answered));
+            if (answered == lastService) o.insert("request_ticket", qint64(lastTicket));
+        }
+        DiagnosticNotes::note(QStringLiteral("uds"), QStringLiteral("result"), o);
+    }
     if (result) emit newUDSMessage(udsMsg);
 }
 
@@ -279,13 +307,28 @@ SendTicket UDS_HANDLER::sendUDSFrame(const UDS_MESSAGE &msg)
 {
     QByteArray data;
     SendTicket refused;
+    //Issue #4 7516969432: the request as UDS understands it; its raw bytes are the "isotp" request
+    //entry with the same ticket (none when it was refused here, before ISO-TP)
+    const auto recorded = [&](const SendTicket &ticket) {
+        if (DiagnosticNotes::active())
+        {
+            QJsonObject o{{"bus", int(msg.getBus())}, {"id", DiagnosticNotes::hexId(msg.frameId())},
+                          {"service", QStringLiteral("0x") + QString::number(msg.service, 16).toUpper()},
+                          {"service_name", getServiceShortDesc(msg.service)},
+                          {"ticket", qint64(ticket.id)}, {"state", transmitStateName(ticket.state)}, {"detail", ticket.detail}};
+            if (msg.subFuncLen > 0)
+                o.insert("sub_function", QStringLiteral("0x") + QString::number(msg.subFunc, 16).toUpper());
+            DiagnosticNotes::note(QStringLiteral("uds"), QStringLiteral("request"), o);
+        }
+        return ticket;
+    };
     if (msg.getBus() < 0 || msg.getBus() >= getNoOfBusesCallback()) {
         refused.detail = QStringLiteral("no bus %1").arg(msg.getBus());
-        return refused;
+        return recorded(refused);
     }
     if (msg.service > 0xFF) {
         refused.detail = QStringLiteral("invalid UDS service 0x%1").arg(msg.service, 0, 16);
-        return refused;
+        return recorded(refused);
     }
 
     data.append(msg.service);
@@ -301,7 +344,10 @@ SendTicket UDS_HANDLER::sendUDSFrame(const UDS_MESSAGE &msg)
 
     qDebug() << "UDS service" << getServiceShortDesc(msg.service) << "on bus" << msg.getBus() << ":"
              << transmitStateName(ticket.state) << ticket.detail;
-    return ticket;
+    if (ticket.state != TransmitState::Refused) requestSent = true;
+    lastService = msg.service;
+    lastTicket = ticket.id;
+    return recorded(ticket);
 }
 
 QString UDS_HANDLER::getShortDesc(QVector<CODE_STRUCT> &codeVector, int code)

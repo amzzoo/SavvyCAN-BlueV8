@@ -91,6 +91,34 @@ and result, and up to 500 records of every refused, retried, failed, not-sent or
 (UTC, ID, data, attempts, status, result). `events.txt` names the session mode at its start. The
 window shows the same counters.
 
+`diagnostics.jsonl` (issue #4, 7516969432) in the same folder is the record of the diagnostic
+exchange itself. It is written by the session, not by a window: it is complete with the display
+suspended and with no OBD-II or UDS window open. One JSON object per line:
+
+- the first line is a header (schema, mode, session folder, queue capacity, privacy note);
+- an entry has `seq`, `utc`, `source` (`isotp`, `obd2`, `uds`) and `event`:
+  `isotp/request` (ID, raw payload, ticket number, state of the first frame), `isotp/transmit` (final
+  state of a ticket), `isotp/response` (ID, raw payload, announced and received length),
+  `obd2/result` (service, PID, data, decoded values and units, or `parsed: false`), `obd2/negative`,
+  `obd2/timeout`, `obd2/not_sent`, `uds/request`, `uds/result` (service, NRC and its text),
+  `uds/timeout`, `uds/not_sent`. Entries of one exchange share the ticket number (`ticket`,
+  `request_ticket`), which is also the ticket of `send-session.json`; nothing is stored twice;
+- the last line is `"type":"final"` with the reason and the counters, written once Stop is complete.
+
+The record is bounded and asynchronous: handlers hand an entry to a queue of 4096 and never wait
+for the disk. An entry that does not fit is counted, leaves a gap in `seq` and an `overflow` line;
+a write failure stops the record, counts what was lost and leaves no final line. Both are shown in
+the window, summarized under `diagnostics` in `send-session.json`, and fail the session check. A
+record without a final line (power loss, process killed) is kept as it is and reported as UNKNOWN.
+
+Vehicle identification is not recorded: the payload of an OBD-II VIN reply (49 02) and of the UDS
+identifiers F190 (VIN) and F18C (ECU serial number) is replaced by `REDACTED` and its length.
+
+When the record is closed the acceptance panel checks the ended session by itself (Trace was never
+on, so no TRC file is expected), and `send-session.json` and `diagnostics.jsonl` are hashed by
+the check and packed by Pack ZIP with the manifest and SHA256 list. Packing and uploading stay
+operator actions; nothing is uploaded by itself.
+
 ## Answers and send results (issue #4 audit 7514603428)
 
 - **Answers do not depend on the display.** Every frame the send session receives goes, on the

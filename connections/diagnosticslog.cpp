@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <chrono>
 
 namespace {
 QString nowUtc() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs); }
@@ -47,7 +48,8 @@ bool DiagnosticsLog::open(const QString& folder, const QString& mode, QString* e
     const QJsonObject header{{"type", "header"}, {"schema", 1}, {"tool", "BlueV8 diagnostics record (issue #4)"},
         {"opened_utc", nowUtc()}, {"session_folder", QFileInfo(QDir::cleanPath(folder)).fileName()}, {"mode", mode},
         {"queue_capacity", MaxQueued},
-        {"privacy", "vehicle identification (OBD-II VIN reply 49 02, UDS DID F190) is not recorded: payload REDACTED, length kept"},
+        {"privacy", "vehicle identification (OBD-II VIN reply 49 02, UDS DID F190 VIN and F18C ECU serial number) is not "
+                    "recorded: payload REDACTED, length kept"},
         {"note", "one JSON object per line; entries in seq order; a gap in seq is an entry dropped (queue full); "
                  "the last line is type final once the session ended; send counters are in send-session.json"}};
     if (!writeLine(header)) {
@@ -90,7 +92,7 @@ void DiagnosticsLog::run()
 {
     std::unique_lock<std::mutex> lock(mMutex);
     for (;;) {
-        mWake.wait(lock, [this] { return (!mQueue.empty() && !holdWriterForTest) || mDroppedSinceMarker || mFinishing; });
+        mWake.wait(lock, [this] { return !mQueue.empty() || mDroppedSinceMarker || mFinishing; });
         if (holdWriterForTest && !mFinishing) { lock.unlock(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); lock.lock(); continue; }
         std::deque<QJsonObject> batch;
         batch.swap(mQueue);
@@ -134,6 +136,14 @@ void DiagnosticsLog::run()
     }
     mCounters.finished = true;
     mFinished = true;
+}
+
+bool DiagnosticsLog::waitFinished(int milliseconds) const
+{
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+    while (!mFinished.load() && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return mFinished.load();
 }
 
 DiagnosticsLog::Counters DiagnosticsLog::counters() const

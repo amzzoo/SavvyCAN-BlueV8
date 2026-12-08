@@ -33,14 +33,18 @@ inline void setSink(Sink sink)
 inline bool active() { return detail::active().load(std::memory_order_relaxed); }
 
 inline QString hexId(quint32 id) { return QStringLiteral("0x") + QString::number(id, 16).toUpper(); }
+// A service, PID or response code: always two digits, e.g. 0x0C.
+inline QString hexByte(quint8 b) { return QStringLiteral("0x") + QString::number(b, 16).rightJustified(2, QLatin1Char('0')).toUpper(); }
 
 // Vehicle identification is not written to the record: an OBD-II VIN reply (49 02) and a UDS read
-// of DID F190 (62 F1 90) keep only their length. Everything else is kept as hex.
+// of DID F190 (VIN, 62 F1 90) or F18C (ECU serial number, 62 F1 8C) keep only their length.
+// Everything else is kept as hex.
 inline QString identificationIn(const QByteArray& payload)
 {
     const auto b = [&](int i) { return payload.size() > i ? quint8(payload[i]) : 0xFFu; };
     if (b(0) == 0x49 && b(1) == 0x02) return QStringLiteral("OBD-II VIN reply (49 02)");
     if (b(0) == 0x62 && b(1) == 0xF1 && b(2) == 0x90) return QStringLiteral("UDS VIN data (62 F1 90)");
+    if (b(0) == 0x62 && b(1) == 0xF1 && b(2) == 0x8C) return QStringLiteral("UDS ECU serial number (62 F1 8C)");
     return {};
 }
 

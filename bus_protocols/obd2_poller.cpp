@@ -1,10 +1,23 @@
 #include "obd2_poller.h"
+#include "diagnosticnotes.h"
 
 #include <QDebug>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <algorithm>
 
 namespace
 {
+    // Issue #4 7516969432: the parsed side of the send session's diagnostics record
+    // (diagnosticnotes.h), written whether or not a window shows it. The raw request and answer
+    // are the "isotp" entries; "ticket" is the ticket of the request this belongs to (0: none
+    // or not known).
+    QJsonObject obdNote(quint32 ecuReplyId, quint64 ticket)
+    {
+        return QJsonObject{{"ecu", ecuReplyId ? DiagnosticNotes::hexId(ecuReplyId) : QStringLiteral("all")},
+                           {"ticket", qint64(ticket)}};
+    }
+
     const quint32 FUNCTIONAL_11BIT = 0x7DF;
     const quint32 REPLY_BASE_11BIT = 0x7E8;
     const quint32 REPLY_MASK_11BIT = 0x7F8;
@@ -189,6 +202,13 @@ void Obd2Poller::service()
         if (outstanding.request.ecuReplyId != 0 || !outstanding.gotReply)
         {
             statistics.timeouts++;
+            if (DiagnosticNotes::active())
+            {
+                QJsonObject o = obdNote(outstanding.request.ecuReplyId, outstanding.ticket);
+                DiagnosticNotes::putPayload(o, outstanding.request.payload, QStringLiteral("request"));
+                o.insert("detail", "no answer within the reply time");
+                DiagnosticNotes::note(QStringLiteral("obd2"), QStringLiteral("timeout"), o);
+            }
             emit requestTimedOut(outstanding.request.ecuReplyId, outstanding.request.payload);
             emit statsChanged();
         }
@@ -264,6 +284,7 @@ bool Obd2Poller::sendRequest(const Request &req, qint64 now)
     statistics.requests++;
 
     const SendTicket ticket = isotp->sendISOTPFrame(busNum, static_cast<int>(requestIdFor(req.ecuReplyId)), req.payload);
+    outstanding.ticket = ticket.id; //also what ties the diagnostics record's entries to this request
     if (ticket.pending())
     {
         //admitted only: the reply timeout starts when the driver takes it (gotSendResult)
@@ -302,6 +323,13 @@ void Obd2Poller::notSent(const QString &why)
 {
     const Request req = outstanding.request;
     statistics.notSent++;
+    if (DiagnosticNotes::active())
+    {
+        QJsonObject o = obdNote(req.ecuReplyId, outstanding.ticket);
+        DiagnosticNotes::putPayload(o, req.payload, QStringLiteral("request"));
+        o.insert("why", why);
+        DiagnosticNotes::note(QStringLiteral("obd2"), QStringLiteral("not_sent"), o);
+    }
     emit requestNotSent(req.ecuReplyId, req.payload, why);
     emit statsChanged();
     finishOutstanding();
@@ -395,7 +423,24 @@ void Obd2Poller::gotISOTPMessage(const ISOTP_MESSAGE &msg)
             quint8 pid = static_cast<quint8>(payload[1]);
             QString text;
             if ((pid == OBD2::VIN_PID || pid == OBD2::ECU_NAME_PID) && OBD2::decodeMode09Text(payload, pid, text))
+            {
+                if (DiagnosticNotes::active())
+                {
+                    QJsonObject o = obdNote(id, matches ? outstanding.ticket : 0);
+                    o.insert("service", DiagnosticNotes::hexByte(OBD2::VEHICLE_INFO));
+                    o.insert("pid", DiagnosticNotes::hexByte(pid));
+                    if (pid == OBD2::VIN_PID)
+                    {
+                        //the VIN identifies the vehicle: the record keeps only that it was read, and its length
+                        o.insert("text", "REDACTED");
+                        o.insert("text_redacted", "VIN");
+                        o.insert("characters", int(text.size()));
+                    }
+                    else o.insert("text", text);
+                    DiagnosticNotes::note(QStringLiteral("obd2"), QStringLiteral("result"), o);
+                }
                 emit vehicleInfoRead(id, pid, text);
+            }
         }
         countReply(now);
 
@@ -409,7 +454,19 @@ void Obd2Poller::gotISOTPMessage(const ISOTP_MESSAGE &msg)
 void Obd2Poller::handleMode01(quint32 ecuReplyId, const QByteArray &payload)
 {
     QList<OBD2::Reply> replies;
-    if (!OBD2::parseMode01Reply(payload, replies)) return;
+    const quint64 noteTicket = replyMatchesOutstanding(ecuReplyId, payload) ? outstanding.ticket : 0;
+    if (!OBD2::parseMode01Reply(payload, replies))
+    {
+        if (DiagnosticNotes::active())
+        {
+            QJsonObject o = obdNote(ecuReplyId, noteTicket);
+            o.insert("service", DiagnosticNotes::hexByte(OBD2::SHOW_CURRENT_DATA));
+            o.insert("parsed", false);
+            o.insert("detail", "service 01 answer that could not be parsed; see the isotp response entry");
+            DiagnosticNotes::note(QStringLiteral("obd2"), QStringLiteral("result"), o);
+        }
+        return;
+    }
 
     for (const OBD2::Reply &reply : replies)
     {
@@ -431,6 +488,25 @@ void Obd2Poller::handleMode01(quint32 ecuReplyId, const QByteArray &payload)
         QList<OBD2::Value> values;
         const OBD2::PidInfo *info = OBD2::findMode01Pid(reply.pid);
         if (info) OBD2::decode(*info, reply.data, values);
+        if (DiagnosticNotes::active())
+        {
+            QJsonObject o = obdNote(ecuReplyId, noteTicket);
+            o.insert("service", DiagnosticNotes::hexByte(OBD2::SHOW_CURRENT_DATA));
+            o.insert("pid", DiagnosticNotes::hexByte(reply.pid));
+            o.insert("name", info ? info->name : QString());
+            o.insert("data", QString::fromLatin1(reply.data.toHex(' ')).toUpper());
+            o.insert("parsed", info != nullptr);
+            QJsonArray decoded;
+            for (const OBD2::Value &v : values)
+            {
+                QJsonObject one{{"raw", v.raw}, {"value", v.value}};
+                if (v.field) { one.insert("name", v.field->name); one.insert("unit", v.field->unit); }
+                if (!v.text.isEmpty()) one.insert("text", v.text);
+                decoded.append(one);
+            }
+            o.insert("values", decoded);
+            DiagnosticNotes::note(QStringLiteral("obd2"), QStringLiteral("result"), o);
+        }
         emit pidUpdated(ecuReplyId, reply.pid, reply.data, values);
     }
 }
@@ -444,6 +520,15 @@ void Obd2Poller::handleNegative(quint32 ecuReplyId, const QByteArray &payload, q
     bool forOutstanding = outstanding.active && !outstanding.request.payload.isEmpty()
                           && static_cast<quint8>(outstanding.request.payload[0]) == service
                           && (outstanding.request.ecuReplyId == 0 || outstanding.request.ecuReplyId == ecuReplyId);
+
+    if (DiagnosticNotes::active())
+    {
+        QJsonObject o = obdNote(ecuReplyId, forOutstanding ? outstanding.ticket : 0);
+        o.insert("service", DiagnosticNotes::hexByte(service));
+        o.insert("code", DiagnosticNotes::hexByte(code));
+        o.insert("pending", code == NRC_RESPONSE_PENDING); //0x78: the ECU asks for more time, the answer is still to come
+        DiagnosticNotes::note(QStringLiteral("obd2"), QStringLiteral("negative"), o);
+    }
 
     if (code == NRC_RESPONSE_PENDING)
     {

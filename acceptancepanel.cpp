@@ -166,13 +166,27 @@ void AcceptancePanel::applyBusy()
     }
 }
 
+void AcceptancePanel::sessionRecorded(const QString& folder)
+{
+    mRecorded = folder;
+}
+
 void AcceptancePanel::observe(const CANConnection::CaptureControlState& info, bool checkSession)
 {
     mStateBusy = info.active || info.startInFlight || info.stopInFlight || info.stopPending || info.releaseUnknown;
     applyBusy();
-    if (mCaptureBusy || !checkSession) return;
+    if (mCaptureBusy) return;
+    const bool ended = info.deviceReleased && info.diagnosticsComplete && info.namingComplete && !info.namingPending;
+    if (!mRecorded.isEmpty()) {
+        // A send session's folder: checked whatever checkSession says. While the state still
+        // shows that same session not fully ended (session.json not final), wait.
+        if (info.directory == mRecorded && !ended) return;
+        if (checkFolder(mRecorded)) { mAutoChecked = mRecorded; mRecorded.clear(); }
+        return;
+    }
+    if (!checkSession) return;
     if (info.directory.isEmpty() || info.directory == mAutoChecked) return;
-    if (!info.deviceReleased || !info.diagnosticsComplete || !info.namingComplete || info.namingPending) return;
+    if (!ended) return;
     // Marked only once the check is under way: while an earlier session's canceled ZIP is
     // still winding down the check is refused, and the next tick tries again.
     if (checkFolder(info.directory)) mAutoChecked = info.directory;

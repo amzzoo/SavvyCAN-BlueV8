@@ -109,6 +109,7 @@ private:
     // A refusal goes on with the next request; any other outcome ends the scan (never resent).
     void notSent(const QString &why, bool stopScanning);
     quint64 pendingTicket = 0;  // queued request whose driver result is still to come
+    quint64 noteTicket = 0;     // ticket of the request sent last, for the diagnostics record (issue #4)
     QTimer *sendDeadline = nullptr;
     void sendOnBuses(UDS_MESSAGE frame, int buses);
     void setupNodes(uint32_t replyID);

@@ -37,6 +37,8 @@ public:
     void finish(const QString& reason);
     // True once the final line is written (or could not be), or finish() came without open().
     bool finished() const { return mFinished.load(); }
+    // Waits up to this long for finished(); for the window closing with a session still open, and tests.
+    bool waitFinished(int milliseconds) const;
 
     struct Counters
     {

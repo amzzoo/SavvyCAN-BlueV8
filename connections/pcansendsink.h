@@ -96,9 +96,12 @@ public:
     Counters counters() const;
     QList<Record> records() const;
     // Mode, settings, counters and records as JSON; writeReport saves it as send-session.json in
-    // the session folder (GUI thread, at Stop and while running).
+    // the session folder (GUI thread, at Stop and while running). "diagnostics" (issue #4
+    // 7516969432) is the summary of the session's diagnostics.jsonl: where the requests and
+    // answers are and whether that record is complete; its entries are not repeated here.
     QJsonObject report() const;
-    bool writeReport(const QString& sessionDirectory, QString* error = nullptr) const;
+    bool writeReport(const QString& sessionDirectory, QString* error = nullptr,
+                     const QJsonObject& diagnostics = QJsonObject()) const;
 
     // Issue #4 audit 7514603428: what the owner's GUI thread hands to the protocol handlers,
     // independent of the display queue (paused or full display never drops it): every frame

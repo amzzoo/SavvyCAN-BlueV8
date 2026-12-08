@@ -11,6 +11,10 @@
 #include <atomic>
 #include "connections/pcanbasicconnection.h"
 #include "connections/pcansendsink.h"
+#include "connections/diagnosticslog.h"
+#include "bus_protocols/diagnosticnotes.h"
+#include <QJsonArray>
+#include <QJsonObject>
 #include "sendsessionwindow.h"
 #include <QRadioButton>
 #include <QSpinBox>
@@ -1253,6 +1257,361 @@ private slots:
         QVERIFY(!window.findChild<QCheckBox*>("confirmAuthorized")->isChecked());
         QVERIFY(vehicle->isEnabled());
         QCOMPARE(c->captureControlState().active, false);
+    }
+    // Issue #4 7516969432: the send session's diagnostics record.
+    static QList<QJsonObject> diagnosticsLines(const QString& folder) {
+        QList<QJsonObject> out;
+        QFile f(QDir(folder).filePath("diagnostics.jsonl"));
+        if (!f.open(QIODevice::ReadOnly)) return out;
+        for (const auto& line : f.readAll().split('\n')) {
+            const auto d = QJsonDocument::fromJson(line);
+            if (d.isObject()) out << d.object();
+        }
+        return out;
+    }
+    // The record itself: entries wait for the folder, the queue is bounded, an overflow and a
+    // write failure are counted and visible, and only the final line makes a record complete.
+    void diagnosticsLogBoundedAndFinal() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        auto folderFor = [&](const char* name) { QDir(dir.path()).mkpath(name); return dir.filePath(name); };
+        QString error;
+        {
+            const QString folder = folderFor("ok");
+            DiagnosticsLog log;
+            log.add(QJsonObject{{"event", "early"}}); // before the session folder is known
+            QVERIFY2(log.open(folder, "isolated-bench", &error), qPrintable(error));
+            QVERIFY(!log.open(folder, "isolated-bench", &error)); // one record per session
+            for (int i = 0; i < 100; ++i) log.add(QJsonObject{{"event", "e"}, {"n", i}});
+            QVERIFY(!log.finished());
+            log.finish("test done");
+            QVERIFY(log.waitFinished(5000));
+            log.add(QJsonObject{{"event", "late"}}); // after the end: not counted, not written
+            const auto all = diagnosticsLines(folder);
+            QCOMPARE(all.size(), 103); // header, 101 entries, final
+            QCOMPARE(all.first().value("type").toString(), QStringLiteral("header"));
+            QCOMPARE(all.first().value("mode").toString(), QStringLiteral("isolated-bench"));
+            QCOMPARE(all.first().value("session_folder").toString(), QStringLiteral("ok"));
+            QCOMPARE(all[1].value("event").toString(), QStringLiteral("early"));
+            for (int i = 1; i <= 101; ++i) QCOMPARE(all[i].value("seq").toInt(), i);
+            const QJsonObject fin = all.last();
+            QCOMPARE(fin.value("type").toString(), QStringLiteral("final"));
+            QCOMPARE(fin.value("reason").toString(), QStringLiteral("test done"));
+            QCOMPARE(fin.value("entries_added").toInt(), 101); QCOMPARE(fin.value("entries_written").toInt(), 101);
+            QVERIFY(fin.value("complete").toBool());
+            const QJsonObject sum = log.summary();
+            QCOMPARE(sum.value("file").toString(), QStringLiteral("diagnostics.jsonl"));
+            QVERIFY(sum.value("complete").toBool()); QVERIFY(sum.value("finalized").toBool());
+            QCOMPARE(sum.value("entries_written").toInt(), 101);
+        }
+        {
+            // The queue is bounded. With the writer held back, what does not fit is counted and
+            // marked in the file; the gap in seq shows which entries are missing.
+            const QString folder = folderFor("full");
+            const int capacity = DiagnosticsLog::MaxQueued, extra = 10;
+            DiagnosticsLog log;
+            log.holdWriterForTest = true;
+            QVERIFY2(log.open(folder, "isolated-bench", &error), qPrintable(error));
+            for (int i = 0; i < capacity + extra; ++i) log.add(QJsonObject{{"n", i}});
+            QCOMPARE(log.counters().dropped, quint64(extra));
+            QCOMPARE(log.counters().written, quint64(0));
+            log.holdWriterForTest = false;
+            QTRY_COMPARE_WITH_TIMEOUT(log.counters().written, quint64(capacity), 5000);
+            log.add(QJsonObject{{"n", "after"}});
+            log.finish("full test");
+            QVERIFY(log.waitFinished(5000));
+            const auto all = diagnosticsLines(folder);
+            QCOMPARE(all.size(), capacity + 4); // header, the queued entries, overflow marker, one more, final
+            const QJsonObject marker = all[capacity + 1];
+            QCOMPARE(marker.value("type").toString(), QStringLiteral("overflow"));
+            QCOMPARE(marker.value("dropped").toInt(), extra);
+            QCOMPARE(all[capacity].value("seq").toInt(), capacity);
+            QCOMPARE(all[capacity + 2].value("seq").toInt(), capacity + extra + 1);
+            const QJsonObject fin = all.last();
+            QCOMPARE(fin.value("type").toString(), QStringLiteral("final"));
+            QCOMPARE(fin.value("dropped_queue_full").toInt(), extra);
+            QCOMPARE(fin.value("entries_added").toInt(), capacity + extra + 1);
+            QCOMPARE(fin.value("entries_written").toInt(), capacity + 1);
+            QVERIFY(!fin.value("complete").toBool());
+            QVERIFY(!log.summary().value("complete").toBool());
+        }
+        {
+            // A write failure: what follows is counted as lost and no final line claims the rest.
+            const QString folder = folderFor("fail");
+            DiagnosticsLog log;
+            QVERIFY2(log.open(folder, "isolated-bench", &error), qPrintable(error));
+            log.failAfterLinesForTest = 3; // the header and two entries
+            for (int i = 0; i < 5; ++i) log.add(QJsonObject{{"n", i}});
+            log.finish("fail test");
+            QVERIFY(log.waitFinished(5000));
+            const auto n = log.counters();
+            QVERIFY(n.writeFailed); QVERIFY(n.finished); QVERIFY(!n.error.isEmpty());
+            QCOMPARE(n.written, quint64(2)); QCOMPARE(n.lost, quint64(3));
+            const auto all = diagnosticsLines(folder);
+            QCOMPARE(all.size(), 3);
+            QVERIFY(all.last().value("type").toString() != QStringLiteral("final"));
+            const QJsonObject sum = log.summary();
+            QVERIFY(sum.value("write_failed").toBool()); QVERIFY(!sum.value("complete").toBool());
+            QCOMPARE(sum.value("lost_write_failed").toInt(), 3);
+        }
+        {
+            // No session folder was ever known: nothing is written, and the summary says so.
+            DiagnosticsLog log;
+            log.add(QJsonObject{{"n", 1}});
+            log.finish("never opened");
+            QVERIFY(log.finished());
+            const QJsonObject sum = log.summary();
+            QVERIFY(!sum.value("opened").toBool()); QVERIFY(!sum.value("complete").toBool());
+            QCOMPARE(sum.value("entries_added").toInt(), 1); QCOMPARE(sum.value("entries_written").toInt(), 0);
+            // An existing record is never overwritten.
+            DiagnosticsLog second;
+            QVERIFY(!second.open(folderFor("ok"), "isolated-bench", &error));
+            QVERIFY2(error.contains("cannot create"), qPrintable(error));
+            QVERIFY(second.counters().writeFailed);
+            QCOMPARE(diagnosticsLines(folderFor("ok")).size(), 103);
+        }
+        // The handlers' side: nothing without a session; with one, time, source and event are added.
+        QVERIFY(!DiagnosticNotes::active());
+        QList<QJsonObject> got;
+        DiagnosticNotes::setSink([&](QJsonObject e) { got << e; });
+        QVERIFY(DiagnosticNotes::active());
+        DiagnosticNotes::note("obd2", "result", QJsonObject{{"pid", "0x0C"}});
+        DiagnosticNotes::setSink({});
+        QVERIFY(!DiagnosticNotes::active());
+        DiagnosticNotes::note("obd2", "result", QJsonObject{{"pid", "0x0D"}});
+        QCOMPARE(got.size(), 1);
+        QCOMPARE(got[0].value("source").toString(), QStringLiteral("obd2"));
+        QCOMPARE(got[0].value("event").toString(), QStringLiteral("result"));
+        QCOMPARE(got[0].value("pid").toString(), QStringLiteral("0x0C"));
+        QVERIFY(!got[0].value("utc").toString().isEmpty());
+        // Vehicle identification never reaches the record, as text or as hex: only its length does.
+        const QByteArray identifier("TESTVIN0000000001");
+        for (const char* prefix : {"490201", "62F190", "62F18C"}) {
+            QJsonObject o;
+            DiagnosticNotes::putPayload(o, QByteArray::fromHex(prefix) + identifier);
+            const QByteArray text = QJsonDocument(o).toJson().toUpper();
+            QCOMPARE(o.value("payload").toString(), QStringLiteral("REDACTED"));
+            QCOMPARE(o.value("payload_bytes").toInt(), 20);
+            QVERIFY(!o.value("payload_redacted").toString().isEmpty());
+            QVERIFY(!text.contains("TESTVIN")); QVERIFY(!text.contains("54 45 53 54"));
+        }
+        QJsonObject plain;
+        DiagnosticNotes::putPayload(plain, QByteArray::fromHex("410C1AF8"), "answer");
+        QCOMPARE(plain.value("answer").toString(), QStringLiteral("41 0C 1A F8"));
+        QCOMPARE(DiagnosticNotes::hexId(0x7E8), QStringLiteral("0x7E8"));
+        QCOMPARE(DiagnosticNotes::hexByte(0x0C), QStringLiteral("0x0C"));
+    }
+    // A send session (Trace off) is judged by its records: no TRC file is expected, and the
+    // send report and the diagnostics record are checked, hashed and packed with the session.
+    void acceptanceSendSessionRecords() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = QDir(root.path()).filePath("send-a"); QVERIFY(QDir().mkpath(folder));
+        const QJsonObject session{{"session_id", "send-a"}, {"trace_filename_prefix", "20261208T100000000_"},
+            {"mode", "active Classic CAN send session: isolated non-vehicle bench, raw frames and diagnostics"},
+            {"trace", "not used: Trace never enabled; no TRC file is recorded"}};
+        writeFile(QDir(folder).filePath("session.json"), QJsonDocument(session).toJson());
+        writeFile(QDir(folder).filePath("health.jsonl"), "{}\n");
+        const QString sendPath = QDir(folder).filePath("send-session.json"), recordPath = QDir(folder).filePath("diagnostics.jsonl");
+        const QByteArray header = "{\"type\":\"header\",\"schema\":1}\n";
+        const QByteArray entry = "{\"seq\":1,\"source\":\"isotp\",\"event\":\"request\"}\n";
+        auto finalLine = [](bool complete, int written, int dropped) {
+            return QJsonDocument(QJsonObject{{"type", "final"}, {"reason", "session ended"}, {"entries_written", written},
+                {"dropped_queue_full", dropped}, {"lost_write_failed", 0}, {"complete", complete}}).toJson(QJsonDocument::Compact) + '\n';
+        };
+        auto sendReport = [](const QJsonObject& diagnostics) {
+            QJsonArray records; records.append(QJsonObject{{"id", 291}});
+            QJsonObject o{{"schema", 1}, {"mode", "isolated-bench"}};
+            o.insert("records", records);
+            if (!diagnostics.isEmpty()) o.insert("diagnostics", diagnostics);
+            return QJsonDocument(o).toJson();
+        };
+        // The session says it sent, but neither record is there: UNKNOWN, not a pass.
+        auto r = Acceptance::checkSession(folder);
+        QVERIFY(row(r, "TRC volumes") && row(r, "Trace closed") && row(r, "Send session record") && row(r, "Diagnostics record"));
+        QCOMPARE(row(r, "TRC volumes")->mark, Acceptance::Mark::Info); // Trace off: no TRC file is expected
+        QCOMPARE(row(r, "Trace closed")->mark, Acceptance::Mark::Info);
+        QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Unknown);
+        QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Unknown);
+        // Both records complete: both pass and both are hashed as inputs of the check.
+        writeFile(sendPath, sendReport(QJsonObject()));
+        writeFile(recordPath, header + entry + finalLine(true, 1, 0));
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Pass);
+        QVERIFY2(row(r, "Send session record")->detail.contains("1 frame record"), qPrintable(row(r, "Send session record")->detail));
+        QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Pass);
+        QStringList inputs; for (const auto& in : r.inputs) inputs << in.name;
+        QVERIFY(inputs.contains("send-session.json")); QVERIFY(inputs.contains("diagnostics.jsonl"));
+        // Packed with the session, in the manifest, and the acceptance result covers them.
+        QString error; QVERIFY2(Acceptance::save(r, &error), qPrintable(error));
+        auto zip = SessionZip::pack(folder);
+        QVERIFY2(zip.ok, qPrintable(zip.error));
+        QStringList names; for (const auto& e : zip.entries) names << e.name;
+        for (const char* name : {"session.json", "health.jsonl", "acceptance.json", "send-session.json", "diagnostics.jsonl"})
+            QVERIFY2(names.contains(QLatin1String(name)), name);
+        QVERIFY2(zip.acceptance == QStringLiteral("current"), qPrintable(zip.acceptance + ": " + zip.acceptanceDetail));
+        QList<SessionZip::Entry> listed;
+        QVERIFY2(SessionZip::verify(zip.zipPath, &error, &listed), qPrintable(error));
+        QStringList listedNames; for (const auto& e : listed) listedNames << e.name;
+        QVERIFY(listedNames.contains("send-session.json")); QVERIFY(listedNames.contains("diagnostics.jsonl"));
+        QVERIFY(SessionZip::isFinalZip(zip.zipPath));
+        // A record changed after the check is not what was checked, and the ZIP says so.
+        writeFile(recordPath, header + entry + entry + finalLine(true, 2, 0));
+        zip = SessionZip::pack(folder);
+        QVERIFY2(zip.ok, qPrintable(zip.error));
+        QCOMPARE(zip.acceptance, QStringLiteral("stale"));
+        QVERIFY2(zip.acceptanceDetail.contains("diagnostics.jsonl"), qPrintable(zip.acceptanceDetail));
+        // Entries that did not fit the queue: the record is closed, and it is a failure.
+        writeFile(recordPath, header + entry + finalLine(false, 1, 3));
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Fail);
+        QVERIFY2(row(r, "Diagnostics record")->detail.contains("3 not recorded"), qPrintable(row(r, "Diagnostics record")->detail));
+        // No final line: UNKNOWN; a failure when the send report says that writing failed.
+        writeFile(recordPath, header + entry);
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Unknown);
+        writeFile(sendPath, sendReport(QJsonObject{{"write_failed", true}, {"error", "disk full"}}));
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Fail);
+        QVERIFY(row(r, "Diagnostics record")->detail.contains("disk full"));
+        // A send report that cannot be read is a failure.
+        writeFile(sendPath, "not json");
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Fail);
+        // A Trace session is judged as before: received frames without any TRC file fail.
+        QJsonObject traced = session; traced.remove("trace"); traced.remove("mode");
+        traced["final_state"] = QJsonObject{{"received_frame_count", 5}};
+        QVERIFY(QFile::remove(sendPath)); QVERIFY(QFile::remove(recordPath));
+        writeFile(QDir(folder).filePath("session.json"), QJsonDocument(traced).toJson());
+        r = Acceptance::checkSession(folder);
+        QVERIFY(row(r, "TRC volumes")->mark != Acceptance::Mark::Info);
+        QVERIFY(!row(r, "Send session record")); QVERIFY(!row(r, "Diagnostics record"));
+    }
+    // The whole chain: a send session records its requests and answers by itself (display
+    // suspended, no OBD-II window), closes the record once Stop is complete, and the Trace-off
+    // session is then checked and packed with its records.
+    void diagnosticsRecordedBySendSession() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        answerOn(*api, 0x7E0, 0x7E8, QByteArray::fromHex("04410C1AF8555555"));
+        auto* c = new PCANBasicConnection("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto* manager = CANConManager::getInstance(); manager->add(c);
+        auto finish=qScopeGuard([&] {
+            (void)stopAndWait(*c);
+            manager->remove(c); if (c->prepareForDestruction()) delete c;
+            QSettings().remove("ActiveSend");
+        });
+        QVector<CommFrame> model;
+        // As HandlerFactory::createISOTPHandler, without the main window.
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([](const CommFrame& f) { return CANConManager::getInstance()->submitFrame(f); }),
+                            [] { return CANConManager::getInstance()->getNumBuses(); },
+                            [](ISOTP_HANDLER* h) {
+                                return QObject::connect(CANConManager::getInstance(), &CANConManager::protocolFramesReceived, h,
+                                                        [h](CANConnection*, const QVector<CommFrame>& f) { h->rapidFrames(f); });
+                            }, 0);
+        connect(manager, &CANConManager::frameTransmitResult, &isotp, &ISOTP_HANDLER::transmitResult);
+        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked);
+        SendSessionWindow window;
+        QObject ctx; QStringList recorded;
+        connect(&window, &SendSessionWindow::sessionRecorded, &ctx, [&](const QString& f) { recorded << f; });
+        connect(&window, &SendSessionWindow::sessionRecorded, &panel, &AcceptancePanel::sessionRecorded); // as the main window
+        auto* start = window.findChild<QPushButton*>("startButton");
+        window.findChild<QRadioButton*>("modeVehicle")->setChecked(true);
+        window.findChild<QCheckBox*>("confirmAuthorized")->setChecked(true);
+        window.findChild<QCheckBox*>("confirmStationary")->setChecked(true);
+        window.findChild<QCheckBox*>("confirmRisk")->setChecked(true);
+        QVERIFY(start->isEnabled());
+        start->click();
+        QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().active && !c->captureControlState().startInFlight, 4000);
+        QVERIFY(window.running());
+        const QString folder = c->captureControlState().directory;
+        // The window opens the record as soon as it knows the session folder.
+        QVERIFY(window.diagnostics());
+        QTRY_VERIFY_WITH_TIMEOUT(window.diagnostics()->counters().opened, 3000);
+        QVERIFY(QFile::exists(QDir(folder).filePath("diagnostics.jsonl")));
+        panel.observe(c->captureControlState(), false);
+        QCOMPARE(checked.count(), 0);
+        c->suspend(true); // nothing is displayed for the whole exchange
+        Obd2Poller poller(&isotp);
+        poller.setReplyTimeout(300);
+        QList<quint8> updated; int timedOut = 0;
+        connect(&poller, &Obd2Poller::pidUpdated, &ctx, [&](quint32 ecu, quint8 pid) { if (ecu == 0x7E8) updated << pid; });
+        connect(&poller, &Obd2Poller::requestTimedOut, &ctx, [&] { ++timedOut; });
+        QVERIFY(poller.request(0x7E8, QByteArray::fromHex("010C")));
+        QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 1, 3000);
+        QVERIFY(poller.request(0x7E9, QByteArray::fromHex("010D"))); // this ECU never answers
+        QTRY_VERIFY_WITH_TIMEOUT((poller.service(), timedOut == 1), 4000);
+        QVERIFY(recorded.isEmpty()); // not before the session has ended
+        window.findChild<QPushButton*>("stopButton")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(recorded.size(), 1, 8000);
+        QCOMPARE(recorded[0], folder);
+        QVERIFY(!window.running()); QVERIFY(window.diagnostics()->finished());
+
+        const auto all = diagnosticsLines(folder);
+        QVERIFY(all.size() >= 8);
+        QCOMPARE(all.first().value("type").toString(), QStringLiteral("header"));
+        QCOMPARE(all.first().value("mode").toString(), QStringLiteral("vehicle-diagnostics-read-only"));
+        qint64 ticket = 0, lastSeq = 0;
+        bool sent = false, answered = false, parsed = false, timeout = false, ordered = true;
+        for (int i = 1; i + 1 < all.size(); ++i) {
+            const QJsonObject e = all[i];
+            const QString what = e.value("source").toString() + QLatin1Char('/') + e.value("event").toString();
+            if (e.value("utc").toString().isEmpty() || e.value("seq").toInteger() <= lastSeq) ordered = false;
+            lastSeq = e.value("seq").toInteger();
+            if (what == QStringLiteral("isotp/request") && !ticket) {
+                ticket = e.value("ticket").toInteger();
+                QCOMPARE(e.value("id").toString(), QStringLiteral("0x7E0"));
+                QCOMPARE(e.value("payload").toString(), QStringLiteral("01 0C"));
+            }
+            if (what == QStringLiteral("isotp/transmit") && ticket && e.value("ticket").toInteger() == ticket) sent = true;
+            if (what == QStringLiteral("isotp/response") && e.value("id").toString() == QStringLiteral("0x7E8")
+                && e.value("payload").toString() == QStringLiteral("41 0C 1A F8")) answered = true;
+            if (what == QStringLiteral("obd2/result") && ticket && e.value("ticket").toInteger() == ticket
+                && e.value("pid").toString() == QStringLiteral("0x0C") && e.value("parsed").toBool()
+                && !e.value("values").toArray().isEmpty()) parsed = true;
+            if (what == QStringLiteral("obd2/timeout") && e.value("ecu").toString() == QStringLiteral("0x7E9")
+                && e.value("request").toString() == QStringLiteral("01 0D")) timeout = true;
+        }
+        QVERIFY(ticket > 0); QVERIFY(ordered);
+        QVERIFY(sent); QVERIFY(answered); QVERIFY(parsed); QVERIFY(timeout);
+        const QJsonObject fin = all.last();
+        QCOMPARE(fin.value("type").toString(), QStringLiteral("final"));
+        QCOMPARE(fin.value("reason").toString(), QStringLiteral("session ended after Stop"));
+        QVERIFY(fin.value("complete").toBool());
+        QCOMPARE(fin.value("entries_written").toInteger(), qint64(all.size() - 2));
+
+        // send-session.json points at the record and repeats none of its entries.
+        QFile report(QDir(folder).filePath("send-session.json"));
+        QVERIFY(report.open(QIODevice::ReadOnly));
+        const QJsonObject summary = QJsonDocument::fromJson(report.readAll()).object().value("diagnostics").toObject();
+        report.close();
+        QCOMPARE(summary.value("file").toString(), QStringLiteral("diagnostics.jsonl"));
+        QVERIFY(summary.value("complete").toBool()); QVERIFY(summary.value("finalized").toBool());
+        QCOMPARE(summary.value("entries_written").toInteger(), fin.value("entries_written").toInteger());
+        QVERIFY2(window.findChild<QLabel*>("statusLabel")->text().contains("Diagnostics record: diagnostics.jsonl"),
+                 qPrintable(window.findChild<QLabel*>("statusLabel")->text()));
+
+        // The ended Trace-off session is checked once, with its records, and can be packed.
+        QTRY_VERIFY_WITH_TIMEOUT((panel.observe(c->captureControlState(), false), checked.count() == 1), 8000);
+        QCOMPARE(checked.at(0).at(0).toString(), folder);
+        const auto r = panel.report();
+        QVERIFY(row(r, "TRC volumes") && row(r, "Trace closed") && row(r, "Send session record") && row(r, "Diagnostics record"));
+        QCOMPARE(row(r, "TRC volumes")->mark, Acceptance::Mark::Info);
+        QVERIFY(row(r, "Trace closed")->mark == Acceptance::Mark::Info || row(r, "Trace closed")->mark == Acceptance::Mark::Pass);
+        QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Pass);
+        QVERIFY2(row(r, "Diagnostics record")->mark == Acceptance::Mark::Pass, qPrintable(row(r, "Diagnostics record")->detail));
+        QStringList failed; // a send session that ended normally has nothing to fail on
+        for (const auto& x : r.rows) if (x.mark == Acceptance::Mark::Fail) failed << x.title + ": " + x.detail;
+        QVERIFY2(failed.isEmpty(), qPrintable(failed.join("; ")));
+        panel.observe(c->captureControlState(), false); QTest::qWait(100);
+        QCOMPARE(checked.count(), 1); // once per session
+        QSignalSpy packed(&panel, &AcceptancePanel::packed);
+        panel.packZip();
+        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000);
+        QVERIFY2(packed.at(0).at(0).toBool(), qPrintable(panel.zipResult().error));
+        const auto zip = panel.zipResult();
+        QStringList names; for (const auto& e : zip.entries) names << e.name;
+        QVERIFY(names.contains("session.json")); QVERIFY(names.contains("acceptance.json"));
+        QVERIFY(names.contains("send-session.json")); QVERIFY(names.contains("diagnostics.jsonl"));
+        QVERIFY2(zip.acceptance == QStringLiteral("current"), qPrintable(zip.acceptance + ": " + zip.acceptanceDetail));
+        QVERIFY(SessionZip::verify(zip.zipPath)); QVERIFY(SessionZip::isFinalZip(zip.zipPath));
     }
     void liveInputSession() {
         QTemporaryDir dir; auto api = std::make_shared<FakeApi>();

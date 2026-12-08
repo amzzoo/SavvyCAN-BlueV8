@@ -423,11 +423,13 @@ QJsonObject PcanSendSink::report() const
     };
 }
 
-bool PcanSendSink::writeReport(const QString& sessionDirectory, QString* error) const
+bool PcanSendSink::writeReport(const QString& sessionDirectory, QString* error, const QJsonObject& diagnostics) const
 {
     if (sessionDirectory.isEmpty()) { if (error) *error = QStringLiteral("no session folder"); return false; }
     QSaveFile file(QDir(sessionDirectory).filePath(QStringLiteral("send-session.json")));
-    const QByteArray bytes = QJsonDocument(report()).toJson();
+    QJsonObject content = report();
+    if (!diagnostics.isEmpty()) content.insert("diagnostics", diagnostics);
+    const QByteArray bytes = QJsonDocument(content).toJson();
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
         if (error) *error = file.errorString();
         return false;
