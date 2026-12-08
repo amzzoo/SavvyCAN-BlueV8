@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-bench-profile-20261208T111000Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Issue #4 offline and Fake PCAN performance profile"
   ],
   "acquired_at_utc": "2026-12-08T11:10:00Z",
-  "previous_lock_id": "chatgpt-diagnostic-integration-audit-20261208T105114Z"
+  "previous_lock_id": "chatgpt-diagnostic-integration-audit-20261208T105114Z",
+  "released_at_utc": "2026-12-08T11:11:05.470Z",
+  "target_head_at_release": "877841acc2d0232d3127b63422819289376f8aea",
+  "release_reason": "Issue #4 offline and Fake PCAN performance profile comment 7515041492 posted and verified; no product edits."
 }
