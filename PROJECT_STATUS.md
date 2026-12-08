@@ -1,15 +1,16 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：main dfec60a（#12 内置凭据安装包已交付；公开安装包 installer-dfec60a）（2026-12-08）
+## 当前 Checkpoint：main bf32af4（#4 统一设置窗口、一次 Start/Stop；公开安装包 installer-bf32af4）（2026-12-09）
 
-- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），本机 Windows 会话 savvycan-bluev8-8a（受托做 #12）。BlueV8 开发归 job 1434a78f（AGENTS.md「整个项目由一个会话做」）。
-- main：`dfec60a`。
-- 最新公开安装包：Releases [installer-dfec60a](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-dfec60a)。**带内置凭据**（AFM 渠道只读 token、R2 key；手动设的优先）。SHA256 `a89be800848a7349ea50c8c697cd8b78b15e2a9a534e531934e75a264b284e51`，不登录下载核对一致（`releases/latest` 也指向它）。发法见 `scripts/README.md`「安装包发到公开 Releases」。上一份普通包 installer-6bd83a2 没有内置凭据，功能相同。
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f。BlueV8 开发归 job 1434a78f（AGENTS.md「整个项目由一个会话做」）；8a 会话受托做 #4 [7533156359](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533156359) ISO-TP 审计（分支 `codex/d2-windows-claude-issue4-isotp-20261208`）。
+- main：`bf32af4`。
+- 最新公开安装包：Releases [installer-bf32af4](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-bf32af4)。**带内置凭据**（AFM 渠道只读 token、R2 key；在 File → BlueV8 Settings… 自己设的优先）。SHA256 `3bab8f25e04eddfcf30f3f61d05c60127797d9fb4980f552f9a6f38b061b7064`，19,658,626 字节，不登录下载核对一致。发法见 `scripts/README.md`「安装包发到 Releases」。
 - 已合并：
+  - BlueV8 Settings 统一设置窗口（[7533130257](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533130257)）+ 删 BlueV8 人工发送快捷入口（[7533210212](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533210212)）+ 日常只点 Start/Stop Capture（[7533294804](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533294804)：发送模式和确认项在采集控制区，确认后同一个 Start 启动发送会话 + Trace + 已验签 JS，Stop 先停 JS 再停会话；默认 Passive 不发）。main `bf32af4`（分支提交 5fe977d、83dab52），CI [48181468157](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48181468157)，Fake PCAN 测试 mainWindowStartCaptureSendSession。上游 SavvyCAN 的 Preferences、GitHub Account...、Frame Sender/OBD-II Poller/UDS Scanner 菜单保留。
   - JS 诊断协议接口（`isotp.*` / `uds.*`，见 `afm/API.md`）：main `4ee9b45`，安装包 installer-4ee9b45，#4 [7531101752](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7531101752)。
   - 车辆发送速率参数：车辆会话用自己的「Vehicle rate limit」（默认 50/s，1–50）和「Vehicle burst」（默认 10，1–10），按设置生效。main `99d51cc`，CI [48161412440](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48161412440)，#4 [7531687789](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7531687789)。
-  - 运行参数可调（[7526447639](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7526447639)）：11 个原来写死的 AFM/诊断参数放进 Send Session → Advanced send settings，默认值不变，上限就是原值。main `6bd83a2`，CI [48165401357](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48165401357)，#4 [7532395055](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7532395055)。
+  - 运行参数可调（[7526447639](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7526447639)）：11 个原来写死的 AFM/诊断参数（现在在 File → BlueV8 Settings… 的 Send and diagnostics 页），默认值不变，上限就是原值。main `6bd83a2`，CI [48165401357](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48165401357)，#4 [7532395055](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7532395055)。
   - #12 内置凭据安装包（维护者 [7532036517](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/12#issuecomment-7532036517)）：本仓库 Windows CI 用现有 secret（AFM_CHANNEL_TOKEN、R2ID、R2KEY）把默认凭据编进程序，CI 的程序包、安装包和公开 Releases 的安装包都带。main `dfec60a`，CI [48170178875](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48170178875)：装好的程序启动时用内置 token 下载 AFM 逻辑 v1.4.0 并验签通过；R2Live 通过。审计 [7532868903](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/12#issuecomment-7532868903) 的缺口已在本机核实：Releases 安装包装好后没有手动 key，R2 Upload Settings 显示用这个构建的默认 key，Test Connection 写入、读回、删除测试对象成功。已知权限：token 是 fine-grained，能读渠道；R2 key 能列账号的 bucket（现在只有 1 个）、能列 bluev8-capture 的对象，拿到 EXE 的人可以读、写、删已上传的采集；其他范围未知，见 #12 回报。
 - 未做（不宣称）：真实 PCAN、台架、实车都没验收过。
 
