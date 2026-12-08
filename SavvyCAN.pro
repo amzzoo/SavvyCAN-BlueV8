@@ -57,6 +57,7 @@ SOURCES += main.cpp\
     readinesspanel.cpp \
     systemload.cpp \
     sendsessionwindow.cpp \
+    bluev8settingsdialog.cpp \
     acceptancepanel.cpp \
     sessionacceptance.cpp \
     sessionzip.cpp \
@@ -155,6 +156,7 @@ HEADERS  += mainwindow.h \
     readinesspanel.h \
     systemload.h \
     sendsessionwindow.h \
+    bluev8settingsdialog.h \
     systemloadstate.h \
     acceptancepanel.h \
     sessionacceptance.h \

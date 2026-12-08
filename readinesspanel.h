@@ -52,6 +52,9 @@ public:
 
 signals:
     void itemsChanged();
+    // Change... beside the capture folder: File > BlueV8 Settings, Capture (issue #4 7533130257),
+    // which changes it with chooseCaptureFolder().
+    void captureFolderSettingsRequested();
     void monitorAlert(const QString& text);
 
 private:

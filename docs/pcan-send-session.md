@@ -1,8 +1,18 @@
 # PCAN send and diagnostics session (issue #4, 7511654223)
 
 BlueV8 has three ways of using the PCAN-USB. Passive capture is the default; the two sending
-modes are opt-in, one session at a time, and only through **Send Frames → PCAN Send and
-Diagnostics Session…**.
+modes are opt-in, one session at a time, chosen for each session in the send session panel of
+the main window's capture controls (issue #4 7533294804; it was Send Frames → PCAN Send and
+Diagnostics Session…).
+
+**One Start, one Stop (issue #4 7533294804):** **Start Capture** in Passive captures (with the
+signed logic passive, as before). In a sending mode with every condition of this session
+confirmed, the same **Start Capture** starts the send session (Trace on, the capture's scenario,
+trial and video labels, the folder checked before Start) and, once it runs, the signed logic on it
+(`send-session` mode, `afm/API.md`); there is no separate Start send session or Start Sending.
+**Stop Capture** ends the logic first (no request after it), then the session. If the logic cannot
+start on the session, the session is stopped too. The confirmations are cleared after every
+session; the mode is never chosen by the logic, its signature or a plain Start.
 
 | Mode | PCAN | What is sent | For |
 |---|---|---|---|
@@ -15,7 +25,8 @@ session (capture, AFM simulation or send) owns the PCAN at a time, the same devi
 `CAN_Write` call, the same session folder (`session.json`, `events.txt`, `health.jsonl`).
 A send session records TRC as a capture does (maintainer 2026-12-08: active diagnostics must
 record TRC): Trace is enabled and verified at Start, checked while it runs, turned off and
-verified at Stop, and the files are named `<start>_SendSession_*.trc` in the session folder.
+verified at Stop, and the files are named `<start>_<scenario>_*.trc` in the session folder (the
+capture scenario of its Start Capture; `SendSession` for a session started without one).
 It holds the frames sent and received through the session. Only the AFM live input (listen-only
 or isolated bench active, started from the AFM panel) runs without Trace. Uploads
 and file checks pause while a send session runs, as for capture. There is no second transmit
@@ -53,7 +64,8 @@ reset (`11`), non-default sessions, and any engine or emission control. Unreview
 is not part of this batch.
 
 The existing windows send through it: **Frame Sender** (bench only; a vehicle session refuses
-raw frames), **OBD-II**, **UDS Scanner** (buttons in the session window).
+raw frames), **OBD-II**, **UDS Scanner** (SavvyCAN's own menus; the daily sending is done by the
+signed AFM logic, so the session window has no shortcuts to them, issue #4 7533210212).
 
 ### The AFM logic package on the session (maintainer 2026-12-08)
 
@@ -72,10 +84,13 @@ timeouts to `onDiagResult`; see `afm/API.md`). The existing ISO-TP and UDS handl
 and flow control, every frame goes to the session under the same rules, and the requests and
 answers are in this session's diagnostics record.
 
-## Advanced settings
+## Send settings
 
-Saved in the application settings (`ActiveSend/…`), used from the next Start, shown in
-`send-session.json`.
+Set in **File > BlueV8 Settings…**, *Send and diagnostics* (issue #4 7533130257; *Send settings
+(BlueV8 Settings)…* in this window opens that page). A field left empty keeps the value in use
+(shown in grey with its default and range); Save checks every typed value first and saves nothing
+if one is not a whole number in its range (never cut to fit; an empty field is never 0). Saved in
+the application settings (`ActiveSend/…`), used from the next Start, shown in `send-session.json`.
 
 | Setting | Default | Unit | Range | Meaning |
 |---|---|---|---|---|
@@ -87,9 +102,9 @@ Saved in the application settings (`ActiveSend/…`), used from the next Start, 
 | Vehicle rate limit | 50 | frames/s | 1–50 | vehicle read-only session only: rate of admission and of `CAN_Write` calls; more are refused (below) |
 | Vehicle burst | 10 | frames | 1–10 | vehicle read-only session only: most frames sent at once (below) |
 
-The same group also holds the settings of runs started elsewhere (issue #4 7526447639). They are
-saved as soon as they change and used from the next Start of that run; their upper ends are the
-values fixed before, so none can loosen a protection. *Restore defaults* resets them too. An AFM
+The same page also holds the settings of runs started elsewhere (issue #4 7526447639). They are
+used from the next Start of that run; their upper ends are the values fixed before, so none can
+loosen a protection. *Restore defaults* puts all the defaults in the fields, used after Save. An AFM
 run names the values it used in the `settings` field of its start record (`afm/API.md`).
 
 | Setting | Key | Default | Unit | Range | Meaning |

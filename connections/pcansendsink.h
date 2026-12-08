@@ -77,6 +77,10 @@ public:
 
     Mode mode() const { return mMode; }
     Settings settings() const { return mSettings; }
+    // Issue #4 7533294804: the capture scenario of a session started by Start Capture, the name
+    // of its folder's TRC files (empty: "SendSession"). Set before startSendSession.
+    void setScenario(const QString& scenario) { mScenario = scenario; }
+    QString scenario() const { return mScenario; }
 
     // Any thread, never blocks: admits frames or says why not. Rejected frames are not queued.
     // A queued frame gets a process-wide ticket id (*ticket); its final state is delivered
@@ -166,6 +170,7 @@ private:
 
     const Mode mMode;
     const Settings mSettings;
+    QString mScenario; // GUI thread, before the session starts
     mutable QMutex mMutex;
     struct Pending { CommFrame frame; quint64 ticket = 0; };
     std::deque<Pending> mQueue;

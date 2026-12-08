@@ -132,7 +132,7 @@ var onFrameFilter = {
 
 逻辑可以用 SavvyCAN 原有脚本接口的名字和参数发 ISO-TP / UDS 诊断请求。分帧、组帧、流控（FC）和诊断记录都由程序里现有的 C++ ISO-TP、UDS 处理器完成，JS 不用自己拼帧。原始 CAN 接口（`onFrame`、`sim.output`）不变。
 
-**只在 PCAN 发送会话里发送：** 只有 Send Frames > PCAN Send and Diagnostics Session 正在运行时，Start 进入 `send-session` 模式，请求才发到该会话。每一帧（含 FC 和连续帧）都像 Frame Sender 那样交给会话，由会话自己的规则决定是否发送（实车：只允许只读诊断请求、车辆速率限制，UNKNOWN 关闭会话且不重发）。其他模式（回放、BENCH、SHADOW、ACTIVE PCAN、随采集运行）下，每个发送请求都回 `onDiagResult` `refused`（`detail` 以 "no PCAN send session" 开头），不建处理器、不收、不发 FC，被动采集行为不变。
+**只在 PCAN 发送会话里发送：** 只有发送会话在运行时（主窗口采集区选了发送模式、勾完当次确认，再按 **Start Capture**，#4 7533294804），逻辑才进入 `send-session` 模式，请求才发到该会话；同一次 Start Capture 先启动会话（Trace 开、TRC 照常记录），会话跑起来后自动在它上面启动逻辑，**Stop Capture** 先停逻辑再停会话。默认是被动（Passive），只采集、不发送；签名或点普通 Start 不会自己变成发送模式。每一帧（含 FC 和连续帧）都像 Frame Sender 那样交给会话，由会话自己的规则决定是否发送（实车：只允许只读诊断请求、车辆速率限制，UNKNOWN 关闭会话且不重发）。其他模式（回放、BENCH、SHADOW、ACTIVE PCAN、随采集运行）下，每个发送请求都回 `onDiagResult` `refused`（`detail` 以 "no PCAN send session" 开头），不建处理器、不收、不发 FC，被动采集行为不变。
 
 ### 函数（冻结的全局对象 `isotp`、`uds`）
 
@@ -223,7 +223,7 @@ Stop 之后，只有以下三件事都确认完成，本次运行才算结束，
 
 ## 运行参数
 
-在“PCAN Send and Diagnostics Session”窗口的“Advanced send settings”里调（#4 7526447639）。改了马上保存，从下一次 Start（下载的两项：下一次下载）起生效；*Restore defaults* 恢复默认。上限就是原来写死的值，调不松任何保护；手改 QSettings 超出范围的值读取时也会收回到范围内。
+在 **File → BlueV8 Settings…** 的 *Send and diagnostics* 页调（#4 7526447639、7533130257；发送会话窗口的 *Send settings (BlueV8 Settings)…* 也打开这一页）。框里空着就保留现有值（框里灰字是现在用的值、默认值和范围），只有填了的才改；按 *Save* 先检查全部填的值，有一个不是范围内的整数就什么都不存，不会截到范围内，空框也不会当成 0。保存后从下一次 Start（下载的两项：下一次下载）起生效；*Restore defaults* 把默认值填进框里，按 *Save* 才用。上限就是原来写死的值，调不松任何保护；手改 QSettings 超出范围的值读取时也会收回到范围内。
 
 | 参数 | QSettings 键 | 默认 | 范围 |
 |---|---|---|---|
@@ -293,7 +293,7 @@ verdict 不会把输入写成可靠：
 - 维护者接受 EXE 内置两样可撤销的默认凭据：只读 `amzzoo/savvycan-cap` 的 GitHub token；R2 专用的最小权限 key（只写采集范围）。内置在 EXE 里的凭据能被提取出来，所以不算保密，只能靠撤销来收回。
 - 构建时加入：`cmake -DBLUEV8_BUILTIN_CREDENTIALS_FILE=<仓库外的 JSON 文件> ...`。文件内容是 `{"AFM_CHANNEL_TOKEN":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}`，缺的项就是没有默认值。
 - **本仓库的 Windows CI 带默认凭据（维护者 2026-12-08，#12 7532036517：「告诉cc exe暴露token没关系 立即改」）：** `fork-build.yml` 用仓库 Secret `AFM_CHANNEL_TOKEN`、`R2ID`、`R2KEY` 在 runner 临时目录写这个文件，值不打印。CI 的程序包、安装包和公开 Releases 的安装包都带默认凭据。维护者接受凭据能被提取、安装包公开下载的风险。别的 CI（fork、副本）CMake 会拒绝这个选项；私有仓库 `amzzoo/savvycan-cap` 的安装包 workflow 保留不用。CI 每次报告两样凭据实际能访问的范围（step summary），并检查装好的程序启动时用内置 token 自动下载、验签了逻辑。
-- 用户手动设置的总是优先：GitHub 账号对话框里的 token，R2 Upload Settings 里保存的 key。清掉手动设置后，就回到默认凭据。凭据失效时，程序会提示，但不影响采集。
+- 用户手动设置的总是优先：GitHub 账号对话框里的 token，File → BlueV8 Settings… 里保存的 R2 key。清掉手动设置后，就回到默认凭据。凭据失效时，程序会提示，但不影响采集。
 - 凭据由维护者创建和撤销：GitHub 用 fine-grained token，只授权 `amzzoo/savvycan-cap` 的 Contents: Read-only；R2 用单独的 API token，只授权采集桶（Object Read & Write，最好限定在采集前缀下）。
 - 内置的 `AFM_CHANNEL_TOKEN` 仅发送给 `https://api.github.com` 上的 `amzzoo/savvycan-cap`。
 - Windows CI 的 `liveChannelUpdate` 也用仓库 Secret `AFM_CHANNEL_TOKEN` 访问私有渠道：就是编进程序的那个只读 token。工作流没有 pull_request 触发，外部 PR 拿不到这些 Secret。

@@ -17,7 +17,6 @@
 #include <QJsonObject>
 #include "sendsessionwindow.h"
 #include <QRadioButton>
-#include <QSpinBox>
 #include <QCheckBox>
 #include <QPushButton>
 #include "framefileio.h"
@@ -852,7 +851,7 @@ private slots:
         QCOMPARE(PcanSendSink::Settings::load().vehicleBurst, 1);
         QSettings().remove("ActiveSend");
     }
-    // Issue #4 7526447639: the diagnostic timing settings ("Advanced send settings", Diagnostics).
+    // Issue #4 7526447639: the diagnostic timing settings (File > BlueV8 Settings, Diagnostics).
     // The defaults are the values fixed before; values out of range are clamped on save and load
     // (no upper end above an existing bound); the OBD-II Poller and its ISO-TP handler use the saved
     // ones (DiagnosticSettings::applyTo, as the OBD-II window does at each Start).
@@ -1508,65 +1507,8 @@ private slots:
         { QMutexLocker lock(&api->mutex); QCOMPARE(quint32(api->sent[0].ID), 0x7DFu); }
     }
 
-    // Issue #4 7526447639: the run settings in "Advanced send settings" (AFM logic, Diagnostics):
-    // each shows its default with the range the settings clamp to, and says both in its tooltip;
-    // a change is saved at once (the Starts are in other windows), a new window shows it, and
-    // Restore defaults resets these and the send-session settings.
-    void sendSessionWindowRunSettings() {
-        const auto clearSaved = [] {
-            QSettings q;
-            q.remove("Diagnostics");
-            q.remove("ActiveSend");
-            for (const char* key : {"AFM/CallLimitMs", "AFM/ThreadEndMs", "AFM/InputQueue", "AFM/OutputQueue",
-                                    "AFM/DownloadIdleTimeoutS", "AFM/DownloadDeadlineS"})
-                q.remove(QLatin1String(key));
-        };
-        clearSaved();
-        auto restore = qScopeGuard(clearSaved);
-        using A = AfmRunSettings; using G = DiagnosticSettings;
-        const struct { const char* name; int value, min, max; } expected[] = {
-            {"afmCallLimitMs", 250, A::MinCallLimitMs, A::MaxCallLimitMs}, {"afmThreadEndMs", 5000, A::MinThreadEndMs, A::MaxThreadEndMs},
-            {"afmInputQueue", 100000, A::MinInputQueue, A::MaxInputQueue}, {"afmOutputQueue", 4096, A::MinOutputQueue, A::MaxOutputQueue},
-            {"afmDownloadIdleS", 30, A::MinDownloadIdleS, A::MaxDownloadIdleS},
-            {"afmDownloadDeadlineS", 60, A::MinDownloadDeadlineS, A::MaxDownloadDeadlineS},
-            {"isotpResponseWindowMs", 5000, G::MinMs, G::MaxMs}, {"obdReplyTimeoutMs", 50, G::MinMs, G::MaxMs},
-            {"obdPendingTimeoutMs", 5000, G::MinMs, G::MaxMs}, {"obdSendTimeoutMs", 1000, G::MinMs, G::MaxMs},
-            {"udsSendTimeoutMs", 5000, G::MinMs, G::MaxMs}};
-        QCOMPARE(A::MaxCallLimitMs, 250); QCOMPARE(A::MaxThreadEndMs, 5000); QCOMPARE(A::MaxInputQueue, 100000);
-        QCOMPARE(A::MaxOutputQueue, 4096); QCOMPARE(A::MaxDownloadIdleS, 30); QCOMPARE(A::MaxDownloadDeadlineS, 60);
-        QCOMPARE(G::MaxMs, 5000);
-        {
-            SendSessionWindow window;
-            for (const auto& e : expected) {
-                auto* box = window.findChild<QSpinBox*>(e.name);
-                QVERIFY2(box, e.name);
-                QCOMPARE(box->value(), e.value);
-                QCOMPARE(box->minimum(), e.min); QCOMPARE(box->maximum(), e.max);
-                QVERIFY2(e.min <= e.value && e.value <= e.max, e.name);
-                QVERIFY2(box->toolTip().contains(QStringLiteral("Default %1").arg(e.value)), e.name);
-                QVERIFY2(box->toolTip().contains(QStringLiteral("range %1-%2").arg(e.min).arg(e.max)), e.name);
-            }
-            window.findChild<QSpinBox*>("obdReplyTimeoutMs")->setValue(300);
-            window.findChild<QSpinBox*>("afmOutputQueue")->setValue(16);
-            QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 300); // saved at once
-            QCOMPARE(AfmRunSettings::load().outputQueue, 16);
-            QCOMPARE(DiagnosticSettings::load().udsSendTimeoutMs, 5000); // the others keep their defaults
-            QCOMPARE(AfmRunSettings::load().callLimitMs, 250);
-        }
-        {
-            SendSessionWindow window;
-            QCOMPARE(window.findChild<QSpinBox*>("obdReplyTimeoutMs")->value(), 300);
-            QCOMPARE(window.findChild<QSpinBox*>("afmOutputQueue")->value(), 16);
-            window.findChild<QSpinBox*>("writeTimeoutMs")->setValue(50);
-            auto* defaults = window.findChild<QPushButton*>("restoreDefaults");
-            QVERIFY(defaults);
-            defaults->click();
-            for (const auto& e : expected) QCOMPARE(window.findChild<QSpinBox*>(e.name)->value(), e.value);
-            QCOMPARE(window.findChild<QSpinBox*>("writeTimeoutMs")->value(), 500);
-            QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 50);
-            QCOMPARE(AfmRunSettings::load().outputQueue, 4096);
-        }
-    }
+    // Issue #4 7526447639 / 7533130257: the send, AFM and diagnostic parameters are set in File >
+    // BlueV8 Settings (tested in p1/tst_ui.cpp, bluev8SettingsWindow); this window only opens it.
     void sendSessionWindowModesAndUnknownStop() {
         QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
         auto* c = new PCANBasicConnection("PCAN_USBBUS1",500000,dir.path(),api,16);
@@ -1587,7 +1529,12 @@ private slots:
         QStringList tools;
         for (auto* b : window.findChildren<QPushButton*>()) tools << b->text();
         QVERIFY2(!tools.join(' ').contains("OBD-II"), qPrintable(tools.join(", ")));
-        QVERIFY(tools.contains(QString::fromUtf8("UDS Scanner…")));
+        // Issue #4 7533210212: no shortcuts to the manual sending tools either (the JS logic sends);
+        // the Frame Sender and the UDS Scanner stay in SavvyCAN's own menus.
+        QVERIFY2(!tools.join(' ').contains("Frame Sender") && !tools.join(' ').contains("UDS Scanner"), qPrintable(tools.join(", ")));
+        QSignalSpy settingsAsked(&window, &SendSessionWindow::openSettings);
+        window.findChild<QPushButton*>("openSettings")->click();
+        QCOMPARE(settingsAsked.count(), 1);
         QVERIFY(window.findChild<QRadioButton*>("modePassive")->isChecked()); // passive is the default
         QVERIFY(!start->isEnabled());
         QCOMPARE(SendSessionWindow::sendConnection(), static_cast<CANConnection*>(c));
@@ -1597,14 +1544,18 @@ private slots:
         QVERIFY(!start->isEnabled()); // every condition, not most of them
         window.findChild<QCheckBox*>("confirmRisk")->setChecked(true);
         QVERIFY(start->isEnabled());
-        window.findChild<QSpinBox*>("writeTimeoutMs")->setValue(50);
-        window.findChild<QSpinBox*>("retries")->setValue(2);
+        {
+            PcanSendSink::Settings saved; // as File > BlueV8 Settings saves them
+            saved.writeTimeoutMs = 50;
+            saved.retries = 2;
+            saved.save();
+        }
         start->click();
         QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().active && !c->captureControlState().startInFlight, 4000);
         QVERIFY(window.running()); QVERIFY(!start->isEnabled()); QVERIFY(stop->isEnabled());
         QVERIFY(!bench->isEnabled()); // the mode is fixed while sending
         QCOMPARE(window.session()->mode(), PcanSendSink::Mode::VehicleReadOnly);
-        QCOMPARE(PcanSendSink::Settings::load().writeTimeoutMs, 50); // saved at Start
+        QCOMPARE(window.session()->settings().writeTimeoutMs, 50); // the saved settings, read at Start
         QVERIFY(!c->sendFrame(canFrame(0x7E0, QByteArray::fromHex("0414FFFFFF")))); // clear DTCs: refused
         api->holdCall = true;
         QVERIFY(c->sendFrame(canFrame(0x7DF, QByteArray::fromHex("02010C"))));
