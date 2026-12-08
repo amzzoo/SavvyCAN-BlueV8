@@ -87,7 +87,7 @@ not done — see issue #4.)
 `send-session.json` in the session folder, written about once a second while sending and at the
 end: mode, settings, counters (submitted, queued, refused, queue full, rate limited, accepted,
 accepted after retry, retries, failed, not sent, UNKNOWN, late accepted, late failed), last status
-and result, and up to 500 records of every refused, retried, failed, not-sent or UNKNOWN frame
+and result, and up to 1000 records per session of every refused, retried, failed, not-sent or UNKNOWN frame
 (UTC, ID, data, attempts, status, result). `events.txt` names the session mode at its start. The
 window shows the same counters.
 

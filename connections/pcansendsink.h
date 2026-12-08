@@ -62,7 +62,9 @@ public:
         quint32 status = 0;
         QString result;
     };
-    static constexpr int MaxRecords = 500;
+    // Per session, cumulative; past it records are only counted (records_dropped). Maintainer
+    // 2026-12-08 (#4 7522881382): 1000, still bounded, no full per-frame writer.
+    static constexpr int MaxRecords = 1000;
 
     PcanSendSink(Mode mode, const Settings& settings);
     static QString modeName(Mode mode);
