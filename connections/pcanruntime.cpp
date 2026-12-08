@@ -93,7 +93,11 @@ QStringList candidatePaths(const QString& applicationDir, const QString& systemD
 
 bool isPeakSigner(const QString& signer)
 {
-    return signer.trimmed().startsWith(QLatin1String("PEAK-System Technik GmbH"), Qt::CaseInsensitive);
+    // The certificate subject name exactly. PEAK's code-signing certificate reads
+    // "PEAK - System Technik GmbH" (seen on the SDK's x64 PCANBasic.dll in Windows CI run
+    // 48107407796); the company's usual spelling is accepted too. Nothing that only starts so.
+    const QString name = signer.trimmed();
+    return name == QLatin1String("PEAK - System Technik GmbH") || name == QLatin1String("PEAK-System Technik GmbH");
 }
 
 Problem classifyLoadError(quint32 windowsError)

@@ -48,7 +48,7 @@ The application loads all six required native entry points with QLibrary from an
 absolute path: the official **x64** PCANBasic.dll that PEAK's Device Driver Setup
 installs in Windows\System32, else a copy beside SavvyCAN.exe. Issue #4 7522363555
 item 7: a file is loaded only if its Authenticode signature is valid (checked
-offline) and names PEAK-System Technik GmbH, and only if the module Windows maps is
+offline) and names PEAK-System Technik GmbH (certificate: "PEAK - System Technik GmbH"), and only if the module Windows maps is
 that very file; the session metadata records the loaded path, file version and
 signer (UNKNOWN when not readable). There is no import-library link and no Qt
 PeakCAN plugin dependency for this backend. Missing, unsigned or mismatched

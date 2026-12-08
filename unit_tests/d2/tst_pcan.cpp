@@ -4769,6 +4769,8 @@ private slots:
         QCOMPARE(report.problem, Problem::Untrusted); QVERIFY(report.detail.contains("not this verified file"));
         result.loadedPath.clear();
         QVERIFY(PcanRuntime::isPeakSigner("PEAK-System Technik GmbH")); QVERIFY(!PcanRuntime::isPeakSigner("Someone Else"));
+        QVERIFY(PcanRuntime::isPeakSigner("PEAK - System Technik GmbH")); // the certificate's own spelling
+        QVERIFY(!PcanRuntime::isPeakSigner("PEAK-System Technik GmbH Evil")); QVERIFY(!PcanRuntime::isPeakSigner("PEAK"));
         QVERIFY(!PcanRuntime::isPeakSigner(QString()));
         // Only a wrong-architecture file: WrongArchitecture, with its path; never checked or loaded.
         QVERIFY(QFile::remove(local)); writePe(sys, 0x014c); loaded.clear(); verified.clear();
