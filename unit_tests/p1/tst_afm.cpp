@@ -3005,7 +3005,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(loadFrames >= quint64(Rate) * LoadMs / 1000);
         QElapsedTimer catchUp;
         catchUp.start();
-        QTRY_VERIFY_WITH_TIMEOUT(processed(*panel) >= loadFrames, 30000);
+        // inputFrames counts a frame before its onFrame runs: wait for that last call's output
+        // too, or the last frame's output can still be on its way (CI 48125002796: 40039/40040).
+        QTRY_VERIFY_WITH_TIMEOUT(processed(*panel) >= loadFrames && panel->mShared->snapshot().outputs >= loadFrames, 30000);
         const qint64 catchUpMs = catchUp.elapsed();
         const AfmSimSummary atLoadEnd = panel->mShared->snapshot();
         QCOMPARE(atLoadEnd.inputFrames, loadFrames); // every frame of the load, once
