@@ -34,6 +34,7 @@
 #include "ui_mainwindow.h"
 #include "afm/afmlogic.h"
 #include "afm/afmsimpanel.h"
+#include "github/githubsettings.h"
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
 #include "connections/serialbusconnection.h"
@@ -604,15 +605,24 @@ private slots:
         QVERIFY(!edited.startButton->isEnabled());
     }
 
-    // The real one-click update: the program's own default configuration downloads the
-    // published package from the public channel anonymously, verifies it with the key built
-    // into this program, installs it, verifies it again on load and runs it. The published
+    // The real one-click update: the program downloads the published package from the
+    // private channel with a read-only credential, verifies it with the key built into this
+    // program, installs it, verifies it again on load and runs it. The published
     // logic must be a reviewed example in afm/examples and must give that example's expected
     // result. Needs the network: runs only with BLUEV8_AFM_LIVE_CHANNEL=1 (the Windows CI).
     void liveChannelUpdate()
     {
         if (qgetenv("BLUEV8_AFM_LIVE_CHANNEL") != "1")
             QSKIP("needs the network: set BLUEV8_AFM_LIVE_CHANNEL=1");
+        const QString token = qEnvironmentVariable("AFM_CHANNEL_TOKEN").trimmed();
+        QVERIFY2(!token.isEmpty(), "live AFM channel test needs AFM_CHANNEL_TOKEN");
+        QSettings settings; // uses the test's temporary settings directory
+        settings.setValue(QStringLiteral("AFM/UpdateUseGitHubSignIn"), true);
+        GitHubSettings::setToken(token, false);
+        const auto clearCredentials = qScopeGuard([&settings] {
+            GitHubSettings::clearToken();
+            settings.remove(QStringLiteral("AFM/UpdateUseGitHubSignIn"));
+        });
         const QList<AfmTrustedKey> keys = AfmLogic::builtInKeys();
         QCOMPARE(keys.size(), 1);
         QCOMPARE(keys.first().publicKey.size(), 32);
