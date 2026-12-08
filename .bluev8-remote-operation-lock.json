@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-remove-unused-features-20261208T160647Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-preserve-upstream-20261208T162856Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "main",
-  "target_head_at_acquisition": "d129081066fe961adef3f4f10e7ec279d4e35da2",
+  "target_head_at_acquisition": "e8727d9fd6cb77a123a7c79ef132b707f8e647f9",
   "scope": [
-    "Issue #4 maintainer standing principle remove unused features in related changes"
+    "Issue #4 preserve inherited SavvyCAN functionality and clarify cleanup scope"
   ],
-  "acquired_at_utc": "2026-12-08T16:06:47Z",
-  "previous_lock_id": "chatgpt-unified-js-ui-20261208T160237Z",
-  "released_at_utc": "2026-12-08T16:07:36.855Z",
-  "target_head_at_release": "d129081066fe961adef3f4f10e7ec279d4e35da2",
-  "release_reason": "Issue #4 standing maintainability principle comment 7522909721 posted and verified; no product edits."
+  "acquired_at_utc": "2026-12-08T16:28:56Z",
+  "previous_lock_id": "chatgpt-remove-unused-features-20261208T160647Z"
 }
