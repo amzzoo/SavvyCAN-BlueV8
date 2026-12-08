@@ -359,7 +359,7 @@ void ISOTPScriptHelper::setFilter(QJSValue id, QJSValue mask, QJSValue bus)
     handler->addFilter(busVal, idVal, maskVal);
 }
 
-void ISOTPScriptHelper::sendISOTP(QJSValue bus, QJSValue id, QJSValue length, QJSValue dataBytes)
+QString ISOTPScriptHelper::sendISOTP(QJSValue bus, QJSValue id, QJSValue length, QJSValue dataBytes)
 {
     ISOTP_MESSAGE msg;
     msg.setExtendedFrameFormat(false);
@@ -382,7 +382,8 @@ void ISOTPScriptHelper::sendISOTP(QJSValue bus, QJSValue id, QJSValue length, QJ
 
     qDebug() << "sending ISOTP message from script";
     
-    handler->sendISOTPFrame(msg.getBus(), msg.frameId(), msg.payload());
+    const SendTicket ticket = handler->sendISOTPFrame(msg.getBus(), msg.frameId(), msg.payload());
+    return ticket.state == TransmitState::Refused ? QStringLiteral("refused: ") + ticket.detail : transmitStateName(ticket.state);
 }
 
 void ISOTPScriptHelper::setPaddingByte(QJSValue byt)
@@ -440,7 +441,7 @@ void UDSScriptHelper::setFilter(QJSValue id, QJSValue mask, QJSValue bus)
     handler->addFilter(busVal, idVal, maskVal);
 }
 
-void UDSScriptHelper::sendUDS(QJSValue bus, QJSValue id, QJSValue service, QJSValue sublen, QJSValue subFunc, QJSValue length, QJSValue dataBytes)
+QString UDSScriptHelper::sendUDS(QJSValue bus, QJSValue id, QJSValue service, QJSValue sublen, QJSValue subFunc, QJSValue length, QJSValue dataBytes)
 {
     UDS_MESSAGE msg;
     msg.setExtendedFrameFormat(false);
@@ -466,7 +467,8 @@ void UDSScriptHelper::sendUDS(QJSValue bus, QJSValue id, QJSValue service, QJSVa
 
     qDebug() << "sending UDS message from script";
 
-    handler->sendUDSFrame(msg);
+    const SendTicket ticket = handler->sendUDSFrame(msg);
+    return ticket.state == TransmitState::Refused ? QStringLiteral("refused: ") + ticket.detail : transmitStateName(ticket.state);
 }
 
 void UDSScriptHelper::setRxCallback(QJSValue cb)

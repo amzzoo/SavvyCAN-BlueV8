@@ -8,6 +8,23 @@ ISOTP_HANDLER::ISOTP_HANDLER(const QVector<CommFrame> &modelFrames,
                              CanSendCallback sendCb,
                              GetNoOfBusesCallback getBusesCb,
                              PendingConnection<ISOTP_HANDLER> pendingConn )
+    : ISOTP_HANDLER(modelFrames,
+                    TicketSendCallback([sendCb](const CommFrame &frame) {
+                        sendCb(frame);
+                        SendTicket ticket;
+                        ticket.state = TransmitState::Accepted;
+                        ticket.detail = QStringLiteral("handed to the send callback (no confirmation on this path)");
+                        return ticket;
+                    }),
+                    getBusesCb, pendingConn, 0)
+{
+}
+
+ISOTP_HANDLER::ISOTP_HANDLER(const QVector<CommFrame> &modelFrames,
+                             TicketSendCallback sendCb,
+                             GetNoOfBusesCallback getBusesCb,
+                             PendingConnection<ISOTP_HANDLER> pendingConn,
+                             int)
     : modelFrames(modelFrames),
       canSendCallback(sendCb),
       getNoOfBusesCallback(getBusesCb),
@@ -64,14 +81,36 @@ void ISOTP_HANDLER::setReception(bool mode)
     }
 }
 
-void ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
+SendTicket ISOTP_HANDLER::sendFrameTracked(const CommFrame &frame)
+{
+    SendTicket ticket = canSendCallback(frame);
+    if (ticket.pending() && ticket.id) issuedTickets.insert(ticket.id);
+    return ticket;
+}
+
+void ISOTP_HANDLER::transmitResult(const SendTicket &result)
+{
+    if (!result.id || !issuedTickets.contains(result.id)) return;
+    // UNKNOWN may still be followed by the late result of the same call.
+    if (result.state != TransmitState::Unknown) issuedTickets.remove(result.id);
+    emit sendResult(result);
+}
+
+SendTicket ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
 {
     CommFrame frame;
     frame.setFrameType(CommFrame::CANDataFrame);
     int currByte = 0;
     int sequence = 1; //Initial Sequence number is 1
-    if (bus < 0) return;
-    if (bus >= getNoOfBusesCallback()) return;
+    SendTicket refused;
+    if (bus < 0 || bus >= getNoOfBusesCallback()) {
+        refused.detail = QStringLiteral("no bus %1").arg(bus);
+        return refused;
+    }
+    if (data.isEmpty() || data.length() > 4095) {
+        refused.detail = QStringLiteral("ISO-TP payload of %1 bytes cannot be sent").arg(data.length());
+        return refused;
+    }
 
     lastSenderID = ID;
     lastSenderBus = bus;
@@ -88,7 +127,7 @@ void ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
         bytes[0] = data.length();
         for (int i = 0; i < data.length(); i++) bytes[i + 1] = data[i];
         frame.setPayload(bytes);
-        canSendCallback(frame);
+        return sendFrameTracked(frame);
     }
     else //need to send a multi-part ISO_TP message - Respects timing and frame number based flow control
     {
@@ -97,7 +136,8 @@ void ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
         bytes[1] = data.length() & 0xFF;
         for (int i = 0; i < 6; i++) bytes[2 + i] = data[currByte++];
         frame.setPayload(bytes);
-        canSendCallback(frame);
+        const SendTicket first = sendFrameTracked(frame);
+        if (first.state == TransmitState::Refused) return first; //nothing else of this message is sent
         //Queue up the rest of the frames
         waitingForFlow = true;
         frameTimer.setInterval(200); //wait a while for the flow frame to come in
@@ -115,6 +155,7 @@ void ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
             sendingFrames.append(frame);
             //canSendCallback(frame);
         }
+        return first;
     }
 }
 
@@ -373,7 +414,18 @@ void ISOTP_HANDLER::frameTimerTick()
         if (!sendingFrames.isEmpty())
         {
             frame = sendingFrames.takeFirst();
-            canSendCallback(frame);
+            const SendTicket ticket = sendFrameTracked(frame);
+            if (ticket.state == TransmitState::Refused)
+            {
+                //a later frame of the message was not admitted: the rest is not sent
+                frameTimer.stop();
+                sendingFrames.clear();
+                SendTicket aborted = ticket;
+                aborted.id = 0;
+                aborted.detail = QStringLiteral("ISO-TP transfer aborted, consecutive frame not admitted: ") + ticket.detail;
+                emit sendResult(aborted);
+                return;
+            }
             if (framesUntilFlow > -1) framesUntilFlow--;
             if (framesUntilFlow == 0) //stop sending and wait for another flow control message
             {

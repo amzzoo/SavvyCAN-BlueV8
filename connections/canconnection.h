@@ -10,6 +10,7 @@
 #include "can_structs.h"
 #include "canbus.h"
 #include "canconconst.h"
+#include "sendticket.h"
 
 struct BusData;
 
@@ -118,6 +119,13 @@ public:
     // Issue #4 7511654223: frames given to sendFrame(s) on a connection that sends only
     // through an armed active session (PCAN). False: no such session, or it refused them.
     virtual bool submitActiveFrames(const QList<CommFrame>& frames) { (void)frames; return false; }
+
+    // Issue #4 audit 7514603428 (see sendticket.h).
+    using TransmitState = ::TransmitState;
+    using SendTicket = ::SendTicket;
+    // Connection-local bus. Default: the legacy sendFrame, whose true is the only confirmation
+    // such a connection gives (Accepted, no id); false is Refused.
+    virtual SendTicket submitFrame(const CommFrame& frame);
     // Starts that session (PCAN only). Same Start/Stop and single-session rules as capture.
     virtual bool startSendSession(std::shared_ptr<class PcanSendSink> sink) { (void)sink; return false; }
     virtual bool supportsActiveLiveInput() const { return false; }

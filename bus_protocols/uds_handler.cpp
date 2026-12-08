@@ -178,6 +178,7 @@ UDS_HANDLER::UDS_HANDLER(ISOTP_HANDLER *isotp_handler,
 {
     isReceiving = false;
     useExtendedAddressing = false;
+    if (isoHandler) connect(isoHandler, &ISOTP_HANDLER::sendResult, this, &UDS_HANDLER::sendResult);
 }
 
 UDS_HANDLER::~UDS_HANDLER()
@@ -274,12 +275,18 @@ void UDS_HANDLER::setReception(bool mode)
     }
 }
 
-void UDS_HANDLER::sendUDSFrame(const UDS_MESSAGE &msg)
+SendTicket UDS_HANDLER::sendUDSFrame(const UDS_MESSAGE &msg)
 {
     QByteArray data;
-    if (msg.getBus() < 0) return;
-    if (msg.getBus() >= getNoOfBusesCallback()) return;
-    if (msg.service > 0xFF) return;
+    SendTicket refused;
+    if (msg.getBus() < 0 || msg.getBus() >= getNoOfBusesCallback()) {
+        refused.detail = QStringLiteral("no bus %1").arg(msg.getBus());
+        return refused;
+    }
+    if (msg.service > 0xFF) {
+        refused.detail = QStringLiteral("invalid UDS service 0x%1").arg(msg.service, 0, 16);
+        return refused;
+    }
 
     data.append(msg.service);
     for (int b = msg.subFuncLen - 1; b >= 0; b--)
@@ -288,11 +295,13 @@ void UDS_HANDLER::sendUDSFrame(const UDS_MESSAGE &msg)
     }
 
     data.append(msg.payload());
-    isoHandler->sendISOTPFrame(msg.getBus(), msg.frameId(), data);
+    const SendTicket ticket = isoHandler->sendISOTPFrame(msg.getBus(), msg.frameId(), data);
 
     //qDebug() << "Data sending: " << data;
 
-    qDebug() << "Sent UDS service: " << getServiceShortDesc(msg.service) << " on bus " << msg.getBus();
+    qDebug() << "UDS service" << getServiceShortDesc(msg.service) << "on bus" << msg.getBus() << ":"
+             << transmitStateName(ticket.state) << ticket.detail;
+    return ticket;
 }
 
 QString UDS_HANDLER::getShortDesc(QVector<CODE_STRUCT> &codeVector, int code)

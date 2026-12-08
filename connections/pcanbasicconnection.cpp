@@ -2,6 +2,7 @@
 #include "capturelocation.h"
 #include "pcanruntime.h"
 #include "pcansendsink.h"
+#include "canconmanager.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -288,6 +289,19 @@ bool PCANBasicConnection::startSendSession(std::shared_ptr<PcanSendSink> sink)
             if (self && owner && self->mActiveSink == owner) self->flushActiveOutput(self->mStartRequest.load());
         }, Qt::QueuedConnection);
     });
+    // Issue #4 audit 7514603428: received frames and transmit results reach the protocol
+    // handlers through the session (CANConManager::protocolFramesReceived), not the display queue.
+    sink->setDeliveryWake([self, weak] {
+        QMetaObject::invokeMethod(CANConManager::getInstance(), [self, weak] {
+            const auto owner = weak.lock();
+            if (!owner) return;
+            auto delivery = owner->takeDelivery();
+            auto* manager = CANConManager::getInstance();
+            // Results first: a frame's driver result precedes any answer to it.
+            manager->deliverTransmitResults(delivery.results);
+            if (self) manager->deliverProtocolFrames(self.data(), std::move(delivery.frames));
+        }, Qt::QueuedConnection);
+    });
     const auto previous = std::atomic_exchange(&mSendSink, sink);
     if (previous && previous != sink) previous->close(QStringLiteral("replaced by a new send session"));
     if (startActiveLiveInput(sink)) return true;
@@ -295,6 +309,27 @@ bool PCANBasicConnection::startSendSession(std::shared_ptr<PcanSendSink> sink)
     std::atomic_compare_exchange_strong(&mSendSink, &expected, std::shared_ptr<PcanSendSink>());
     sink->close(QStringLiteral("send session did not start"));
     return false;
+}
+
+CANConnection::SendTicket PCANBasicConnection::submitFrame(const CommFrame& frame)
+{
+    SendTicket ticket;
+    const auto sink = std::atomic_load(&mSendSink);
+    if (!sink) {
+        ticket.detail = QStringLiteral("PCAN sends only through an armed send session (Send Frames > PCAN Send and Diagnostics Session)");
+        return ticket;
+    }
+    switch (sink->submit(frame, &ticket.id)) {
+    case PcanSendSink::Submit::Queued:
+        ticket.state = TransmitState::Queued;
+        ticket.detail = QStringLiteral("queued for the device worker; not sent yet");
+        break;
+    case PcanSendSink::Submit::Closed: ticket.detail = QStringLiteral("sending is closed (Stop, fault or UNKNOWN)"); break;
+    case PcanSendSink::Submit::Rejected: ticket.detail = QStringLiteral("refused: ") + sink->counters().lastRejection; break;
+    case PcanSendSink::Submit::QueueFull: ticket.detail = QStringLiteral("refused: send queue full"); break;
+    case PcanSendSink::Submit::RateLimited: ticket.detail = QStringLiteral("refused: rate limit"); break;
+    }
+    return ticket;
 }
 
 bool PCANBasicConnection::submitActiveFrames(const QList<CommFrame>& frames)
@@ -328,6 +363,17 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
         }
     }
 
+    // Issue #4 audit 7514603428: a send session's frames reach the protocol handlers through the
+    // session; every other session's through the display path. Switched before any frame of
+    // this session is read (the manager hands over what is queued first); restored if refused.
+    auto* manager = CANConManager::getInstance();
+    const bool switchProtocol = QThread::currentThread() == manager->thread();
+    const bool previousBySession = switchProtocol && manager->protocolFramesBySession(this);
+    if (switchProtocol) {
+        const auto send = std::atomic_load(&mSendSink);
+        manager->setProtocolFramesBySession(this, activeSink && send && activeSink.get() == send.get());
+    }
+
     const bool accepted = QMetaObject::invokeMethod(this, [this, request, sink, activeSink] {
         if (mStartRequest.load() == request && !mRetired && !mStopInFlight &&
             !mCaptureStopPending && !mReleaseUnknown && traceClosureSafe() &&
@@ -359,6 +405,7 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
             mStartRequestedAt = -1;
             mLiveInput = previousLive; // no Start happened: keep describing the latest session
         }
+        if (switchProtocol) manager->setProtocolFramesBySession(this, previousBySession);
         emit error("Unable to queue PCAN Start request; no SDK call was made");
         return false;
     }

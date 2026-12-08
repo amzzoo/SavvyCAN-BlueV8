@@ -85,6 +85,7 @@ void CANConManager::remove(CANConnection* pConn_p)
     const bool removed = mConns.removeOne(pConn_p);
     mConnFrameCount.remove(pConn_p);
     mConnHadFrames.remove(pConn_p);
+    mProtocolBySession.remove(pConn_p);
     if (removed) emit connectionListChanged();
 }
 
@@ -94,6 +95,7 @@ void CANConManager::replace(int idx, CANConnection* pConn_p)
     mConns.replace(idx, pConn_p);
     mConnFrameCount.remove(original);
     mConnHadFrames.remove(original);
+    mProtocolBySession.remove(original);
     mConnFrameCount[pConn_p] = 0;
     mConnHadFrames[pConn_p]  = false;
     emit connectionListChanged();
@@ -148,6 +150,7 @@ void CANConManager::refreshCanList()
             tempFrames = buslessFrames; //make a copy and pass that copy
             buslessFrames.clear(); //delete all frames from the original
             emit framesReceived(nullptr, tempFrames);
+            emit protocolFramesReceived(nullptr, tempFrames);
         }
         mutex.unlock();
         return;
@@ -238,7 +241,56 @@ void CANConManager::refreshConnection(CANConnection* pConn_p)
         if (!mConnHadFrames.value(pConn_p, false))
             mConnHadFrames[pConn_p] = true;
         emit framesReceived(pConn_p, frames);
+        if (!mProtocolBySession.contains(pConn_p)) emit protocolFramesReceived(pConn_p, frames);
     }
+}
+
+void CANConManager::setProtocolFramesBySession(CANConnection* pConn_p, bool bySession)
+{
+    if (!pConn_p || mProtocolBySession.contains(pConn_p) == bySession) return;
+    // Frames already in the display queue were read under the current rule: hand them over first.
+    if (mConns.contains(pConn_p)) refreshConnection(pConn_p);
+    if (bySession) mProtocolBySession.insert(pConn_p);
+    else mProtocolBySession.remove(pConn_p);
+}
+
+void CANConManager::deliverProtocolFrames(CANConnection* pConn_p, QVector<CommFrame> frames)
+{
+    if (frames.isEmpty() || !mConns.contains(pConn_p)) return;
+    const int busBase = getBusBase(pConn_p);
+    for (CommFrame& frame : frames) frame.setBus(frame.getBus() + busBase);
+    emit protocolFramesReceived(pConn_p, frames);
+}
+
+void CANConManager::deliverTransmitResults(const QList<CANConnection::SendTicket>& results)
+{
+    for (const CANConnection::SendTicket& result : results) emit frameTransmitResult(result);
+}
+
+CANConnection::SendTicket CANConManager::submitFrame(const CommFrame& pFrame)
+{
+    CANConnection::SendTicket ticket;
+    if (mConns.isEmpty()) {
+        ticket.state = sendFrame(pFrame) ? CANConnection::TransmitState::Accepted : CANConnection::TransmitState::Refused;
+        ticket.detail = QStringLiteral("no connection: looped back to the display only");
+        return ticket;
+    }
+    int busBase = 0;
+    for (CANConnection* conn : std::as_const(mConns)) {
+        if (pFrame.getBus() < busBase + conn->getNumBuses()) {
+            CommFrame workingFrame = pFrame;
+            workingFrame.setBus(pFrame.getBus() - busBase);
+            workingFrame.setLocalEcho(true);
+            if (useSystemTime)
+                workingFrame.setTimeStamp(CommFrame::TimeStamp::fromMicroSeconds(QDateTime::currentMSecsSinceEpoch() * 1000ul));
+            else
+                workingFrame.setTimeStamp(CommFrame::TimeStamp(0, mElapsedTimer.nsecsElapsed() / 1000));
+            return conn->submitFrame(workingFrame);
+        }
+        busBase += conn->getNumBuses();
+    }
+    ticket.detail = QStringLiteral("no connection has bus %1").arg(pFrame.getBus());
+    return ticket;
 }
 
 /*

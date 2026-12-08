@@ -1,4 +1,5 @@
 #include "pcansendsink.h"
+#include <QScopeGuard>
 
 #include <QDateTime>
 #include <QDir>
@@ -120,8 +121,70 @@ bool PcanSendSink::takeToken()
     return true;
 }
 
-PcanSendSink::Submit PcanSendSink::submit(const CommFrame& frame)
+namespace { std::atomic<quint64> gNextTicket{0}; }
+
+void PcanSendSink::setDeliveryWake(std::function<void()> wake)
 {
+    std::function<void()> now;
+    {
+        QMutexLocker lock(&mMutex);
+        mDeliveryWake = std::move(wake);
+        mDeliveryPending = false;
+        if (!mReceived.isEmpty() || !mResults.isEmpty()) now = deliveryWake();
+    }
+    if (now) now();
+}
+
+std::function<void()> PcanSendSink::deliveryWake()
+{
+    if (mDeliveryPending || !mDeliveryWake) return {};
+    mDeliveryPending = true;
+    return mDeliveryWake;
+}
+
+std::function<void()> PcanSendSink::pushResult(quint64 id, CANConnection::TransmitState state, const QString& detail)
+{
+    if (!id) return {};
+    if (mResults.size() >= MaxResults) { ++mCounters.resultsDropped; return {}; }
+    CANConnection::SendTicket result;
+    result.id = id;
+    result.state = state;
+    result.detail = detail;
+    mResults.append(result);
+    return deliveryWake();
+}
+
+PcanSendSink::Delivery PcanSendSink::takeDelivery()
+{
+    QMutexLocker lock(&mMutex);
+    Delivery delivery;
+    delivery.frames.swap(mReceived);
+    delivery.results.swap(mResults);
+    mDeliveryPending = false;
+    return delivery;
+}
+
+void PcanSendSink::offer(const CommFrame& frame)
+{
+    std::function<void()> wake;
+    {
+        QMutexLocker lock(&mMutex);
+        ++mCounters.received;
+        if (mReceived.size() >= MaxReceived) {
+            if (++mCounters.receiveDropped == 1)
+                addRecord(&frame, 0, 0, QStringLiteral("receive delivery full (%1 frames waiting): received frames "
+                                                       "not given to the diagnostic windows are counted as receiveDropped").arg(MaxReceived));
+        } else {
+            mReceived.append(frame);
+        }
+        wake = deliveryWake();
+    }
+    if (wake) wake();
+}
+
+PcanSendSink::Submit PcanSendSink::submit(const CommFrame& frame, quint64* ticket)
+{
+    if (ticket) *ticket = 0;
     std::function<void()> wake;
     {
         QMutexLocker lock(&mMutex);
@@ -141,9 +204,10 @@ PcanSendSink::Submit PcanSendSink::submit(const CommFrame& frame)
         }
         if (int(mQueue.size()) >= mSettings.queueCapacity) { ++mCounters.queueFull; return Submit::QueueFull; }
         if (!takeToken()) { ++mCounters.rateLimited; return Submit::RateLimited; }
-        CommFrame queued = frame;
-        queued.setBus(0);
+        Pending queued{frame, ++gNextTicket};
+        queued.frame.setBus(0);
         mQueue.push_back(queued);
+        if (ticket) *ticket = queued.ticket;
         ++mCounters.queued;
         if (!mWakePending && mWake) {
             mWakePending = true;
@@ -156,12 +220,20 @@ PcanSendSink::Submit PcanSendSink::submit(const CommFrame& frame)
 
 void PcanSendSink::close(const QString& why)
 {
-    QMutexLocker lock(&mMutex);
-    if (mClosed.exchange(true)) return;
-    mCounters.notSent += mQueue.size();
-    mQueue.clear();
-    if (!why.isEmpty() && !mUnknown.load()) mCounters.lastResult = why;
-    mWake = nullptr;
+    std::function<void()> wake;
+    {
+        QMutexLocker lock(&mMutex);
+        if (mClosed.exchange(true)) return;
+        mCounters.notSent += mQueue.size();
+        const QString detail = QStringLiteral("not sent: sending closed before the driver was called (%1)")
+                                   .arg(why.isEmpty() ? QStringLiteral("UNKNOWN stop") : why);
+        for (const Pending& pending : mQueue)
+            if (auto w = pushResult(pending.ticket, CANConnection::TransmitState::NotSent, detail)) wake = w;
+        mQueue.clear();
+        if (!why.isEmpty() && !mUnknown.load()) mCounters.lastResult = why;
+        mWake = nullptr;
+    }
+    if (wake) wake();
 }
 
 bool PcanSendSink::markUnknownIfOverdue(const CANConnection::CaptureControlState& state)
@@ -169,13 +241,16 @@ bool PcanSendSink::markUnknownIfOverdue(const CANConnection::CaptureControlState
     if (mUnknown.load() || !state.activeWriteInFlight || state.operationAgeMs < mSettings.writeTimeoutMs)
         return false;
     if (mUnknown.exchange(true)) return false;
+    std::function<void()> wake;
     {
         QMutexLocker lock(&mMutex);
         ++mCounters.unknown;
         mCounters.lastResult = QStringLiteral("UNKNOWN: CAN_Write did not return within %1 ms; not resent, sending closed")
                                    .arg(mSettings.writeTimeoutMs);
         addRecord(nullptr, 0, 0, mCounters.lastResult);
+        wake = pushResult(mInFlight, CANConnection::TransmitState::Unknown, mCounters.lastResult);
     }
+    if (wake) wake();
     close(QString());
     return true;
 }
@@ -193,7 +268,8 @@ void PcanSendSink::flushOutputs(const std::function<CANConnection::LiveWriteResu
         {
             QMutexLocker lock(&mMutex);
             if (mQueue.empty() || mClosed.load()) { mWakePending = false; return; }
-            frame = mQueue.front();
+            frame = mQueue.front().frame;
+            mInFlight = mQueue.front().ticket;
             mQueue.pop_front();
         }
         if (write(frame) != CANConnection::LiveWriteResult::Accepted) return; // the session is failing or closing
@@ -208,7 +284,11 @@ CANConnection::LiveWritePolicy PcanSendSink::writePolicy() const
 void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::LiveWriteOutcome& outcome)
 {
     using R = CANConnection::LiveWriteResult;
+    std::function<void()> wake;
+    auto deliver = qScopeGuard([&] { if (wake) wake(); }); // after the lock below is released
     QMutexLocker lock(&mMutex);
+    const quint64 ticket = mInFlight;
+    mInFlight = 0;
     if (outcome.attempts > 1) mCounters.retries += quint64(outcome.attempts - 1);
     if (outcome.attempts > 0) mCounters.lastStatus = outcome.lastStatus;
     if (mUnknown.load() && outcome.attempts > 0) {
@@ -224,6 +304,8 @@ void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::Li
                                        .arg(outcome.lastStatus, 0, 16).arg(outcome.longestCallMs);
         }
         addRecord(&frame, outcome.attempts, outcome.lastStatus, mCounters.lastResult);
+        wake = pushResult(ticket, outcome.result == R::Accepted ? CANConnection::TransmitState::LateAccepted : CANConnection::TransmitState::LateFailed,
+                          mCounters.lastResult);
         return;
     }
     switch (outcome.result) {
@@ -233,12 +315,14 @@ void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::Li
         mCounters.lastResult = outcome.attempts > 1 ? QStringLiteral("accepted after %1 attempts").arg(outcome.attempts)
                                                     : QStringLiteral("accepted");
         if (outcome.attempts > 1) addRecord(&frame, outcome.attempts, outcome.lastStatus, mCounters.lastResult);
+        wake = pushResult(ticket, CANConnection::TransmitState::Accepted, mCounters.lastResult);
         break;
     case R::Failed:
         ++mCounters.failed;
         mCounters.lastResult = QStringLiteral("failed: driver status 0x%1 after %2 attempt(s); session stopped")
                                    .arg(outcome.lastStatus, 0, 16).arg(outcome.attempts);
         addRecord(&frame, outcome.attempts, outcome.lastStatus, mCounters.lastResult);
+        wake = pushResult(ticket, CANConnection::TransmitState::Failed, mCounters.lastResult);
         break;
     case R::Closed:
         ++mCounters.notSent;
@@ -247,6 +331,8 @@ void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::Li
         if (outcome.attempts > 0)
             addRecord(&frame, outcome.attempts, outcome.lastStatus,
                       QStringLiteral("not sent: sending closed after %1 attempt(s), each not taken by the driver").arg(outcome.attempts));
+        wake = pushResult(ticket, CANConnection::TransmitState::NotSent,
+                          QStringLiteral("not sent: sending closed after %1 attempt(s), none taken by the driver").arg(outcome.attempts));
         break;
     }
 }
@@ -304,7 +390,10 @@ QJsonObject PcanSendSink::report() const
                                  {"after_close", qint64(c.closed)}, {"accepted", qint64(c.accepted)},
                                  {"accepted_after_retry", qint64(c.acceptedAfterRetry)}, {"retries", qint64(c.retries)},
                                  {"failed", qint64(c.failed)}, {"not_sent", qint64(c.notSent)}, {"unknown", qint64(c.unknown)},
-                                 {"late_accepted", qint64(c.lateAccepted)}, {"late_failed", qint64(c.lateFailed)}}},
+                                 {"late_accepted", qint64(c.lateAccepted)}, {"late_failed", qint64(c.lateFailed)},
+                                 {"received", qint64(c.received)}, {"receive_dropped", qint64(c.receiveDropped)},
+                                 {"results_dropped", qint64(c.resultsDropped)}}},
+        {"receive_rule", "every received frame of the session goes to the diagnostic windows through this session, not the display queue (display pause or overflow does not drop it); overflow of the bounded delivery is counted as receive_dropped"},
         {"last_status", QStringLiteral("0x%1").arg(c.lastStatus, 0, 16)},
         {"last_result", c.lastResult},
         {"closed", mClosed.load()},

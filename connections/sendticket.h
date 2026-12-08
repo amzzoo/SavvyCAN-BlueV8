@@ -1,0 +1,38 @@
+#pragma once
+// Issue #4 audit 7514603428: what became of one frame handed to a connection for sending.
+// Shared by the connections, CANConManager and the protocol handlers (no other dependency).
+#include <QString>
+#include <QtGlobal>
+
+// Queued means admitted to a bounded queue only: not sent. The final state (Accepted = the
+// driver took it; Failed; NotSent = sending closed first; Unknown = the driver call did not
+// return in time, never resent; LateAccepted/LateFailed = what such a call returned later)
+// arrives with the same id through CANConManager::frameTransmitResult.
+enum class TransmitState { Refused, Queued, Accepted, Failed, NotSent, Unknown, LateAccepted, LateFailed };
+
+struct SendTicket
+{
+    TransmitState state = TransmitState::Refused;
+    quint64 id = 0;  // non-zero for Queued; the later result carries it
+    QString detail;  // why refused, or how it ended
+
+    // The frame is known to be on its way to the bus (the driver took it).
+    bool accepted() const { return state == TransmitState::Accepted || state == TransmitState::LateAccepted; }
+    // Admitted, final state still to come.
+    bool pending() const { return state == TransmitState::Queued; }
+};
+
+inline QString transmitStateName(TransmitState state)
+{
+    switch (state) {
+    case TransmitState::Refused: return QStringLiteral("refused");
+    case TransmitState::Queued: return QStringLiteral("queued");
+    case TransmitState::Accepted: return QStringLiteral("accepted");
+    case TransmitState::Failed: return QStringLiteral("failed");
+    case TransmitState::NotSent: return QStringLiteral("not sent");
+    case TransmitState::Unknown: return QStringLiteral("UNKNOWN");
+    case TransmitState::LateAccepted: return QStringLiteral("late accepted");
+    case TransmitState::LateFailed: return QStringLiteral("late failed");
+    }
+    return QStringLiteral("UNKNOWN");
+}

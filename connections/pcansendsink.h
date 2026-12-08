@@ -8,6 +8,7 @@
 #include <QList>
 #include <QMutex>
 #include <QString>
+#include <QVector>
 #include <atomic>
 #include <deque>
 #include <functional>
@@ -44,6 +45,7 @@ public:
         quint64 submitted = 0, queued = 0, rejected = 0, queueFull = 0, rateLimited = 0, closed = 0;
         quint64 accepted = 0, acceptedAfterRetry = 0, retries = 0, failed = 0, notSent = 0;
         quint64 unknown = 0, lateAccepted = 0, lateFailed = 0;
+        quint64 received = 0, receiveDropped = 0, resultsDropped = 0; // the delivery below
         quint32 lastStatus = 0;
         QString lastResult, lastRejection;
     };
@@ -69,7 +71,9 @@ public:
     Settings settings() const { return mSettings; }
 
     // Any thread, never blocks: admits frames or says why not. Rejected frames are not queued.
-    Submit submit(const CommFrame& frame);
+    // A queued frame gets a process-wide ticket id (*ticket); its final state is delivered
+    // with that id (takeDelivery).
+    Submit submit(const CommFrame& frame, quint64* ticket = nullptr);
     // Empty when frame may be sent in VehicleReadOnly mode, otherwise the reason it may not.
     static QString vehicleRejection(const CommFrame& frame);
 
@@ -93,8 +97,22 @@ public:
     QJsonObject report() const;
     bool writeReport(const QString& sessionDirectory, QString* error = nullptr) const;
 
+    // Issue #4 audit 7514603428: what the owner's GUI thread hands to the protocol handlers,
+    // independent of the display queue (paused or full display never drops it): every frame
+    // the session received, and the final state of every ticket. Bounded; overflow is counted
+    // (received frames: receiveDropped, a record on the first). The wake runs on the reader or
+    // device thread at most once until takeDelivery is called.
+    struct Delivery
+    {
+        QVector<CommFrame> frames;
+        QList<CANConnection::SendTicket> results;
+    };
+    static constexpr int MaxReceived = 8192, MaxResults = 8192;
+    void setDeliveryWake(std::function<void()> wake);
+    Delivery takeDelivery();
+
     // ActiveLiveInputSink
-    void offer(const CommFrame&) override {} // received frames reach the windows by the display path
+    void offer(const CommFrame& frame) override; // reader thread: into the delivery above
     bool writesAllowed() const override { return !mClosed.load(); }
     void flushOutputs(const std::function<CANConnection::LiveWriteResult(const CommFrame&)>& write) override;
     CANConnection::LiveWritePolicy writePolicy() const override;
@@ -106,12 +124,21 @@ public:
 
 private:
     bool takeToken(); // under mMutex
+    // Under mMutex; returns the wake to call after unlocking (empty if already pending).
+    std::function<void()> pushResult(quint64 id, CANConnection::TransmitState state, const QString& detail);
+    std::function<void()> deliveryWake(); // under mMutex
     void addRecord(const CommFrame* frame, int attempts, quint32 status, const QString& result); // under mMutex
 
     const Mode mMode;
     const Settings mSettings;
     mutable QMutex mMutex;
-    std::deque<CommFrame> mQueue;
+    struct Pending { CommFrame frame; quint64 ticket = 0; };
+    std::deque<Pending> mQueue;
+    quint64 mInFlight = 0; // ticket the device worker is writing
+    QVector<CommFrame> mReceived;
+    QList<CANConnection::SendTicket> mResults;
+    std::function<void()> mDeliveryWake;
+    bool mDeliveryPending = false;
     Counters mCounters;
     QList<Record> mRecords;
     quint64 mDroppedRecords = 0;

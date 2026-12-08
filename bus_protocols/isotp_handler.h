@@ -7,6 +7,8 @@
 #include "can_structs.h"
 #include "isotp_message.h"
 #include "canfilter.h"
+#include "connections/sendticket.h"
+#include <QSet>
 
 
 class ISOTP_HANDLER : public QObject
@@ -16,6 +18,9 @@ class ISOTP_HANDLER : public QObject
     using CanSendCallback = std::function<void(const CommFrame& pFrame)>;
 
 public:
+    // Issue #4 audit 7514603428: a send path that says what became of the frame. The callback
+    // form above has no such answer: its frames are reported Accepted (no confirmation).
+    using TicketSendCallback = std::function<SendTicket(const CommFrame& pFrame)>;
     using GetNoOfBusesCallback = std::function<int(void)>;
     template <typename handler>
     using PendingConnection = std::function<QMetaObject::Connection(handler*)>; // lambda to call connect() in setReception()
@@ -25,12 +30,20 @@ public:
                   GetNoOfBusesCallback getBusesCb,
                   PendingConnection<ISOTP_HANDLER> pendingConn
                 );
+    ISOTP_HANDLER(const QVector<CommFrame> &modelFrames,
+                  TicketSendCallback sendCb,
+                  GetNoOfBusesCallback getBusesCb,
+                  PendingConnection<ISOTP_HANDLER> pendingConn,
+                  int /*ticketed*/);
     ~ISOTP_HANDLER();
 
     void setExtendedAddressing(bool mode);
     void setReception(bool mode); //set whether to accept and forward frames or not
     void setEmitPartials(bool mode);
-    void sendISOTPFrame(int bus, int ID, QByteArray data);
+    // The ticket of the first frame (single or first frame): Refused (with why) when it was not
+    // admitted (then nothing else of the message is sent), Queued when its final state follows
+    // through sendResult, or a final state. Queued or refused is never "sent".
+    SendTicket sendISOTPFrame(int bus, int ID, QByteArray data);
     void setProcessAll(bool state);
     void setFlowCtrl(bool state);
     void addFilter(int pBusId, uint32_t ID, uint32_t mask);
@@ -42,9 +55,15 @@ public slots:
     void updatedFrames(int);
     void rapidFrames(const QVector<CommFrame>& pFrames);
     void frameTimerTick();
+    // Final states from the connection (CANConManager::frameTransmitResult); only those of
+    // tickets this handler issued are passed on through sendResult.
+    void transmitResult(const SendTicket& result);
 
 signals:
     void newISOMessage(ISOTP_MESSAGE msg);
+    // The final state of a Queued ticket from sendISOTPFrame, or (id 0) a multi-frame
+    // transfer aborted because a later frame was not admitted.
+    void sendResult(const SendTicket& result);
 
 private:
     struct ReceptionKey {
@@ -81,7 +100,9 @@ private:
     void checkNeedFlush(const ReceptionKey &key);
     void updateIsoTpCanFrameInfo();
 
-    CanSendCallback canSendCallback;
+    TicketSendCallback canSendCallback;
+    SendTicket sendFrameTracked(const CommFrame& frame);
+    QSet<quint64> issuedTickets;
     GetNoOfBusesCallback getNoOfBusesCallback;
 
     PendingConnection<ISOTP_HANDLER> pendingConnection;

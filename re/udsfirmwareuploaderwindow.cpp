@@ -39,6 +39,11 @@ UDSFirmwareUploaderWindow::UDSFirmwareUploaderWindow(const QVector<CommFrame> *f
     numFastTP = 0;
 
     udsHandler = HandlerFactory::createUDSHandler();
+    // Issue #4 audit 7514603428: a request that is not sent is logged, never taken as sent.
+    connect(udsHandler, &UDS_HANDLER::sendResult, this, [this](const SendTicket &result) {
+        if (!result.accepted())
+            logMessage("NOT SENT (" + transmitStateName(result.state) + "): " + result.detail);
+    });
     udsHandler->setReception(true);
 
     timeoutTimer = new QTimer();
@@ -74,6 +79,14 @@ UDSFirmwareUploaderWindow::~UDSFirmwareUploaderWindow()
     delete udsHandler;
     delete progressTimer;
     delete ui;
+}
+
+void UDSFirmwareUploaderWindow::sendChecked(const UDS_MESSAGE &msg)
+{
+    const SendTicket ticket = udsHandler->sendUDSFrame(msg);
+    if (ticket.state == TransmitState::Refused || (!ticket.pending() && !ticket.accepted()))
+        logMessage(QString("NOT SENT (%1): service 0x%2: %3").arg(transmitStateName(ticket.state))
+                       .arg(msg.service, 0, 16).arg(ticket.detail));
 }
 
 void UDSFirmwareUploaderWindow::logMessage(const QString &msg)
@@ -208,13 +221,13 @@ void UDSFirmwareUploaderWindow::sendPreReset()
     msg.subFunc = 0x81; //soft reset with no reply
 
     logMessage("Sending ECU Reset - Sub: 0x" + QString::number(sessionType, 16));
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
 
     //on tesla you need to start sending TP very quickly after sending the ecu reset. So, do it right away
     msg.service = UDS_SERVICES::TESTER_PRESENT;
     msg.subFuncLen = 1;
     msg.subFunc = 0x80; //don't reply back to me
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
 
     //then set the TP timer to 10ms and let 'er fly!
     testerTimer->stop();
@@ -234,7 +247,7 @@ void UDSFirmwareUploaderWindow::sendRead0101()
     msg.subFunc = 0x0101;
 
     logMessage("Requesting running app type from 0x0101");
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_CONFIRM_BOOTLOADER);
     timeoutTimer->start();
 }
@@ -252,7 +265,7 @@ void UDSFirmwareUploaderWindow::sendErase()
     msg.setPayload(payload);
 
     logMessage("Initializing download and erasing flash");
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_ERASE_ROUTINE);
     timeoutTimer->start();
 }
@@ -270,7 +283,7 @@ void UDSFirmwareUploaderWindow::sendModuleToProgram(uint8_t module)
     msg.setPayload(payload);
 
     logMessage("Writing the module program: " + QString::number(module));
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_MODULE_PRGM);
     timeoutTimer->start();
 }
@@ -288,7 +301,7 @@ void UDSFirmwareUploaderWindow::sendRoutine0201()
     msg.setPayload(payload);
 
     logMessage("Running routine 0x0201");
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_ROUTINE_201);
     timeoutTimer->start();
 }
@@ -306,7 +319,7 @@ void UDSFirmwareUploaderWindow::sendRoutine0202()
     msg.setPayload(payload);
 
     logMessage("Running routine 0x0202");
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_ROUTINE_201);
     timeoutTimer->start();
 }
@@ -321,7 +334,7 @@ void UDSFirmwareUploaderWindow::sendDiagSession()
     msg.subFunc = 2;
 
     logMessage("Sending Diagnostic Session Control (0x10) - Sub: 0x2");
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_DIAG_RESP);
     timeoutTimer->start();
 }
@@ -336,7 +349,7 @@ void UDSFirmwareUploaderWindow::sendSecuritySeed()
     msg.subFunc = 5;
 
     logMessage("Requesting Security Seed (0x27) - Level: " + QString::number(securityLevel));
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_SEED);
     timeoutTimer->start();
 }
@@ -352,7 +365,7 @@ void UDSFirmwareUploaderWindow::sendSecurityKey(const QByteArray &key)
     msg.setPayload(key);
 
     logMessage("Sending Security Key (0x27) - " + key.toHex(' '));
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_KEY_RESP);
     timeoutTimer->start();
 }
@@ -385,7 +398,7 @@ void UDSFirmwareUploaderWindow::sendRequestDownload()
 
     logMessage(QString("Sending Request Download (0x34) - Addr: 0x%1, Size: %2")
                .arg(addr, 0, 16).arg(size));
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_DOWNLOAD_RESP);
     timeoutTimer->start();
 }
@@ -409,7 +422,7 @@ void UDSFirmwareUploaderWindow::sendDataBlock()
     data.append(firmwareData.constData() + currentDataPos, bytesToSend);
     msg.setPayload(data);
 
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_DATA_RESP);
     timeoutTimer->start();
 }
@@ -424,7 +437,7 @@ void UDSFirmwareUploaderWindow::sendTransferExit()
     msg.subFunc = 0;
 
     logMessage("Sending Request Transfer Exit (0x37)");
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_EXIT_RESP);
     timeoutTimer->start();
 }
@@ -439,7 +452,7 @@ void UDSFirmwareUploaderWindow::sendECUReset()
     msg.subFunc = 0x01;
 
     logMessage("Sending ECU Reset (0x11)");
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_RESET_RESP);
     timeoutTimer->start();
 }
@@ -456,7 +469,7 @@ void UDSFirmwareUploaderWindow::sendTesterPresent()
     msg.subFuncLen = 1;
     msg.subFunc = 0x80;
 
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
 
     if (currentState == STATE_SEND_TP_AVALANCHE)
     {
@@ -500,7 +513,7 @@ void UDSFirmwareUploaderWindow::sendReadBuildID()
     msg.subFunc = 0xF180;
 
     udsHandler->setFlowCtrl(true); //we need to generate flow control messages for this read request.
-    udsHandler->sendUDSFrame(msg);
+    sendChecked(msg);
     setState(STATE_WAIT_BUILD_ID_RESP);
     timeoutTimer->start();
 }
