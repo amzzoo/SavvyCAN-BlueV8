@@ -196,34 +196,79 @@ verdict 不会把输入写成可靠：
 
 1. 修改逻辑和回放向量，`replayVectors` 通过。
 2. 人工审查，并取得用户批准。只发布合成、离线或台架测试逻辑，不发布未经审查的实车控制逻辑或敏感数据。
-3. 签名：
-   ```
-   python tools/afm_logic_sign.py sign --key %USERPROFILE%\.bluev8-keys\bluev8-afm-1.key --key-id bluev8-afm-1 --version X.Y.Z --script logic.js --out afm-logic.json
-   python tools/afm_logic_sign.py verify --package afm-logic.json --key-id bluev8-afm-1 --public 4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3
-   ```
-   私钥只放在维护者机器的 `%USERPROFILE%\.bluev8-keys\`（仅当前 Windows 用户可读），不进任何仓库，也不在输出中显示。
-4. 把 `afm-logic.json` 放到更新渠道。默认渠道位于私有仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`。SavvyCAN 设置（QSettings）支持以下配置：
-   - `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath`；
-   - 私有渠道另设 `AFM/UpdateUseGitHubSignIn=true`，使用已登录的 GitHub。
+3. 签名：在维护者本地 Mac 上进行，步骤见下面的“签名、发布和换钥”。
+4. 把 `afm-logic.json` 发布到更新渠道（命令见下面的“签名、发布和换钥”）。默认渠道是私有仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`（2026-12-08 起私有，#4 7523944624）。可在 SavvyCAN 设置（QSettings）的 `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath` 改用其他渠道；无论用哪个渠道，验签规则都相同。
+5. 程序每次启动时自动下载、验签一次（`AFM/UpdateOnStart`，默认开）；“Update AFM Logic”可以手动再取一次。下载用的 GitHub 凭据：先用用户手动设置的（GitHub 账号对话框里登录或粘贴的 token），没有就用本构建内置的只读 token（见“默认凭据”），都没有就匿名访问（私有渠道会失败）。程序检查格式、SHA-256、Ed25519 签名和版本号，通过后才换用新版本；失败时保留本进程里已有的有效版本，没有有效版本就只采集。
+6. 逻辑包和其中的 JS 只放在进程内存里：不写本地文件、日志或 ZIP。同一进程里多次 Start/Stop 都用这份已验证的逻辑；运行中取到的新版本从下一次 Start 起生效（记录里的 `logicVersion` 是那次运行实际用的版本）。旧版本留下的明文副本 `<AppData>/afm-sim/logic/afm-logic.json` 不再读取；启动时如果确认它是 BlueV8 逻辑包，就把它删掉（`logic` 文件夹空了一并删掉），其他文件一律不动。
+7. 下载有上限：30 秒没有收到数据就算失败（`AfmLogic::FetchTimeoutMs`），保留原来的逻辑。下载中再点“Update AFM Logic”会重新下载，之前那次的结果不管什么时候回来都丢掉，不会盖掉新的结果（#4 7524658816）。
+8. 主窗口 Start Capture 时（勾选了“Run the logic … with Trace Capture”）：
+   - 本进程里没有已验签的逻辑（下载中、下载失败或还没下载）：先问是否只采集、不带逻辑；选 No 不启动。
+   - 已有有效逻辑，但新版本还在下载：问“逻辑更新尚未完成，是否用当前已验签版本 vX 继续采集？”（界面是英文）。选 Yes 就固定用 vX，即使问的时候下载刚好完成；选 No 不启动。下载完成的新版本从下一次 Start 起生效（#4 7524744899）。
+   - 不勾选那个选项就是只采集，不问。
 
-   无论使用哪个渠道，验签规则都相同。
-5. 客户点 “Update AFM Logic”。程序校验格式、SHA-256、Ed25519 签名和版本号，通过后原子替换安装，失败时保留原版本。安装后的逻辑在下次启动时会再次验签。
+### 默认凭据（受控私下分发构建，#4 7523944624）
 
-### 密钥和已发布的包
+- 维护者接受短期的受控采集版 EXE 内置两样可撤销的默认凭据：只读 `amzzoo/savvycan-cap` 的 GitHub token；R2 专用的最小权限 key（只写采集范围）。内置在 EXE 里的凭据能被提取出来，所以不算保密，只能靠撤销来收回。
+- 只在维护者本机的受控构建里加入：`cmake -DBLUEV8_BUILTIN_CREDENTIALS_FILE=<仓库外的 JSON 文件> ...`。文件内容是 `{"AFM_CHANNEL_TOKEN":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}`，缺的项就是没有默认值。在 CI 上 CMake 会拒绝这个选项。普通构建、公开 CI、artifacts 和 releases 都不带默认凭据。带默认凭据的 EXE 只私下分发，不上传到任何公开位置。现有的 R2ID/R2KEY 这类 Secret 不会自动用于客户 EXE。
+- 用户手动设置的总是优先：GitHub 账号对话框里的 token，R2 Upload Settings 里保存的 key。清掉手动设置后，就回到默认凭据。凭据失效时，程序会提示，但不影响采集。
+- 凭据由维护者创建和撤销：GitHub 用 fine-grained token，只授权 `amzzoo/savvycan-cap` 的 Contents: Read-only；R2 用单独的 API token，只授权采集桶（Object Read & Write，最好限定在采集前缀下）。
+- 内置的 `AFM_CHANNEL_TOKEN` 仅发送给 `https://api.github.com` 上的 `amzzoo/savvycan-cap`。
+- Windows CI 的 `liveChannelUpdate` 用仓库 Secret `AFM_CHANNEL_TOKEN` 访问私有渠道。这个 Secret 是另一个只读 token，权限同上。工作流没有 pull_request 触发，外部 PR 拿不到它；脚本只把它交给 P1 afm 这一项测试。
 
-- 内置可信公钥（`AfmLogic::builtInKeys()`）：`bluev8-afm-1` = `4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3`。2026-12-06 由 Claude Code 应维护者要求生成。
-- 已发布：`amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，内容是 `examples/threshold-example.js` v1.1.0（输入中断时不用旧值），脚本 SHA-256 为 `8ef2fe8a…aa5d55`。此前为 v1.0.0（`b131cd11…f397ba`）。
-- 以后修改逻辑只需重新签名并发布，不需要重新编译。只有换密钥（例如私钥遗失或泄露）时，才要修改 `builtInKeys()` 并重新编译。
+### 管理员手动配置可信公钥
+
+在受控维护端设置 `AFM/DeveloperControls=true`，启动 SavvyCAN 后在 AFM 面板点 **AFM Signing Key…**。输入签名时使用的 Key ID 和 64 个十六进制字符的 Ed25519 公钥，保存并确认后重启。手动设置生效时仅信任这对 Key ID 和公钥。清空两项、确认并重启后恢复内置公钥。无效配置会拒绝加载逻辑，采集仍可运行。远端包和 JS 无权修改该设置。
+
+### 签名、发布和换钥
+
+发布逻辑包或换钥之前先读本节（AGENTS.md 有指向这里的指引）。私钥内容不写进本仓库或任何文档。
+
+**密钥**（内置可信公钥见 `AfmLogic::builtInKeys()`）：
+
+| 编号 | 公钥（Ed25519，hex） | 私钥保管位置 | 状态 |
+|---|---|---|---|
+| `bluev8-afm-2` | `653c7186b3c2abbdb1eee71f65c35289ac9288fe5947a6749fce5489b376b85c` | 维护者本地 Mac：`~/.bluev8-keys/bluev8-afm-2.key`（2026-12-08 由维护者生成，#4 7523653633） | 当前签名用 |
+| `bluev8-afm-1` | `4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3` | 维护者旧 Windows 机器：`%USERPROFILE%\.bluev8-keys\bluev8-afm-1.key`（2026-12-06 由 Claude Code 生成），只作迁移备份 | 过渡兼容，按下面流程退役 |
+
+私钥只在维护者本地 Mac 上。不进本仓库、`savvycan-cap`、AWS、Windows、CI 或聊天；任何会话都不生成别的密钥，也不索取私钥。私钥文件是一行 64 位 hex 种子，就是 `afm_logic_sign.py keygen` 写出的格式。
+
+**签名工具**：Mac 上用 `~/.bluev8-keys/afm_logic_sign.py`，它就是本仓库的 `tools/afm_logic_sign.py`，纯 Python 标准库，不依赖第三方包。获取或更新方法：
+
+```
+curl -fsSL https://raw.githubusercontent.com/amzzoo/SavvyCAN-BlueV8/main/tools/afm_logic_sign.py -o ~/.bluev8-keys/afm_logic_sign.py
+python3 ~/.bluev8-keys/afm_logic_sign.py selftest
+```
+
+**签名、验签、发布**（在本仓库 main 的工作副本根目录执行；`X.Y.Z` 必须高于渠道上的现有版本，脚本必须是 `afm/examples` 中已审查、带 `.test.json` 的示例）：
+
+```
+python3 ~/.bluev8-keys/afm_logic_sign.py sign --key ~/.bluev8-keys/bluev8-afm-2.key --key-id bluev8-afm-2 --version X.Y.Z --script afm/examples/threshold-example.js --out /tmp/afm-logic.json
+python3 ~/.bluev8-keys/afm_logic_sign.py verify --package /tmp/afm-logic.json --key-id bluev8-afm-2 --public 653c7186b3c2abbdb1eee71f65c35289ac9288fe5947a6749fce5489b376b85c
+gh api -X PUT repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json -f message="AFM logic vX.Y.Z (bluev8-afm-2)" -f content="$(base64 -i /tmp/afm-logic.json)" -f sha="$(gh api repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json --jq .sha)"
+```
+
+发布后在本仓库 main 上手动运行 Windows CI（`gh workflow run fork-build.yml --ref main`）。其中 `liveChannelUpdate` 会从渠道下载这个包，用内置公钥验签，再按示例的 `.test.json` 检查运行结果。
+
+**换钥流程**（当前：`bluev8-afm-1` → `bluev8-afm-2`）：
+
+1. 把新公钥加进 `builtInKeys()`，同时保留旧公钥，然后合并 main（本步，#4 7523653633）。这时用两把钥签的包都能安装。
+2. 包含新公钥的客户端构建发给用户，并确认能用。在这之前，渠道上的包仍然用旧钥签，免得已安装的旧客户端更新中断。
+3. 维护者在 Mac 上用新钥签名、发布一个更高的版本（命令见上），CI 的 `liveChannelUpdate` 通过。
+4. 新包和新客户端都验证过以后，从 `builtInKeys()` 删除旧公钥，表格里改成“已退役”，再发新客户端。旧 Windows 私钥由维护者按已批准的计划处理。
+
+**已发布**：`amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，内容是 `examples/threshold-example.js` v1.1.0（输入中断时不用旧值），用 `bluev8-afm-1` 签名，脚本 SHA-256 为 `8ef2fe8a…aa5d55`。此前为 v1.0.0（`b131cd11…f397ba`）。
+
+以后修改逻辑只需重新签名并发布，不需要重新编译。只有换钥时才改 `builtInKeys()`，然后重新编译。
 
 ### 一键更新的自动验证
 
 `bluev8_p1_afm` 的 `liveChannelUpdate` 使用程序的更新流程：
 
-1. 用 `AFM_CHANNEL_TOKEN` 从私有渠道下载。GitHub Actions 将仓库 Secret 仅传给 TestP1 步骤中的 AFM 测试。凭据需有 `amzzoo/savvycan-cap` 的 Contents 只读权限。
+1. 用 CI 的只读 token（仓库 Secret `AFM_CHANNEL_TOKEN`，当作用户手动设置的 token）从私有渠道下载，不用点按钮，程序启动时自动下载。GitHub Actions 只把这个 Secret 交给 TestP1 步骤里的 AFM 测试；它需要 `amzzoo/savvycan-cap` 的 Contents 只读权限。
 2. 用内置公钥验签，安装；
-3. 按“重新启动程序”的方式再次加载并验签；
-4. 用对应示例的合成输入运行，结果与示例的 `.test.json` 一致。
+3. 检查装上的包：签名密钥是内置的、格式有效、脚本的 SHA-256 与包里记的一致；不运行它，也不显示内容；
+4. 模拟再次启动程序：重新下载并验签，本地磁盘上不留逻辑文件。
 
-已发布的逻辑必须是 `afm/examples` 中某个已审查示例，否则测试失败。这项测试需要联网，只在 `BLUEV8_AFM_LIVE_CHANNEL=1` 时运行；Windows CI 设置了这个变量，并把它列为必须通过的项目。
+这项测试需要联网，只在 `BLUEV8_AFM_LIVE_CHANNEL=1` 时运行；Windows CI 设置了这个变量，并把它列为必须通过的项目。
 
-因此发布新版本时，先把逻辑和 `.test.json` 提交到 `afm/examples`，再签名发布。CI 会确认渠道上的包可以安装，并且结果符合预期。
+公开 CI 只验证采集软件能取到、验证并装上私有渠道里的包（#4 7524826583），不要求包里的脚本是 `afm/examples` 中的某一个，也不在公开 CI 里运行或输出业务逻辑。JS 引擎由 `afm/examples` 里固定的公开脚本和它们的 `.test.json` 输入/输出向量验证（`replayVectors`）。私有业务逻辑和它专用的功能测试，在私有仓库发布前独立验证；以后只更新签名逻辑包时，不需要重新编译采集软件。

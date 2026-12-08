@@ -4,10 +4,10 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QSaveFile>
 
 namespace {
 bool fail(QString *error, const QString &text)
@@ -22,9 +22,13 @@ namespace AfmLogic {
 QList<AfmTrustedKey> builtInKeys()
 {
     // Public keys only; the matching secret keys never enter a repository or a build.
-    // bluev8-afm-1: generated 2026-12-06 by Claude Code at the maintainer's request; the secret
-    // key stays on the maintainer's machine outside every repository (issue #4).
-    return {{QStringLiteral("bluev8-afm-1"),
+    // bluev8-afm-2: generated 2026-12-08 by the maintainer on their Mac (issue #4 7523653633);
+    // the current signing key. Its secret key never leaves that Mac.
+    // bluev8-afm-1: generated 2026-12-06 by Claude Code; kept only so packages already published
+    // with it still install during the move to bluev8-afm-2, then retired as approved (afm/API.md).
+    return {{QStringLiteral("bluev8-afm-2"),
+             QByteArray::fromHex("653c7186b3c2abbdb1eee71f65c35289ac9288fe5947a6749fce5489b376b85c")},
+            {QStringLiteral("bluev8-afm-1"),
              QByteArray::fromHex("4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3")}};
 }
 
@@ -102,37 +106,33 @@ bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
 
 } // namespace AfmLogic
 
-AfmLogicStore::AfmLogicStore(const QString &directory, const QList<AfmTrustedKey> &keys)
-    : mDirectory(directory), mKeys(keys)
-{
-}
+AfmLogicStore::AfmLogicStore(const QList<AfmTrustedKey> &keys) : mKeys(keys) {}
 
-QString AfmLogicStore::filePath() const
+QString AfmLogicStore::removeLegacyCache(const QString &dataDirectory)
 {
-    return QDir(mDirectory).filePath(QStringLiteral("afm-logic.json"));
+    const QDir folder(QDir(dataDirectory).filePath(QStringLiteral("logic")));
+    const QString path = folder.filePath(QStringLiteral("afm-logic.json"));
+    if (QFileInfo(folder.absolutePath()).isSymLink() || QFileInfo(path).isSymLink())
+        return QStringLiteral("old logic cache path is a link; left in place and not used");
+    QFile file(path);
+    if (!file.exists()) return {};
+    // Only this program's own package file: anything else under that name is left alone.
+    QByteArray head;
+    if (file.size() <= AfmLogic::MaxPackageBytes && file.open(QIODevice::ReadOnly)) head = file.readAll();
+    file.close();
+    const QJsonObject object = QJsonDocument::fromJson(head).object();
+    if (object.value(QStringLiteral("format")).toString() != QLatin1String(AfmLogic::Format))
+        return QStringLiteral("old logic file %1 left in place (not a BlueV8 logic package); it is not used").arg(path);
+    if (!QFile::remove(path))
+        return QStringLiteral("old plaintext logic copy %1 could not be removed; it is not used").arg(path);
+    QDir().rmdir(folder.path()); // only when empty
+    return QStringLiteral("old plaintext logic copy removed (logic now stays in memory only)");
 }
 
 QString AfmLogicStore::describe() const
 {
     if (!hasLogic()) return QStringLiteral("none installed");
     return QStringLiteral("v%1 (SHA-256 %2…)").arg(mCurrent.version, mCurrent.sha256.left(8));
-}
-
-bool AfmLogicStore::load(QString *error)
-{
-    mCurrent = {};
-    if (error) error->clear();
-    QFile file(filePath());
-    if (!file.exists()) return false;
-    if (!file.open(QIODevice::ReadOnly))
-        return fail(error, QStringLiteral("installed logic unreadable: ") + file.errorString());
-    const QByteArray data = file.read(AfmLogic::MaxPackageBytes + 1);
-    AfmLogicPackage package;
-    QString why;
-    if (!AfmLogic::verify(data, mKeys, &package, &why))
-        return fail(error, QStringLiteral("installed logic rejected: ") + why);
-    mCurrent = package;
-    return true;
 }
 
 AfmLogicStore::Result AfmLogicStore::install(const QByteArray &package, QString *message)
@@ -157,12 +157,6 @@ AfmLogicStore::Result AfmLogicStore::install(const QByteArray &package, QString 
                               : QStringLiteral("the installed version with different content")) + keeping;
             return Result::Rejected;
         }
-    }
-    QSaveFile file(filePath());
-    if (!QDir().mkpath(mDirectory) || !file.open(QIODevice::WriteOnly)
-        || file.write(package) != package.size() || !file.commit()) {
-        if (message) *message = QStringLiteral("Update not saved: ") + file.errorString() + keeping;
-        return Result::Rejected;
     }
     mCurrent = candidate;
     if (message) *message = QStringLiteral("Installed AFM logic ") + describe();

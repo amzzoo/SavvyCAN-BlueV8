@@ -186,6 +186,9 @@ void R2SettingsDialog::refreshKeyState()
     if (saved) {
         mKeyState->setText(tr("Saved key: %1 (in Windows Credential Manager). Enter both fields only to replace it.")
                                .arg(R2::maskedKeyId(saved->accessKeyId)));
+    } else if (BuiltInCredentials::compiled().r2.isComplete()) {
+        mKeyState->setText(tr("No key of your own saved: this build's default key (%1) is used. Enter both fields to use your own.")
+                               .arg(R2::maskedKeyId(BuiltInCredentials::compiled().r2.accessKeyId)));
     } else {
         mKeyState->setText(error.isEmpty() ? tr("No key saved yet.") : tr("The saved key could not be read: %1").arg(error));
     }
@@ -243,7 +246,7 @@ void R2SettingsDialog::testConnection()
     const R2::Settings s = currentSettings();
     R2::Credentials c{mKeyId->text().trimmed(), mSecret->text()};
     if (!c.isComplete()) {
-        if (const auto saved = R2::CredentialStore::load(s.credentialTarget())) c = *saved;
+        if (const auto saved = BuiltInCredentials::r2(R2::CredentialStore::load(s.credentialTarget()))) c = *saved;
     }
     if (!c.isComplete()) {
         mStatus->setText(tr("Enter the Access Key ID and Secret Access Key (or save them) first."));
@@ -335,7 +338,7 @@ void R2UploadDialog::resumeAfterCapture()
     if (!mPausedForCapture || mRunning) return; // still winding down: finished() resumes
     mPausedForCapture = false;
     const R2::Settings s = R2::Settings::load();
-    const auto credentials = R2::CredentialStore::load(s.credentialTarget());
+    const auto credentials = BuiltInCredentials::r2(R2::CredentialStore::load(s.credentialTarget()));
     if (!credentials || (gActive && gActive != this && gActive->running())) {
         setStatus(tr("The capture has stopped. Press Resume upload to send the rest."));
         refreshButtons();
@@ -521,7 +524,7 @@ std::optional<R2::Credentials> R2UploadDialog::credentialsOrAsk()
 {
     const R2::Settings s = R2::Settings::load();
     QString error;
-    if (auto c = R2::CredentialStore::load(s.credentialTarget(), &error)) return c;
+    if (auto c = BuiltInCredentials::r2(R2::CredentialStore::load(s.credentialTarget(), &error))) return c;
     setStatus(error.isEmpty() ? tr("No R2 key is saved yet. Enter it once in R2 Settings, then press Upload again.")
                               : tr("The saved R2 key could not be read: %1").arg(error), true);
     if (!optionsForTest) mSettings->click();

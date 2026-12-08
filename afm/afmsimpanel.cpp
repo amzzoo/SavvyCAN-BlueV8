@@ -3,8 +3,15 @@
 #include "connections/canconmanager.h"
 #include "github/githubclient.h"
 #include "github/githubsettings.h"
+#include "r2client.h"
 
 #include <QDebug>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QRegularExpression>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -20,6 +27,17 @@
 #include <QVBoxLayout>
 
 namespace {
+constexpr char TrustSetting[] = "AFM/TrustedSigningKey";
+
+bool validSigningKey(const QString &keyId, const QString &publicKey)
+{
+    // Use the same Key ID syntax as the signing tool. Check the full hex string
+    // before decoding: QByteArray::fromHex silently ignores invalid characters.
+    static const QRegularExpression idFormat(QRegularExpression::anchoredPattern(QStringLiteral("[A-Za-z0-9._-]{1,64}")));
+    static const QRegularExpression keyFormat(QRegularExpression::anchoredPattern(QStringLiteral("[0-9A-Fa-f]{64}")));
+    return idFormat.match(keyId).hasMatch() && keyFormat.match(publicKey).hasMatch();
+}
+
 bool isVirtualBench(CANConnection *connection)
 {
     return connection->getType() == CANCon::SERIALBUS
@@ -58,26 +76,49 @@ QJsonArray toArray(const QStringList &list)
 }
 }
 
+QList<AfmTrustedKey> AfmSimPanel::configuredSigningKeys()
+{
+    QSettings settings;
+    settings.setFallbacksEnabled(false);
+    const QLatin1String setting(TrustSetting);
+    if (!settings.contains(setting)) return AfmLogic::builtInKeys();
+
+    const QVariantMap configured = settings.value(setting).toMap();
+    const QString keyId = configured.value(QStringLiteral("keyId")).toString();
+    const QString publicKey = configured.value(QStringLiteral("publicKey")).toString();
+    if (!validSigningKey(keyId, publicKey)) return {};
+    return {{keyId, QByteArray::fromHex(publicKey.toLatin1())}};
+}
+
 AfmSimPanel::Config AfmSimPanel::defaultConfig(std::function<QVector<CommFrame>()> offlineFrames)
 {
     Config config;
     config.dataDirectory = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
                                .filePath(QStringLiteral("afm-sim"));
-    config.keys = AfmLogic::builtInKeys();
+    // Establish trust once per process so a change cannot reuse already verified logic
+    // from the previous trust configuration.
+    static const QList<AfmTrustedKey> processKeys = configuredSigningKeys();
+    config.keys = processKeys;
     config.offlineFrames = std::move(offlineFrames);
-    // The channel is configurable (AFM/Update* settings); trust is not: whatever the channel,
-    // a package installs only with a signature from a key built into this program.
     QSettings settings;
     const QString owner = settings.value(QStringLiteral("AFM/UpdateOwner"), QLatin1String(AfmLogic::ChannelOwner)).toString();
     const QString repo = settings.value(QStringLiteral("AFM/UpdateRepo"), QLatin1String(AfmLogic::ChannelRepo)).toString();
     const QString ref = settings.value(QStringLiteral("AFM/UpdateRef"), QLatin1String(AfmLogic::ChannelRef)).toString();
     const QString path = settings.value(QStringLiteral("AFM/UpdatePath"), QLatin1String(AfmLogic::ChannelPath)).toString();
-    const bool signIn = settings.value(QStringLiteral("AFM/UpdateUseGitHubSignIn"), false).toBool();
+    // Issue #4 7523944624: the channel is private. The GitHub token set by hand (GitHub account
+    // dialog) comes first, else this build's default read-only token; none: anonymous (fails).
+    config.updateOnStart = settings.value(QStringLiteral("AFM/UpdateOnStart"), true).toBool();
+    static const std::shared_ptr<AfmLogicStore> processStore = std::make_shared<AfmLogicStore>(config.keys);
+    config.store = processStore;
     config.developerControls = settings.value(QStringLiteral("AFM/DeveloperControls"), false).toBool();
-    config.fetch = [owner, repo, ref, path, signIn](std::function<void(const QByteArray &, const QString &)> done) {
+    config.fetch = [owner, repo, ref, path](std::function<void(const QByteArray &, const QString &)> done) {
         auto *client = new GitHubClient;
-        client->setApiUrl(GitHubSettings::apiUrl());
-        if (signIn) client->setToken(GitHubSettings::token()); // private channel only; public needs none
+        const QString apiUrl = GitHubSettings::apiUrl();
+        client->setApiUrl(apiUrl);
+        client->setTimeout(AfmLogic::FetchTimeoutMs); // 7524658816: a stalled download ends with an error
+        client->setDeadline(AfmLogic::FetchDeadlineMs); // 7525872004: and so does one that never finishes
+        const QString token = BuiltInCredentials::gitHubToken(GitHubSettings::token(), apiUrl, owner, repo);
+        if (!token.isEmpty()) client->setToken(token);
         client->download(owner, repo, ref, path, [client, done](const QByteArray &data, const QString &error) {
             client->deleteLater();
             done(data, error);
@@ -120,7 +161,8 @@ QString AfmSimPanel::startBlocker(const QList<CANConnection *> &connections, con
 AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     : QGroupBox(tr("AFM Simulation"), parent),
       mConfig(std::move(config)),
-      mStore(QDir(mConfig.dataDirectory).filePath(QStringLiteral("logic")), mConfig.keys)
+      mStoreHolder(mConfig.store ? mConfig.store : std::make_shared<AfmLogicStore>(mConfig.keys)),
+      mStore(*mStoreHolder)
 {
     qRegisterMetaType<AfmSimSummary>();
 
@@ -154,6 +196,12 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
                                                             startButton, stopButton})
         widget->setVisible(mConfig.developerControls);
 
+    if (mConfig.developerControls) {
+        auto *trustButton = new QPushButton(tr("AFM Signing Key…"), this);
+        layout->insertWidget(layout->count() - 1, trustButton);
+        connect(trustButton, &QPushButton::clicked, this, &AfmSimPanel::editSigningKey);
+    }
+
     connect(updateButton, &QPushButton::clicked, this, &AfmSimPanel::updateLogic);
     connect(startButton, &QPushButton::clicked, this, &AfmSimPanel::startSending);
     connect(stopButton, &QPushButton::clicked, this, &AfmSimPanel::stopSending);
@@ -173,12 +221,14 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     connect(&mTimer, &QTimer::timeout, this, &AfmSimPanel::watch);
     mTimer.start(100);
 
-    QString error;
-    if (!mStore.load(&error) && !error.isEmpty())
-        statusLabel->setText(tr("Installed logic not used: %1").arg(error));
-    else
-        statusLabel->setText(tr("Stopped"));
+    const QString legacy = AfmLogicStore::removeLegacyCache(mConfig.dataDirectory);
+    statusLabel->setText(legacy.isEmpty() ? tr("Stopped") : tr("Stopped; %1").arg(legacy));
     refresh();
+    // Issue #4 7523944624: at program start the logic is downloaded and verified without a click.
+    if (mConfig.updateOnStart && !mStore.startupFetchDone) {
+        mStore.startupFetchDone = true;
+        QTimer::singleShot(0, this, &AfmSimPanel::updateLogic);
+    }
 }
 
 AfmSimPanel::~AfmSimPanel()
@@ -205,25 +255,79 @@ QString AfmSimPanel::recordPath() const
     return QDir(mConfig.dataDirectory).filePath(QStringLiteral("sessions.jsonl"));
 }
 
+void AfmSimPanel::editSigningKey()
+{
+    QSettings settings;
+    settings.setFallbacksEnabled(false);
+    const QLatin1String setting(TrustSetting);
+    const QVariantMap configured = settings.value(setting).toMap();
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("AFM Signing Key"));
+    auto *layout = new QFormLayout(&dialog);
+    auto *keyIdField = new QLineEdit(configured.value(QStringLiteral("keyId")).toString(), &dialog);
+    auto *publicKeyField = new QLineEdit(configured.value(QStringLiteral("publicKey")).toString(), &dialog);
+    layout->addRow(tr("Key ID"), keyIdField);
+    layout->addRow(tr("Ed25519 public key (hex)"), publicKeyField);
+    auto *help = new QLabel(tr("Leave both fields empty to restore the built-in keys. Changes apply after restarting SavvyCAN."), &dialog);
+    help->setWordWrap(true);
+    layout->addRow(help);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
+    layout->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        const QString keyId = keyIdField->text().trimmed();
+        const QString publicKey = publicKeyField->text().trimmed();
+        const bool restoreDefaults = keyId.isEmpty() && publicKey.isEmpty();
+        if (!restoreDefaults && !validSigningKey(keyId, publicKey)) {
+            QMessageBox::warning(&dialog, tr("Invalid AFM Signing Key"),
+                                 tr("Enter a Key ID (1–64 letters, digits, dots, underscores or hyphens) "
+                                    "and a 32-byte Ed25519 public key (64 hexadecimal characters)."));
+            return;
+        }
+        const QString confirmation = restoreDefaults
+            ? tr("Restore the built-in AFM signing keys after restarting SavvyCAN?")
+            : tr("Trust only AFM signing key %1 after restarting SavvyCAN?").arg(keyId);
+        if (QMessageBox::warning(&dialog, dialog.windowTitle(), confirmation,
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return;
+
+        if (restoreDefaults) settings.remove(setting);
+        else settings.setValue(setting, QVariantMap{{QStringLiteral("keyId"), keyId},
+                                                   {QStringLiteral("publicKey"), publicKey.toLower()}});
+        settings.sync();
+        if (settings.status() != QSettings::NoError) {
+            QMessageBox::warning(&dialog, dialog.windowTitle(), tr("Could not save the AFM signing key setting."));
+            return;
+        }
+        dialog.accept();
+    });
+    if (dialog.exec() == QDialog::Accepted)
+        statusLabel->setText(tr("Signing key setting saved. Restart SavvyCAN to apply it."));
+}
+
 void AfmSimPanel::updateLogic()
 {
-    // A run on a capture keeps the logic it loaded; the update applies to the next capture.
-    if (mState != State::Idle && !runsWithCapture()) {
-        statusLabel->setText(tr("Update refused: stop the simulation first"));
-        return;
-    }
-    if (mUpdating) return;
+    // A running simulation keeps the logic it started with (its own copy of the script); a
+    // newly verified version is used from the next Start (7523944624).
+    // Issue #4 7524658816: Update during a download starts a new one. Each request has its own
+    // number and only the newest one's answer is used: an older answer, whenever it comes, is
+    // dropped (the old download ends by itself, at the latest at its timeout).
     if (mConfig.keys.isEmpty() || !mConfig.fetch) {
-        statusLabel->setText(tr("Update unavailable: this build has no trusted signing key; keeping %1")
+        statusLabel->setText(tr("Update unavailable: no trusted signing key; keeping %1 (capture only)")
                                  .arg(mStore.describe()));
         return;
     }
+    const bool again = mUpdating;
+    const quint64 request = ++mUpdateRequest;
     mUpdating = true;
-    statusLabel->setText(tr("Checking for AFM logic…"));
+    mUpdateNote = again ? tr("Downloading the AFM logic again (the earlier download is ignored)…")
+                        : tr("Checking for AFM logic…");
+    statusLabel->setText(mUpdateNote);
     refresh();
     QPointer<AfmSimPanel> self(this);
-    mConfig.fetch([self](const QByteArray &data, const QString &error) {
-        if (self) self->finishUpdate(data, error);
+    mConfig.fetch([self, request](const QByteArray &data, const QString &error) {
+        if (self && request == self->mUpdateRequest) self->finishUpdate(data, error);
     });
 }
 
@@ -236,6 +340,11 @@ void AfmSimPanel::finishUpdate(const QByteArray &data, const QString &error)
         message = tr("Update failed: %1; keeping %2").arg(error, mStore.describe());
     else
         result = mStore.install(data, &message);
+    mUpdateFailed = result == AfmLogicStore::Result::Rejected; // for the capture question
+    if (!mStore.hasLogic()) message += tr(" (no verified logic in this session: capture only)");
+    else if (result == AfmLogicStore::Result::Installed && mState != State::Idle)
+        message += tr(" (the running simulation keeps v%1; the new version is used from the next Start)").arg(mRunLogicVersion);
+    mUpdateNote = message;
     statusLabel->setText(message);
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("update")},
                        {QStringLiteral("result"), result == AfmLogicStore::Result::Installed ? QStringLiteral("installed")
@@ -243,18 +352,22 @@ void AfmSimPanel::finishUpdate(const QByteArray &data, const QString &error)
                                                                                                      : QStringLiteral("rejected")},
                        {QStringLiteral("message"), message}};
     QString recordError;
-    if (!appendRecord(record, &recordError))
-        statusLabel->setText(message + tr("\nWARNING: record not written: %1").arg(recordError));
+    if (!appendRecord(record, &recordError)) {
+        mUpdateNote = message + tr("\nWARNING: record not written: %1").arg(recordError);
+        statusLabel->setText(mUpdateNote);
+    }
     refresh();
 }
 
 void AfmSimPanel::startSending()
 {
     if (mState != State::Idle) return;
+    mUpdateNote.clear(); // a run shows only the updates made while it runs
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
     const bool live = mStartingWithCapture || inputBox->currentIndex() == int(Input::Live);
-    QString why = mUpdating ? tr("an update is in progress")
-                : !mStore.hasLogic() ? tr("no verified AFM logic is installed")
+    // With a capture the operator has already chosen to go on with the current version (7524744899).
+    QString why = mUpdating && !mStartingWithCapture ? tr("an update is in progress")
+                : !mStore.hasLogic() && !mPinnedLogic.isValid() ? tr("no verified AFM logic is installed")
                 : mLiveReleasePending ? tr("the previous run's PCAN live input is still being released")
                                       : startBlocker(connections);
     const bool active = activeBenchBox->isChecked();
@@ -319,8 +432,11 @@ void AfmSimPanel::startSending()
                            : active ? QStringLiteral("active isolated bench session, Trace OFF")
                                    : pcan ? QStringLiteral("listen-only session, Trace OFF, nothing recorded")
                                           : QStringLiteral("n/a");
-    mRunLogicVersion = mStore.current().version;
-    mRunLogicSha256 = mStore.current().sha256;
+    // Issue #4 7524744899: a run started after the capture question runs the version the
+    // question named, even if a download installed a newer one while it was open.
+    const AfmLogicPackage logic = mPinnedLogic.isValid() ? mPinnedLogic : mStore.current();
+    mRunLogicVersion = logic.version;
+    mRunLogicSha256 = logic.sha256;
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("start")},
                        {QStringLiteral("logicVersion"), mRunLogicVersion},
                        {QStringLiteral("logicSha256"), mRunLogicSha256},
@@ -383,7 +499,7 @@ void AfmSimPanel::startSending()
         if (run == mShared) finished(summary);
     });
     mThread->start();
-    const QString script = mStore.current().script;
+    const QString script = logic.script;
     AfmSimWorker *worker = mWorker;
     const bool transmit = mTransmit;
     QMetaObject::invokeMethod(worker, [worker, script, replay, live, transmit] { worker->begin(script, replay, live, transmit); },
@@ -431,17 +547,37 @@ QString AfmSimPanel::liveInputProblem() const
 
 // Ends this run's live-input session once the run no longer takes input. The backend accepts
 // Stop only between its own operations, so an unaccepted request is repeated by watch().
-std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QString *refused)
+std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QString *refused, bool *cancelled)
 {
     if (refused) refused->clear();
-    if (!withCaptureBox->isChecked() || !mStore.hasLogic()) return {}; // capture only
+    if (cancelled) *cancelled = false;
+    if (!withCaptureBox->isChecked()) return {}; // capture only, chosen beforehand
     if (mState != State::Idle) {
         if (refused) *refused = tr("the AFM simulation is running; stop it first");
         return {};
     }
+    // Issue #4 7524658816 / 7524744899: without a verified logic in this process, or with a
+    // newer one still downloading, the operator decides; No starts nothing. The answer is for
+    // what was asked: the logic as it was then (a download may finish while the question is open).
+    const AfmLogicPackage asked = mStore.hasLogic() ? mStore.current() : AfmLogicPackage();
+    QString question;
+    if (!asked.isValid())
+        question = tr("No verified AFM logic in this session (%1).\n\nStart the capture without the logic (capture only)?")
+                       .arg(mUpdating ? tr("the download is still running")
+                            : mUpdateFailed ? tr("the last download failed") : tr("no logic downloaded yet"));
+    else if (mUpdating)
+        question = tr("The logic update is not finished.\n\nContinue the capture with the current verified version v%1?\n"
+                      "(A version downloaded now is used from the next Start.)").arg(asked.version);
+    if (!question.isEmpty() && !ask(question)) {
+        if (cancelled) *cancelled = true;
+        return {};
+    }
+    if (!asked.isValid()) return {}; // capture only
     mStartingWithCapture = true;
+    mPinnedLogic = asked;
     mCaptureSink.reset();
     startSending();
+    mPinnedLogic = AfmLogicPackage();
     mStartingWithCapture = false;
     auto sink = std::move(mCaptureSink);
     mCaptureSink.reset();
@@ -450,6 +586,13 @@ std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QStr
         if (mState != State::Idle) stopSending(); // started without a sink: never leave it running
     }
     return sink;
+}
+
+bool AfmSimPanel::ask(const QString &question)
+{
+    if (answerForTest) return answerForTest(question);
+    return QMessageBox::question(this, tr("AFM logic"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+           == QMessageBox::Yes;
 }
 
 void AfmSimPanel::captureStartRequested(quint64 request)
@@ -857,7 +1000,7 @@ void AfmSimPanel::refresh()
     modeLabel->setText(text);
     versionLabel->setText(tr("Logic: %1").arg(mStore.describe()));
     inputBox->setEnabled(idle);
-    updateButton->setEnabled((idle || runsWithCapture()) && !mUpdating);
+    updateButton->setEnabled(true); // 7524658816: Update during a download starts it again
     startButton->setEnabled(idle && !mUpdating && mStore.hasLogic());
     stopButton->setEnabled(mState == State::Running);
     if (mState == State::Running) {
@@ -878,7 +1021,8 @@ void AfmSimPanel::refresh()
                                                : tr("%1 frames processed").arg(now.inputFrames);
         statusLabel->setText(tr("RUNNING (%1): %2; %3 outputs, %4, not sent %5")
                                  .arg(input, processed).arg(now.outputs).arg(progress)
-                                 .arg(mTransmit ? mSuppressed + failed + now.outputDropped : now.outputs) + pcan);
+                                 .arg(mTransmit ? mSuppressed + failed + now.outputDropped : now.outputs) + pcan
+                             + (mUpdateNote.isEmpty() ? QString() : QStringLiteral("\n") + mUpdateNote)); // 7523944624: the update's result stays visible
     } else if (mState == State::Stopping) {
         if (mActiveWriteTimedOut && mShared->activeFlushRunning)
             statusLabel->setText(mFault + tr("\nWaiting for the driver before releasing the device. Start is disabled and closing waits for release."));

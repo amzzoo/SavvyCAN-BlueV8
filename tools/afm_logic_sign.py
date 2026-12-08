@@ -8,7 +8,7 @@ A package is one JSON file the app downloads with "Update AFM Logic":
      "script": "<JavaScript>"}
 
 The signature covers  format \\n key \\n version \\n sha256 \\n  (UTF-8). The app
-accepts it only when the key id names a public key built into that app.
+accepts it only when the key id names a trusted public key in that app.
 
 Ed25519 is the RFC 8032 reference algorithm in plain Python (no third-party
 package), so it is slow but needs nothing beyond the standard library.

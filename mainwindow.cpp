@@ -423,9 +423,28 @@ MainWindow::MainWindow(QWidget *parent) :
         std::shared_ptr<CANConnection::LiveInputSink> js;
         if (!stopping && afmPanel) {
             QString refused;
-            js = afmPanel->startWithCapture(&refused);
+            bool cancelled = false;
+            const QPointer<CANConnection> chosen(connection);
+            js = afmPanel->startWithCapture(&refused, &cancelled);
+            if (cancelled) { // 7524658816: No at the AFM logic question starts nothing
+                captureUi->error = tr("Not started: cancelled at the AFM logic question");
+                captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel->isBusy()); return;
+            }
             if (!refused.isEmpty()) {
                 captureUi->error = tr("Not started: %1. To capture without the logic, uncheck \"Run the logic with Trace Capture\" in the AFM panel").arg(refused);
+                captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel->isBusy()); return;
+            }
+            // Issue #4 7525872004: the AFM question is modal, and the connection window's Remove or
+            // Reset can finish while it is open. Start only the device that was chosen, if it is
+            // still the capture connection (its own Start refuses it when busy); otherwise nothing
+            // starts and a JS run prepared for it ends as not started.
+            int now = 0;
+            CANConnection* const current = captureConnection(now);
+            if (!chosen || current != chosen.data()) {
+                if (js) afmPanel->captureStartRequested(0);
+                // The message belongs to the connection shown now, so the refresh keeps it.
+                if (captureUi->owner != current) { captureUi->owner = current; captureUi->priorDirectory.clear(); }
+                captureUi->error = tr("Not started: the capture connection changed during the AFM logic question; press Start again");
                 captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel->isBusy()); return;
             }
         }

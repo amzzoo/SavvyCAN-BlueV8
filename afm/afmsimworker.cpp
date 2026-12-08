@@ -282,6 +282,10 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay
         // The optional input prefilter is read and checked once, here: a filter that is not
         // valid refuses the logic. Converted under the watchdog (the object is the logic's).
         const QJSValue filter = global.property(QStringLiteral("onFrameFilter"));
+        // A function (e.g. written as a callback by mistake) would convert to nothing and be
+        // taken as "not declared" (ALL): it is refused like any other invalid declaration.
+        if (filter.isCallable())
+            return QJSValue(QStringLiteral("onFrameFilter: must be an object {mode, rules}, not a function"));
         QString why;
         if (!AfmFrameFilter::parse(filter.isUndefined() ? QVariant() : filter.toVariant(QJSValue::ConvertJSObjects),
                                    &mFilter, &why))

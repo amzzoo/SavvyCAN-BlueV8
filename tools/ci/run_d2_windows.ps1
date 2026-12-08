@@ -348,7 +348,7 @@ try {
         'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession',
         'diagnosticsAnswerAttribution','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
-        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
+        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
             'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
             'completionAnswerLostAndUploadLost','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
@@ -380,7 +380,7 @@ try {
                 'signalEmptyUndoPreservesDirty','multipleCSVFailuresAcknowledgement(no-new-failure)',
                 'multipleCSVFailuresAcknowledgement(new-C-during-confirmation)',
                 'multipleCSVFailuresAcknowledgement(same-file-during-confirmation)') } elseif ($case -eq 'afm') { @(
-                'upstreamToolsKept','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
+                'builtInKeysDuringRotation','configuredSigningKeyReplacesBuiltIns','upstreamToolsKept','updateDuringRunAppliesNextStart','captureAsksWithoutVerifiedLogic','updateAgainDropsStaleAnswer','logicDownloadTimesOut','logicDownloadDeadlineWhileAnswering','logicInMemoryOnly','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
                 'replayVectors(filter-example.test.json)','replayVectors(threshold-example.test.json)','replayVectors(threshold-example-stale.test.json)',
                 'onFrameFilterRulesAndBoundaries','onFrameFilterReplayKeepsTicksAndCounts','onFrameFilterShadowLiveInput',
                 'offlineReplayRecordsAndCounts','repeatedStartStop',
@@ -393,9 +393,9 @@ try {
                 'startRefusedUntilCaptureEnded(two-pcan)','startRefusedUntilCaptureEnded(live-refused)',
                 'liveInputEndStopsTheRun(start-failed)','liveInputEndStopsTheRun(device-fault)',
                 'liveInputEndStopsTheRun(taken-over)','liveInputEndStopsTheRun(display-dropped)',
-                'mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','liveChannelUpdate','backlogKeepsTheLogicClock',
+                'mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion','liveChannelUpdate','backlogKeepsTheLogicClock',
                 'startRecordFailureReleasesTheSession','benchVirtualPluginRoundTrip','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
-                'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture',
+                'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','captureDuringUpdateKeepsCurrentLogic','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion',
                 'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing',
                 'pcanActiveBench(normal)','pcanActiveBench(gui-busy)','pcanActiveBench(write-failure)',
                 'pcanActiveBench(stop-during-write)','pcanActiveBench(write-timeout)','pcanActiveBench(disconnect)',
@@ -561,8 +561,9 @@ Requirements
 - A PEAK PCAN USB interface and the official PEAK "Device Driver Setup" installed:
   https://www.peak-system.com/quick/DrvSetup (it installs the driver and the PCAN-Basic API).
 - PCANBasic.dll is NOT included and does not need to be copied: BlueV8 uses the x64 PCANBasic.dll that
-  PEAK's setup installs in Windows\System32 (a copy placed next to SavvyCAN.exe takes precedence). If it is
-  missing, the wrong architecture, missing a dependency or a required function, the System Readiness
+  PEAK's setup installs in Windows\System32 (a copy next to SavvyCAN.exe is only a fallback). Either is used
+  only if it carries a valid PEAK-System signature. If it is
+  missing, unsigned, the wrong architecture, missing a dependency or a required function, the System Readiness
   line and the Add Connection dialog say so, with the path that was checked; the rest of SavvyCAN still
   starts.
 

@@ -54,9 +54,11 @@ TPCANBaudrate baudrate(int speed)
 #ifdef Q_OS_WIN
 class NativeApi final : public PCANBasicApi
 {
-    // Absolute path verified by PcanRuntime: beside SavvyCAN.exe, else the System32 copy
-    // installed by PEAK Device Driver Setup. No PATH/current-directory DLL search.
-    QLibrary dll{PcanRuntime::dll().path};
+    // Absolute path verified by PcanRuntime (issue #4 7522363555 item 7): the System32 copy
+    // installed by PEAK Device Driver Setup, else one beside SavvyCAN.exe, either signed by
+    // PEAK-System. Nothing is loaded when no file passed (the report's path then names the
+    // file that failed). No PATH/current-directory DLL search.
+    QLibrary dll{PcanRuntime::dll().problem == PcanRuntime::Problem::None ? PcanRuntime::dll().path : QString()};
     decltype(&CAN_Initialize) init = nullptr;
     decltype(&CAN_Uninitialize) uninit = nullptr;
     decltype(&CAN_Read) receive = nullptr;

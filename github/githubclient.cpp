@@ -8,6 +8,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QTimer>
 #include <QUrl>
 
 static QString encoded(const QString &segment)
@@ -60,11 +61,26 @@ void GitHubClient::setToken(const QString &newToken)
 QNetworkRequest GitHubClient::request(const QString &apiPath) const
 {
     QNetworkRequest req(QUrl::fromEncoded((apiUrl + apiPath).toUtf8(), QUrl::StrictMode));
+    if (timeoutMs > 0) req.setTransferTimeout(timeoutMs);
     req.setRawHeader("Accept", "application/vnd.github+json");
     req.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
     req.setRawHeader("User-Agent", "SavvyCAN");
     if (!token.isEmpty()) req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
     return req;
+}
+
+//Issue #4 7525872004: the transfer timeout ends only a request that has gone quiet; this ends one that is still
+//trickling in. The reply finishes as aborted, and errorText says the deadline passed.
+void GitHubClient::armDeadline(QNetworkReply *reply) const
+{
+    if (deadlineMs <= 0) return;
+    const int ms = deadlineMs;
+    QTimer::singleShot(ms, reply, [reply, ms]()
+    {
+        if (reply->isFinished()) return;
+        reply->setProperty("deadlineMs", ms);
+        reply->abort();
+    });
 }
 
 QNetworkReply *GitHubClient::get(const QString &apiPath, ReplyCallback done, bool raw)
@@ -73,6 +89,7 @@ QNetworkReply *GitHubClient::get(const QString &apiPath, ReplyCallback done, boo
     if (raw) req.setRawHeader("Accept", "application/vnd.github.raw");
 
     QNetworkReply *reply = manager->get(req);
+    armDeadline(reply);
     connect(reply, &QNetworkReply::finished, this, [reply, done]()
     {
         reply->deleteLater();
@@ -90,6 +107,7 @@ QNetworkReply *GitHubClient::send(const QByteArray &verb, const QString &apiPath
     if (!json.isEmpty()) req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
 
     QNetworkReply *reply = manager->sendCustomRequest(req, verb, json);
+    armDeadline(reply);
     connect(reply, &QNetworkReply::finished, this, [reply, done]()
     {
         reply->deleteLater();
@@ -107,7 +125,13 @@ QString GitHubClient::notFoundText()
 
 QString GitHubClient::errorText(QNetworkReply *reply, const QByteArray &body)
 {
-    if (reply->error() == QNetworkReply::OperationCanceledError) return tr("Cancelled.");
+    if (reply->error() == QNetworkReply::OperationCanceledError)
+    {
+        const int deadline = reply->property("deadlineMs").toInt();
+        if (deadline > 0)
+            return tr("GitHub did not finish answering within %1 s.").arg(QString::number(deadline / 1000.0, 'g', 3));
+        return tr("Cancelled.");
+    }
 
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (status == 0) return tr("Couldn't reach GitHub: %1").arg(reply->errorString());

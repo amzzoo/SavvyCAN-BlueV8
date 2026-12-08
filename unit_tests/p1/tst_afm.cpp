@@ -4,6 +4,7 @@
 #include <QtTest>
 #include <QApplication>
 #include <QCryptographicHash>
+#include <QDirIterator>
 #include <QCanBus>
 #include <QCanBusDevice>
 #include <QJSEngine>
@@ -17,10 +18,14 @@
 #include <QPushButton>
 #include <QMessageBox>
 #include <QScopeGuard>
+#include "github/githubsettings.h"
 #include <QSemaphore>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 #include <QUdpSocket>
 #include <algorithm>
 #include <atomic>
@@ -34,7 +39,7 @@
 #include "ui_mainwindow.h"
 #include "afm/afmlogic.h"
 #include "afm/afmsimpanel.h"
-#include "github/githubsettings.h"
+#include "github/githubclient.h"
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
 #include "connections/serialbusconnection.h"
@@ -284,6 +289,8 @@ class TestP1Afm : public QObject
     int fetches = 0;
     QByteArray nextPackage;
     QString nextError;
+    bool holdFetch = false; // downloads stay open until the test answers heldFetches
+    QList<std::function<void(const QByteArray &, const QString &)>> heldFetches;
 
     using Input = AfmSimPanel::Input;
     AfmSimPanel::Config config(QVector<CommFrame> offline = {}, QString directory = {})
@@ -293,6 +300,7 @@ class TestP1Afm : public QObject
         c.keys = {{TestKeyId, publicKeyFor(TestSeed)}};
         c.fetch = [this](std::function<void(const QByteArray &, const QString &)> done) {
             ++fetches;
+            if (holdFetch) { heldFetches.append(done); return; } // answered later by the test
             done(nextPackage, nextError);
         };
         c.offlineFrames = [offline] { return offline; };
@@ -420,11 +428,13 @@ private slots:
         s.setValue("Main/MaximumFrames", 20000);
         s.setValue("LogNotes/AskOnCapture", false);
         s.setValue("LogNotes/AskOnSave", false);
+        s.setValue("AFM/UpdateOnStart", false); // no network at MainWindow start; liveChannelUpdate turns it on
         QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
         window = new MainWindow;
         // Keep the capture preflight independent of the Windows runner's hardware.
         window->readinessPanel->systemChecksForTest = [](const QString&) { return QList<Readiness::Item>{}; };
         window->readinessPanel->messageForTest = [](const QString&, const QString&, bool) { return int(QMessageBox::Yes); };
+        AfmSimPanel::answerForTest = [](const QString &) { return true; }; // the AFM logic question at Start Capture
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
         PcanRuntime::setCheckForTest([](bool) { return QList<Readiness::Item>{}; });
 #endif
@@ -435,6 +445,44 @@ private slots:
     {
         delete window; // ends the frame sender thread
         if (qtTestMessageHandler) qInstallMessageHandler(qtTestMessageHandler);
+    }
+
+    // Issue #4 7523653633: bluev8-afm-2 (maintainer's Mac) is trusted; bluev8-afm-1 stays
+    // trusted only for the move, so packages already on the channel keep installing.
+    void builtInKeysDuringRotation()
+    {
+        QHash<QString, QByteArray> keys;
+        for (const AfmTrustedKey &key : AfmLogic::builtInKeys()) keys.insert(key.id, key.publicKey.toHex());
+        QCOMPARE(keys.size(), 2);
+        QCOMPARE(keys.value("bluev8-afm-2"), QByteArray("653c7186b3c2abbdb1eee71f65c35289ac9288fe5947a6749fce5489b376b85c"));
+        QCOMPARE(keys.value("bluev8-afm-1"), QByteArray("4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3"));
+    }
+    void configuredSigningKeyReplacesBuiltIns()
+    {
+        QSettings settings;
+        const QString setting = QStringLiteral("AFM/TrustedSigningKey");
+        QVERIFY(!settings.contains(setting));
+        const auto restoreDefaults = qScopeGuard([&settings, &setting] { settings.remove(setting); });
+        const auto builtIn = AfmLogic::builtInKeys();
+        QCOMPARE(AfmSimPanel::configuredSigningKeys().size(), builtIn.size());
+
+        const QByteArray publicKey = publicKeyFor(TestSeed);
+        QVariantMap manual{{QStringLiteral("keyId"), TestKeyId},
+                           {QStringLiteral("publicKey"), QString::fromLatin1(publicKey.toHex().toUpper())}};
+        settings.setValue(setting, manual);
+        const auto trusted = AfmSimPanel::configuredSigningKeys();
+        QCOMPARE(trusted.size(), 1);
+        QCOMPARE(trusted.first().id, TestKeyId);
+        QCOMPARE(trusted.first().publicKey, publicKey);
+        QVERIFY(AfmLogic::verify(package("1.0.0", EchoScript), trusted, nullptr, nullptr));
+        QVERIFY(!AfmLogic::verify(packageBytes(packageObject("1.0.0", EchoScript, OtherSeed)),
+                                  trusted, nullptr, nullptr));
+
+        manual[QStringLiteral("publicKey")] = QStringLiteral("G") + QString::fromLatin1(publicKey.toHex().mid(1));
+        settings.setValue(setting, manual);
+        QVERIFY(AfmSimPanel::configuredSigningKeys().isEmpty());
+        settings.remove(setting);
+        QCOMPARE(AfmSimPanel::configuredSigningKeys().size(), builtIn.size());
     }
 
     // Issue #4 7523539011: SavvyCAN's own tools stay, though BlueV8's daily view does not use
@@ -565,10 +613,6 @@ private slots:
         QVERIFY(update(package("1.0.0", EchoScript)).contains("Installed AFM logic v1.0.0"));
         QVERIFY(panel.versionLabel->text().contains("v1.0.0"));
         QVERIFY(panel.startButton->isEnabled());
-        QFile installed(QDir(directory).filePath("logic/afm-logic.json"));
-        QVERIFY(installed.open(QIODevice::ReadOnly));
-        const QByteArray good = installed.readAll();
-        installed.close();
 
         QVERIFY(update(package("1.0.0", EchoScript)).contains("Already up to date"));
         QJsonObject tampered = packageObject("2.0.0", EchoScript);
@@ -585,10 +629,7 @@ private slots:
             const QString status = update(c.data, c.error);
             QVERIFY2(status.contains(c.expected), qPrintable(status));
             QVERIFY2(status.contains("keeping v1.0.0"), qPrintable(status));
-            QVERIFY(panel.versionLabel->text().contains("v1.0.0"));
-            QVERIFY(installed.open(QIODevice::ReadOnly));
-            QCOMPARE(installed.readAll(), good); // the previous version stays on disk
-            installed.close();
+            QVERIFY(panel.versionLabel->text().contains("v1.0.0")); // the previous version stays
         }
         QVERIFY(update(package("1.0.1", EchoScript + "// newer")).contains("Installed AFM logic v1.0.1"));
         int installs = 0, rejections = 0;
@@ -600,97 +641,68 @@ private slots:
         QCOMPARE(installs, 2);
         QCOMPARE(rejections, 6);
 
-        AfmSimPanel reloaded(config({}, directory)); // verified again when loaded
-        QVERIFY(reloaded.versionLabel->text().contains("v1.0.1"));
-        QVERIFY(installed.open(QIODevice::ReadWrite));
-        QByteArray onDisk = installed.readAll();
-        onDisk.replace("// newer", "// edited");
-        QVERIFY(installed.seek(0));
-        QCOMPARE(installed.write(onDisk), qint64(onDisk.size()));
-        installed.close();
-        AfmSimPanel edited(config({}, directory));
-        QCOMPARE(edited.versionLabel->text(), QStringLiteral("Logic: none installed"));
-        QVERIFY(edited.statusLabel->text().contains("installed logic rejected"));
-        QVERIFY(!edited.startButton->isEnabled());
+        // Issue #4 7523944624: the logic is kept in memory only. A panel without that memory
+        // (a new program start) has none, and nothing was written for it in the data folder.
+        AfmSimPanel restarted(config({}, directory));
+        QCOMPARE(restarted.versionLabel->text(), QStringLiteral("Logic: none installed"));
+        QVERIFY(!restarted.startButton->isEnabled());
+        QVERIFY(!QDir(directory + "/logic").exists());
     }
 
-    // The real one-click update: the program downloads the published package from the
-    // private channel with a read-only credential, verifies it with the key built into this
-    // program, installs it, verifies it again on load and runs it. The published
-    // logic must be a reviewed example in afm/examples and must give that example's expected
-    // result. Needs the network: runs only with BLUEV8_AFM_LIVE_CHANNEL=1 (the Windows CI).
+    // The real one-click update through the private channel (issue #4 7523944624, 7524826583):
+    // at program start the program downloads the published package with a read-only
+    // credential, verifies its signature with a key built into this program and keeps it in
+    // memory only. What the logic does is the
+    // private logic's own business: it is checked before it is published, not here. This
+    // public test never runs it and never prints it, and the package need not be one of the
+    // public afm/examples (replayVectors tests the engine with those). Needs the network:
+    // runs only with BLUEV8_AFM_LIVE_CHANNEL=1 (the Windows CI).
     void liveChannelUpdate()
     {
         if (qgetenv("BLUEV8_AFM_LIVE_CHANNEL") != "1")
             QSKIP("needs the network: set BLUEV8_AFM_LIVE_CHANNEL=1");
-        const QString token = qEnvironmentVariable("AFM_CHANNEL_TOKEN").trimmed();
-        QVERIFY2(!token.isEmpty(), "live AFM channel test needs AFM_CHANNEL_TOKEN");
-        QSettings settings; // uses the test's temporary settings directory
-        settings.setValue(QStringLiteral("AFM/UpdateUseGitHubSignIn"), true);
-        GitHubSettings::setToken(token, false);
-        const auto clearCredentials = qScopeGuard([&settings] {
-            GitHubSettings::clearToken();
-            settings.remove(QStringLiteral("AFM/UpdateUseGitHubSignIn"));
-        });
         const QList<AfmTrustedKey> keys = AfmLogic::builtInKeys();
-        QCOMPARE(keys.size(), 1);
-        QCOMPARE(keys.first().publicKey.size(), 32);
-
-        QHash<QString, QString> reviewed; // SHA-256 of an example's logic -> its *.test.json
-        const QDir folder(examplesFolder());
-        for (const QString &name : folder.entryList({QStringLiteral("*.test.json")}, QDir::Files)) {
-            QFile file(folder.filePath(name));
-            QVERIFY(file.open(QIODevice::ReadOnly));
-            const QString script = vectorScript(file.fileName(), QJsonDocument::fromJson(file.readAll()).object());
-            reviewed.insert(QString::fromLatin1(QCryptographicHash::hash(script.toUtf8(), QCryptographicHash::Sha256).toHex()),
-                            folder.filePath(name));
+        QVERIFY(!keys.isEmpty());
+        QStringList keyIds;
+        for (const AfmTrustedKey &key : keys) {
+            QCOMPARE(key.publicKey.size(), 32);
+            keyIds << key.id;
         }
-        QVERIFY(!reviewed.isEmpty());
-
-        QVector<CommFrame> offline;
-        AfmSimPanel::Config live = AfmSimPanel::defaultConfig([&offline] { return offline; });
+        // The channel is private: CI gives a read-only token for it (repository secret
+        // AFM_CHANNEL_TOKEN), set as the user's own GitHub token, as a user would.
+        const QString token = qEnvironmentVariable("AFM_CHANNEL_TOKEN").trimmed();
+        if (token.isEmpty())
+            QFAIL("the private AFM channel needs a read-only token: repository secret AFM_CHANNEL_TOKEN (Windows CI)");
+        GitHubSettings::setToken(token, false);
+        const auto clearToken = qScopeGuard([] { GitHubSettings::clearToken(); });
+        QSettings().setValue("AFM/UpdateOnStart", true);
+        const auto noStartFetch = qScopeGuard([] { QSettings().setValue("AFM/UpdateOnStart", false); });
+        AfmSimPanel::Config live = AfmSimPanel::defaultConfig([] { return QVector<CommFrame>(); });
+        QVERIFY(live.updateOnStart);
         live.dataDirectory = temp.filePath(QStringLiteral("live-channel"));
-        {
-            AfmSimPanel panel(live);
-            QCOMPARE(panel.versionLabel->text(), QStringLiteral("Logic: none installed"));
-            panel.updateButton->click();
-            QTRY_VERIFY_WITH_TIMEOUT(panel.updateButton->isEnabled(), 60000); // download finished
-            const QString status = panel.statusLabel->text();
-            QVERIFY2(status.contains(QStringLiteral("Installed AFM logic v")), qPrintable(status));
-        }
-        QFile installed(QDir(live.dataDirectory).filePath(QStringLiteral("logic/afm-logic.json")));
-        QVERIFY(installed.open(QIODevice::ReadOnly));
+        live.store = std::make_shared<AfmLogicStore>(live.keys); // a program start: its own memory
+        auto installed = [](AfmSimPanel &panel) {
+            return panel.statusLabel->text().contains("Installed AFM logic v") || panel.statusLabel->text().contains("Update");
+        };
         AfmLogicPackage published;
-        QString error;
-        QVERIFY2(AfmLogic::verify(installed.readAll(), keys, &published, &error), qPrintable(error));
-        installed.close();
-        QVERIFY2(reviewed.contains(published.sha256),
-                 qPrintable("published logic " + published.sha256 + " is not a reviewed afm/examples logic"));
-
-        QFile vectorFile(reviewed.value(published.sha256));
-        QVERIFY(vectorFile.open(QIODevice::ReadOnly));
-        const QJsonObject vector = QJsonDocument::fromJson(vectorFile.readAll()).object();
-        const QJsonObject expect = vector["expect"].toObject();
-        QVERIFY2(expect["fault"].toString().isEmpty(), "the published example must not be a fault vector");
-        offline = vectorInput(vector);
-
-        AfmSimPanel panel(live); // a new start of the program: verified again when loaded
-        panel.inputBox->setCurrentIndex(int(Input::Replay));
-        QVERIFY(panel.versionLabel->text().contains("v" + published.version));
-        QVERIFY(panel.modeLabel->text().contains("BENCH (offline)"));
-        panel.startButton->click();
-        QVERIFY(panel.isBusy());
-        QTRY_COMPARE(processed(panel), quint64(offline.size()));
-        panel.stopButton->click();
-        QTRY_VERIFY(!panel.isBusy());
-        const QJsonObject stop = lastStop(panel);
-        QCOMPARE(stop["logicSha256"].toString(), published.sha256);
-        QCOMPARE(stop["fault"].toString(), QString());
-        QCOMPARE(stop["input"].toObject().value("unprocessed").toInteger(), qint64(0));
-        QCOMPARE(stop["output"].toObject().value("produced").toInteger(), qint64(expect["outputs"].toArray().size()));
-        QCOMPARE(stop["insufficient"].toArray(), expect["insufficient"].toArray());
-        QCOMPARE(stop["notes"].toArray(), expect["notes"].toArray());
-        if (expect.contains("ticks")) QCOMPARE(stop["ticks"].toInteger(), expect["ticks"].toInteger());
+        {
+            auto panel = std::make_unique<AfmSimPanel>(live); // downloads and verifies without a click
+            QTRY_VERIFY_WITH_TIMEOUT(installed(*panel), 60000);
+            const QString status = panel->statusLabel->text();
+            QVERIFY2(status.contains(QStringLiteral("Installed AFM logic v")), qPrintable(status));
+            published = live.store->current();
+            QVERIFY(panel->versionLabel->text().contains("v" + published.version));
+        }
+        // Format and integrity of what was installed (its content is not shown).
+        QVERIFY(published.isValid());
+        QVERIFY2(keyIds.contains(published.keyId), qPrintable("signed with " + published.keyId));
+        QVERIFY(!published.script.isEmpty());
+        QCOMPARE(published.sha256,
+                 QString::fromLatin1(QCryptographicHash::hash(published.script.toUtf8(), QCryptographicHash::Sha256).toHex()));
+        QVERIFY(!QDir(live.dataDirectory).exists("logic")); // never written to disk
+        // One download only (issue #4 7525872004): main may get a newer signed package between
+        // two downloads. That a new program start has no logic in memory and downloads again is
+        // the local tests' part (updateInstallsRejectsAndKeepsPrevious, logicInMemoryOnly).
     }
 
     // Every afm/examples/*.test.json (or BLUEV8_AFM_EXAMPLES=<folder>): logic, synthetic input
@@ -761,7 +773,6 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         panel->startButton->click();
         QVERIFY(panel->isBusy());
         QVERIFY(!panel->startButton->isEnabled());
-        QVERIFY(!panel->updateButton->isEnabled());
         QTRY_COMPARE(processed(*panel), quint64(100));
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
@@ -1428,6 +1439,15 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(stop["input"]["onFrameFilter"].toString(), QString());
         QCOMPARE(stop["ticks"].toInt(), 0);
         QVERIFY(panel->startButton->isEnabled());
+
+        // A function is not a filter declaration (converted, it would read as "not declared").
+        auto callback = panelWith(QStringLiteral("function onFrameFilter(f) { return true; }\n") + body, input);
+        callback->startButton->click();
+        QTRY_VERIFY(!callback->isBusy());
+        const QJsonObject refusedStop = lastStop(*callback);
+        QCOMPARE(refusedStop["reason"].toString(), QStringLiteral("logic fault"));
+        QVERIFY2(refusedStop["fault"].toString().contains("loading the logic: onFrameFilter: must be an object {mode, rules}, not a function"),
+                 qPrintable(refusedStop["fault"].toString()));
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: passive Shadow live input with an
@@ -1861,21 +1881,224 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(lastStop(*panel)["input"]["processed"].toInt(), 5);
     }
 
-    void updateRefusedWhileRunning()
+    // Issue #4 7523944624: an update during a run is verified and kept; the run goes on with
+    // the logic it started with, the next Start uses the new one.
+    void updateDuringRunAppliesNextStart()
     {
         auto panel = panelWith(EchoScript, frames(1));
         panel->startButton->click();
         QVERIFY(panel->isBusy());
-        QVERIFY(!panel->updateButton->isEnabled());
-        const int before = fetches;
+        QVERIFY(panel->updateButton->isEnabled());
         nextPackage = package("2.0.0", EchoScript + "// newer");
+        nextError.clear();
         panel->updateLogic();
-        QCOMPARE(fetches, before);
-        QVERIFY(panel->statusLabel->text().contains("Update refused"));
+        // The run's own status line comes back at once; the update's result stays under it.
+        QVERIFY2(panel->statusLabel->text().contains("RUNNING") && panel->statusLabel->text().contains("next Start"),
+                 qPrintable(panel->statusLabel->text()));
+        panel->refresh();
+        QVERIFY2(panel->statusLabel->text().contains("next Start"), qPrintable(panel->statusLabel->text()));
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
-        QVERIFY(panel->versionLabel->text().contains("v1.0.0"));
-        QVERIFY(panel->updateButton->isEnabled());
+        QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("1.0.0"));
+        QVERIFY(panel->versionLabel->text().contains("v2.0.0"));
+    }
+
+    // Issue #4 7524658816: Start Capture without a verified logic in this process asks whether
+    // to capture only (downloading, failed or never downloaded); No starts nothing, Yes is a
+    // capture without the logic. Unticking "with Trace Capture" beforehand is the answer already.
+    void captureAsksWithoutVerifiedLogic()
+    {
+        AfmSimPanel::Config c = config();
+        c.store = std::make_shared<AfmLogicStore>(c.keys);
+        AfmSimPanel panel(c);
+        QStringList asked;
+        bool answer = false;
+        const auto previous = AfmSimPanel::answerForTest;
+        AfmSimPanel::answerForTest = [&](const QString &question) { asked << question; return answer; };
+        const auto restore = qScopeGuard([&] { AfmSimPanel::answerForTest = previous; holdFetch = false; heldFetches.clear(); });
+        QString refused;
+        bool cancelled = false;
+        QVERIFY(!panel.startWithCapture(&refused, &cancelled));
+        QVERIFY(cancelled);
+        QVERIFY(refused.isEmpty());
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked.last().contains("No verified AFM logic") && asked.last().contains("no logic downloaded"), qPrintable(asked.last()));
+
+        holdFetch = true;
+        panel.updateLogic(); // the download is still running
+        QCOMPARE(heldFetches.size(), 1);
+        QVERIFY(!panel.startWithCapture(&refused, &cancelled));
+        QVERIFY(cancelled);
+        QVERIFY2(asked.last().contains("still running"), qPrintable(asked.last()));
+        answer = true;
+        QVERIFY(!panel.startWithCapture(&refused, &cancelled)); // capture only
+        QVERIFY(!cancelled);
+        QVERIFY(refused.isEmpty());
+        QVERIFY(!panel.isBusy());
+
+        heldFetches.takeFirst()(QByteArray(), QStringLiteral("network down"));
+        QVERIFY2(panel.statusLabel->text().contains("Update failed"), qPrintable(panel.statusLabel->text()));
+        answer = false;
+        QVERIFY(!panel.startWithCapture(&refused, &cancelled));
+        QVERIFY(cancelled);
+        QVERIFY2(asked.last().contains("the last download failed"), qPrintable(asked.last()));
+
+        panel.withCaptureBox->setChecked(false);
+        const int before = asked.size();
+        QVERIFY(!panel.startWithCapture(&refused, &cancelled));
+        QVERIFY(!cancelled);
+        QCOMPARE(asked.size(), before);
+    }
+
+    // Issue #4 7524658816: Update during a download starts a new one; the older answer, when
+    // it comes late, is dropped and never replaces the newer result. A retry after that works.
+    void updateAgainDropsStaleAnswer()
+    {
+        auto panel = panelWith(EchoScript, frames(1)); // v1.0.0
+        holdFetch = true;
+        const auto release = qScopeGuard([this] { holdFetch = false; heldFetches.clear(); });
+        panel->updateButton->click();
+        QVERIFY(panel->updateButton->isEnabled()); // can download again while one is running
+        panel->updateButton->click();
+        QVERIFY2(panel->statusLabel->text().contains("again"), qPrintable(panel->statusLabel->text()));
+        QCOMPARE(heldFetches.size(), 2);
+        heldFetches[1](package("2.0.0", EchoScript + "// newer"), QString());
+        QVERIFY(panel->versionLabel->text().contains("v2.0.0"));
+        heldFetches[0](package("3.0.0", EchoScript + "// stale"), QString()); // the first request, late
+        QVERIFY(panel->versionLabel->text().contains("v2.0.0"));
+        heldFetches[0](QByteArray(), QStringLiteral("late failure"));
+        QVERIFY(!panel->statusLabel->text().contains("late failure"));
+        panel->updateButton->click();
+        QCOMPARE(heldFetches.size(), 3);
+        heldFetches[2](package("3.0.0", EchoScript + "// retry"), QString());
+        QVERIFY(panel->versionLabel->text().contains("v3.0.0"));
+        panel->startButton->click(); // an answered update leaves Start free
+        QVERIFY(panel->isBusy());
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("3.0.0"));
+    }
+
+    // Issue #4 7524658816: a logic download that gets no answer ends with an error after the
+    // client's timeout instead of hanging (a local server that accepts and never replies).
+    void logicDownloadTimesOut()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QList<QTcpSocket *> held;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (server.hasPendingConnections()) held << server.nextPendingConnection();
+        });
+        GitHubClient client;
+        client.setApiUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+        client.setTimeout(300);
+        QString error;
+        bool done = false;
+        QElapsedTimer timer;
+        timer.start();
+        client.download(QStringLiteral("o"), QStringLiteral("r"), QStringLiteral("main"), QStringLiteral("afm-logic/afm-logic.json"),
+                        [&](const QByteArray &, const QString &e) { error = e; done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 15000);
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!held.isEmpty()); // it did reach the server: the timeout ended it
+        QVERIFY2(timer.elapsed() < 15000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY(AfmLogic::FetchTimeoutMs > 0);
+    }
+
+    // Issue #4 7525872004: a download whose answer keeps trickling in never goes quiet long
+    // enough for the transfer timeout; the total deadline still ends it with an error (a local
+    // server that answers 200 and then sends one byte every 50 ms).
+    void logicDownloadDeadlineWhileAnswering()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QList<QTcpSocket *> answering;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (server.hasPendingConnections()) {
+                QTcpSocket *socket = server.nextPendingConnection();
+                socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
+                connect(socket, &QTcpSocket::readyRead, socket, [&answering, socket] {
+                    socket->readAll();
+                    if (answering.contains(socket)) return;
+                    answering << socket;
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n");
+                });
+            }
+        });
+        qint64 trickled = 0;
+        QTimer trickle;
+        connect(&trickle, &QTimer::timeout, &server, [&] {
+            for (QTcpSocket *socket : answering)
+                if (socket->state() == QAbstractSocket::ConnectedState) trickled += socket->write("x");
+        });
+        trickle.start(50);
+        GitHubClient client;
+        client.setApiUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+        client.setTimeout(400);   // never reached: a byte arrives every 50 ms
+        client.setDeadline(1000);
+        QString error;
+        bool done = false;
+        QElapsedTimer timer;
+        timer.start();
+        client.download(QStringLiteral("o"), QStringLiteral("r"), QStringLiteral("main"), QStringLiteral("afm-logic/afm-logic.json"),
+                        [&](const QByteArray &, const QString &e) { error = e; done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 15000);
+        const qint64 elapsed = timer.elapsed();
+        QVERIFY(!answering.isEmpty());
+        QVERIFY2(trickled > 5, qPrintable(QString::number(trickled))); // the answer was still coming
+        QVERIFY2(error.contains(QStringLiteral("within 1 s")), qPrintable(error));
+        QVERIFY2(elapsed >= 900, qPrintable(QString::number(elapsed))); // not the 400 ms idle timeout
+        QVERIFY2(elapsed < 15000, qPrintable(QString::number(elapsed)));
+        QVERIFY(AfmLogic::FetchDeadlineMs > AfmLogic::FetchTimeoutMs);
+    }
+
+    // Issue #4 7523944624: the logic is never on disk; an old build's plaintext copy is
+    // removed (only when it is a logic package), anything else of the user's stays; a second
+    // panel on the same store (same process) reuses the verified logic without a download.
+    void logicInMemoryOnly()
+    {
+        const QString directory = temp.filePath(QStringLiteral("memory-only"));
+        QVERIFY(QDir().mkpath(directory + "/logic"));
+        QFile legacy(directory + "/logic/afm-logic.json");
+        QVERIFY(legacy.open(QIODevice::WriteOnly));
+        legacy.write(package("1.0.0", EchoScript));
+        legacy.close();
+        QFile mine(directory + "/notes.txt");
+        QVERIFY(mine.open(QIODevice::WriteOnly));
+        mine.write("user file");
+        mine.close();
+        AfmSimPanel::Config c = config({}, directory);
+        c.store = std::make_shared<AfmLogicStore>(c.keys);
+        {
+            AfmSimPanel panel(c);
+            QVERIFY(!QFile::exists(legacy.fileName()));
+            QVERIFY(!QDir(directory + "/logic").exists());
+            QVERIFY(QFile::exists(mine.fileName()));
+            QVERIFY(panel.statusLabel->text().contains("removed"));
+            QCOMPARE(panel.versionLabel->text(), QStringLiteral("Logic: none installed")); // not read
+            nextPackage = package("1.0.0", EchoScript);
+            nextError.clear();
+            panel.updateButton->click();
+            QVERIFY(panel.versionLabel->text().contains("v1.0.0"));
+        }
+        QStringList written;
+        QDirIterator it(directory, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) written << QFileInfo(it.next()).fileName();
+        written.sort();
+        QCOMPARE(written, QStringList({"notes.txt", "sessions.jsonl"})); // records only, no logic
+        QFile records(directory + "/sessions.jsonl");
+        QVERIFY(records.open(QIODevice::ReadOnly));
+        QVERIFY(!records.readAll().contains("onFrame")); // no script text in the records
+        const int before = fetches;
+        c.updateOnStart = true;
+        c.store->startupFetchDone = true; // this process's program-start download already happened
+        AfmSimPanel again(c);
+        QVERIFY(again.versionLabel->text().contains("v1.0.0"));
+        QCOMPARE(fetches, before);
+        c.store->startupFetchDone = false;
+        AfmSimPanel fresh(c); // the first panel of a program start downloads once
+        QTRY_COMPARE(fetches, before + 1);
+        QCOMPARE(fetches, before + 1);
     }
 
     void mainWindowCaptureExclusion()
@@ -2075,6 +2298,93 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         for (QWidget *w : std::initializer_list<QWidget *>{dev->modeLabel, dev->inputBox, dev->withCaptureBox,
                                                            dev->startButton, dev->stopButton})
             QVERIFY(!w->isHidden());
+    }
+
+    // Issue #4 7525872004: the AFM logic question at Start Capture is modal, and the connection
+    // window's Remove can finish while it is open. Then nothing starts, neither the device that
+    // was chosen nor the one shown now; a JS run prepared for it ends as not
+    // started, and the capture status says why. Start again works.
+    void captureDeviceChangedDuringQuestion()
+    {
+        auto *original = window->afmPanel;
+        auto *manager = CANConManager::getInstance();
+        FakeConnection capture(QStringLiteral("capture"), CANCon::NONE);
+        FakeConnection other(QStringLiteral("capture-b"), CANCon::NONE);
+        capture.capture.supported = true;
+        other.capture.supported = true;
+        manager->add(&capture);
+        std::function<void()> duringQuestion;
+        QStringList asked;
+        std::unique_ptr<AfmSimPanel> none, panel; // outlive the guard that puts the original back
+        const auto previous = AfmSimPanel::answerForTest;
+        AfmSimPanel::answerForTest = [&](const QString &question) {
+            asked << question;
+            if (duringQuestion) duringQuestion();
+            return true;
+        };
+        const auto restore = qScopeGuard([&] {
+            AfmSimPanel::answerForTest = previous;
+            holdFetch = false;
+            heldFetches.clear();
+            window->afmPanel = original;
+            manager->remove(&capture);
+            manager->remove(&other);
+        });
+        const auto status = [&] { return window->ui->lblTraceCaptureStatus->text(); };
+        const auto starts = [&] { return capture.captureStarts + capture.jsCaptureStarts + other.captureStarts + other.jsCaptureStarts; };
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+
+        // No verified logic: the question is whether to capture only. While it is open the
+        // connection is removed and another one added.
+        none = std::make_unique<AfmSimPanel>(config({}));
+        window->afmPanel = none.get();
+        duringQuestion = [&] { manager->remove(&capture); manager->add(&other); };
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(asked.size(), 1);
+        QVERIFY2(asked.last().contains("No verified AFM logic"), qPrintable(asked.last()));
+        QTRY_VERIFY2(status().contains(QStringLiteral("Not started: the capture connection changed")), qPrintable(status()));
+        QCOMPARE(starts(), 0);
+        QVERIFY(!none->isBusy());
+        duringQuestion = nullptr;
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Start again: the device shown now
+        QTRY_COMPARE(other.captureStarts, 1);
+        QCOMPARE(starts(), 1);
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Stop
+        QVERIFY(!other.capture.active);
+        manager->remove(&other);
+        manager->add(&capture);
+
+        // A verified logic with a newer one still downloading: the question names the current
+        // version. While it is open the connection is replaced again: the JS run prepared for the
+        // chosen one ends as not started.
+        panel = panelWith(EchoScript, frames(3), Input::Live); // v1.0.0
+        window->afmPanel = panel.get();
+        holdFetch = true;
+        panel->updateLogic();
+        QCOMPARE(heldFetches.size(), 1);
+        duringQuestion = [&] { manager->remove(&capture); manager->add(&other); };
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(asked.size(), 3);
+        QVERIFY2(asked.last().contains("not finished") && asked.last().contains("v1.0.0"), qPrintable(asked.last()));
+        QTRY_VERIFY(!panel->isBusy());
+        QTRY_VERIFY2(status().contains(QStringLiteral("Not started: the capture connection changed")), qPrintable(status()));
+        QCOMPARE(starts(), 1); // only the Start above
+        QVERIFY2(lastStop(*panel)["fault"].toString().contains("did not start"), qPrintable(lastStop(*panel)["fault"].toString()));
+        QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("1.0.0"));
+
+        // Start again runs the logic on the connection shown now.
+        duringQuestion = nullptr;
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(other.jsCaptureStarts, 1);
+        QCOMPARE(capture.captureStarts + capture.jsCaptureStarts, 0);
+        QVERIFY(panel->runsWithCapture());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Stop
+        QTRY_VERIFY(!panel->isBusy());
+        QVERIFY(!other.capture.active);
     }
 
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
@@ -2448,6 +2758,52 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY2(!finalState.isEmpty(), "session.json has no final_state");
         QCOMPARE(finalState["received"].toInt(), 10);    // the reader saw every frame
         QCOMPARE(finalState["data_frames"].toInt(), 10);
+    }
+
+    // Issue #4 7524744899: a newer logic still downloading at Start Capture: the question names
+    // the current verified version; No starts nothing; Yes runs exactly that version, even when
+    // the download finishes while the question is open. The new one is for the next Start.
+    void captureDuringUpdateKeepsCurrentLogic()
+    {
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("pcan-capture-update"), api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        auto cleanup = qScopeGuard([&] {
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+        });
+        auto panel = panelWith(EchoScript, {}, Input::Replay); // v1.0.0
+        QStringList asked;
+        bool finishWhileAsking = false;
+        const auto previous = AfmSimPanel::answerForTest;
+        AfmSimPanel::answerForTest = [&](const QString &question) {
+            asked << question;
+            if (!finishWhileAsking) return false;
+            heldFetches.takeFirst()(package("2.0.0", EchoScript + "// newer"), QString());
+            return true;
+        };
+        holdFetch = true;
+        const auto restore = qScopeGuard([&] { AfmSimPanel::answerForTest = previous; holdFetch = false; heldFetches.clear(); });
+        panel->updateLogic();
+        QCOMPARE(heldFetches.size(), 1);
+        QString refused;
+        bool cancelled = false;
+        QVERIFY(!panel->startWithCapture(&refused, &cancelled));
+        QVERIFY(cancelled);
+        QVERIFY(!panel->isBusy());
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked.last().contains("not finished") && asked.last().contains("v1.0.0"), qPrintable(asked.last()));
+
+        finishWhileAsking = true;
+        const auto sink = panel->startWithCapture(&refused, &cancelled);
+        QVERIFY2(sink, qPrintable(refused));
+        QVERIFY(!cancelled);
+        QVERIFY(panel->runsWithCapture());
+        QVERIFY(panel->versionLabel->text().contains("v2.0.0")); // installed, for the next Start
+        panel->captureStartRequested(0); // no capture in this test: the JS run ends
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("1.0.0"));
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 7521941631: capture and JS in one session through the

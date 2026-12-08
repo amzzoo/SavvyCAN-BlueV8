@@ -302,6 +302,22 @@ if(UNIX AND NOT APPLE)
     install(DIRECTORY help DESTINATION ${PREFIX}/share/savvycan)
 endif()
 
+# Issue #4 7523944624: default credentials (read-only GitHub token for the private AFM channel,
+# dedicated R2 key) for a controlled, privately distributed build only. The file (JSON, see
+# BuiltInCredentials in r2client.h) stays outside the repository; an ordinary build has none.
+# Refused on CI so no public run, log or artifact ever holds a binary with them.
+set(BLUEV8_BUILTIN_CREDENTIALS_FILE "" CACHE FILEPATH "Private builds only: JSON file of default credentials")
+if(BLUEV8_BUILTIN_CREDENTIALS_FILE)
+    if(DEFINED ENV{CI} OR DEFINED ENV{GITHUB_ACTIONS})
+        message(FATAL_ERROR "BLUEV8_BUILTIN_CREDENTIALS_FILE is for private local builds, never CI")
+    endif()
+    file(READ "${BLUEV8_BUILTIN_CREDENTIALS_FILE}" BLUEV8_BUILTIN_CREDENTIALS_HEX HEX)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/builtin-credentials/bluev8_builtin_credentials.h"
+         "#define BLUEV8_BUILTIN_CREDENTIALS_HEX \"${BLUEV8_BUILTIN_CREDENTIALS_HEX}\"\n")
+    target_include_directories(SavvyCAN PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/builtin-credentials")
+    message(STATUS "BlueV8: default credentials compiled in (private build; do not publish this binary)")
+endif()
+
 install(TARGETS SavvyCAN
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}

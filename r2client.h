@@ -90,4 +90,24 @@ void setBackendForTest(const Backend* backend); // nullptr restores the platform
 QString maskedKeyId(const QString& accessKeyId);
 
 } // namespace R2
+
+// Issue #4 7523944624: default credentials of a controlled, privately distributed build — a
+// read-only GitHub token for the private AFM logic channel and a dedicated least-privilege R2 key.
+// They are compiled in only when CMake is given BLUEV8_BUILTIN_CREDENTIALS_FILE (refused on CI);
+// an ordinary build has none. Anything compiled into an EXE can be extracted: these are not
+// secret, only revocable. What the user sets by hand always comes first; clearing it brings the
+// default back.
+namespace BuiltInCredentials {
+struct Values {
+    QString githubToken;
+    R2::Credentials r2;
+};
+// {"AFM_CHANNEL_TOKEN":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}; missing fields stay empty.
+Values parse(const QByteArray& json);
+const Values& compiled(); // this build's defaults (empty in an ordinary build)
+// The embedded token is scoped to the default AFM repository on the official HTTPS API.
+QString gitHubToken(const QString& manual, const QString& apiUrl, const QString& owner,
+                    const QString& repository, const Values& builtIn = compiled());
+std::optional<R2::Credentials> r2(const std::optional<R2::Credentials>& saved, const Values& builtIn = compiled());
+} // namespace BuiltInCredentials
 #endif
