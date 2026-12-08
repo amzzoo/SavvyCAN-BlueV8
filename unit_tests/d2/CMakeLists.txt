@@ -21,7 +21,7 @@ math(EXPR LENGTH "${END}-${START}")
 string(SUBSTRING "${IMPORT_SOURCE}" ${START} ${LENGTH} IMPORT_METHODS)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp"
     "#include \"framefileio.h\"\n#include <cmath>\n#include <limits>\n${IMPORT_METHODS}")
-add_executable(bluev8_d2_fake tst_pcan.cpp
+set(D2_PRODUCTION_SOURCES
     "${ROOT}/connections/pcandiagnostics.cpp" "${ROOT}/connections/pcandiagnostics.h"
     "${ROOT}/connections/pcanbasicconnection.cpp" "${ROOT}/connections/pcanbasicconnection.h"
     "${ROOT}/connections/pcansendsink.cpp" "${ROOT}/connections/pcansendsink.h" "${ROOT}/connections/sendticket.h"
@@ -56,6 +56,7 @@ add_executable(bluev8_d2_fake tst_pcan.cpp
     "${ROOT}/r2dialogs.cpp" "${ROOT}/r2dialogs.h"
     "${ROOT}/third_party/miniz/miniz.c" "${ROOT}/third_party/miniz/miniz.h"
     "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp")
+add_executable(bluev8_d2_fake tst_pcan.cpp ${D2_PRODUCTION_SOURCES})
 target_include_directories(bluev8_d2_fake PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PCAN_BASIC_INCLUDE_DIR}")
 target_compile_definitions(bluev8_d2_fake PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_TEST_HOOKS)
 if(NOT WIN32)
@@ -93,3 +94,28 @@ add_executable(bluev8_r2_live "${ROOT}/tools/r2live/r2live.cpp"
     "${ROOT}/third_party/miniz/miniz.c" "${ROOT}/third_party/miniz/miniz.h")
 target_include_directories(bluev8_r2_live PRIVATE "${ROOT}")
 target_link_libraries(bluev8_r2_live PRIVATE Qt6::Core Qt6::Network)
+
+# Issue #4 7515041492: the AFM input/logic and PCAN send profile (tools/profile/afm_profile.cpp).
+# Off by default: not a test, not in CI. Linux only (thread CPU clocks). Fake PCAN API, offline frames.
+option(BLUEV8_AFM_PROFILE "Build the issue #4 AFM/send profile tool" OFF)
+if(BLUEV8_AFM_PROFILE AND NOT WIN32)
+    # The segment replica runs the production JavaScript runtime, taken verbatim from the worker.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ROOT}/afm/afmsimworker.cpp")
+    file(READ "${ROOT}/afm/afmsimworker.cpp" AFM_WORKER_SOURCE)
+    string(FIND "${AFM_WORKER_SOURCE}" "R\"JS(" BOOT_START)
+    string(FIND "${AFM_WORKER_SOURCE}" ")JS\";" BOOT_END)
+    if(BOOT_START LESS 0 OR BOOT_END LESS BOOT_START)
+        message(FATAL_ERROR "afm/afmsimworker.cpp: the Bootstrap raw string was not found")
+    endif()
+    math(EXPR BOOT_LENGTH "${BOOT_END}+4-${BOOT_START}")
+    string(SUBSTRING "${AFM_WORKER_SOURCE}" ${BOOT_START} ${BOOT_LENGTH} AFM_BOOTSTRAP)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/afm_profile_bootstrap.h"
+        "#pragma once\nstatic const char ProfileBootstrap[] = ${AFM_BOOTSTRAP};\n")
+    add_executable(bluev8_afm_profile "${ROOT}/tools/profile/afm_profile.cpp"
+        "${ROOT}/afm/afmsimworker.cpp" "${ROOT}/afm/afmsimworker.h" ${D2_PRODUCTION_SOURCES})
+    target_include_directories(bluev8_afm_profile PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_BINARY_DIR}" "${PCAN_BASIC_INCLUDE_DIR}")
+    target_compile_definitions(bluev8_afm_profile PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_TEST_HOOKS BLUEV8_PCAN_FAKE)
+    target_link_libraries(bluev8_afm_profile PRIVATE Qt6::Core Qt6::Test Qt6::SerialBus Qt6::Widgets
+        Qt6::SerialPort Qt6::Network Qt6::PrintSupport Qt6::Qml)
+endif()
