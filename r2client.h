@@ -91,12 +91,12 @@ QString maskedKeyId(const QString& accessKeyId);
 
 } // namespace R2
 
-// Issue #4 7523944624: default credentials of a controlled, privately distributed build — a
-// read-only GitHub token for the private AFM logic channel and a dedicated least-privilege R2 key.
-// They are compiled in only when CMake is given BLUEV8_BUILTIN_CREDENTIALS_FILE (refused on CI);
-// an ordinary build has none. Anything compiled into an EXE can be extracted: these are not
-// secret, only revocable. What the user sets by hand always comes first; clearing it brings the
-// default back.
+// Issue #4 7523944624: default credentials — a read-only GitHub token for the private AFM logic
+// channel and a dedicated least-privilege R2 key. They are compiled in only when CMake is given
+// BLUEV8_BUILTIN_CREDENTIALS_FILE (#12 7532036517: this repository's Windows CI does, for the
+// published installer); an ordinary build has none. Anything compiled into an EXE can be
+// extracted: these are not secret, only revocable. What the user sets by hand always comes first;
+// clearing it brings the default back.
 namespace BuiltInCredentials {
 struct Values {
     QString githubToken;

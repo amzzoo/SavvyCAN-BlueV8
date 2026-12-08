@@ -304,21 +304,22 @@ if(UNIX AND NOT APPLE)
 endif()
 
 # Issue #4 7523944624: default credentials (read-only GitHub token for the private AFM channel,
-# dedicated R2 key) for a controlled, privately distributed build only. The file (JSON, see
-# BuiltInCredentials in r2client.h) stays outside the repository; an ordinary build has none.
-# Refused on CI so no public run, log or artifact ever holds a binary with them; the one exception
-# (#4 7528927019, #12) is the manual workflow of the private repository amzzoo/savvycan-cap, whose
-# artifacts only its collaborators can download.
-set(BLUEV8_BUILTIN_CREDENTIALS_FILE "" CACHE FILEPATH "Private builds only: JSON file of default credentials")
+# dedicated R2 key). The file (JSON, see BuiltInCredentials in r2client.h) stays outside the
+# repository; an ordinary build has none. #12 7532036517: the maintainer accepts that they can be
+# extracted from the EXE and that it is downloaded publicly, so this repository's Windows CI
+# compiles them in from its Actions secrets (fork-build.yml) and its installer is published. Other
+# CI (forks, copies) is refused; the private repository amzzoo/savvycan-cap keeps its workflow.
+set(BLUEV8_BUILTIN_CREDENTIALS_FILE "" CACHE FILEPATH "JSON file of default credentials (see r2client.h)")
 if(BLUEV8_BUILTIN_CREDENTIALS_FILE)
-    if((DEFINED ENV{CI} OR DEFINED ENV{GITHUB_ACTIONS}) AND NOT "$ENV{GITHUB_REPOSITORY}" STREQUAL "amzzoo/savvycan-cap")
-        message(FATAL_ERROR "BLUEV8_BUILTIN_CREDENTIALS_FILE is for private builds only: never public CI")
+    if((DEFINED ENV{CI} OR DEFINED ENV{GITHUB_ACTIONS}) AND NOT "$ENV{GITHUB_REPOSITORY}" STREQUAL "amzzoo/SavvyCAN-BlueV8"
+       AND NOT "$ENV{GITHUB_REPOSITORY}" STREQUAL "amzzoo/savvycan-cap")
+        message(FATAL_ERROR "BLUEV8_BUILTIN_CREDENTIALS_FILE: only the CI of amzzoo/SavvyCAN-BlueV8 or amzzoo/savvycan-cap")
     endif()
     file(READ "${BLUEV8_BUILTIN_CREDENTIALS_FILE}" BLUEV8_BUILTIN_CREDENTIALS_HEX HEX)
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/builtin-credentials/bluev8_builtin_credentials.h"
          "#define BLUEV8_BUILTIN_CREDENTIALS_HEX \"${BLUEV8_BUILTIN_CREDENTIALS_HEX}\"\n")
     target_include_directories(SavvyCAN PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/builtin-credentials")
-    message(STATUS "BlueV8: default credentials compiled in (private build; do not publish this binary)")
+    message(STATUS "BlueV8: default credentials compiled in (#12)")
 endif()
 
 install(TARGETS SavvyCAN

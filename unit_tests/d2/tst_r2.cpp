@@ -135,7 +135,7 @@ private slots:
                     .endsWith("Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"));
     }
 
-    // Issue #4 7523944624: a private build's defaults (fake values here). What the user set by hand
+    // Issue #4 7523944624: a build's defaults (fake values here). What the user set by hand
     // comes first; clearing it brings the default back; an ordinary build has none.
     void builtInCredentialsPrecedence()
     {

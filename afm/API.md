@@ -264,14 +264,15 @@ verdict 不会把输入写成可靠：
    - 已有有效逻辑，但新版本还在下载：问“逻辑更新尚未完成，是否用当前已验签版本 vX 继续采集？”（界面是英文）。选 Yes 就固定用 vX，即使问的时候下载刚好完成；选 No 不启动。下载完成的新版本从下一次 Start 起生效（#4 7524744899）。
    - 不勾选那个选项就是只采集，不问。
 
-### 默认凭据（受控私下分发构建，#4 7523944624）
+### 默认凭据（#4 7523944624，#12 7532036517）
 
-- 维护者接受短期的受控采集版 EXE 内置两样可撤销的默认凭据：只读 `amzzoo/savvycan-cap` 的 GitHub token；R2 专用的最小权限 key（只写采集范围）。内置在 EXE 里的凭据能被提取出来，所以不算保密，只能靠撤销来收回。
-- 只在维护者本机的受控构建里加入：`cmake -DBLUEV8_BUILTIN_CREDENTIALS_FILE=<仓库外的 JSON 文件> ...`。文件内容是 `{"AFM_CHANNEL_TOKEN":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}`，缺的项就是没有默认值。在 CI 上 CMake 会拒绝这个选项。普通构建、公开 CI、artifacts 和 releases 都不带默认凭据。带默认凭据的 EXE 只私下分发，不上传到任何公开位置。现有的 R2ID/R2KEY 这类 Secret 不会自动用于客户 EXE。
+- 维护者接受 EXE 内置两样可撤销的默认凭据：只读 `amzzoo/savvycan-cap` 的 GitHub token；R2 专用的最小权限 key（只写采集范围）。内置在 EXE 里的凭据能被提取出来，所以不算保密，只能靠撤销来收回。
+- 构建时加入：`cmake -DBLUEV8_BUILTIN_CREDENTIALS_FILE=<仓库外的 JSON 文件> ...`。文件内容是 `{"AFM_CHANNEL_TOKEN":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}`，缺的项就是没有默认值。
+- **本仓库的 Windows CI 带默认凭据（维护者 2026-12-08，#12 7532036517：「告诉cc exe暴露token没关系 立即改」）：** `fork-build.yml` 用仓库 Secret `AFM_CHANNEL_TOKEN`、`R2ID`、`R2KEY` 在 runner 临时目录写这个文件，值不打印。CI 的程序包、安装包和公开 Releases 的安装包都带默认凭据。维护者接受凭据能被提取、安装包公开下载的风险。别的 CI（fork、副本）CMake 会拒绝这个选项；私有仓库 `amzzoo/savvycan-cap` 的安装包 workflow 保留不用。CI 每次报告两样凭据实际能访问的范围（step summary），并检查装好的程序启动时用内置 token 自动下载、验签了逻辑。
 - 用户手动设置的总是优先：GitHub 账号对话框里的 token，R2 Upload Settings 里保存的 key。清掉手动设置后，就回到默认凭据。凭据失效时，程序会提示，但不影响采集。
 - 凭据由维护者创建和撤销：GitHub 用 fine-grained token，只授权 `amzzoo/savvycan-cap` 的 Contents: Read-only；R2 用单独的 API token，只授权采集桶（Object Read & Write，最好限定在采集前缀下）。
 - 内置的 `AFM_CHANNEL_TOKEN` 仅发送给 `https://api.github.com` 上的 `amzzoo/savvycan-cap`。
-- Windows CI 的 `liveChannelUpdate` 用仓库 Secret `AFM_CHANNEL_TOKEN` 访问私有渠道。这个 Secret 是另一个只读 token，权限同上。工作流没有 pull_request 触发，外部 PR 拿不到它；脚本只把它交给 P1 afm 这一项测试。
+- Windows CI 的 `liveChannelUpdate` 也用仓库 Secret `AFM_CHANNEL_TOKEN` 访问私有渠道：就是编进程序的那个只读 token。工作流没有 pull_request 触发，外部 PR 拿不到这些 Secret。
 
 ### 管理员手动配置可信公钥
 

@@ -270,7 +270,7 @@ try {
     # Release keeps CMake's /O2 /Ob2 /DNDEBUG /MD defaults, with no /Zi or shared compile PDB.
     # Do not change production CMake policies or the Debug/RelWithDebInfo configurations.
     if ($Stage -in @('All','BuildApp')) {
-        # #12: only the private repository's installer workflow sets this (CMake refuses it on any other CI).
+        # #12: fork-build.yml (this repository) and savvycan-cap's installer workflow set this; CMake refuses it on any other CI.
         $credentialArgs = @(if ($env:BLUEV8_BUILTIN_CREDENTIALS_FILE) { "-DBLUEV8_BUILTIN_CREDENTIALS_FILE=$env:BLUEV8_BUILTIN_CREDENTIALS_FILE" })
         Invoke-Logged 'configure-app' 'cmake' (@('-S','.','-B',$appPath) + $commonArgs + @(
             '-DBLUEV8_NATIVE_PCAN=ON',"-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude",'-DUSE_LIBUSB=OFF') + $credentialArgs)
