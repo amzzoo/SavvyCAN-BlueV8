@@ -1,6 +1,13 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#2 审计 7510993006（System Load 根目录 Stop 后跟随设置）已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」。
+- 本批（分支 `codex/d2-windows-claude-issue2-loadroot-20261208` 头 338d531，普通 merge 进 main 6db2b6a）：f66fa4e mainwindow captureTick 空闲时用当前设置的根目录、采集中用预检根；`SystemLoadBar::captureFolder()`；P1 isolation 新用例 `systemLoadFollowsRootChangedAfterStop`（CMake + ps1 必需清单）。338d531 修测试自身：连接构造时不再给固定 captureRoot（它优先于预检根）。
+- 验证：Windows CI [Run 48024464470](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48024464470)（分支头 338d531）通过；第一次 [48022236309](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48022236309) 挂在上述测试问题。合并时 run_d2_windows.ps1 与 #7 的 R2Live 阶段自动合并、改动不重叠；合并结果本身由下一条基于 main 的分支 CI 覆盖。
+- 未做（不宣称）：PCAN 真实台架验收。
+
 ## 当前 Checkpoint：#7 真实 R2 测试已合并 main（2026-12-08）
 
 - 更新：2026-12-08（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」。
