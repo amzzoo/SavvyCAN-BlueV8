@@ -437,6 +437,15 @@ private slots:
         if (qtTestMessageHandler) qInstallMessageHandler(qtTestMessageHandler);
     }
 
+    // Issue #4 7523539011: SavvyCAN's own tools stay, though BlueV8's daily view does not use
+    // them; only BlueV8's send-session OBD-II button was removed (7522385094).
+    void upstreamToolsKept()
+    {
+        QStringList texts;
+        for (auto *action : window->findChildren<QAction *>()) texts << action->text().remove('&');
+        for (const char *tool : {"OBD-II Poller", "UDS Scanner", "ISO-TP Decoder", "Custom", "Playback", "Fuzzing"})
+            QVERIFY2(texts.contains(QLatin1String(tool)), tool);
+    }
     void ed25519Rfc8032Vectors()
     {
         // RFC 8032 section 7.1 TEST 1 and TEST 2; tools/afm_logic_sign.py selftest uses the same.
