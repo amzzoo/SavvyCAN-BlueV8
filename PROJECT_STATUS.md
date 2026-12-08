@@ -1,6 +1,23 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#4 批次 7516969432 第 1 项（诊断结果独立落盘）已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Fable 5.2），本机 Windows，job 1434a78f。授权：维护者 2026-12-08 在会话窗口把整个 BlueV8 项目交给本会话（开发、测试、合并）；批次内容是 #4 留言 7516969432。
+- 本批（分支 `codex/d2-windows-claude-issue4-diaglog-20261208` 头 fd5eba4，普通 merge 311e40c 进 main）：
+  - 发送会话自己写 `diagnostics.jsonl`，不依赖界面显示。内容：一行文件头、每次诊断请求/发送/响应/解析结果/超时/拒绝/未发送各一行（带序号、时间和 Ticket）、Stop 之后一行结尾。新文件 `connections/diagnosticslog.{h,cpp}`、`bus_protocols/diagnosticnotes.h`。
+  - 写盘在单独的线程里，队列最多 4096 条。队列满了丢弃的条数、写盘失败后没写上的条数都单独计数，写进文件和 `send-session.json` 的 `diagnostics` 摘要；写盘失败时不写结尾行，验收判为失败。
+  - `send-session.json` 没有重复存诊断内容，只多了一段摘要。
+  - 会话结束后自动做一次验收检查。验收表多了「Send session record」「Diagnostics record」两行；没开 Trace 的发送会话，TRC 两行显示为说明，不算失败。
+  - Pack ZIP 的固定名单加了 `send-session.json` 和 `diagnostics.jsonl`，一起进 manifest 和 SHA256；没开 Trace 的会话也能定稿打包。上传还是只传操作者自己打包、自己选的 ZIP，没有新增云服务，也没有自动上传。
+  - 隐私：车辆标识类响应（OBD 09/02、UDS F190、F18C）的内容写成 `REDACTED`，只留字节数。
+  - 文档：`docs/pcan-send-session.md` 的「Records」一节。
+- 验证：Windows CI [Run 48070915158](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48070915158)（fd5eba4）通过。新增 D2 测试三条：`diagnosticsLogBoundedAndFinal`（队列满、写盘失败、未打开、脱敏）、`acceptanceSendSessionRecords`（验收各种结果、打包、改动后判为过期）、`diagnosticsRecordedBySendSession`（真实发送会话走一遍：请求、响应、超时、Stop、自动验收、打包校验）。
+- 未做（不宣称）：
+  - 本机没有 Qt 构建环境，只有 CI 验证过；真实 PCAN 设备、台架和实车都没跑过。
+  - R2 实际上传这次没有跑（`r2_live` 是可选阶段），只验证了 ZIP 内容和校验。
+  - 第 2 项（onFrame 输入预筛选）在分支 `codex/d2-windows-claude-issue4-onframe-filter-20261208` 上做，还没合并。
+
 ## 当前 Checkpoint：会话叫醒流程修复并持久化（Mod 调度、GitHub 监看）已合并 main（2026-12-08）
 
 - 更新：2026-12-08（UTC），Claude Code（Fable 5.2），本机 Windows，job 1434a78f。授权：维护者 2026-12-08 在会话窗口：「先等等开发，先解决 mod 问题」「所有修复都要持久化，要避免以后」；长期授权「验证、审查后可合并 main」。
