@@ -132,7 +132,7 @@ var onFrameFilter = {
 
 逻辑可以用 SavvyCAN 原有脚本接口的名字和参数发 ISO-TP / UDS 诊断请求。分帧、组帧、流控（FC）和诊断记录都由程序里现有的 C++ ISO-TP、UDS 处理器完成，JS 不用自己拼帧。原始 CAN 接口（`onFrame`、`sim.output`）不变。
 
-**只在 PCAN 发送会话里发送：** 只有 Send Frames > PCAN Send and Diagnostics Session 正在运行时，Start 进入 `send-session` 模式，请求才发到该会话。每一帧（含 FC 和连续帧）都像 Frame Sender 那样交给会话，由会话自己的规则决定是否发送（实车：只允许只读诊断请求、车辆速率限制，UNKNOWN 关闭会话且不重发）。其他模式（回放、BENCH、SHADOW、ACTIVE PCAN、随采集运行）下，每个发送请求都回 `onDiagResult` `refused`（`detail` 以 "no PCAN send session" 开头），不建处理器、不收、不发 FC，被动采集行为不变。
+**只在 PCAN 发送会话里发送：** 只有发送会话在运行时（主窗口采集区选了发送模式、勾完当次确认，再按 **Start Capture**，#4 7533294804），逻辑才进入 `send-session` 模式，请求才发到该会话；同一次 Start Capture 先启动会话（Trace 开、TRC 照常记录），会话跑起来后自动在它上面启动逻辑，**Stop Capture** 先停逻辑再停会话。默认是被动（Passive），只采集、不发送；签名或点普通 Start 不会自己变成发送模式。每一帧（含 FC 和连续帧）都像 Frame Sender 那样交给会话，由会话自己的规则决定是否发送（实车：只允许只读诊断请求、车辆速率限制，UNKNOWN 关闭会话且不重发）。其他模式（回放、BENCH、SHADOW、ACTIVE PCAN、随采集运行）下，每个发送请求都回 `onDiagResult` `refused`（`detail` 以 "no PCAN send session" 开头），不建处理器、不收、不发 FC，被动采集行为不变。
 
 ### 函数（冻结的全局对象 `isotp`、`uds`）
 

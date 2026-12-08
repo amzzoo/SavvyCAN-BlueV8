@@ -35,6 +35,17 @@ public:
     // The running or last session's diagnostics record (null before the first session).
     std::shared_ptr<DiagnosticsLog> diagnostics() const { return mLog; }
     bool running() const;
+    // Issue #4 7533294804: the main window's Start Capture starts the session of the mode chosen
+    // here (with the capture's scenario) and its Stop Capture ends it; this window is shown in the
+    // capture controls without its own Start/Stop. Passive (the default): Start Capture captures.
+    bool sendingChosen() const;
+    // Starts a session as Start does: only in a sending mode with every condition confirmed, and
+    // only after the last session's records are closed. False: not started, message() says why.
+    bool startSession(const QString& scenario);
+    // Whether startSession would start now; the reason when not.
+    bool readyToStart(QString* why = nullptr) const;
+    void reject() override;
+    QString message() const { return mMessage; }
 
     // Widgets are reachable by objectName for tests: modePassive, modeBench, modeVehicle,
     // confirmBench, confirmAuthorized, confirmStationary, confirmRisk, startButton, stopButton,

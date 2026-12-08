@@ -2,6 +2,7 @@
 // Bench modes, capture exclusion). Production panel, worker, QJSEngine, manager and
 // MainWindow; only the CAN connections (and, in the isolation build, the PCAN SDK) are fakes.
 #include "bluev8settingsdialog.h"
+#include "sendsessionwindow.h"
 #include <QMenu>
 #include <QTabWidget>
 #include <QtTest>
@@ -17,6 +18,7 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QCheckBox>
+#include <QRadioButton>
 #include <QLabel>
 #include <QPushButton>
 #include <QMessageBox>
@@ -2774,7 +2776,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     }
 
     // Maintainer 2026-12-08: active vehicle diagnostics by the logic. With an authorized vehicle
-    // send session running, Start (in the daily view too) runs the logic on that session: its
+    // send session running, Start runs the logic on that session: its
     // received frames in, its outputs to the session, whose read-only policy refuses the write.
     // The run's Stop leaves the session open; the session's Stop ends the run.
     void sendSessionVehicleDiagnostics()
@@ -2821,8 +2823,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(capture.startSendSession(sink));
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
         QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (vehicle-diagnostics-read-only)")));
-        QVERIFY(!panel->startButton->isHidden());
-        QVERIFY(!panel->stopButton->isHidden());
+        // Issue #4 7533294804: no Start Sending in the daily view; Start Capture starts the run with
+        // the session (mainWindowStartCaptureSendSession). Its slots are what the main window uses.
+        QVERIFY(panel->startButton->isHidden() && panel->stopButton->isHidden());
+        QVERIFY(!panel->modeLabel->isHidden());
 
         for (int run = 0; run < 2; ++run) {
             const int before = api->writes.load();
@@ -2859,7 +2863,143 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                                    qPrintable(stop["reason"].toString()));
         }
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active, 7000);
-        QTRY_VERIFY(panel->startButton->isHidden()); // the session ended: back to the daily view
+        QTRY_VERIFY(!panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION"))); // the session ended
+    }
+
+    // Issue #4 7533294804: one Start Capture / Stop Capture in the main window (Fake PCAN API, not a
+    // device). Passive (the default): a capture with the logic passive on it, nothing written. A
+    // sending mode with its conditions not confirmed: nothing starts. Confirmed (isolated bench):
+    // the same Start starts the send session (Trace ON, the capture's scenario) and then the logic
+    // on it, whose output is written; Stop Capture ends the logic and the session, nothing is
+    // written after it, and the confirmations are cleared for the next session.
+    void mainWindowStartCaptureSendSession()
+    {
+        class WriteApi : public FakeApi
+        {
+        public:
+            bool supportsWrite() const override { return true; }
+            TPCANStatus write(TPCANHandle channel, TPCANMsg* message) override
+            {
+                (void)channel;
+                checkThread();
+                sent.append(*message);
+                ++writes;
+                return PCAN_ERROR_OK;
+            }
+            QList<TPCANMsg> sent;
+            std::atomic<int> writes{0};
+        };
+        const auto api = std::make_shared<WriteApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("start-capture-send"), api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        SendSessionWindow *send = window->sendSessionWindow;
+        QVERIFY(send);
+        const auto cleanup = qScopeGuard([&] {
+            if (send->running()) send->stop();
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            if (capture.captureControlState().active) (void)capture.requestCaptureStop();
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.active && !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            send->findChild<QRadioButton *>("modePassive")->setChecked(true);
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+        });
+        auto *original = window->afmPanel;
+        auto panel = panelWith(QStringLiteral("function onFrame(f) { sim.output(0x123,[f.data[0]]); }"), {}, Input::Live);
+        window->afmPanel = panel.get();
+        auto restore = qScopeGuard([&] { window->afmPanel = original; });
+        auto *button = window->ui->btnTraceCapture;
+        const auto receive = [&](int count) {
+            return QMetaObject::invokeMethod(&capture, [&api, count] { api->data(count); }, Qt::BlockingQueuedConnection);
+        };
+        const auto idle = [&] {
+            const auto s = capture.captureControlState();
+            return !s.active && !s.startInFlight && !s.stopInFlight;
+        };
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        const QString scenario = window->ui->cbCaptureScenario->currentText().simplified();
+        QVERIFY(!scenario.isEmpty());
+
+        // The send session panel is in the capture controls, without its own Start/Stop; the old
+        // Send Frames entry is gone.
+        QVERIFY(!send->isWindow());
+        QVERIFY(window->ui->rightPanelWidget->isAncestorOf(send));
+        QVERIFY(send->findChild<QPushButton *>("startButton")->isHidden());
+        QVERIFY(send->findChild<QPushButton *>("stopButton")->isHidden());
+        QVERIFY(!window->findChild<QAction *>("actionPcanSendSession"));
+        QVERIFY(send->findChild<QRadioButton *>("modePassive")->isChecked()); // the default
+
+        // 1. Passive: a capture (Trace ON) with the logic passive on it; nothing is written.
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight, 7000);
+        QVERIFY(capture.captureControlState().jsInput);
+        QVERIFY(!capture.captureControlState().liveInput);
+        QVERIFY(!send->running());
+        QVERIFY(panel->runsWithCapture());
+        QVERIFY(receive(2));
+        QTRY_COMPARE(processed(*panel), quint64(2));
+        QTest::qWait(200);
+        QCOMPARE(api->writes.load(), 0);
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton); // Stop Capture
+        QTRY_VERIFY_WITH_TIMEOUT(idle(), 7000);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        QCOMPARE(api->writes.load(), 0);
+
+        // 2. Isolated bench, not confirmed: Start Capture starts nothing.
+        send->findChild<QRadioButton *>("modeBench")->setChecked(true);
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY2(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("confirm every condition")),
+                     qPrintable(window->ui->lblTraceCaptureStatus->text()));
+        QTest::qWait(300);
+        QVERIFY(idle());
+        QVERIFY(!send->running());
+        QVERIFY(!panel->isBusy());
+
+        // 3. Confirmed: one Start Capture starts the send session and the logic on it.
+        send->findChild<QCheckBox *>("confirmBench")->setChecked(true);
+        send->findChild<QCheckBox *>("confirmRisk")->setChecked(true);
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->isBusy(), 7000);
+        QVERIFY(send->running());
+        QVERIFY(capture.sendSession() && capture.sendSession() == send->session());
+        QCOMPARE(send->session()->mode(), PcanSendSink::Mode::IsolatedBench);
+        auto state = capture.captureControlState();
+        QVERIFY(state.active && state.liveInput);
+        QCOMPARE(state.scenario, scenario); // the capture's scenario names its TRC files
+        QTRY_COMPARE(capture.captureControlState().traceClosure, CANConnection::TraceClosure::Active);
+        QVERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (isolated-bench)")));
+        QTRY_VERIFY(button->isEnabled());
+        QCOMPARE(button->text(), QStringLiteral("Stop Capture"));
+        QVERIFY(receive(1));
+        QTRY_COMPARE(processed(*panel), quint64(1));
+        QTRY_COMPARE(api->writes.load(), 1);
+        QCOMPARE(api->sent.last().ID, DWORD(0x123));
+
+        // 4. One Stop Capture ends the logic and the session; nothing is written after it.
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        QTRY_VERIFY_WITH_TIMEOUT(!send->running(), 7000);
+        QTRY_VERIFY_WITH_TIMEOUT(idle(), 7000);
+        QVERIFY(send->session()->isClosed());
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["mode"].toString(), QStringLiteral("send-session"));
+        QCOMPARE(stop["output"]["sent"].toInt(), 1);
+        const int written = api->writes.load();
+        QVERIFY(receive(2));
+        QTest::qWait(300);
+        QCOMPARE(api->writes.load(), written);
+        QTRY_VERIFY(!send->findChild<QCheckBox *>("confirmBench")->isChecked()); // confirmed again next time
+        QVERIFY(!send->findChild<QCheckBox *>("confirmRisk")->isChecked());
     }
 
     // Issue #4 7528165437: isotp/uds in the logic, on the C++ ISO-TP and UDS handlers and the
@@ -2927,7 +3067,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
         QVERIFY(capture.startSendSession(sink));
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
-        QTRY_VERIFY(!panel->startButton->isHidden());
+        QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION")));
 
         const auto answer = [&](const std::vector<int> &bytes) {
             return QMetaObject::invokeMethod(&capture, [&api, bytes] {
