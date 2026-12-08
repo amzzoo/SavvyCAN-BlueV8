@@ -19,6 +19,8 @@
 #include <PCANBasic.h> // Supplied separately by PEAK; never copy the SDK into the source tree.
 
 // Small injection seam: both the DLL adapter and Fake use the official SDK types.
+class PcanSendSink;
+
 class PCANBasicApi
 {
 public:
@@ -48,6 +50,11 @@ public:
     bool startLiveInput(std::shared_ptr<LiveInputSink> sink) override;
     bool supportsActiveLiveInput() const override;
     bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink> sink) override;
+    // Issue #4 7511654223: an active session that sends what sendFrame(s) are given (manual
+    // sending and diagnostics) through sink. Same Start/Stop and single-session rules.
+    bool startSendSession(std::shared_ptr<PcanSendSink> sink) override;
+    std::shared_ptr<PcanSendSink> sendSession() const { return std::atomic_load(&mSendSink); }
+    bool submitActiveFrames(const QList<CommFrame>& frames) override;
     void flushActiveOutput(quint64 request) override;
     // Issue #2: optional trial number and related video file name for the next session.json
     // (recorded as given; nothing is published). Call before startCapture().
@@ -142,6 +149,7 @@ private:
     // Worker only: the live-input session's frame sink, set by its Start and dropped on release.
     std::shared_ptr<LiveInputSink> mStartLiveSink, mLiveSink;
     std::shared_ptr<ActiveLiveInputSink> mStartActiveSink, mActiveSink;
+    std::shared_ptr<PcanSendSink> mSendSink; // atomic_load/atomic_store: read by any sender thread
     std::atomic<bool> mLiveInput{false}; // GUI snapshot: accepted Start or latest session is live input
     bool mClosing = false;
     bool mRetired = false;

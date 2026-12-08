@@ -1,6 +1,7 @@
 #include "pcanbasicconnection.h"
 #include "capturelocation.h"
 #include "pcanruntime.h"
+#include "pcansendsink.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -10,6 +11,7 @@
 #include <QUuid>
 #include <QThread>
 #include <QScopeGuard>
+#include <QPointer>
 #include <QRegularExpression>
 #include <algorithm>
 #ifdef Q_OS_WIN
@@ -217,14 +219,91 @@ CANConnection::LiveWriteResult PCANBasicConnection::writeActiveFrame(quint64 req
     message.MSGTYPE = frame.hasExtendedFrameFormat() ? PCAN_MESSAGE_EXTENDED : PCAN_MESSAGE_STANDARD;
     message.LEN = static_cast<BYTE>(payload.size());
     std::copy(payload.cbegin(), payload.cend(), message.DATA);
-    // Stop can close admission from the GUI while this worker prepares the message.
-    if (mCaptureStopPending || !mActiveSink->writesAllowed()) return LiveWriteResult::Closed;
-    operation(PcanHealth::Operation::Write);
-    const auto status = mApi->write(mChannel, &message);
-    operation(PcanHealth::Operation::Idle);
-    if (status == PCAN_ERROR_OK) return LiveWriteResult::Accepted;
-    fail("CAN_Write (active isolated bench)", status);
-    return LiveWriteResult::Failed;
+
+    // Issue #4 7511654223: retry only when the status proves the driver did not take the
+    // frame (its transmit queue or controller buffer was full), within the sink's bound, and
+    // never once sending is closed. Any other status ends the session. A call that does not
+    // return is the owner's watchdog's (UNKNOWN); here its late result is only recorded.
+    const auto sink = mActiveSink; // a failure below can release the session and reset mActiveSink
+    const LiveWritePolicy policy = sink->writePolicy();
+    const int retries = std::clamp(policy.retries, 0, 5), backoffMs = std::clamp(policy.backoffMs, 0, 100);
+    LiveWriteOutcome outcome;
+    const auto finish = [&](LiveWriteResult result) {
+        outcome.result = result;
+        sink->writeFinished(frame, outcome);
+        return result;
+    };
+    const auto closed = [&] { return mCaptureStopPending || mClosing || !sink->writesAllowed(); };
+    for (;;) {
+        // Stop can close admission from the GUI while this worker prepares or retries the message.
+        if (closed()) return finish(LiveWriteResult::Closed);
+        operation(PcanHealth::Operation::Write);
+        QElapsedTimer call;
+        call.start();
+        const auto status = mApi->write(mChannel, &message);
+        const qint64 callMs = call.elapsed();
+        operation(PcanHealth::Operation::Idle);
+        ++outcome.attempts;
+        outcome.lastStatus = quint32(status);
+        outcome.longestCallMs = std::max(outcome.longestCallMs, callMs);
+        if (policy.timeoutMs > 0 && callMs >= policy.timeoutMs &&
+            !event(QString("CAN_Write returned after %1 ms (limit %2 ms, result was UNKNOWN until now): status=0x%3 ID=0x%4; not resent")
+                       .arg(callMs).arg(policy.timeoutMs).arg(quint32(status), 0, 16).arg(message.ID, 0, 16))) {
+            release();
+            return finish(LiveWriteResult::Failed);
+        }
+        if (status == PCAN_ERROR_OK) {
+            if (outcome.attempts > 1 &&
+                !event(QString("CAN_Write accepted after %1 attempts ID=0x%2").arg(outcome.attempts).arg(message.ID, 0, 16))) {
+                release();
+                return finish(LiveWriteResult::Failed);
+            }
+            return finish(LiveWriteResult::Accepted);
+        }
+        const bool notTaken = status == PCAN_ERROR_QXMTFULL || status == PCAN_ERROR_XMTFULL;
+        if (notTaken && closed()) return finish(LiveWriteResult::Closed); // not taken, and sending is closed: never retried
+        if (!notTaken || outcome.attempts > retries) {
+            fail(QString("CAN_Write (active session) after %1 attempt(s) ID=0x%2").arg(outcome.attempts).arg(message.ID, 0, 16), status);
+            return finish(LiveWriteResult::Failed);
+        }
+        if (!event(QString("CAN_Write not taken (status=0x%1, transmit full) attempt %2 of %3 ID=0x%4; retry in %5 ms")
+                       .arg(quint32(status), 0, 16).arg(outcome.attempts).arg(retries + 1).arg(message.ID, 0, 16).arg(backoffMs))) {
+            release();
+            return finish(LiveWriteResult::Failed);
+        }
+        for (int waited = 0; waited < backoffMs && !closed(); waited += 5) QThread::msleep(std::min(5, backoffMs - waited));
+    }
+}
+
+bool PCANBasicConnection::startSendSession(std::shared_ptr<PcanSendSink> sink)
+{
+    if (!sink || sink->isClosed() || !supportsActiveLiveInput()) return false;
+    // The device worker drains the queue for the session that owns this sink only.
+    QPointer<PCANBasicConnection> self(this);
+    std::weak_ptr<PcanSendSink> weak = sink;
+    sink->setWake([self, weak] {
+        if (!self) return;
+        QMetaObject::invokeMethod(self.data(), [self, weak] {
+            const auto owner = weak.lock();
+            if (self && owner && self->mActiveSink == owner) self->flushActiveOutput(self->mStartRequest.load());
+        }, Qt::QueuedConnection);
+    });
+    const auto previous = std::atomic_exchange(&mSendSink, sink);
+    if (previous && previous != sink) previous->close(QStringLiteral("replaced by a new send session"));
+    if (startActiveLiveInput(sink)) return true;
+    std::shared_ptr<PcanSendSink> expected = sink;
+    std::atomic_compare_exchange_strong(&mSendSink, &expected, std::shared_ptr<PcanSendSink>());
+    sink->close(QStringLiteral("send session did not start"));
+    return false;
+}
+
+bool PCANBasicConnection::submitActiveFrames(const QList<CommFrame>& frames)
+{
+    const auto sink = std::atomic_load(&mSendSink);
+    if (!sink || frames.isEmpty()) return false;
+    bool all = true;
+    for (const CommFrame& frame : frames) all = sink->submit(frame) == PcanSendSink::Submit::Queued && all;
+    return all;
 }
 
 bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<LiveInputSink> sink,
@@ -732,8 +811,8 @@ void PCANBasicConnection::piStarted()
         {"trial_id", live || trialId.isEmpty() ? QStringLiteral("UNKNOWN") : trialId},
         {"video_name", live || videoName.isEmpty() ? QStringLiteral("UNKNOWN") : videoName}};
     if (live) {
-        metadata.insert("mode", active ? "active Classic CAN isolated bench (AFM)"
-                                       : "passive Classic CAN live input for the AFM simulation (issue #4)");
+        metadata.insert("mode", active ? mActiveSink->sessionMode()
+                                       : QStringLiteral("passive Classic CAN live input for the AFM simulation (issue #4)"));
         metadata.insert("trace", "not used: Trace never enabled; no TRC file is recorded");
         metadata.insert("coverage", "live input only: frames read from session start to the first accepted Stop request "
                                     "go to the display queue and the AFM simulation; nothing is recorded; completeness=UNKNOWN");
@@ -766,7 +845,7 @@ void PCANBasicConnection::piStarted()
     if (!mEvents.open(QIODevice::WriteOnly | QIODevice::NewOnly | QIODevice::Text)) {
         mFailure = true; mHealth->captureFailure = true; mDiagnostics->markEnded("startup_failure"); mDiagnostics->requestStop(); emit error("Cannot open PCAN events.txt: " + mEvents.errorString()); return;
     }
-    if (!event(QString(active ? "session begin; active Classic CAN isolated bench; Trace not used"
+    if (!event(QString(active ? "session begin; " + mActiveSink->sessionMode() + "; Trace not used"
                               : live ? "session begin; passive Classic CAN live input (AFM simulation); Trace not used"
                                      : "session begin; passive Classic CAN; Trace 1.1 100us") +
                "; completeness UNKNOWN; port=" + getPort())) { release(); return; }
@@ -1118,6 +1197,8 @@ void PCANBasicConnection::release(const char* reason)
     mReading = false; // the session is over for the reader even if release stays UNKNOWN
     mActiveSink.reset();
     mLiveSink.reset(); // the simulation gets no frame after its session ends
+    if (const auto send = std::atomic_exchange(&mSendSink, std::shared_ptr<PcanSendSink>()))
+        send->close(QStringLiteral("session ended")); // sendFrame refuses from here on
     if (mHealth) { ++mHealth->traceSequence; mHealth->traceChecked = -1; }
     ++mGeneration;
     mContinuation = false;

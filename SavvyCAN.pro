@@ -55,6 +55,7 @@ SOURCES += main.cpp\
     mainwindow.cpp \
     readinesspanel.cpp \
     systemload.cpp \
+    sendsessionwindow.cpp \
     acceptancepanel.cpp \
     sessionacceptance.cpp \
     sessionzip.cpp \
@@ -91,6 +92,7 @@ SOURCES += main.cpp\
     can_structs.cpp \
     motorcontrollerconfigwindow.cpp \
     connections/canconnection.cpp \
+    connections/pcansendsink.cpp \
     connections/serialbusconnection.cpp \
     connections/canconfactory.cpp \
     connections/gvretserial.cpp \
@@ -148,6 +150,7 @@ HEADERS  += mainwindow.h \
     third_party/monocypher/monocypher-ed25519.h \
     readinesspanel.h \
     systemload.h \
+    sendsessionwindow.h \
     systemloadstate.h \
     acceptancepanel.h \
     sessionacceptance.h \
@@ -224,6 +227,7 @@ HEADERS  += mainwindow.h \
     utils/lfqueue.h \
     motorcontrollerconfigwindow.h \
     connections/canconnection.h \
+    connections/pcansendsink.h \
     connections/serialbusconnection.h \
     connections/canconconst.h \
     connections/canconfactory.h \

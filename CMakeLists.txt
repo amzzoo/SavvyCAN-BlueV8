@@ -75,6 +75,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     connections/canconfactory.cpp connections/canconfactory.h
     connections/canconmanager.cpp connections/canconmanager.h
     connections/canconnection.cpp connections/canconnection.h
+    connections/pcansendsink.cpp connections/pcansendsink.h
     connections/canconnectionmodel.cpp connections/canconnectionmodel.h
     connections/canlogserver.cpp connections/canlogserver.h
     connections/canserver.cpp connections/canserver.h
@@ -123,6 +124,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     mainwindow.cpp mainwindow.h captureerrorslot.h
     readinesspanel.cpp readinesspanel.h systemreadiness.cpp systemreadiness.h connections/capturelocation.h
     systemload.cpp systemload.h systemloadstate.h
+    sendsessionwindow.cpp sendsessionwindow.h
     acceptancepanel.cpp acceptancepanel.h sessionacceptance.cpp sessionacceptance.h
     sessionzip.cpp sessionzip.h third_party/miniz/miniz.c third_party/miniz/miniz.h
     r2client.cpp r2client.h r2upload.cpp r2upload.h r2dialogs.cpp r2dialogs.h

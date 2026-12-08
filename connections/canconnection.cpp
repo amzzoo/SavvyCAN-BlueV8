@@ -238,8 +238,9 @@ void CANConnection::setBusSettings(int pBusIdx, CANBus pBus)
 
 bool CANConnection::sendFrame(const CommFrame& pFrame)
 {
-    // Reject before thread dispatch AND before any local Tx echo.
-    if (getType() == CANCon::PCAN_BASIC) return false;
+    // PCAN: never the generic thread dispatch or local Tx echo. Only an armed active
+    // session (issue #4 7511654223) takes frames, without blocking the caller.
+    if (getType() == CANCon::PCAN_BASIC) return submitActiveFrames({pFrame});
 
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) )
@@ -267,8 +268,8 @@ bool CANConnection::sendFrame(const CommFrame& pFrame)
 
 bool CANConnection::sendFrames(const QList<CommFrame>& pFrames)
 {
-    // Reject before thread dispatch AND before any local Tx echo.
-    if (getType() == CANCon::PCAN_BASIC) return false;
+    // As sendFrame: PCAN takes frames only through an armed active session.
+    if (getType() == CANCon::PCAN_BASIC) return submitActiveFrames(pFrames);
 
     /* make sure we execute in mThread context */
     if( mThread_p && (mThread_p != QThread::currentThread()) )

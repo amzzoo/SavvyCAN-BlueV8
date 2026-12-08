@@ -1,0 +1,118 @@
+# PCAN send and diagnostics session (issue #4, 7511654223)
+
+BlueV8 has three ways of using the PCAN-USB. Passive capture is the default; the two sending
+modes are opt-in, one session at a time, and only through **Send Frames → PCAN Send and
+Diagnostics Session…**.
+
+| Mode | PCAN | What is sent | For |
+|---|---|---|---|
+| Passive capture (default) | listen-only, Trace on | nothing | recording a vehicle (main window capture controls) |
+| Isolated bench | active (listen-only off) | any valid Classic CAN frame, diagnostic reads and writes | ECUs or simulators **not connected to a vehicle** |
+| Vehicle diagnostics | active (listen-only off) | read-only diagnostic requests only (below) | an authorized, stationary vehicle |
+
+Sending modes share the existing PCAN session: the same Start/Stop, the same rule that one
+session (capture, AFM simulation or send) owns the PCAN at a time, the same device worker and
+`CAN_Write` call, the same session folder (`session.json`, `events.txt`, `health.jsonl`). Uploads
+and file checks pause while a send session runs, as for capture. There is no second transmit
+path.
+
+## Conditions before Start
+
+- **Isolated bench:** confirm the PCAN is on an isolated bench, not a vehicle, and that the PCAN
+  now transmits and acknowledges frames.
+- **Vehicle diagnostics:** confirm you are authorized by the vehicle's owner, the vehicle is
+  stationary and secured (parked, parking brake on, not being driven), and that the PCAN now
+  transmits and acknowledges frames. Any active use of a vehicle bus still needs the risk
+  assessment and approval required by AGENTS.md (法律、安全与来源) before it is done; this
+  software does not replace that.
+- Exactly one PCAN connection that can transmit (official `PCANBasic.dll` with `CAN_Write`), with
+  no capture or AFM run on it.
+
+Closing the window stops a running session. The mode and settings cannot change while it runs. When a session ends (Stop, fault or UNKNOWN) the confirmations are cleared: every new session is confirmed again.
+
+## Vehicle diagnostics: what is sent
+
+Only ISO-TP **single frames** to diagnostic request IDs — 11-bit `0x7DF`, `0x7E0`–`0x7E7`; 29-bit
+`0x18DB33F1`, `0x18DAxxF1` — carrying:
+
+- OBD-II services `01`, `02`, `03`, `06`, `07`, `09`, `0A` (current data, freeze frame, DTCs, test
+  results, pending DTCs, vehicle information, permanent DTCs);
+- UDS `22` ReadDataByIdentifier, `19` ReadDTCInformation, `3E 00`/`3E 80` TesterPresent,
+  `10 01`/`10 81` default session;
+- ISO-TP flow control (`3x`) from the tester, needed to read multi-frame answers.
+
+Everything else is refused before it reaches the driver and recorded with the reason: raw frames,
+other IDs, multi-frame requests, OBD `04` and UDS `14` (clearing codes), writes (`2E`, `3D`),
+routines (`31`), security access (`27`), communication control (`28`), I/O control (`2F`),
+reset (`11`), non-default sessions, and any engine or emission control. Unreviewed control logic
+is not part of this batch.
+
+The existing windows send through it: **Frame Sender** (bench only; a vehicle session refuses
+raw frames), **OBD-II**, **UDS Scanner** (buttons in the session window).
+
+## Advanced settings
+
+Saved in the application settings (`ActiveSend/…`), used from the next Start, shown in
+`send-session.json`.
+
+| Setting | Default | Unit | Range | Meaning |
+|---|---|---|---|---|
+| Retries | 3 | calls | 0–5 | extra `CAN_Write` calls, **only** after `PCAN_ERROR_QXMTFULL` or `PCAN_ERROR_XMTFULL` |
+| Retry wait | 10 | ms | 1–100 | wait before each retry (Stop ends the wait at once) |
+| CAN_Write timeout | 500 | ms | 50–5000 | a call running longer is UNKNOWN |
+| Queue | 256 | frames | 16–4096 | frames waiting for the device worker; more are refused |
+| Rate limit | 200 | frames/s | 1–2000 | admission rate with a 1 s burst; more are refused |
+
+Always on and not configurable: stop on any driver error, the UNKNOWN stop, the bounded queue and
+the rate limit.
+
+## CAN_Write results
+
+| Driver result | What BlueV8 does |
+|---|---|
+| `PCAN_ERROR_OK` | accepted (counted; recorded if it needed retries) |
+| `QXMTFULL` / `XMTFULL` (the driver did not take the frame) | retried up to *Retries* times after *Retry wait*; never once sending is closed; when retries run out the session stops as a fault |
+| any other status (bus-off, handle, illegal data, unknown, …) | no retry; the session stops as a fault |
+| the call has not returned after *CAN_Write timeout* | **UNKNOWN**: sending closes, the session is stopped, nothing is resent, queued frames are dropped |
+| the UNKNOWN call returns later | recorded as *late accepted* or *late failed* with its status; still nothing is resent |
+
+Why UNKNOWN is never resent: a call that has not returned does not prove the frame was not sent
+(the SDK call may still complete), so a resend could put the same request on the bus twice. Only
+a status that proves the driver did not take the frame is retried. (The maintainer asked for
+three resends after a timeout as well; this conflicts with avoiding duplicate requests, so it was
+not done — see issue #4.)
+
+## Records
+
+`send-session.json` in the session folder, written about once a second while sending and at the
+end: mode, settings, counters (submitted, queued, refused, queue full, rate limited, accepted,
+accepted after retry, retries, failed, not sent, UNKNOWN, late accepted, late failed), last status
+and result, and up to 500 records of every refused, retried, failed, not-sent or UNKNOWN frame
+(UTC, ID, data, attempts, status, result). `events.txt` names the session mode at its start. The
+window shows the same counters.
+
+## API
+
+- `CANConnection::sendFrame(s)` on a PCAN connection hands frames to the armed send session without
+  blocking, and returns false when there is none or it refused them. (`CANConManager::sendFrame`
+  reaches it the same way, so existing senders need no change.)
+- `CANConnection::startSendSession(std::shared_ptr<PcanSendSink>)` starts the session;
+  `requestCaptureStop()` ends it, as for capture.
+- `PcanSendSink` (`connections/pcansendsink.h`): mode, settings, `submit`, `close`,
+  `markUnknownIfOverdue` (the watchdog), counters, records, `writeReport`.
+- `CANConnection::ActiveLiveInputSink::writePolicy()/writeFinished()`: the retry bound and the
+  per-frame outcome for any active sink. The AFM simulation keeps its previous behaviour (no
+  retries, its own write timeout).
+
+## Verified, and not
+
+Verified in software with the Fake PCAN API (D2 `bluev8_d2_fake`, Windows CI): read-only policy
+table, settings ranges and persistence, queue and rate bounds, no sending without a session or in
+passive live input, sending through the session, retry only on transmit-full with exactly one
+frame on the bus, retry limit and no retry on other errors, UNKNOWN never resent with late
+accepted / not taken / error, Stop during the retry wait, vehicle mode refusing write services,
+and the window's mode gating, watchdog stop and report.
+
+Not verified: a real PCAN-USB transmitting on a bench, the real driver's `QXMTFULL`/`XMTFULL`
+behaviour under load, and any use on a vehicle (needs the hardware, a bench, and for a vehicle
+the authorization and risk assessment above).

@@ -9,6 +9,7 @@
 #include <QEvent>
 #include <QLineEdit>
 #include "mainwindow.h"
+#include "sendsessionwindow.h"
 #include "ui_mainwindow.h"
 #include "readinesspanel.h"
 #include "systemload.h"
@@ -570,6 +571,23 @@ MainWindow::MainWindow(QWidget *parent) :
             auto* dialog = new R2SettingsDialog(this);
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             dialog->show();
+        });
+    }
+    {
+        // Issue #4 7511654223: active PCAN sending (isolated bench / authorized read-only vehicle diagnostics).
+        auto* sendSessionAction = new QAction(tr("PCAN Send and Diagnostics Session…"), this);
+        sendSessionAction->setObjectName(QStringLiteral("actionPcanSendSession"));
+        ui->menuSend_Frames->insertAction(ui->action_Playback, sendSessionAction);
+        ui->menuSend_Frames->insertSeparator(ui->action_Playback);
+        connect(sendSessionAction, &QAction::triggered, this, [this] {
+            if (!sendSessionWindow) {
+                sendSessionWindow = new SendSessionWindow(this);
+                connect(sendSessionWindow, &SendSessionWindow::openFrameSender, this, &MainWindow::showFrameSenderWindow);
+                connect(sendSessionWindow, &SendSessionWindow::openObd2, this, &MainWindow::showObd2Window);
+                connect(sendSessionWindow, &SendSessionWindow::openUdsScanner, this, &MainWindow::showUDSScanWindow);
+            }
+            sendSessionWindow->show();
+            sendSessionWindow->raise();
         });
     }
     connect(ui->actionUDS_Firmware_Update, &QAction::triggered, this, &MainWindow::showUDSFirmwareUploaderWindow);
