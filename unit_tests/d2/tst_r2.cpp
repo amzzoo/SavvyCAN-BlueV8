@@ -139,7 +139,7 @@ private slots:
     // comes first; clearing it brings the default back; an ordinary build has none.
     void builtInCredentialsPrecedence()
     {
-        const auto v = BuiltInCredentials::parse(R"({"github_token":" ghp_fake ","r2_access_key_id":"AKFAKE","r2_secret_access_key":"s3cr3t"})");
+        const auto v = BuiltInCredentials::parse(R"({"AFM_CHANNEL_TOKEN":" ghp_fake ","r2_access_key_id":"AKFAKE","r2_secret_access_key":"s3cr3t"})");
         QCOMPARE(v.githubToken, QStringLiteral("ghp_fake"));
         QCOMPARE(BuiltInCredentials::gitHubToken(QString(), v), QStringLiteral("ghp_fake"));
         QCOMPARE(BuiltInCredentials::gitHubToken(QStringLiteral(" mine "), v), QStringLiteral("mine"));

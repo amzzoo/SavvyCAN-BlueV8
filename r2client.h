@@ -102,7 +102,7 @@ struct Values {
     QString githubToken;
     R2::Credentials r2;
 };
-// {"github_token":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}; missing fields stay empty.
+// {"AFM_CHANNEL_TOKEN":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}; missing fields stay empty.
 Values parse(const QByteArray& json);
 const Values& compiled(); // this build's defaults (empty in an ordinary build)
 QString gitHubToken(const QString& manual, const Values& builtIn = compiled());

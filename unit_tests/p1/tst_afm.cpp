@@ -449,6 +449,34 @@ private slots:
         QCOMPARE(keys.value("bluev8-afm-2"), QByteArray("653c7186b3c2abbdb1eee71f65c35289ac9288fe5947a6749fce5489b376b85c"));
         QCOMPARE(keys.value("bluev8-afm-1"), QByteArray("4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3"));
     }
+    void configuredSigningKeyReplacesBuiltIns()
+    {
+        QSettings settings;
+        const QString setting = QStringLiteral("AFM/TrustedSigningKey");
+        QVERIFY(!settings.contains(setting));
+        const auto restoreDefaults = qScopeGuard([&settings, &setting] { settings.remove(setting); });
+        const auto builtIn = AfmLogic::builtInKeys();
+        QCOMPARE(AfmSimPanel::configuredSigningKeys().size(), builtIn.size());
+
+        const QByteArray publicKey = publicKeyFor(TestSeed);
+        QVariantMap manual{{QStringLiteral("keyId"), TestKeyId},
+                           {QStringLiteral("publicKey"), QString::fromLatin1(publicKey.toHex().toUpper())}};
+        settings.setValue(setting, manual);
+        const auto trusted = AfmSimPanel::configuredSigningKeys();
+        QCOMPARE(trusted.size(), 1);
+        QCOMPARE(trusted.first().id, TestKeyId);
+        QCOMPARE(trusted.first().publicKey, publicKey);
+        QVERIFY(AfmLogic::verify(package("1.0.0", EchoScript), trusted, nullptr, nullptr));
+        QVERIFY(!AfmLogic::verify(packageBytes(packageObject("1.0.0", EchoScript, OtherSeed)),
+                                  trusted, nullptr, nullptr));
+
+        manual[QStringLiteral("publicKey")] = QStringLiteral("G") + QString::fromLatin1(publicKey.toHex().mid(1));
+        settings.setValue(setting, manual);
+        QVERIFY(AfmSimPanel::configuredSigningKeys().isEmpty());
+        settings.remove(setting);
+        QCOMPARE(AfmSimPanel::configuredSigningKeys().size(), builtIn.size());
+    }
+
     void ed25519Rfc8032Vectors()
     {
         // RFC 8032 section 7.1 TEST 1 and TEST 2; tools/afm_logic_sign.py selftest uses the same.
@@ -637,7 +665,7 @@ private slots:
         QVector<CommFrame> offline;
         // Issue #4 7523944624: the channel is private. CI gives a read-only token for it (repository
         // secret AFM_CHANNEL_TOKEN); it is set as the user's own GitHub token, as a user would.
-        const QString token = qEnvironmentVariable("BLUEV8_AFM_CHANNEL_TOKEN");
+        const QString token = qEnvironmentVariable("AFM_CHANNEL_TOKEN").trimmed();
         if (token.isEmpty())
             QFAIL("the private AFM channel needs a read-only token: repository secret AFM_CHANNEL_TOKEN (Windows CI)");
         GitHubSettings::setToken(token, false);

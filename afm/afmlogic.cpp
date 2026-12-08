@@ -4,10 +4,10 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QSaveFile>
 
 namespace {
 bool fail(QString *error, const QString &text)
@@ -112,6 +112,8 @@ QString AfmLogicStore::removeLegacyCache(const QString &dataDirectory)
 {
     const QDir folder(QDir(dataDirectory).filePath(QStringLiteral("logic")));
     const QString path = folder.filePath(QStringLiteral("afm-logic.json"));
+    if (QFileInfo(folder.absolutePath()).isSymLink() || QFileInfo(path).isSymLink())
+        return QStringLiteral("old logic cache path is a link; left in place and not used");
     QFile file(path);
     if (!file.exists()) return {};
     // Only this program's own package file: anything else under that name is left alone.

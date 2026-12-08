@@ -48,8 +48,8 @@ bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
             AfmLogicPackage *out, QString *error);
 }
 
-// The installed logic: one verified file, replaced only by a verified newer package.
-// A rejected or failed update leaves the installed file and version untouched.
+// The installed logic lives in memory and is replaced only by a verified newer package.
+// A rejected or failed update leaves the installed version untouched.
 class AfmLogicStore
 {
 public:

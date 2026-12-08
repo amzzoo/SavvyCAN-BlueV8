@@ -332,7 +332,7 @@ Values parse(const QByteArray& json)
 {
     const QJsonObject o = QJsonDocument::fromJson(json).object();
     Values v;
-    v.githubToken = o.value(QStringLiteral("github_token")).toString().trimmed();
+    v.githubToken = o.value(QStringLiteral("AFM_CHANNEL_TOKEN")).toString().trimmed();
     v.r2.accessKeyId = o.value(QStringLiteral("r2_access_key_id")).toString().trimmed();
     v.r2.secretAccessKey = o.value(QStringLiteral("r2_secret_access_key")).toString().trimmed();
     return v;

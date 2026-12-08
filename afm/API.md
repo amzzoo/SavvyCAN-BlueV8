@@ -204,10 +204,15 @@ verdict 不会把输入写成可靠：
 ### 默认凭据（受控私下分发构建，#4 7523944624）
 
 - 维护者接受短期的受控采集版 EXE 内置两样可撤销的默认凭据：只读 `amzzoo/savvycan-cap` 的 GitHub token；R2 专用的最小权限 key（只写采集范围）。内置在 EXE 里的凭据能被提取出来，所以不算保密，只能靠撤销来收回。
-- 只在维护者本机的受控构建里加入：`cmake -DBLUEV8_BUILTIN_CREDENTIALS_FILE=<仓库外的 JSON 文件> ...`。文件内容是 `{"github_token":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}`，缺的项就是没有默认值。在 CI 上 CMake 会拒绝这个选项。普通构建、公开 CI、artifacts 和 releases 都不带默认凭据。带默认凭据的 EXE 只私下分发，不上传到任何公开位置。现有的 R2ID/R2KEY 这类 Secret 不会自动用于客户 EXE。
+- 只在维护者本机的受控构建里加入：`cmake -DBLUEV8_BUILTIN_CREDENTIALS_FILE=<仓库外的 JSON 文件> ...`。文件内容是 `{"AFM_CHANNEL_TOKEN":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}`，缺的项就是没有默认值。在 CI 上 CMake 会拒绝这个选项。普通构建、公开 CI、artifacts 和 releases 都不带默认凭据。带默认凭据的 EXE 只私下分发，不上传到任何公开位置。现有的 R2ID/R2KEY 这类 Secret 不会自动用于客户 EXE。
 - 用户手动设置的总是优先：GitHub 账号对话框里的 token，R2 Upload Settings 里保存的 key。清掉手动设置后，就回到默认凭据。凭据失效时，程序会提示，但不影响采集。
 - 凭据由维护者创建和撤销：GitHub 用 fine-grained token，只授权 `amzzoo/savvycan-cap` 的 Contents: Read-only；R2 用单独的 API token，只授权采集桶（Object Read & Write，最好限定在采集前缀下）。
+- 内置的 `AFM_CHANNEL_TOKEN` 仅发送给 `https://api.github.com` 上的 `amzzoo/savvycan-cap`。
 - Windows CI 的 `liveChannelUpdate` 用仓库 Secret `AFM_CHANNEL_TOKEN` 访问私有渠道。这个 Secret 是另一个只读 token，权限同上。工作流没有 pull_request 触发，外部 PR 拿不到它；脚本只把它交给 P1 afm 这一项测试。
+
+### 管理员手动配置可信公钥
+
+在受控维护端设置 `AFM/DeveloperControls=true`，启动 SavvyCAN 后在 AFM 面板点 **AFM Signing Key…**。输入签名时使用的 Key ID 和 64 个十六进制字符的 Ed25519 公钥，保存并确认后重启。手动设置生效时仅信任这对 Key ID 和公钥。清空两项、确认并重启后恢复内置公钥。无效配置会拒绝加载逻辑，采集仍可运行。远端包和 JS 无权修改该设置。
 
 ### 签名、发布和换钥
 

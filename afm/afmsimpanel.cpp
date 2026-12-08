@@ -6,6 +6,13 @@
 #include "r2client.h"
 
 #include <QDebug>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QRegularExpression>
+#include <QUrl>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -21,6 +28,17 @@
 #include <QVBoxLayout>
 
 namespace {
+constexpr char TrustSetting[] = "AFM/TrustedSigningKey";
+
+bool validSigningKey(const QString &keyId, const QString &publicKey)
+{
+    // Use the same Key ID syntax as the signing tool. Check the full hex string
+    // before decoding: QByteArray::fromHex silently ignores invalid characters.
+    static const QRegularExpression idFormat(QRegularExpression::anchoredPattern(QStringLiteral("[A-Za-z0-9._-]{1,64}")));
+    static const QRegularExpression keyFormat(QRegularExpression::anchoredPattern(QStringLiteral("[0-9A-Fa-f]{64}")));
+    return idFormat.match(keyId).hasMatch() && keyFormat.match(publicKey).hasMatch();
+}
+
 bool isVirtualBench(CANConnection *connection)
 {
     return connection->getType() == CANCon::SERIALBUS
@@ -59,15 +77,30 @@ QJsonArray toArray(const QStringList &list)
 }
 }
 
+QList<AfmTrustedKey> AfmSimPanel::configuredSigningKeys()
+{
+    QSettings settings;
+    settings.setFallbacksEnabled(false);
+    const QLatin1String setting(TrustSetting);
+    if (!settings.contains(setting)) return AfmLogic::builtInKeys();
+
+    const QVariantMap configured = settings.value(setting).toMap();
+    const QString keyId = configured.value(QStringLiteral("keyId")).toString();
+    const QString publicKey = configured.value(QStringLiteral("publicKey")).toString();
+    if (!validSigningKey(keyId, publicKey)) return {};
+    return {{keyId, QByteArray::fromHex(publicKey.toLatin1())}};
+}
+
 AfmSimPanel::Config AfmSimPanel::defaultConfig(std::function<QVector<CommFrame>()> offlineFrames)
 {
     Config config;
     config.dataDirectory = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
                                .filePath(QStringLiteral("afm-sim"));
-    config.keys = AfmLogic::builtInKeys();
+    // Establish trust once per process so a change cannot reuse already verified logic
+    // from the previous trust configuration.
+    static const QList<AfmTrustedKey> processKeys = configuredSigningKeys();
+    config.keys = processKeys;
     config.offlineFrames = std::move(offlineFrames);
-    // The channel is configurable (AFM/Update* settings); trust is not: whatever the channel,
-    // a package installs only with a signature from a key built into this program.
     QSettings settings;
     const QString owner = settings.value(QStringLiteral("AFM/UpdateOwner"), QLatin1String(AfmLogic::ChannelOwner)).toString();
     const QString repo = settings.value(QStringLiteral("AFM/UpdateRepo"), QLatin1String(AfmLogic::ChannelRepo)).toString();
@@ -81,8 +114,14 @@ AfmSimPanel::Config AfmSimPanel::defaultConfig(std::function<QVector<CommFrame>(
     config.developerControls = settings.value(QStringLiteral("AFM/DeveloperControls"), false).toBool();
     config.fetch = [owner, repo, ref, path](std::function<void(const QByteArray &, const QString &)> done) {
         auto *client = new GitHubClient;
-        client->setApiUrl(GitHubSettings::apiUrl());
-        const QString token = BuiltInCredentials::gitHubToken(GitHubSettings::token()); // read at each fetch
+        const QString apiUrl = GitHubSettings::apiUrl();
+        client->setApiUrl(apiUrl);
+        const bool defaultRepository = owner == QLatin1String(AfmLogic::ChannelOwner)
+                                       && repo == QLatin1String(AfmLogic::ChannelRepo)
+                                       && QUrl(apiUrl, QUrl::StrictMode).adjusted(QUrl::StripTrailingSlash)
+                                              == QUrl(QStringLiteral("https://api.github.com"));
+        const QString manualToken = GitHubSettings::token();
+        const QString token = defaultRepository ? BuiltInCredentials::gitHubToken(manualToken) : manualToken;
         if (!token.isEmpty()) client->setToken(token);
         client->download(owner, repo, ref, path, [client, done](const QByteArray &data, const QString &error) {
             client->deleteLater();
@@ -161,6 +200,12 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
                                                             startButton, stopButton})
         widget->setVisible(mConfig.developerControls);
 
+    if (mConfig.developerControls) {
+        auto *trustButton = new QPushButton(tr("AFM Signing Key…"), this);
+        layout->insertWidget(layout->count() - 1, trustButton);
+        connect(trustButton, &QPushButton::clicked, this, &AfmSimPanel::editSigningKey);
+    }
+
     connect(updateButton, &QPushButton::clicked, this, &AfmSimPanel::updateLogic);
     connect(startButton, &QPushButton::clicked, this, &AfmSimPanel::startSending);
     connect(stopButton, &QPushButton::clicked, this, &AfmSimPanel::stopSending);
@@ -214,13 +259,64 @@ QString AfmSimPanel::recordPath() const
     return QDir(mConfig.dataDirectory).filePath(QStringLiteral("sessions.jsonl"));
 }
 
+void AfmSimPanel::editSigningKey()
+{
+    QSettings settings;
+    settings.setFallbacksEnabled(false);
+    const QLatin1String setting(TrustSetting);
+    const QVariantMap configured = settings.value(setting).toMap();
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("AFM Signing Key"));
+    auto *layout = new QFormLayout(&dialog);
+    auto *keyIdField = new QLineEdit(configured.value(QStringLiteral("keyId")).toString(), &dialog);
+    auto *publicKeyField = new QLineEdit(configured.value(QStringLiteral("publicKey")).toString(), &dialog);
+    layout->addRow(tr("Key ID"), keyIdField);
+    layout->addRow(tr("Ed25519 public key (hex)"), publicKeyField);
+    auto *help = new QLabel(tr("Leave both fields empty to restore the built-in keys. Changes apply after restarting SavvyCAN."), &dialog);
+    help->setWordWrap(true);
+    layout->addRow(help);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
+    layout->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        const QString keyId = keyIdField->text().trimmed();
+        const QString publicKey = publicKeyField->text().trimmed();
+        const bool restoreDefaults = keyId.isEmpty() && publicKey.isEmpty();
+        if (!restoreDefaults && !validSigningKey(keyId, publicKey)) {
+            QMessageBox::warning(&dialog, tr("Invalid AFM Signing Key"),
+                                 tr("Enter a Key ID (1–64 letters, digits, dots, underscores or hyphens) "
+                                    "and a 32-byte Ed25519 public key (64 hexadecimal characters)."));
+            return;
+        }
+        const QString confirmation = restoreDefaults
+            ? tr("Restore the built-in AFM signing keys after restarting SavvyCAN?")
+            : tr("Trust only AFM signing key %1 after restarting SavvyCAN?").arg(keyId);
+        if (QMessageBox::warning(&dialog, dialog.windowTitle(), confirmation,
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return;
+
+        if (restoreDefaults) settings.remove(setting);
+        else settings.setValue(setting, QVariantMap{{QStringLiteral("keyId"), keyId},
+                                                   {QStringLiteral("publicKey"), publicKey.toLower()}});
+        settings.sync();
+        if (settings.status() != QSettings::NoError) {
+            QMessageBox::warning(&dialog, dialog.windowTitle(), tr("Could not save the AFM signing key setting."));
+            return;
+        }
+        dialog.accept();
+    });
+    if (dialog.exec() == QDialog::Accepted)
+        statusLabel->setText(tr("Signing key setting saved. Restart SavvyCAN to apply it."));
+}
+
 void AfmSimPanel::updateLogic()
 {
     // A running simulation keeps the logic it started with (its own copy of the script); a
     // newly verified version is used from the next Start (7523944624).
     if (mUpdating) return;
     if (mConfig.keys.isEmpty() || !mConfig.fetch) {
-        statusLabel->setText(tr("Update unavailable: this build has no trusted signing key; keeping %1")
+        statusLabel->setText(tr("Update unavailable: no trusted signing key; keeping %1 (capture only)")
                                  .arg(mStore.describe()));
         return;
     }

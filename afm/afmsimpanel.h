@@ -120,6 +120,8 @@ private:
     void faulted(const QString &error);
     void finished(const AfmSimSummary &summary);
     void closeRun(AfmSimSummary summary);
+    static QList<AfmTrustedKey> configuredSigningKeys();
+    void editSigningKey();
     void finishUpdate(const QByteArray &data, const QString &error);
     void requestStop(const QString &reason);
     QString liveInputProblem() const;
