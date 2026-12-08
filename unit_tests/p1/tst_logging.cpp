@@ -31,6 +31,7 @@
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
 #include "readinesspanel.h"
+#include "systemload.h"
 #include "lognotesdialog.h"
 #include "acceptancepanel.h"
 #include "r2dialogs.h"
@@ -1162,6 +1163,42 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!capture->captureControlState().stopInFlight && !capture->captureControlState().active &&
                                  !capture->captureControlState().stopPending,4000);
         QTRY_VERIFY_WITH_TIMEOUT(!R2UploadDialog::captureBusy() && !window->acceptancePanel->captureBusy(),2000);
+    }
+    // Issue #2 audit 7510993006: capture on root A, Stop, then the root is set to B. System Load must
+    // watch B (the root configured now) once idle, not the pre-Start check's A until the next check.
+    void systemLoadFollowsRootChangedAfterStop() {
+        const QString rootA = QDir::cleanPath(temp.filePath("load-root-a")), rootB = QDir::cleanPath(temp.filePath("load-root-b"));
+        QVERIFY(QDir().mkpath(rootA)); QVERIFY(QDir().mkpath(rootB));
+        const QVariant savedRoot = QSettings().value("Capture/Directory");
+        auto restoreRoot = qScopeGuard([&] {
+            if (savedRoot.isValid()) QSettings().setValue("Capture/Directory", savedRoot); else QSettings().remove("Capture/Directory");
+        });
+        QSettings().setValue("Capture/Directory", rootA);
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, QString(), api); // no fixed root: the checked root applies
+        auto *manager = CANConManager::getInstance(); manager->add(&capture);
+        auto cleanup = qScopeGuard([&] {
+            QVERIFY(QTest::qWaitFor([&] { const auto s=capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; },4000));
+            manager->remove(&capture); capture.prepareForDestruction();
+        });
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // pre-Start check, then Start
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight,4000);
+        QCOMPARE(window->readinessPanel->sessionRoot(), rootA);
+        const QString session = capture.captureControlState().directory;
+        QVERIFY(QDir::cleanPath(session).startsWith(rootA + '/'));
+        QTRY_COMPARE(window->systemLoadBar->captureFolder(), session); // capturing: the session's own folder
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Stop
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().stopInFlight && !capture.captureControlState().active
+                                 && !capture.captureControlState().stopPending,4000);
+        QTRY_COMPARE_WITH_TIMEOUT(window->systemLoadBar->captureFolder(), rootA, 3000); // idle, root still A
+        QSettings().setValue("Capture/Directory", rootB);           // changed after Stop, no new check
+        QCOMPARE(window->readinessPanel->sessionRoot(), rootA);     // the check's root is kept
+        QTRY_COMPARE_WITH_TIMEOUT(window->systemLoadBar->captureFolder(), rootB, 5000); // settings are re-read every 2 s
+        QTest::qWait(600);
+        QCOMPARE(window->systemLoadBar->captureFolder(), rootB);    // and stays there
     }
     void captureRemovalRestoresDisplayToggle() {
         auto api = std::make_shared<FakeApi>();
