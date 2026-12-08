@@ -275,7 +275,7 @@ void SendSessionWindow::refresh()
         mRisk->setText(tr("Any valid Classic CAN frame is sent, including diagnostic writes. Only for ECUs or simulators "
                           "that are not connected to a vehicle."));
     else
-        mRisk->setText(tr("Capture stays passive and listen-only from the main window. Nothing is sent from here."));
+        mRisk->setText(tr("Start Capture captures listen-only; nothing is sent."));
     mConfirmBench->setVisible(bench);
     mConfirmAuthorized->setVisible(vehicle);
     mConfirmStationary->setVisible(vehicle);

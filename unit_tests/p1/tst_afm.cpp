@@ -452,6 +452,31 @@ private slots:
     // Issue #4 7533130257: one entry for BlueV8's own settings, File > BlueV8 Settings...; BlueV8's
     // older R2 Upload Settings entry is gone, SavvyCAN's Preferences and GitHub Account stay; the
     // readiness panel's Change... opens the same window on its Capture page.
+    // Issue #4 7534491302: the status panels above the frame list get only the height they need; the
+    // rest goes to the frame list and the capture controls (Start Capture, AFM, the send mode). In
+    // installer-bf32af4, maximized, they shared it, and the send mode was only reached by scrolling.
+    void mainWindowCaptureControlsGetTheHeight() {
+        auto *outer = window->ui->verticalLayout_2;
+        QCOMPARE(outer->stretch(outer->indexOf(window->ui->splitterMain)), 1);
+        const QSize before = window->size();
+        const auto restore = qScopeGuard([&] { window->resize(before); });
+        window->resize(1600, 1000);
+        QTest::qWait(100);
+        outer->activate();
+        int others = 0;
+        for (int i = 0; i < outer->count(); ++i) {
+            QWidget *w = outer->itemAt(i)->widget();
+            if (!w || w == window->ui->splitterMain || w->isHidden()) continue;
+            const int need = qMax(w->sizeHint().height(), w->hasHeightForWidth() ? w->heightForWidth(w->width()) : 0);
+            QVERIFY2(w->height() <= need + 2, qPrintable(QStringLiteral("%1: %2 px, needs %3")
+                                                             .arg(QLatin1String(w->metaObject()->className())).arg(w->height()).arg(need)));
+            others += w->height();
+        }
+        QVERIFY2(window->ui->splitterMain->height() > others,
+                 qPrintable(QStringLiteral("frame list and capture controls %1 px, panels above %2 px")
+                                .arg(window->ui->splitterMain->height()).arg(others)));
+    }
+
     void bluev8SettingsEntries() {
         QStringList file;
         for (QAction *action : window->findChild<QMenu *>("menuFile")->actions()) file << action->text();

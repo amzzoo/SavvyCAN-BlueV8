@@ -102,11 +102,15 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
                                 "and its range."), send);
     intro->setWordWrap(true);
     sendLayout->addWidget(intro);
+    // Issue #4 7534491302: two columns (send session and AFM logic | diagnostics), so each field is
+    // wide enough for the value in use, its default and its range without a very wide window.
     auto* columns = new QHBoxLayout;
     sendLayout->addLayout(columns);
+    auto* left = new QVBoxLayout;
+    columns->addLayout(left);
 
     auto* form = new QFormLayout;
-    columns->addLayout(form);
+    left->addLayout(form);
     form->addRow(heading(send, tr("Send session (next Start)")));
     const PcanSendSink::Settings d;
     using S = PcanSendSink::Settings;
@@ -152,7 +156,9 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     const AfmRunSettings a;
     using A = AfmRunSettings;
     auto* afmForm = new QFormLayout;
-    columns->addLayout(afmForm);
+    left->addSpacing(12);
+    left->addLayout(afmForm);
+    left->addStretch(1);
     afmForm->addRow(heading(send, tr("AFM logic (next run; downloads: next download)")));
     addNumber(send, afmForm, "afmCallLimitMs", QStringLiteral("AFM/CallLimitMs"), tr("Call limit"), A::MinCallLimitMs,
               A::MaxCallLimitMs, a.callLimitMs, tr("ms"),
@@ -320,6 +326,8 @@ void BlueV8SettingsDialog::refreshCurrent()
         const QString unit = n.unit.isEmpty() ? QString() : QLatin1Char(' ') + n.unit;
         n.edit->setPlaceholderText(tr("%1%2 (default %3, %4-%5)").arg(n.current()).arg(unit).arg(n.defaultValue)
                                        .arg(n.minimum).arg(n.maximum));
+        // The whole text is shown (issue #4 7534491302: it was cut off in narrow fields).
+        n.edit->setMinimumWidth(n.edit->fontMetrics().horizontalAdvance(n.edit->placeholderText()) + 32);
     }
     const QString root = CaptureLocation::root();
     mFolder->setText(root == CaptureLocation::defaultRoot()

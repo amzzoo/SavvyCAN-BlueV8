@@ -356,6 +356,15 @@ private slots:
                 QVERIFY2(e->placeholderText().startsWith(QString::number(f.def)), qPrintable(e->placeholderText()));
         }
         QVERIFY(edit("vehicleFramesPerSecond")->placeholderText().startsWith("30 frames/s"));
+        // Issue #4 7534491302: each field is wide enough for its whole text (value in use, default,
+        // range); in installer-bf32af4 the first two columns cut it off.
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        for (const auto& f : fields) {
+            QLineEdit* e = edit(f.name);
+            QVERIFY2(e->width() >= e->fontMetrics().horizontalAdvance(e->placeholderText()) + 8,
+                     qPrintable(QStringLiteral("%1: %2 px for \"%3\"").arg(QLatin1String(f.name)).arg(e->width()).arg(e->placeholderText())));
+        }
 
         // Nothing typed: Save writes no parameter; the defaults (and the older 30) stay in use.
         QVERIFY(dialog.saveAll());

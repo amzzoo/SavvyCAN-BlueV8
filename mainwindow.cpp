@@ -302,6 +302,9 @@ MainWindow::MainWindow(QWidget *parent) :
     // Issue #2: System Load beside the capture controls; its own low-priority sampler thread.
     systemLoadBar = new SystemLoadBar(this);
     ui->verticalLayout_2->insertWidget(2, systemLoadBar);
+    // Issue #4 7534491302: the height the status panels above do not need goes to the frame list
+    // and the capture controls (Start Capture, AFM, send mode), not to empty space between panels.
+    ui->verticalLayout_2->setStretchFactor(ui->splitterMain, 1);
     {
         // Issue #2: the panels above the splitter (wrapped Stop/health text, readiness, System Load,
         // acceptance) can need more height than the screen has; the right panel then scrolls instead
