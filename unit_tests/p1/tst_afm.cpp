@@ -638,9 +638,9 @@ private slots:
         QVERIFY(!edited.startButton->isEnabled());
     }
 
-    // The real one-click update: the program's own default configuration downloads the
-    // published package from the public channel anonymously, verifies it with the key built
-    // into this program, installs it, verifies it again on load and runs it. The published
+    // The real one-click update: the program downloads the published package from the
+    // private channel with a read-only credential, verifies it with the key built into this
+    // program, installs it, verifies it again on load and runs it. The published
     // logic must be a reviewed example in afm/examples and must give that example's expected
     // result. Needs the network: runs only with BLUEV8_AFM_LIVE_CHANNEL=1 (the Windows CI).
     void liveChannelUpdate()

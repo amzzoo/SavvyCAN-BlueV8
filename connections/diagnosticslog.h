@@ -13,6 +13,8 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -20,10 +22,16 @@ class DiagnosticsLog
 {
 public:
     static constexpr int MaxQueued = 4096;
+    // Issue #4 7522133770 item 3: how long the destructor waits for the writer.
+    static constexpr int CloseWaitMs = 2000;
     static QString fileName() { return QStringLiteral("diagnostics.jsonl"); }
 
-    DiagnosticsLog() = default;
-    ~DiagnosticsLog(); // finishes ("record closed") and waits for the writer
+    DiagnosticsLog();
+    // Finishes ("record closed") and waits up to CloseWaitMs for the writer. A writer stuck in
+    // the disk is neither killed nor waited for: it keeps the record's state, ends the file when
+    // the disk returns and then frees it. Until then the file has no final line (UNKNOWN to the
+    // session check), and summary() taken before said finalized false: never complete.
+    ~DiagnosticsLog();
     DiagnosticsLog(const DiagnosticsLog&) = delete;
     DiagnosticsLog& operator=(const DiagnosticsLog&) = delete;
 
@@ -36,7 +44,7 @@ public:
     // closes the file. Without open() nothing is written.
     void finish(const QString& reason);
     // True once the final line is written (or could not be), or finish() came without open().
-    bool finished() const { return mFinished.load(); }
+    bool finished() const;
     // Waits up to this long for finished(); for the window closing with a session still open, and tests.
     bool waitFinished(int milliseconds) const;
 
@@ -50,24 +58,17 @@ public:
     // For send-session.json: file name, counters, whether the record is complete.
     QJsonObject summary() const;
 
-    // Test seam: the writer fails every write after this many lines (-1: never).
-    std::atomic<int> failAfterLinesForTest{-1};
-    // Test seam: the writer waits while set (to fill the queue).
-    std::atomic<bool> holdWriterForTest{false};
+    // Test seam: called by the writer before each line after the header (a disk that hangs).
+    void setWriteHookForTest(std::function<void()> hook);
 
+    struct State; // the writer's: shared with it, so it can outlive this object
 private:
-    void run();
-    bool writeLine(const QJsonObject& o); // writer thread
-
-    mutable std::mutex mMutex;
-    std::condition_variable mWake;
-    std::deque<QJsonObject> mQueue;
-    quint64 mSeq = 0, mDroppedSinceMarker = 0;
-    Counters mCounters;
-    bool mFinishing = false;
-    QString mReason;
-    QFile mFile;              // writer thread after open()
-    int mLinesWritten = 0;    // writer thread
+    std::shared_ptr<State> mS;
     std::thread mThread;
-    std::atomic<bool> mFinished{false};
+
+public:
+    // Test seams. failAfterLinesForTest: the writer fails every write after this many lines (-1:
+    // never). holdWriterForTest: the writer waits while set (to fill the queue).
+    std::atomic<int>& failAfterLinesForTest;
+    std::atomic<bool>& holdWriterForTest;
 };

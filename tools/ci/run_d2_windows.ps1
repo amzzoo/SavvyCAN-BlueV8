@@ -343,16 +343,17 @@ try {
         'sendRetryLimitAndHardErrors(busoff-not-retried)','sendRetryLimitAndHardErrors(unknown-status-not-retried)',
         'sendUnknownIsNeverResent(late-accepted)','sendUnknownIsNeverResent(late-not-taken)','sendUnknownIsNeverResent(late-error)',
         'sendStopDuringRetryBackoff','sendVehicleModeRefusesWriteServices','sendSessionWindowModesAndUnknownStop',
-        'sendDiagnosticAnswersBypassDisplay','sendDeliveryIsBounded','sendTicketsCarryFinalState',
+        'sendDiagnosticAnswersBypassDisplay','sendDeliveryIsBounded','sendTicketsCarryFinalState','sendDequeuedTicketSettledOnce',
         'obd2ReplyTimeoutStartsWhenDriverTakesRequest','obd2RequestAnswerLoopThroughSession',
-        'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession') '^bluev8_d2_fake$'
+        'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession',
+        'diagnosticsAnswerAttribution','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
         Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
             'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
             'completionAnswerLostAndUploadLost','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
             'downloadCheckAndAbandon','missingCredentialsAndChangedFile','settingsDialogSaveTestClear',
-            'uploadDialogUploadVerifyCancelDiscard','uploadPausesForCaptureOneAtATime','uploadThreadRetiresAndConnectionTestIsAdmitted','sameSizeChangeIsNeverUploaded') '^bluev8_d2_r2$' 'r2-qt' }
+            'uploadDialogUploadVerifyCancelDiscard','uploadPausesForCaptureOneAtATime','uploadThreadRetiresAndConnectionTestIsAdmitted','sameSizeChangeIsNeverUploaded','redirectIsNotFollowed') '^bluev8_d2_r2$' 'r2-qt' }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         $p1Cases = if ($Focused) { @('logging','isolation','afm','afm_isolation') }

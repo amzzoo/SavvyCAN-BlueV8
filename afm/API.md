@@ -257,9 +257,9 @@ gh api -X PUT repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json -f mes
 
 ### 一键更新的自动验证
 
-`bluev8_p1_afm` 的 `liveChannelUpdate` 用程序自己的默认设置走完整流程：
+`bluev8_p1_afm` 的 `liveChannelUpdate` 使用程序的更新流程：
 
-1. 用 CI 的只读 token（Secret `AFM_CHANNEL_TOKEN`，当作用户手动设置的 token）从私有渠道下载，不用点按钮，程序启动时自动下载；
+1. 用 CI 的只读 token（仓库 Secret `AFM_CHANNEL_TOKEN`，当作用户手动设置的 token）从私有渠道下载，不用点按钮，程序启动时自动下载。GitHub Actions 只把这个 Secret 交给 TestP1 步骤里的 AFM 测试；它需要 `amzzoo/savvycan-cap` 的 Contents 只读权限。
 2. 用内置公钥验签，安装；
 3. 模拟再次启动程序：重新下载并验签，本地磁盘上不留逻辑文件；
 4. 用对应示例的合成输入运行，结果与示例的 `.test.json` 一致。

@@ -493,6 +493,31 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
             } else {
                 recordDetail = QStringLiteral("diagnostics.jsonl is missing: the diagnostic requests and answers of this session were not recorded");
             }
+            // Issue #4 7522133770 item 2: the record is the session's evidence only if the session
+            // also gave every received frame and every send result to the diagnostic handlers. The
+            // four losses are counted apart: received frames not delivered (receive_dropped), send
+            // results not delivered (results_dropped), entries that did not fit the record's
+            // queue, entries lost when writing failed. Any of them fails; not knowing the first two
+            // (no counters in send-session.json) leaves a closed record INCOMPLETE (UNKNOWN).
+            const QJsonObject sendCounters = send.value("counters").toObject();
+            const bool deliveryKnown = sendRead && sendCounters.contains(QStringLiteral("receive_dropped"))
+                                       && sendCounters.contains(QStringLiteral("results_dropped"));
+            const qint64 receiveDropped = sendCounters.value(QStringLiteral("receive_dropped")).toInteger();
+            const qint64 resultsDropped = sendCounters.value(QStringLiteral("results_dropped")).toInteger();
+            if (deliveryKnown && (receiveDropped > 0 || resultsDropped > 0)) {
+                const QString lost = QStringLiteral("%1 received frame(s) not given to the diagnostic handlers (receive_dropped), "
+                                                    "%2 send result(s) not given to them (results_dropped)")
+                                         .arg(receiveDropped).arg(resultsDropped);
+                if (record == Mark::Pass)
+                    recordDetail = QStringLiteral("diagnostics.jsonl is closed (%1 entries), but the diagnostic evidence is NOT complete: %2")
+                                       .arg(last.value("entries_written").toInteger()).arg(lost);
+                else
+                    recordDetail += QStringLiteral("; also %1").arg(lost);
+                record = Mark::Fail;
+            } else if (!deliveryKnown && record == Mark::Pass) {
+                record = Mark::Unknown;
+                recordDetail += QStringLiteral("; INCOMPLETE: send-session.json does not say whether received frames or send results were lost");
+            }
             add(files, QStringLiteral("Diagnostics record"), record, recordDetail);
         }
         if (!volumes.isEmpty()) {

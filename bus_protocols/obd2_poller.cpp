@@ -398,10 +398,14 @@ void Obd2Poller::gotISOTPMessage(const ISOTP_MESSAGE &msg)
     ecuFor(id);
     emit replyReceived(id, payload);
 
+    //Issue #4 7522133770: the record keeps parsed answers only when they are tied to this
+    //poller's request, both here and by the ISO-TP handler (ID pair, time, record); the rest
+    //stays in the raw capture, an uncertain one also as a redacted "isotp" response entry
+    const bool attributed = msg.attribution == ISOTP_MESSAGE::Attribution::Matched;
     quint8 replyService = static_cast<quint8>(payload[0]);
     if (replyService == NEGATIVE_REPLY)
     {
-        handleNegative(id, payload, now);
+        handleNegative(id, payload, now, attributed);
     }
     else
     {
@@ -416,7 +420,7 @@ void Obd2Poller::gotISOTPMessage(const ISOTP_MESSAGE &msg)
 
         if (replyService == OBD2::SHOW_CURRENT_DATA + OBD2::POSITIVE_REPLY_OFFSET)
         {
-            handleMode01(id, payload);
+            handleMode01(id, payload, matches && attributed);
         }
         else if (replyService == OBD2::VEHICLE_INFO + OBD2::POSITIVE_REPLY_OFFSET && payload.size() >= 2)
         {
@@ -424,9 +428,9 @@ void Obd2Poller::gotISOTPMessage(const ISOTP_MESSAGE &msg)
             QString text;
             if ((pid == OBD2::VIN_PID || pid == OBD2::ECU_NAME_PID) && OBD2::decodeMode09Text(payload, pid, text))
             {
-                if (DiagnosticNotes::active())
+                if (matches && attributed && DiagnosticNotes::active())
                 {
-                    QJsonObject o = obdNote(id, matches ? outstanding.ticket : 0);
+                    QJsonObject o = obdNote(id, outstanding.ticket);
                     o.insert("service", DiagnosticNotes::hexByte(OBD2::VEHICLE_INFO));
                     o.insert("pid", DiagnosticNotes::hexByte(pid));
                     if (pid == OBD2::VIN_PID)
@@ -451,13 +455,14 @@ void Obd2Poller::gotISOTPMessage(const ISOTP_MESSAGE &msg)
     service();
 }
 
-void Obd2Poller::handleMode01(quint32 ecuReplyId, const QByteArray &payload)
+void Obd2Poller::handleMode01(quint32 ecuReplyId, const QByteArray &payload, bool tied)
 {
     QList<OBD2::Reply> replies;
-    const quint64 noteTicket = replyMatchesOutstanding(ecuReplyId, payload) ? outstanding.ticket : 0;
+    const bool note = tied && DiagnosticNotes::active();
+    const quint64 noteTicket = outstanding.ticket;
     if (!OBD2::parseMode01Reply(payload, replies))
     {
-        if (DiagnosticNotes::active())
+        if (note)
         {
             QJsonObject o = obdNote(ecuReplyId, noteTicket);
             o.insert("service", DiagnosticNotes::hexByte(OBD2::SHOW_CURRENT_DATA));
@@ -488,7 +493,7 @@ void Obd2Poller::handleMode01(quint32 ecuReplyId, const QByteArray &payload)
         QList<OBD2::Value> values;
         const OBD2::PidInfo *info = OBD2::findMode01Pid(reply.pid);
         if (info) OBD2::decode(*info, reply.data, values);
-        if (DiagnosticNotes::active())
+        if (note)
         {
             QJsonObject o = obdNote(ecuReplyId, noteTicket);
             o.insert("service", DiagnosticNotes::hexByte(OBD2::SHOW_CURRENT_DATA));
@@ -511,7 +516,7 @@ void Obd2Poller::handleMode01(quint32 ecuReplyId, const QByteArray &payload)
     }
 }
 
-void Obd2Poller::handleNegative(quint32 ecuReplyId, const QByteArray &payload, qint64 now)
+void Obd2Poller::handleNegative(quint32 ecuReplyId, const QByteArray &payload, qint64 now, bool attributed)
 {
     if (payload.size() < 3) return;
     quint8 service = static_cast<quint8>(payload[1]);
@@ -521,9 +526,9 @@ void Obd2Poller::handleNegative(quint32 ecuReplyId, const QByteArray &payload, q
                           && static_cast<quint8>(outstanding.request.payload[0]) == service
                           && (outstanding.request.ecuReplyId == 0 || outstanding.request.ecuReplyId == ecuReplyId);
 
-    if (DiagnosticNotes::active())
+    if (forOutstanding && attributed && DiagnosticNotes::active())
     {
-        QJsonObject o = obdNote(ecuReplyId, forOutstanding ? outstanding.ticket : 0);
+        QJsonObject o = obdNote(ecuReplyId, outstanding.ticket);
         o.insert("service", DiagnosticNotes::hexByte(service));
         o.insert("code", DiagnosticNotes::hexByte(code));
         o.insert("pending", code == NRC_RESPONSE_PENDING); //0x78: the ECU asks for more time, the answer is still to come

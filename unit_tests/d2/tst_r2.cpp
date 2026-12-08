@@ -175,6 +175,15 @@ private slots:
         bad = d;
         bad.bucket = QStringLiteral("Bad_Bucket");
         QVERIFY(!bad.validate().isEmpty());
+        // Issue #4 7522363555 item 3: HTTPS only; plain HTTP only on this computer (loopback).
+        for (const char* endpoint : {"http://example.r2.cloudflarestorage.com", "http://192.168.1.10:9000", "ftp://127.0.0.1"}) {
+            bad = d; bad.endpoint = QString::fromLatin1(endpoint);
+            QVERIFY2(bad.validate().contains(QStringLiteral("https://")), endpoint);
+        }
+        for (const char* endpoint : {"http://127.0.0.1:9000", "http://localhost:9000", "http://[::1]:9000"}) {
+            R2::Settings local = d; local.endpoint = QString::fromLatin1(endpoint);
+            QVERIFY2(local.validate().isEmpty(), endpoint);
+        }
         QCOMPARE(d.objectUrl(QStringLiteral("captures/a b/x+y.zip"), {{"partNumber", "3"}, {"uploadId", "a/b=c"}}).toEncoded(),
                  QByteArray(d.endpoint.toUtf8() + "/bluev8-capture/captures/a%20b/x%2By.zip?partNumber=3&uploadId=a%2Fb%3Dc"));
 
@@ -534,6 +543,27 @@ private slots:
         QVERIFY(spy2.wait(10000));
         QVERIFY(!spy2.first().at(0).toBool());
         QVERIFY(spy2.first().at(1).toString().contains(QStringLiteral("rejected")));
+    }
+
+    // Issue #4 7522363555 item 3: a redirect (here to another object) is never followed,
+    // so credentials never go to another address and HTTPS is never given up.
+    void redirectIsNotFollowed()
+    {
+        FakeS3 s3;
+        const QByteArray target = (s3.settings().endpoint + QStringLiteral("/bluev8-capture/redirected-target")).toLatin1();
+        s3.fault = [&](const FakeS3::Request& r) {
+            FakeS3::Fault f;
+            if (r.key.contains(QStringLiteral("redirected-target"))) return f; // only reached if followed
+            f.kind = FakeS3::FaultKind::Status; f.status = 307; f.code = "TemporaryRedirect"; f.location = target;
+            return f;
+        };
+        Uploader u(s3.settings(), s3.credentials(), smallParts());
+        QSignalSpy spy(&u, &Uploader::connectionTested);
+        u.testConnection();
+        QVERIFY(spy.wait(20000));
+        QVERIFY(!spy.first().at(0).toBool());
+        QVERIFY(!s3.log.isEmpty());
+        for (const auto& line : s3.log) QVERIFY2(!line.contains("redirected-target"), line.constData());
     }
 
     void downloadCheckAndAbandon()
