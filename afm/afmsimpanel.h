@@ -82,8 +82,12 @@ public:
     // installed, it starts a passive live run whose input is the capture's frames and returns
     // the sink for startCaptureWithLiveInput; the capture (Trace ON) stays the main window's.
     // Returns null with *refused empty when no JS is wanted (capture only), or with *refused
-    // set when the JS run cannot start (the capture should not start either).
-    std::shared_ptr<CANConnection::LiveInputSink> startWithCapture(QString *refused);
+    // set when the JS run cannot start (the capture should not start either). Without a
+    // verified logic, or while a newer one downloads, it asks first (7524658816/7524744899);
+    // No sets *cancelled and the capture does not start.
+    std::shared_ptr<CANConnection::LiveInputSink> startWithCapture(QString *refused, bool *cancelled = nullptr);
+    // Tests: answers the capture question instead of a dialog (true: Yes).
+    static inline std::function<bool(const QString &question)> answerForTest;
     // The capture Start result for the run startWithCapture began: its request id, or 0 when
     // the capture was not accepted (the JS run then stops).
     void captureStartRequested(quint64 request);
@@ -139,6 +143,10 @@ private:
     AfmLogicStore &mStore;
     State mState = State::Idle;
     bool mUpdating = false;
+    bool mUpdateFailed = false;  // the last download or install failed (for the capture question)
+    quint64 mUpdateRequest = 0;  // the newest download; older answers are dropped
+    AfmLogicPackage mPinnedLogic; // set only inside startWithCapture(): the version the operator chose
+    bool ask(const QString &question);
     Mode mMode = Mode::BenchOffline;
     QList<CANConnection *> mConnectionSet; // compared only, never dereferenced
     QString mStopReason, mFault;

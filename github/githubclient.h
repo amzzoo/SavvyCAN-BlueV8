@@ -52,6 +52,7 @@ public:
 
     void setApiUrl(const QString &url);
     void setToken(const QString &token);    //empty: not signed in (public repos only, 60 requests an hour)
+    void setTimeout(int ms) { timeoutMs = ms; } //>0: a request that transfers nothing for ms ends with an error
 
     //the signed-in account
     void getUser(std::function<void(const QString &login, const QString &error)> done);
@@ -107,6 +108,7 @@ private:
     QNetworkAccessManager *manager;
     QString apiUrl;
     QString token;
+    int timeoutMs = 0;
 
     using ReplyCallback = std::function<void(QNetworkReply *reply, const QByteArray &body, const QString &error)>;
 

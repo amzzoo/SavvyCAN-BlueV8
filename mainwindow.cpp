@@ -423,7 +423,12 @@ MainWindow::MainWindow(QWidget *parent) :
         std::shared_ptr<CANConnection::LiveInputSink> js;
         if (!stopping && afmPanel) {
             QString refused;
-            js = afmPanel->startWithCapture(&refused);
+            bool cancelled = false;
+            js = afmPanel->startWithCapture(&refused, &cancelled);
+            if (cancelled) { // 7524658816: No at the AFM logic question starts nothing
+                captureUi->error = tr("Not started: cancelled at the AFM logic question");
+                captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel->isBusy()); return;
+            }
             if (!refused.isEmpty()) {
                 captureUi->error = tr("Not started: %1. To capture without the logic, uncheck \"Run the logic with Trace Capture\" in the AFM panel").arg(refused);
                 captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel->isBusy()); return;

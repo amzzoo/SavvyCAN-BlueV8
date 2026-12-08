@@ -380,7 +380,7 @@ try {
                 'signalEmptyUndoPreservesDirty','multipleCSVFailuresAcknowledgement(no-new-failure)',
                 'multipleCSVFailuresAcknowledgement(new-C-during-confirmation)',
                 'multipleCSVFailuresAcknowledgement(same-file-during-confirmation)') } elseif ($case -eq 'afm') { @(
-                'builtInKeysDuringRotation','configuredSigningKeyReplacesBuiltIns','updateDuringRunAppliesNextStart','logicInMemoryOnly','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
+                'builtInKeysDuringRotation','configuredSigningKeyReplacesBuiltIns','updateDuringRunAppliesNextStart','captureAsksWithoutVerifiedLogic','updateAgainDropsStaleAnswer','logicDownloadTimesOut','logicInMemoryOnly','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
                 'replayVectors(filter-example.test.json)','replayVectors(threshold-example.test.json)','replayVectors(threshold-example-stale.test.json)',
                 'onFrameFilterRulesAndBoundaries','onFrameFilterReplayKeepsTicksAndCounts','onFrameFilterShadowLiveInput',
                 'offlineReplayRecordsAndCounts','repeatedStartStop',
@@ -395,7 +395,7 @@ try {
                 'liveInputEndStopsTheRun(taken-over)','liveInputEndStopsTheRun(display-dropped)',
                 'mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','liveChannelUpdate','backlogKeepsTheLogicClock',
                 'startRecordFailureReleasesTheSession','benchVirtualPluginRoundTrip','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
-                'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture',
+                'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','captureDuringUpdateKeepsCurrentLogic','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture',
                 'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing',
                 'pcanActiveBench(normal)','pcanActiveBench(gui-busy)','pcanActiveBench(write-failure)',
                 'pcanActiveBench(stop-during-write)','pcanActiveBench(write-timeout)','pcanActiveBench(disconnect)',

@@ -31,6 +31,7 @@
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
 #include "readinesspanel.h"
+#include "afm/afmsimpanel.h"
 #include "systemload.h"
 #include "lognotesdialog.h"
 #include "acceptancepanel.h"
@@ -188,6 +189,7 @@ private slots:
         QSettings s; s.setValue("Main/MaximumFrames", 20000);
         s.setValue("LogNotes/AskOnCapture", false); s.setValue("LogNotes/AskOnSave", false);
         QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
+        AfmSimPanel::answerForTest = [](const QString &) { return true; }; // the AFM logic question at Start Capture
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
         // Before the window: its first readiness check already runs on a background thread.
         PcanRuntime::setCheckForTest([](bool) { return QList<Readiness::Item>{}; });

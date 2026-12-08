@@ -115,6 +115,7 @@ AfmSimPanel::Config AfmSimPanel::defaultConfig(std::function<QVector<CommFrame>(
         auto *client = new GitHubClient;
         const QString apiUrl = GitHubSettings::apiUrl();
         client->setApiUrl(apiUrl);
+        client->setTimeout(AfmLogic::FetchTimeoutMs); // 7524658816: a stalled download ends with an error
         const QString token = BuiltInCredentials::gitHubToken(GitHubSettings::token(), apiUrl, owner, repo);
         if (!token.isEmpty()) client->setToken(token);
         client->download(owner, repo, ref, path, [client, done](const QByteArray &data, const QString &error) {
@@ -308,18 +309,23 @@ void AfmSimPanel::updateLogic()
 {
     // A running simulation keeps the logic it started with (its own copy of the script); a
     // newly verified version is used from the next Start (7523944624).
-    if (mUpdating) return;
+    // Issue #4 7524658816: Update during a download starts a new one. Each request has its own
+    // number and only the newest one's answer is used: an older answer, whenever it comes, is
+    // dropped (the old download ends by itself, at the latest at its timeout).
     if (mConfig.keys.isEmpty() || !mConfig.fetch) {
         statusLabel->setText(tr("Update unavailable: no trusted signing key; keeping %1 (capture only)")
                                  .arg(mStore.describe()));
         return;
     }
+    const bool again = mUpdating;
+    const quint64 request = ++mUpdateRequest;
     mUpdating = true;
-    statusLabel->setText(tr("Checking for AFM logic…"));
+    statusLabel->setText(again ? tr("Downloading the AFM logic again (the earlier download is ignored)…")
+                               : tr("Checking for AFM logic…"));
     refresh();
     QPointer<AfmSimPanel> self(this);
-    mConfig.fetch([self](const QByteArray &data, const QString &error) {
-        if (self) self->finishUpdate(data, error);
+    mConfig.fetch([self, request](const QByteArray &data, const QString &error) {
+        if (self && request == self->mUpdateRequest) self->finishUpdate(data, error);
     });
 }
 
@@ -332,6 +338,7 @@ void AfmSimPanel::finishUpdate(const QByteArray &data, const QString &error)
         message = tr("Update failed: %1; keeping %2").arg(error, mStore.describe());
     else
         result = mStore.install(data, &message);
+    mUpdateFailed = result == AfmLogicStore::Result::Rejected; // for the capture question
     if (!mStore.hasLogic()) message += tr(" (no verified logic in this session: capture only)");
     else if (result == AfmLogicStore::Result::Installed && mState != State::Idle)
         message += tr(" (the running simulation keeps v%1; the new version is used from the next Start)").arg(mRunLogicVersion);
@@ -352,8 +359,9 @@ void AfmSimPanel::startSending()
     if (mState != State::Idle) return;
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
     const bool live = mStartingWithCapture || inputBox->currentIndex() == int(Input::Live);
-    QString why = mUpdating ? tr("an update is in progress")
-                : !mStore.hasLogic() ? tr("no verified AFM logic is installed")
+    // With a capture the operator has already chosen to go on with the current version (7524744899).
+    QString why = mUpdating && !mStartingWithCapture ? tr("an update is in progress")
+                : !mStore.hasLogic() && !mPinnedLogic.isValid() ? tr("no verified AFM logic is installed")
                 : mLiveReleasePending ? tr("the previous run's PCAN live input is still being released")
                                       : startBlocker(connections);
     const bool active = activeBenchBox->isChecked();
@@ -418,8 +426,11 @@ void AfmSimPanel::startSending()
                            : active ? QStringLiteral("active isolated bench session, Trace OFF")
                                    : pcan ? QStringLiteral("listen-only session, Trace OFF, nothing recorded")
                                           : QStringLiteral("n/a");
-    mRunLogicVersion = mStore.current().version;
-    mRunLogicSha256 = mStore.current().sha256;
+    // Issue #4 7524744899: a run started after the capture question runs the version the
+    // question named, even if a download installed a newer one while it was open.
+    const AfmLogicPackage logic = mPinnedLogic.isValid() ? mPinnedLogic : mStore.current();
+    mRunLogicVersion = logic.version;
+    mRunLogicSha256 = logic.sha256;
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("start")},
                        {QStringLiteral("logicVersion"), mRunLogicVersion},
                        {QStringLiteral("logicSha256"), mRunLogicSha256},
@@ -482,7 +493,7 @@ void AfmSimPanel::startSending()
         if (run == mShared) finished(summary);
     });
     mThread->start();
-    const QString script = mStore.current().script;
+    const QString script = logic.script;
     AfmSimWorker *worker = mWorker;
     const bool transmit = mTransmit;
     QMetaObject::invokeMethod(worker, [worker, script, replay, live, transmit] { worker->begin(script, replay, live, transmit); },
@@ -533,14 +544,34 @@ QString AfmSimPanel::liveInputProblem() const
 std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QString *refused)
 {
     if (refused) refused->clear();
-    if (!withCaptureBox->isChecked() || !mStore.hasLogic()) return {}; // capture only
+    if (cancelled) *cancelled = false;
+    if (!withCaptureBox->isChecked()) return {}; // capture only, chosen beforehand
     if (mState != State::Idle) {
         if (refused) *refused = tr("the AFM simulation is running; stop it first");
         return {};
     }
+    // Issue #4 7524658816 / 7524744899: without a verified logic in this process, or with a
+    // newer one still downloading, the operator decides; No starts nothing. The answer is for
+    // what was asked: the logic as it was then (a download may finish while the question is open).
+    const AfmLogicPackage asked = mStore.hasLogic() ? mStore.current() : AfmLogicPackage();
+    QString question;
+    if (!asked.isValid())
+        question = tr("No verified AFM logic in this session (%1).\n\nStart the capture without the logic (capture only)?")
+                       .arg(mUpdating ? tr("the download is still running")
+                            : mUpdateFailed ? tr("the last download failed") : tr("no logic downloaded yet"));
+    else if (mUpdating)
+        question = tr("The logic update is not finished.\n\nContinue the capture with the current verified version v%1?\n"
+                      "(A version downloaded now is used from the next Start.)").arg(asked.version);
+    if (!question.isEmpty() && !ask(question)) {
+        if (cancelled) *cancelled = true;
+        return {};
+    }
+    if (!asked.isValid()) return {}; // capture only
     mStartingWithCapture = true;
+    mPinnedLogic = asked;
     mCaptureSink.reset();
     startSending();
+    mPinnedLogic = AfmLogicPackage();
     mStartingWithCapture = false;
     auto sink = std::move(mCaptureSink);
     mCaptureSink.reset();
@@ -549,6 +580,13 @@ std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QStr
         if (mState != State::Idle) stopSending(); // started without a sink: never leave it running
     }
     return sink;
+}
+
+bool AfmSimPanel::ask(const QString &question)
+{
+    if (answerForTest) return answerForTest(question);
+    return QMessageBox::question(this, tr("AFM logic"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+           == QMessageBox::Yes;
 }
 
 void AfmSimPanel::captureStartRequested(quint64 request)
@@ -956,7 +994,7 @@ void AfmSimPanel::refresh()
     modeLabel->setText(text);
     versionLabel->setText(tr("Logic: %1").arg(mStore.describe()));
     inputBox->setEnabled(idle);
-    updateButton->setEnabled(!mUpdating);
+    updateButton->setEnabled(true); // 7524658816: Update during a download starts it again
     startButton->setEnabled(idle && !mUpdating && mStore.hasLogic());
     stopButton->setEnabled(mState == State::Running);
     if (mState == State::Running) {

@@ -60,6 +60,7 @@ void GitHubClient::setToken(const QString &newToken)
 QNetworkRequest GitHubClient::request(const QString &apiPath) const
 {
     QNetworkRequest req(QUrl::fromEncoded((apiUrl + apiPath).toUtf8(), QUrl::StrictMode));
+    if (timeoutMs > 0) req.setTransferTimeout(timeoutMs);
     req.setRawHeader("Accept", "application/vnd.github+json");
     req.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
     req.setRawHeader("User-Agent", "SavvyCAN");

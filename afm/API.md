@@ -200,6 +200,11 @@ verdict 不会把输入写成可靠：
 4. 把 `afm-logic.json` 发布到更新渠道（命令见下面的“签名、发布和换钥”）。默认渠道是私有仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`（2026-12-08 起私有，#4 7523944624）。可在 SavvyCAN 设置（QSettings）的 `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath` 改用其他渠道；无论用哪个渠道，验签规则都相同。
 5. 程序每次启动时自动下载、验签一次（`AFM/UpdateOnStart`，默认开）；“Update AFM Logic”可以手动再取一次。下载用的 GitHub 凭据：先用用户手动设置的（GitHub 账号对话框里登录或粘贴的 token），没有就用本构建内置的只读 token（见“默认凭据”），都没有就匿名访问（私有渠道会失败）。程序检查格式、SHA-256、Ed25519 签名和版本号，通过后才换用新版本；失败时保留本进程里已有的有效版本，没有有效版本就只采集。
 6. 逻辑包和其中的 JS 只放在进程内存里：不写本地文件、日志或 ZIP。同一进程里多次 Start/Stop 都用这份已验证的逻辑；运行中取到的新版本从下一次 Start 起生效（记录里的 `logicVersion` 是那次运行实际用的版本）。旧版本留下的明文副本 `<AppData>/afm-sim/logic/afm-logic.json` 不再读取；启动时如果确认它是 BlueV8 逻辑包，就把它删掉（`logic` 文件夹空了一并删掉），其他文件一律不动。
+7. 下载有上限：30 秒没有收到数据就算失败（`AfmLogic::FetchTimeoutMs`），保留原来的逻辑。下载中再点“Update AFM Logic”会重新下载，之前那次的结果不管什么时候回来都丢掉，不会盖掉新的结果（#4 7524658816）。
+8. 主窗口 Start Capture 时（勾选了“Run the logic … with Trace Capture”）：
+   - 本进程里没有已验签的逻辑（下载中、下载失败或还没下载）：先问是否只采集、不带逻辑；选 No 不启动。
+   - 已有有效逻辑，但新版本还在下载：问“逻辑更新尚未完成，是否用当前已验签版本 vX 继续采集？”（界面是英文）。选 Yes 就固定用 vX，即使问的时候下载刚好完成；选 No 不启动。下载完成的新版本从下一次 Start 起生效（#4 7524744899）。
+   - 不勾选那个选项就是只采集，不问。
 
 ### 默认凭据（受控私下分发构建，#4 7523944624）
 
@@ -261,9 +266,9 @@ gh api -X PUT repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json -f mes
 
 1. 用 CI 的只读 token（仓库 Secret `AFM_CHANNEL_TOKEN`，当作用户手动设置的 token）从私有渠道下载，不用点按钮，程序启动时自动下载。GitHub Actions 只把这个 Secret 交给 TestP1 步骤里的 AFM 测试；它需要 `amzzoo/savvycan-cap` 的 Contents 只读权限。
 2. 用内置公钥验签，安装；
-3. 模拟再次启动程序：重新下载并验签，本地磁盘上不留逻辑文件；
-4. 用对应示例的合成输入运行，结果与示例的 `.test.json` 一致。
+3. 检查装上的包：签名密钥是内置的、格式有效、脚本的 SHA-256 与包里记的一致；不运行它，也不显示内容；
+4. 模拟再次启动程序：重新下载并验签，本地磁盘上不留逻辑文件。
 
-已发布的逻辑必须是 `afm/examples` 中某个已审查示例，否则测试失败。这项测试需要联网，只在 `BLUEV8_AFM_LIVE_CHANNEL=1` 时运行；Windows CI 设置了这个变量，并把它列为必须通过的项目。
+这项测试需要联网，只在 `BLUEV8_AFM_LIVE_CHANNEL=1` 时运行；Windows CI 设置了这个变量，并把它列为必须通过的项目。
 
-因此发布新版本时，先把逻辑和 `.test.json` 提交到 `afm/examples`，再签名发布。CI 会确认渠道上的包可以安装，并且结果符合预期。
+公开 CI 只验证采集软件能取到、验证并装上私有渠道里的包（#4 7524826583），不要求包里的脚本是 `afm/examples` 中的某一个，也不在公开 CI 里运行或输出业务逻辑。JS 引擎由 `afm/examples` 里固定的公开脚本和它们的 `.test.json` 输入/输出向量验证（`replayVectors`）。私有业务逻辑和它专用的功能测试，在私有仓库发布前独立验证；以后只更新签名逻辑包时，不需要重新编译采集软件。
