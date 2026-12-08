@@ -16,6 +16,9 @@
 
 namespace PcanHealth {
 qint64 nowMs(); // process-wide steady clock, shared with the GUI
+// Issue #2: a storage observation older than this is STALE (the check runs every 10 s,
+// so three missed cycles).
+constexpr qint64 storageStaleMs = 30000;
 void guiTickCompleted();
 struct TraceOperation {
     std::atomic<bool> attempted{false}, completed{false}, valueValid{false};
@@ -25,6 +28,10 @@ struct TraceOperation {
 enum class Operation { Idle, Read, Write, TraceCheck, StatusCheck, TraceOff, EventUnregister, Uninitialize, Naming, JournalClose, Diagnostics };
 const char* operationName(Operation);
 const char* finalDrainName(int exit);
+struct State;
+// Issue #2: for an error record: the latest disk space observation and its age, telling
+// "not measured yet" and STALE apart. now must be on the clock that set storageChecked.
+QString storageContext(const State& state, qint64 now);
 struct State {
     std::atomic<quint64> operationSequence{0}, traceSequence{0};
     std::atomic<Operation> operation{Operation::Idle};
@@ -111,6 +118,7 @@ signals:
     void diagnosticError(const QString& message);
 public:
     QList<QJsonObject> history() const;
+    QString storageContext() const; // the latest disk space observation and its age, on the storage clock
     std::shared_ptr<PcanHealth::State> state() const { return mState; }
 protected:
     void run() override;

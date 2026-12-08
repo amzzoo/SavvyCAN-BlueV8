@@ -694,6 +694,7 @@ QString PCANBasicConnection::healthSummary(const std::shared_ptr<PcanHealth::Sta
             .arg(counted ? QString::number(h.traceVolumes.load()) : unknown)
             .arg(counted && bytes >= 0 ? QString::number(bytes) : unknown)
             .arg(qMax<qint64>(0, now - checkedStorage));
+        if (now - checkedStorage > PcanHealth::storageStaleMs) text += QStringLiteral(" (STALE)");
     }
     if (const int latched = h.storageAlertLatched.load()) {
         QStringList reasons;
@@ -752,10 +753,16 @@ void PCANBasicConnection::fail(const QString& reason, TPCANStatus code, bool sto
     if (mHealth) mHealth->captureFailure = true;
     const bool alreadyFailed = mFailure.exchange(true);
     const QString text = code == PCAN_ERROR_OK ? reason + "; application check failed (no SDK error code)" : reason;
-    if (mHealth) { QMutexLocker lock(&mHealth->textMutex); mHealth->lastFailure = text; }
-    event(text + "; capture completeness FAILED/UNKNOWN", code);
-    emit error(code == PCAN_ERROR_OK ? text + "; completeness FAILED/UNKNOWN"
-        : reason + QString(" (PCAN 0x%1); completeness FAILED/UNKNOWN").arg(quint32(code),8,16,QChar('0')));
+    // Issue #2: every error record (events.txt, last_failure in health.jsonl/session.json, the
+    // error signal) carries the latest disk space observation and its age, so a write failure can
+    // be told apart from a full disk, and a stale or missing observation shows. Atomics only:
+    // fail() also runs on the Reader.
+    const QString storage = "; " + (mDiagnostics ? mDiagnostics->storageContext()
+        : mHealth ? PcanHealth::storageContext(*mHealth, PcanHealth::nowMs()) : QStringLiteral("disk space not measured yet"));
+    if (mHealth) { QMutexLocker lock(&mHealth->textMutex); mHealth->lastFailure = text + storage; }
+    event(text + "; capture completeness FAILED/UNKNOWN" + storage, code);
+    emit error((code == PCAN_ERROR_OK ? text + "; completeness FAILED/UNKNOWN"
+        : reason + QString(" (PCAN 0x%1); completeness FAILED/UNKNOWN").arg(quint32(code),8,16,QChar('0'))) + storage);
     if (stopCapture) release();
     else if (!alreadyFailed) publishStatus(getStatus()); // refresh the visible integrity warning
 }

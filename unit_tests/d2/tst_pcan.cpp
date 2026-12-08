@@ -2107,6 +2107,66 @@ private slots:
         now+=10000; d.monitorStorage(now);
         QCOMPARE(scans,1); QCOMPARE(state->storageChecked.load(),last);
     }
+    // Issue #2 "错误记录附最近空间观测及年龄，区分未测/过期": the text an error record carries.
+    void storageContextForErrorRecord() {
+        QTemporaryDir root; auto state=std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(root.path(),{},state,[]{return 0;},8);
+        qint64 now=100000;
+        d.mStorageClockForTest=[&] { return now; };
+        QCOMPARE(d.storageContext(),QString("disk space not measured yet"));
+        d.monitorStorage(now); // a real query of the temporary folder, on the storage clock
+        QVERIFY2(QRegularExpression("^disk free \\d+ MiB.*, observed 0 ms ago$").match(d.storageContext()).hasMatch(),
+                 qPrintable(d.storageContext()));
+        const qint64 MiB=1024*1024;
+        state->storageSpaceState=1; state->storageBytesAvailable=2048*MiB;
+        QCOMPARE(d.storageContext(),QString("disk free 2048 MiB, observed 0 ms ago"));
+        now+=PcanHealth::storageStaleMs;
+        QCOMPARE(d.storageContext(),QString("disk free 2048 MiB, observed 30000 ms ago"));
+        now+=1;
+        QCOMPARE(d.storageContext(),QString("disk free 2048 MiB, observed 30001 ms ago (STALE)"));
+        now=state->storageChecked.load()+5;
+        state->storageBytesAvailable=1024*MiB-1;
+        QCOMPARE(d.storageContext(),QString("disk free 1023 MiB (below 1 GiB, may be insufficient), observed 5 ms ago"));
+        state->storageSpaceState=2; state->storageBytesAvailable=100*MiB;
+        QCOMPARE(d.storageContext(),QString("disk free 100 MiB (below 256 MiB, low), observed 5 ms ago"));
+        state->storageSpaceState=3; state->storageBytesAvailable=-1;
+        QCOMPARE(d.storageContext(),QString("disk space query failed, observed 5 ms ago"));
+        state->storageSpaceState=1; // a negative byte count is never shown as a size
+        QCOMPARE(d.storageContext(),QString("disk space query failed, observed 5 ms ago"));
+    }
+    // A capture failure's error signal and its persisted last_failure (session.json) both end with
+    // the storage context, aged on the same clock that stamped the observation (60 s on: STALE).
+    // While capturing, events.txt keeps only the latest sampled text, so it is not checked here.
+    void captureFailureRecordsStorageContext() {
+        QTemporaryDir root; auto api=std::make_shared<FakeApi>(); api->data(1);
+        std::atomic<qint64> offset{0};
+        PCANBasicConnection c("PCAN_USBBUS1",500000,root.path(),api);
+        c.mDiagnosticSetupForTest=[&](PcanDiagnostics& d) {
+            d.mStorageClockForTest=[&] { return PcanHealth::nowMs()+offset.load(); };
+        };
+        QStringList errors;
+        connect(&c,&CANConnection::error,this,[&](const QString& e) { errors << e; },Qt::DirectConnection);
+        auto cleanup=qScopeGuard([&] {
+            QVERIFY(QTest::qWaitFor([&] { return !c.captureControlState().stopInFlight; },4000));
+            c.stopCapture(); QVERIFY(c.prepareForDestruction());
+        });
+        c.start(); QVERIFY(c.captureControlState().active);
+        QTRY_VERIFY_WITH_TIMEOUT(c.mHealth->storageChecked.load()>=0 && !c.mHealth->storageInProgress.load(),3000);
+        offset=60000;
+        QVERIFY(QMetaObject::invokeMethod(&c,[&] {
+            FakeApi::Record r; r.result=PCAN_ERROR_ILLHW; api->records.push_back(r); c.drain();
+        },Qt::BlockingQueuedConnection));
+        QTRY_COMPARE_WITH_TIMEOUT(c.getStatus(),CANCon::NOT_CONNECTED,3000);
+        const QRegularExpression context("completeness FAILED/UNKNOWN; disk (free \\d+ MiB[^,]*|space query failed), observed 6\\d{4} ms ago \\(STALE\\)$");
+        QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics==nullptr || c.mDiagnostics->isFinished(),3000);
+        const auto session=QJsonDocument::fromJson(contents(QDir(c.sessionDirectory()).filePath("session.json"))).object();
+        const QString recorded=session["first_end_evidence"]["last_failure"].toString();
+        QVERIFY2(context.match(recorded).hasMatch(),qPrintable(QJsonDocument(session).toJson()));
+        bool signalled=false;
+        for (const QString& e : errors) signalled=signalled || context.match(e).hasMatch();
+        QVERIFY2(signalled,qPrintable(errors.join('\n')));
+        QVERIFY(!api->wrongThread.load());
+    }
     void traceStorageEmptyVolumeDoesNotProveGrowth() {
         QTemporaryDir root; auto state=std::make_shared<PcanHealth::State>();
         PcanDiagnostics d(root.path(),{},state,[]{return 0;},8);
