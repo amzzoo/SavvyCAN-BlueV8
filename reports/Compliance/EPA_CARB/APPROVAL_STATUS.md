@@ -9,6 +9,7 @@
 | EPA reasonable basis | 未建立产品特定证据包；UNKNOWN | 不称EPA批准、认证或背书。 |
 | EPA正式认证/适用程序 | 无申请/证书证据，适用路线UNKNOWN | 不标已认证；与reasonable basis区别记录。 |
 | CARB EO | 无BlueV8 EO/覆盖文件证据 | 不标CARB approved/50-state legal；若将来取得，只按原件零件/版本/车型条件表述。 |
+| AFM实车试验授权（R-AFM-VEHICLE） | 无；需求已确认，实现PLANNED，G门见[AFM_VEHICLE_TRIAL_GATES](AFM_VEHICLE_TRIAL_GATES.md)（2026-12-08） | 不称已获准实车试验；软件开发授权不等于实车试验授权。 |
 | 第三方实验室报告 | 无记录 | 不写已获实验室通过。 |
 | 中美软件版权登记 | 仅另档计划，无当前申请/证书证据 | 不当作专利或汽车合规证据。 |
 
