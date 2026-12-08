@@ -2,6 +2,8 @@
 # Both jobs are copied from upstream's build.yml (as of QT6WIP 3288f1f), plus libusb-1.0 for the pico-flexray
 # connection (flexray-pico): apt on Linux, vcpkg on Windows, with libusb-1.0.dll in the Windows package.
 # Upstream's build.yml only runs on QT6WIP and also publishes a release and notifies Discord.
+# Issue #4 7522363555 item 8: every action is pinned to a verified full commit SHA (tag in the comment);
+# main gets only trees a successful run tested (scripts/merge_tested.sh).
 name: Fork Build (Linux + Windows)
 
 on:
@@ -37,13 +39,13 @@ jobs:
             sudo apt-get install libxcb-icccm4 libxcb-image0 libxcb-cursor0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-randr0 libxkbcommon-x11-0 libfuse2 libusb-1.0-0-dev pkg-config
 
       - name: Prepare Qt Libraries
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4 (v4.5.0)
         with:
            version: '6.10'
            modules: 'qtserialbus qtserialport'
 
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Compile
         run: |
@@ -57,7 +59,7 @@ jobs:
           chmod a+x linuxdeployqt-continuous-x86_64.AppImage
           ./linuxdeployqt-continuous-x86_64.AppImage ./SavvyCAN.desktop -appimage -extra-plugins=iconengines,platformthemes/libqgtk3.so,canbus,tls
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: SavvyCAN-Linux_x64.AppImage
           path: SavvyCAN-*x86_64.AppImage
@@ -69,13 +71,13 @@ jobs:
 
     steps:
       - name: Prepare Qt Libraries
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4 (v4.5.0)
         with:
            version: '6.10'
            modules: 'qtserialbus qtserialport'
 
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Prepare libusb
         shell: cmd
@@ -120,7 +122,7 @@ jobs:
           mkdir package/tls
           copy "${Env:QT_ROOT_DIR}/plugins/tls/*.*" package/tls/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: SavvyCAN-Windows_x64
           path: package
@@ -142,7 +144,7 @@ jobs:
       SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
     steps:
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
@@ -265,7 +267,7 @@ jobs:
       # Issue #2: the artifact download is already a ZIP, so it carries the verified folder
       # (one ZIP, unzip once), not the ZIP made for the start check.
       - name: Preserve portable package (single ZIP download)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: BlueV8-SavvyCAN-win64-${{ github.sha }}
           path: build/d2-windows/package-artifact/
@@ -278,7 +280,7 @@ jobs:
 
       # archive: false uploads the EXE as-is, so the download is the EXE itself, not a ZIP around it.
       - name: Preserve installer (direct EXE download)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: BlueV8-Setup-x64.exe
           path: build/d2-windows/installer/BlueV8-Setup-x64.exe
@@ -292,7 +294,7 @@ jobs:
 
       - name: Preserve Windows validation logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: BlueV8-D2-Windows-x64-validation-${{ github.sha }}-${{ github.run_attempt }}
           path: build/d2-windows/logs/
@@ -300,7 +302,7 @@ jobs:
 
       - name: Preserve compact validation summary
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: BlueV8-D2-summary-${{ github.sha }}-${{ github.run_attempt }}
           path: |
