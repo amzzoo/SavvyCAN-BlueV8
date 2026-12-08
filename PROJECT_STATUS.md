@@ -1,6 +1,16 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#4 性能 Profile（7515041492）已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」；2026-12-07 用户把 #4 交给 Claude Code。
+- 本批（分支 `codex/d2-windows-claude-issue4-profile-20261208` 头 3f36464，普通 merge e292ed8 进 main）：只做测量，没有改生产代码。
+  - 工具 `tools/profile/afm_profile.cpp`，可选目标 `bluev8_afm_profile`（`-DBLUEV8_AFM_PROFILE=ON`，默认关，不进 CI）；`unit_tests/d2/CMakeLists.txt` 把 D2 生产源文件收成一个列表，`bluev8_d2_fake` 不变。
+  - 报告 `reports/Development/AFM_Send_Profile_2026-12-08.md` + `afm_profile_20261208/run1.json`、`run2.json`。
+  - 结论：8000 帧/s 进程只占一核 7.4–9.8%，零丢帧；每帧开销主要在 C++↔JS 边界（转换约 48%、collect 约 37%）；预筛选可省 91% worker CPU 但现在不需要；建议（未实施）collect 快路径；发送 submit 3.3 µs、设备线程 1.2 µs/帧，吞吐上限是限速器。
+- 验证：Windows CI [Run 48049933938](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48049933938)（3f36464）通过（验证 D2 CMake 改动不破坏构建/测试）；本机 Linux Release 跑两次。
+- 未做（不宣称）：真实驱动 `CAN_Write` 耗时、Windows 上的 profile、真 PCAN、任何实车使用；PCAN 真实台架验收；R-AFM-VEHICLE 仍等维护者。
+
 ## 当前 Checkpoint：#4 审计 7514603428（诊断收发三项）已合并 main（2026-12-08）
 
 - 更新：2026-12-08（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」；2026-12-07 用户把 #4 交给 Claude Code。
