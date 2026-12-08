@@ -135,6 +135,25 @@ private slots:
                     .endsWith("Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"));
     }
 
+    // Issue #4 7523944624: a private build's defaults (fake values here). What the user set by hand
+    // comes first; clearing it brings the default back; an ordinary build has none.
+    void builtInCredentialsPrecedence()
+    {
+        const auto v = BuiltInCredentials::parse(R"({"github_token":" ghp_fake ","r2_access_key_id":"AKFAKE","r2_secret_access_key":"s3cr3t"})");
+        QCOMPARE(v.githubToken, QStringLiteral("ghp_fake"));
+        QCOMPARE(BuiltInCredentials::gitHubToken(QString(), v), QStringLiteral("ghp_fake"));
+        QCOMPARE(BuiltInCredentials::gitHubToken(QStringLiteral(" mine "), v), QStringLiteral("mine"));
+        const R2::Credentials mine{QStringLiteral("AKMINE"), QStringLiteral("x")};
+        QCOMPARE(BuiltInCredentials::r2(mine, v)->accessKeyId, QStringLiteral("AKMINE"));
+        QCOMPARE(BuiltInCredentials::r2(std::nullopt, v)->accessKeyId, QStringLiteral("AKFAKE"));
+        QCOMPARE(BuiltInCredentials::r2(R2::Credentials{}, v)->accessKeyId, QStringLiteral("AKFAKE"));
+        const auto none = BuiltInCredentials::parse("not json");
+        QVERIFY(none.githubToken.isEmpty() && !none.r2.isComplete());
+        QVERIFY(!BuiltInCredentials::r2(std::nullopt, none));
+        // This (CI/ordinary) build compiles none in.
+        QVERIFY(BuiltInCredentials::compiled().githubToken.isEmpty());
+        QVERIFY(!BuiltInCredentials::compiled().r2.isComplete());
+    }
     void settingsKeysAndCredentialStore()
     {
         const R2::Settings d = R2::Settings::defaults();

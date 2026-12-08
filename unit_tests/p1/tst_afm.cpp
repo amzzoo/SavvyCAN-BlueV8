@@ -4,6 +4,7 @@
 #include <QtTest>
 #include <QApplication>
 #include <QCryptographicHash>
+#include <QDirIterator>
 #include <QCanBus>
 #include <QCanBusDevice>
 #include <QJSEngine>
@@ -17,6 +18,7 @@
 #include <QPushButton>
 #include <QMessageBox>
 #include <QScopeGuard>
+#include "github/githubsettings.h"
 #include <QSemaphore>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -419,6 +421,7 @@ private slots:
         s.setValue("Main/MaximumFrames", 20000);
         s.setValue("LogNotes/AskOnCapture", false);
         s.setValue("LogNotes/AskOnSave", false);
+        s.setValue("AFM/UpdateOnStart", false); // no network at MainWindow start; liveChannelUpdate turns it on
         QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
         window = new MainWindow;
         // Keep the capture preflight independent of the Windows runner's hardware.
@@ -565,10 +568,6 @@ private slots:
         QVERIFY(update(package("1.0.0", EchoScript)).contains("Installed AFM logic v1.0.0"));
         QVERIFY(panel.versionLabel->text().contains("v1.0.0"));
         QVERIFY(panel.startButton->isEnabled());
-        QFile installed(QDir(directory).filePath("logic/afm-logic.json"));
-        QVERIFY(installed.open(QIODevice::ReadOnly));
-        const QByteArray good = installed.readAll();
-        installed.close();
 
         QVERIFY(update(package("1.0.0", EchoScript)).contains("Already up to date"));
         QJsonObject tampered = packageObject("2.0.0", EchoScript);
@@ -585,10 +584,7 @@ private slots:
             const QString status = update(c.data, c.error);
             QVERIFY2(status.contains(c.expected), qPrintable(status));
             QVERIFY2(status.contains("keeping v1.0.0"), qPrintable(status));
-            QVERIFY(panel.versionLabel->text().contains("v1.0.0"));
-            QVERIFY(installed.open(QIODevice::ReadOnly));
-            QCOMPARE(installed.readAll(), good); // the previous version stays on disk
-            installed.close();
+            QVERIFY(panel.versionLabel->text().contains("v1.0.0")); // the previous version stays
         }
         QVERIFY(update(package("1.0.1", EchoScript + "// newer")).contains("Installed AFM logic v1.0.1"));
         int installs = 0, rejections = 0;
@@ -639,22 +635,32 @@ private slots:
         QVERIFY(!reviewed.isEmpty());
 
         QVector<CommFrame> offline;
+        // Issue #4 7523944624: the channel is private. CI gives a read-only token for it (repository
+        // secret AFM_CHANNEL_TOKEN); it is set as the user's own GitHub token, as a user would.
+        const QString token = qEnvironmentVariable("BLUEV8_AFM_CHANNEL_TOKEN");
+        if (token.isEmpty())
+            QFAIL("the private AFM channel needs a read-only token: repository secret AFM_CHANNEL_TOKEN (Windows CI)");
+        GitHubSettings::setToken(token, false);
+        const auto clearToken = qScopeGuard([] { GitHubSettings::clearToken(); });
+        QSettings().setValue("AFM/UpdateOnStart", true);
+        const auto noStartFetch = qScopeGuard([] { QSettings().setValue("AFM/UpdateOnStart", false); });
         AfmSimPanel::Config live = AfmSimPanel::defaultConfig([&offline] { return offline; });
+        QVERIFY(live.updateOnStart);
         live.dataDirectory = temp.filePath(QStringLiteral("live-channel"));
-        {
-            AfmSimPanel panel(live);
-            QCOMPARE(panel.versionLabel->text(), QStringLiteral("Logic: none installed"));
-            panel.updateButton->click();
-            QTRY_VERIFY_WITH_TIMEOUT(panel.updateButton->isEnabled(), 60000); // download finished
-            const QString status = panel.statusLabel->text();
-            QVERIFY2(status.contains(QStringLiteral("Installed AFM logic v")), qPrintable(status));
-        }
-        QFile installed(QDir(live.dataDirectory).filePath(QStringLiteral("logic/afm-logic.json")));
-        QVERIFY(installed.open(QIODevice::ReadOnly));
+        auto programStart = [&live] { // a new program start: its own memory, nothing on disk
+            live.store = std::make_shared<AfmLogicStore>(live.keys);
+            return std::make_unique<AfmSimPanel>(live);
+        };
         AfmLogicPackage published;
-        QString error;
-        QVERIFY2(AfmLogic::verify(installed.readAll(), keys, &published, &error), qPrintable(error));
-        installed.close();
+        {
+            auto panel = programStart(); // downloads and verifies without a click
+            QTRY_VERIFY_WITH_TIMEOUT(panel->statusLabel->text().contains("Installed AFM logic v")
+                                         || panel->statusLabel->text().contains("Update"), 60000);
+            const QString status = panel->statusLabel->text();
+            QVERIFY2(status.contains(QStringLiteral("Installed AFM logic v")), qPrintable(status));
+            published = live.store->current();
+        }
+        QVERIFY(!QDir(live.dataDirectory).exists("logic")); // never written to disk
         QVERIFY2(reviewed.contains(published.sha256),
                  qPrintable("published logic " + published.sha256 + " is not a reviewed afm/examples logic"));
 
@@ -665,7 +671,9 @@ private slots:
         QVERIFY2(expect["fault"].toString().isEmpty(), "the published example must not be a fault vector");
         offline = vectorInput(vector);
 
-        AfmSimPanel panel(live); // a new start of the program: verified again when loaded
+        auto restarted = programStart(); // a new program start downloads and verifies again
+        AfmSimPanel &panel = *restarted;
+        QTRY_VERIFY_WITH_TIMEOUT(panel.versionLabel->text().contains("v" + published.version), 60000);
         panel.inputBox->setCurrentIndex(int(Input::Replay));
         QVERIFY(panel.versionLabel->text().contains("v" + published.version));
         QVERIFY(panel.modeLabel->text().contains("BENCH (offline)"));
@@ -752,7 +760,6 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         panel->startButton->click();
         QVERIFY(panel->isBusy());
         QVERIFY(!panel->startButton->isEnabled());
-        QVERIFY(!panel->updateButton->isEnabled());
         QTRY_COMPARE(processed(*panel), quint64(100));
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
@@ -1852,21 +1859,69 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(lastStop(*panel)["input"]["processed"].toInt(), 5);
     }
 
-    void updateRefusedWhileRunning()
+    // Issue #4 7523944624: an update during a run is verified and kept; the run goes on with
+    // the logic it started with, the next Start uses the new one.
+    void updateDuringRunAppliesNextStart()
     {
         auto panel = panelWith(EchoScript, frames(1));
         panel->startButton->click();
         QVERIFY(panel->isBusy());
-        QVERIFY(!panel->updateButton->isEnabled());
-        const int before = fetches;
+        QVERIFY(panel->updateButton->isEnabled());
         nextPackage = package("2.0.0", EchoScript + "// newer");
+        nextError.clear();
         panel->updateLogic();
-        QCOMPARE(fetches, before);
-        QVERIFY(panel->statusLabel->text().contains("Update refused"));
+        QVERIFY2(panel->statusLabel->text().contains("next Start"), qPrintable(panel->statusLabel->text()));
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
-        QVERIFY(panel->versionLabel->text().contains("v1.0.0"));
-        QVERIFY(panel->updateButton->isEnabled());
+        QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("1.0.0"));
+        QVERIFY(panel->versionLabel->text().contains("v2.0.0"));
+    }
+
+    // Issue #4 7523944624: the logic is never on disk; an old build's plaintext copy is
+    // removed (only when it is a logic package), anything else of the user's stays; a second
+    // panel on the same store (same process) reuses the verified logic without a download.
+    void logicInMemoryOnly()
+    {
+        const QString directory = temp.filePath(QStringLiteral("memory-only"));
+        QVERIFY(QDir().mkpath(directory + "/logic"));
+        QFile legacy(directory + "/logic/afm-logic.json");
+        QVERIFY(legacy.open(QIODevice::WriteOnly));
+        legacy.write(package("1.0.0", EchoScript));
+        legacy.close();
+        QFile mine(directory + "/notes.txt");
+        QVERIFY(mine.open(QIODevice::WriteOnly));
+        mine.write("user file");
+        mine.close();
+        AfmSimPanel::Config c = config({}, directory);
+        c.store = std::make_shared<AfmLogicStore>(c.keys);
+        {
+            AfmSimPanel panel(c);
+            QVERIFY(!QFile::exists(legacy.fileName()));
+            QVERIFY(!QDir(directory + "/logic").exists());
+            QVERIFY(QFile::exists(mine.fileName()));
+            QVERIFY(panel.statusLabel->text().contains("removed"));
+            QCOMPARE(panel.versionLabel->text(), QStringLiteral("Logic: none installed")); // not read
+            nextPackage = package("1.0.0", EchoScript);
+            nextError.clear();
+            panel.updateButton->click();
+            QVERIFY(panel.versionLabel->text().contains("v1.0.0"));
+        }
+        QStringList written;
+        QDirIterator it(directory, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) written << QFileInfo(it.next()).fileName();
+        written.sort();
+        QCOMPARE(written, QStringList({"notes.txt", "sessions.jsonl"})); // records only, no logic
+        QFile records(directory + "/sessions.jsonl");
+        QVERIFY(records.open(QIODevice::ReadOnly));
+        QVERIFY(!records.readAll().contains("onFrame")); // no script text in the records
+        const int before = fetches;
+        c.updateOnStart = true;
+        AfmSimPanel again(c);
+        QVERIFY(again.versionLabel->text().contains("v1.0.0"));
+        c.store->startupFetchDone = false;
+        AfmSimPanel fresh(c); // the first panel of a program start downloads once
+        QTRY_COMPARE(fetches, before + 1);
+        QCOMPARE(fetches, before + 1);
     }
 
     void mainWindowCaptureExclusion()

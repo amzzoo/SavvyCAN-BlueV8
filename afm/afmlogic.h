@@ -28,10 +28,11 @@ inline constexpr char Format[] = "bluev8-afm-logic/1";
 inline constexpr qint64 MaxPackageBytes = 512 * 1024;
 inline constexpr qint64 MaxScriptBytes = 256 * 1024;
 
-// Default download location for "Update AFM Logic": a reviewed, signed test package in the
-// public savvycan-cap repository, fetched anonymously (no sign-in, no token). Settings
-// AFM/UpdateOwner, AFM/UpdateRepo, AFM/UpdateRef, AFM/UpdatePath and AFM/UpdateUseGitHubSignIn
-// select another (e.g. private) channel; the signature check is the same for every channel.
+// Default download location for the AFM logic: a reviewed, signed package in the private
+// savvycan-cap repository (issue #4 7523944624), fetched at program start and by "Update AFM
+// Logic" with the user's own GitHub token, else the build's default read-only token
+// (BuiltInCredentials). Settings AFM/UpdateOwner, AFM/UpdateRepo, AFM/UpdateRef and
+// AFM/UpdatePath select another channel; the signature check is the same for every channel.
 inline constexpr char ChannelOwner[] = "amzzoo";
 inline constexpr char ChannelRepo[] = "savvycan-cap";
 inline constexpr char ChannelRef[] = "main";
@@ -54,18 +55,20 @@ class AfmLogicStore
 public:
     enum class Result { Installed, AlreadyCurrent, Rejected };
 
-    AfmLogicStore(const QString &directory, const QList<AfmTrustedKey> &keys);
-    // Reads and re-verifies the installed file. False when none is usable; error is
-    // empty when nothing is installed.
-    bool load(QString *error);
+    // Issue #4 7523944624: the verified package and its JavaScript live in this process's
+    // memory only; nothing is written to or read from disk.
+    explicit AfmLogicStore(const QList<AfmTrustedKey> &keys);
     Result install(const QByteArray &package, QString *message);
+    // Older builds kept the package in <dataDirectory>/logic/afm-logic.json. That file is never
+    // read again; this removes it when it is such a package (and the logic folder if then
+    // empty). Returns a note for the status line, empty when there was nothing to remove.
+    static QString removeLegacyCache(const QString &dataDirectory);
+    bool startupFetchDone = false; // the automatic download at program start was attempted
     const AfmLogicPackage &current() const { return mCurrent; }
     bool hasLogic() const { return mCurrent.isValid(); }
-    QString filePath() const;
     QString describe() const; // "v1.0.0 (SHA-256 1a2b3c4d…)" or "none installed"
 
 private:
-    QString mDirectory;
     QList<AfmTrustedKey> mKeys;
     AfmLogicPackage mCurrent;
 };

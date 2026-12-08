@@ -322,7 +322,7 @@ void Uploader::attempt(std::shared_ptr<Call> call)
         if (isCredentialProblem(r)) {
             failWith(Outcome::CredentialsRejected,
                      tr("R2 rejected the access key (%1). Enter a valid key in R2 Upload Settings; the upload then "
-                        "continues where it stopped.").arg(describe(r)));
+                        "continues where it stopped. Capturing is not affected.").arg(describe(r)));
             return;
         }
         if (isRetryable(r) && call->attempt < mOptions.maxAttempts) {

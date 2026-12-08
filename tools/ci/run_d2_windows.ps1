@@ -24,6 +24,10 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 $sdkPath = Join-Path $repoRoot 'build/pcan-sdk'
 $sdkInclude = Join-Path $sdkPath 'Include'
 $dllPath = Join-Path $sdkPath 'x64/PCANBasic.dll'
+# Issue #4 7523944624: the workflow's read-only token for the private AFM channel. Kept in a variable
+# and given to the P1 afm case alone (never printed, never in a log or artifact).
+$afmChannelToken = $env:BLUEV8_AFM_CHANNEL_TOKEN
+Remove-Item Env:BLUEV8_AFM_CHANNEL_TOKEN -ErrorAction SilentlyContinue
 $appPath = Join-Path $buildPath 'app'
 $fakePath = Join-Path $buildPath 'fake'
 $d1Path = Join-Path $buildPath 'd1'
@@ -344,7 +348,7 @@ try {
         'obd2ReplyTimeoutStartsWhenDriverTakesRequest','obd2RequestAnswerLoopThroughSession',
         'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
-        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
+        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
             'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
             'completionAnswerLostAndUploadLost','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
@@ -376,7 +380,7 @@ try {
                 'signalEmptyUndoPreservesDirty','multipleCSVFailuresAcknowledgement(no-new-failure)',
                 'multipleCSVFailuresAcknowledgement(new-C-during-confirmation)',
                 'multipleCSVFailuresAcknowledgement(same-file-during-confirmation)') } elseif ($case -eq 'afm') { @(
-                'builtInKeysDuringRotation','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
+                'builtInKeysDuringRotation','updateDuringRunAppliesNextStart','logicInMemoryOnly','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
                 'replayVectors(filter-example.test.json)','replayVectors(threshold-example.test.json)','replayVectors(threshold-example-stale.test.json)',
                 'onFrameFilterRulesAndBoundaries','onFrameFilterReplayKeepsTicksAndCounts','onFrameFilterShadowLiveInput',
                 'offlineReplayRecordsAndCounts','repeatedStartStop',
@@ -397,11 +401,13 @@ try {
                 'pcanActiveBench(stop-during-write)','pcanActiveBench(write-timeout)','pcanActiveBench(disconnect)',
                 'pcanActiveBench(release-unknown)') } elseif ($case -eq 'ui') { @(
                 'senderGetsCopiesNotTheLiveList') } else { @() }
-            # Only the afm case downloads the published package from the public update channel (issue #4).
-            if ($case -eq 'afm') { $env:BLUEV8_AFM_LIVE_CHANNEL = '1' } else { Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue }
+            # Only the afm case downloads the published package from the update channel (issue #4); since
+            # 7523944624 the channel is private and only that case gets the read-only token.
+            if ($case -eq 'afm') { $env:BLUEV8_AFM_LIVE_CHANNEL = '1'; $env:BLUEV8_AFM_CHANNEL_TOKEN = $afmChannelToken }
+            else { Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL, Env:BLUEV8_AFM_CHANNEL_TOKEN -ErrorAction SilentlyContinue }
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
         }
-        Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue
+        Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL, Env:BLUEV8_AFM_CHANNEL_TOKEN -ErrorAction SilentlyContinue
     }
     # Issue #7: the opt-in real Cloudflare R2 test of the product upload code. Never part of All or of
     # a normal CI run; the workflow gives this step (and only this step) the maintainer's R2 secrets as

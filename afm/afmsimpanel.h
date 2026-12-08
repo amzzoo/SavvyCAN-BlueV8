@@ -45,9 +45,13 @@ public:
 
     struct Config
     {
-        QString dataDirectory;  // logic/ and sessions.jsonl
+        QString dataDirectory;  // sessions.jsonl (logic is never stored here, 7523944624)
         QList<AfmTrustedKey> keys;
         Fetch fetch;            // downloads the logic package
+        // Issue #4 7523944624: the verified logic, kept in memory for this process. Shared so a
+        // panel built again in the same process reuses it; null: a store of this panel's own.
+        std::shared_ptr<AfmLogicStore> store;
+        bool updateOnStart = false; // download once when the program starts (defaultConfig: on)
         std::function<QVector<CommFrame>()> offlineFrames; // the loaded frame list, replayed at Start
         int inputCapacity = 100000;
         int outputCapacity = 4096; // queued outputs for the selected bench transport
@@ -60,7 +64,7 @@ public:
         bool developerControls = false;
     };
     enum class Input { Live, Replay }; // inputBox index
-    // Application data folder, built-in keys and the public update channel.
+    // Application data folder, built-in keys, the update channel and its credentials.
     static Config defaultConfig(std::function<QVector<CommFrame>()> offlineFrames);
     static Mode modeFor(const QList<CANConnection *> &connections);
     // Why a run may not start now (or, with owned, may not go on); empty when it may.
@@ -129,7 +133,8 @@ private:
     bool appendRecord(QJsonObject record, QString *error) const;
 
     Config mConfig;
-    AfmLogicStore mStore;
+    std::shared_ptr<AfmLogicStore> mStoreHolder;
+    AfmLogicStore &mStore;
     State mState = State::Idle;
     bool mUpdating = false;
     Mode mMode = Mode::BenchOffline;

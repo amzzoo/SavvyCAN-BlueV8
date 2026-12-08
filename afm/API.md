@@ -197,12 +197,17 @@ verdict 不会把输入写成可靠：
 1. 修改逻辑和回放向量，`replayVectors` 通过。
 2. 人工审查，并取得用户批准。只发布合成、离线或台架测试逻辑，不发布未经审查的实车控制逻辑或敏感数据。
 3. 签名：在维护者本地 Mac 上进行，步骤见下面的“签名、发布和换钥”。
-4. 把 `afm-logic.json` 放到更新渠道。默认渠道是 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`。这个仓库 2026-12-08 起改为私有（#4 7523944624），下载需要有权限的 GitHub 凭据。也可以在 SavvyCAN 设置（QSettings）中改用其他渠道：
-   - `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath`；
-   - 私有渠道另设 `AFM/UpdateUseGitHubSignIn=true`，使用已登录的 GitHub。
+4. 把 `afm-logic.json` 发布到更新渠道（命令见下面的“签名、发布和换钥”）。默认渠道是私有仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`（2026-12-08 起私有，#4 7523944624）。可在 SavvyCAN 设置（QSettings）的 `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath` 改用其他渠道；无论用哪个渠道，验签规则都相同。
+5. 程序每次启动时自动下载、验签一次（`AFM/UpdateOnStart`，默认开）；“Update AFM Logic”可以手动再取一次。下载用的 GitHub 凭据：先用用户手动设置的（GitHub 账号对话框里登录或粘贴的 token），没有就用本构建内置的只读 token（见“默认凭据”），都没有就匿名访问（私有渠道会失败）。程序检查格式、SHA-256、Ed25519 签名和版本号，通过后才换用新版本；失败时保留本进程里已有的有效版本，没有有效版本就只采集。
+6. 逻辑包和其中的 JS 只放在进程内存里：不写本地文件、日志或 ZIP。同一进程里多次 Start/Stop 都用这份已验证的逻辑；运行中取到的新版本从下一次 Start 起生效（记录里的 `logicVersion` 是那次运行实际用的版本）。旧版本留下的明文副本 `<AppData>/afm-sim/logic/afm-logic.json` 不再读取；启动时如果确认它是 BlueV8 逻辑包，就把它删掉（`logic` 文件夹空了一并删掉），其他文件一律不动。
 
-   无论使用哪个渠道，验签规则都相同。
-5. 客户点 “Update AFM Logic”。程序校验格式、SHA-256、Ed25519 签名和版本号，通过后原子替换安装，失败时保留原版本。安装后的逻辑在下次启动时会再次验签。
+### 默认凭据（受控私下分发构建，#4 7523944624）
+
+- 维护者接受短期的受控采集版 EXE 内置两样可撤销的默认凭据：只读 `amzzoo/savvycan-cap` 的 GitHub token；R2 专用的最小权限 key（只写采集范围）。内置在 EXE 里的凭据能被提取出来，所以不算保密，只能靠撤销来收回。
+- 只在维护者本机的受控构建里加入：`cmake -DBLUEV8_BUILTIN_CREDENTIALS_FILE=<仓库外的 JSON 文件> ...`。文件内容是 `{"github_token":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}`，缺的项就是没有默认值。在 CI 上 CMake 会拒绝这个选项。普通构建、公开 CI、artifacts 和 releases 都不带默认凭据。带默认凭据的 EXE 只私下分发，不上传到任何公开位置。现有的 R2ID/R2KEY 这类 Secret 不会自动用于客户 EXE。
+- 用户手动设置的总是优先：GitHub 账号对话框里的 token，R2 Upload Settings 里保存的 key。清掉手动设置后，就回到默认凭据。凭据失效时，程序会提示，但不影响采集。
+- 凭据由维护者创建和撤销：GitHub 用 fine-grained token，只授权 `amzzoo/savvycan-cap` 的 Contents: Read-only；R2 用单独的 API token，只授权采集桶（Object Read & Write，最好限定在采集前缀下）。
+- Windows CI 的 `liveChannelUpdate` 用仓库 Secret `AFM_CHANNEL_TOKEN` 访问私有渠道。这个 Secret 是另一个只读 token，权限同上。工作流没有 pull_request 触发，外部 PR 拿不到它；脚本只把它交给 P1 afm 这一项测试。
 
 ### 签名、发布和换钥
 
@@ -249,9 +254,9 @@ gh api -X PUT repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json -f mes
 
 `bluev8_p1_afm` 的 `liveChannelUpdate` 用程序自己的默认设置走完整流程：
 
-1. 从公开渠道匿名下载；
+1. 用 CI 的只读 token（Secret `AFM_CHANNEL_TOKEN`，当作用户手动设置的 token）从私有渠道下载，不用点按钮，程序启动时自动下载；
 2. 用内置公钥验签，安装；
-3. 按“重新启动程序”的方式再次加载并验签；
+3. 模拟再次启动程序：重新下载并验签，本地磁盘上不留逻辑文件；
 4. 用对应示例的合成输入运行，结果与示例的 `.test.json` 一致。
 
 已发布的逻辑必须是 `afm/examples` 中某个已审查示例，否则测试失败。这项测试需要联网，只在 `BLUEV8_AFM_LIVE_CHANNEL=1` 时运行；Windows CI 设置了这个变量，并把它列为必须通过的项目。

@@ -226,6 +226,11 @@ jobs:
       - name: Run integrated P1 and CSV-PCAN isolation tests
         if: ${{ !cancelled() && steps.build-d2-tests.outcome == 'success' }}
         shell: pwsh
+        # Issue #4 7523944624: read-only token (Contents: read on amzzoo/savvycan-cap only) for the
+        # private AFM logic channel. This workflow has no pull_request trigger, so no outside PR runs
+        # with it; the script passes it to the P1 afm case alone.
+        env:
+          BLUEV8_AFM_CHANNEL_TOKEN: ${{ secrets.AFM_CHANNEL_TOKEN }}
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestP1
 
       # Issue #7: opt-in only (workflow_dispatch input r2_live), only on main or this repository's own

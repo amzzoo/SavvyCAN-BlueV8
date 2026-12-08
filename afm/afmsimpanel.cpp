@@ -3,6 +3,7 @@
 #include "connections/canconmanager.h"
 #include "github/githubclient.h"
 #include "github/githubsettings.h"
+#include "r2client.h"
 
 #include <QDebug>
 #include <QDir>
@@ -72,12 +73,17 @@ AfmSimPanel::Config AfmSimPanel::defaultConfig(std::function<QVector<CommFrame>(
     const QString repo = settings.value(QStringLiteral("AFM/UpdateRepo"), QLatin1String(AfmLogic::ChannelRepo)).toString();
     const QString ref = settings.value(QStringLiteral("AFM/UpdateRef"), QLatin1String(AfmLogic::ChannelRef)).toString();
     const QString path = settings.value(QStringLiteral("AFM/UpdatePath"), QLatin1String(AfmLogic::ChannelPath)).toString();
-    const bool signIn = settings.value(QStringLiteral("AFM/UpdateUseGitHubSignIn"), false).toBool();
+    // Issue #4 7523944624: the channel is private. The GitHub token set by hand (GitHub account
+    // dialog) comes first, else this build's default read-only token; none: anonymous (fails).
+    config.updateOnStart = settings.value(QStringLiteral("AFM/UpdateOnStart"), true).toBool();
+    static const std::shared_ptr<AfmLogicStore> processStore = std::make_shared<AfmLogicStore>(config.keys);
+    config.store = processStore;
     config.developerControls = settings.value(QStringLiteral("AFM/DeveloperControls"), false).toBool();
-    config.fetch = [owner, repo, ref, path, signIn](std::function<void(const QByteArray &, const QString &)> done) {
+    config.fetch = [owner, repo, ref, path](std::function<void(const QByteArray &, const QString &)> done) {
         auto *client = new GitHubClient;
         client->setApiUrl(GitHubSettings::apiUrl());
-        if (signIn) client->setToken(GitHubSettings::token()); // private channel only; public needs none
+        const QString token = BuiltInCredentials::gitHubToken(GitHubSettings::token()); // read at each fetch
+        if (!token.isEmpty()) client->setToken(token);
         client->download(owner, repo, ref, path, [client, done](const QByteArray &data, const QString &error) {
             client->deleteLater();
             done(data, error);
@@ -120,7 +126,8 @@ QString AfmSimPanel::startBlocker(const QList<CANConnection *> &connections, con
 AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     : QGroupBox(tr("AFM Simulation"), parent),
       mConfig(std::move(config)),
-      mStore(QDir(mConfig.dataDirectory).filePath(QStringLiteral("logic")), mConfig.keys)
+      mStoreHolder(mConfig.store ? mConfig.store : std::make_shared<AfmLogicStore>(mConfig.keys)),
+      mStore(*mStoreHolder)
 {
     qRegisterMetaType<AfmSimSummary>();
 
@@ -173,12 +180,14 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     connect(&mTimer, &QTimer::timeout, this, &AfmSimPanel::watch);
     mTimer.start(100);
 
-    QString error;
-    if (!mStore.load(&error) && !error.isEmpty())
-        statusLabel->setText(tr("Installed logic not used: %1").arg(error));
-    else
-        statusLabel->setText(tr("Stopped"));
+    const QString legacy = AfmLogicStore::removeLegacyCache(mConfig.dataDirectory);
+    statusLabel->setText(legacy.isEmpty() ? tr("Stopped") : tr("Stopped; %1").arg(legacy));
     refresh();
+    // Issue #4 7523944624: at program start the logic is downloaded and verified without a click.
+    if (mConfig.updateOnStart && !mStore.startupFetchDone) {
+        mStore.startupFetchDone = true;
+        QTimer::singleShot(0, this, &AfmSimPanel::updateLogic);
+    }
 }
 
 AfmSimPanel::~AfmSimPanel()
@@ -207,11 +216,8 @@ QString AfmSimPanel::recordPath() const
 
 void AfmSimPanel::updateLogic()
 {
-    // A run on a capture keeps the logic it loaded; the update applies to the next capture.
-    if (mState != State::Idle && !runsWithCapture()) {
-        statusLabel->setText(tr("Update refused: stop the simulation first"));
-        return;
-    }
+    // A running simulation keeps the logic it started with (its own copy of the script); a
+    // newly verified version is used from the next Start (7523944624).
     if (mUpdating) return;
     if (mConfig.keys.isEmpty() || !mConfig.fetch) {
         statusLabel->setText(tr("Update unavailable: this build has no trusted signing key; keeping %1")
@@ -236,6 +242,9 @@ void AfmSimPanel::finishUpdate(const QByteArray &data, const QString &error)
         message = tr("Update failed: %1; keeping %2").arg(error, mStore.describe());
     else
         result = mStore.install(data, &message);
+    if (!mStore.hasLogic()) message += tr(" (no verified logic in this session: capture only)");
+    else if (result == AfmLogicStore::Result::Installed && mState != State::Idle)
+        message += tr(" (the running simulation keeps v%1; the new version is used from the next Start)").arg(mRunLogicVersion);
     statusLabel->setText(message);
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("update")},
                        {QStringLiteral("result"), result == AfmLogicStore::Result::Installed ? QStringLiteral("installed")
@@ -857,7 +866,7 @@ void AfmSimPanel::refresh()
     modeLabel->setText(text);
     versionLabel->setText(tr("Logic: %1").arg(mStore.describe()));
     inputBox->setEnabled(idle);
-    updateButton->setEnabled((idle || runsWithCapture()) && !mUpdating);
+    updateButton->setEnabled(!mUpdating);
     startButton->setEnabled(idle && !mUpdating && mStore.hasLogic());
     stopButton->setEnabled(mState == State::Running);
     if (mState == State::Running) {
