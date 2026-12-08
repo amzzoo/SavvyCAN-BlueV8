@@ -561,8 +561,9 @@ Requirements
 - A PEAK PCAN USB interface and the official PEAK "Device Driver Setup" installed:
   https://www.peak-system.com/quick/DrvSetup (it installs the driver and the PCAN-Basic API).
 - PCANBasic.dll is NOT included and does not need to be copied: BlueV8 uses the x64 PCANBasic.dll that
-  PEAK's setup installs in Windows\System32 (a copy placed next to SavvyCAN.exe takes precedence). If it is
-  missing, the wrong architecture, missing a dependency or a required function, the System Readiness
+  PEAK's setup installs in Windows\System32 (a copy next to SavvyCAN.exe is only a fallback). Either is used
+  only if it carries a valid PEAK-System signature. If it is
+  missing, unsigned, the wrong architecture, missing a dependency or a required function, the System Readiness
   line and the Add Connection dialog say so, with the path that was checked; the rest of SavvyCAN still
   starts.
 

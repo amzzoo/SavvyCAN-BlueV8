@@ -4906,7 +4906,7 @@ private slots:
         QCOMPARE(id["device_id"].toInteger(),qint64(7));
         QVERIFY(id["firmware_version"].toString().startsWith("UNKNOWN (status"));
         QVERIFY(id["device_guid"].toString().startsWith("UNKNOWN"));
-        QVERIFY(id.contains("dll_path")); QVERIFY(id.contains("dll_file_version"));
+        QVERIFY(id.contains("dll_path")); QVERIFY(id.contains("dll_file_version")); QVERIFY(id.contains("dll_signer"));
         const auto first=o["clock_first_frame"].toObject(), last=o["clock_last_frame"].toObject();
         QCOMPARE(first["pcan_us"].toInteger(),qint64(10*1000+500));
         QCOMPARE(last["pcan_us"].toInteger(),qint64(3010*1000+250));
@@ -5107,11 +5107,12 @@ private slots:
         QString error;
         QCOMPARE(PcanRuntime::peMachine(text, &error), quint16(0)); QVERIFY(error.contains("MZ"));
         QCOMPARE(PcanRuntime::peMachine(dir.filePath("missing.dll"), &error), quint16(0));
-        // Application folder first, then System32; never PATH or the current directory.
+        // Issue #4 7522363555 item 7: System32 (PEAK's installer) first, then the application
+        // folder; never PATH or the current directory.
         QCOMPARE(PcanRuntime::candidatePaths("C:/BlueV8", "C:/Windows/System32"),
-                 QStringList({"C:/BlueV8/PCANBasic.dll", "C:/Windows/System32/PCANBasic.dll"}));
+                 QStringList({"C:/Windows/System32/PCANBasic.dll", "C:/BlueV8/PCANBasic.dll"}));
         QCOMPARE(PcanRuntime::candidatePaths("C:/Windows/system32", "C:/Windows/System32"),
-                 QStringList({"C:/Windows/system32/PCANBasic.dll"}));
+                 QStringList({"C:/Windows/System32/PCANBasic.dll"}));
         QCOMPARE(PcanRuntime::candidatePaths("C:/BlueV8", QString()), QStringList({"C:/BlueV8/PCANBasic.dll"}));
         QCOMPARE(PcanRuntime::classifyLoadError(126), PcanRuntime::Problem::DependencyMissing);
         QCOMPARE(PcanRuntime::classifyLoadError(193), PcanRuntime::Problem::WrongArchitecture);
@@ -5122,42 +5123,74 @@ private slots:
         using PcanRuntime::Problem;
         QTemporaryDir app, system; QVERIFY(app.isValid() && system.isValid());
         const QStringList candidates = PcanRuntime::candidatePaths(app.path(), system.path());
-        QStringList loaded;
-        PcanRuntime::LoadAttempt result{true, 0, {}};
-        const auto loader = [&](const QString& path) { loaded << path; return result; };
+        const QString sys = candidates[0], local = candidates[1];
+        QCOMPARE(sys, QDir::cleanPath(system.filePath("PCANBasic.dll")));
+        QStringList loaded, verified;
+        PcanRuntime::LoadAttempt result{true, 0, {}, {}, QStringLiteral("10.1.2.3")};
+        const auto loader = [&](const QString& path) { loaded << path; auto r = result; if (r.loaded && r.loadedPath.isEmpty()) r.loadedPath = path; return r; };
+        QStringList untrusted; // paths whose signature fails
+        const auto verifier = [&](const QString& path) {
+            verified << path;
+            return untrusted.contains(path) ? PcanRuntime::Trust{false, {}, QStringLiteral("no valid Authenticode signature")}
+                                            : PcanRuntime::Trust{true, QStringLiteral("PEAK-System Technik GmbH"), {}};
+        };
         // Missing everywhere (the field failure): both locations reported.
-        auto report = PcanRuntime::locate(candidates, loader);
+        auto report = PcanRuntime::locate(candidates, loader, verifier);
         QCOMPARE(report.problem, Problem::NotFound); QCOMPARE(report.searched.size(), 2); QVERIFY(loaded.isEmpty());
         QVERIFY(PcanRuntime::describe(report).contains("System32") || PcanRuntime::describe(report).contains(QDir::toNativeSeparators(system.path())));
-        // Installed by PEAK in System32 only: used, no manual copy needed.
-        writePe(candidates[1], 0x8664);
-        report = PcanRuntime::locate(candidates, loader);
-        QCOMPARE(report.problem, Problem::None); QCOMPARE(report.path, candidates[1]); QCOMPARE(loaded, QStringList{candidates[1]});
-        // A 32-bit copy beside the exe is skipped (never loaded) and named; System32 x64 still used.
-        loaded.clear(); writePe(candidates[0], 0x014c);
-        report = PcanRuntime::locate(candidates, loader);
-        QCOMPARE(report.problem, Problem::None); QCOMPARE(report.path, candidates[1]); QCOMPARE(loaded, QStringList{candidates[1]});
+        // Installed by PEAK in System32: used, with signer, real path and version recorded.
+        writePe(sys, 0x8664);
+        report = PcanRuntime::locate(candidates, loader, verifier);
+        QCOMPARE(report.problem, Problem::None); QCOMPARE(report.path, sys); QCOMPARE(loaded, QStringList{sys});
+        QCOMPARE(report.signer, QStringLiteral("PEAK-System Technik GmbH"));
+        QCOMPARE(report.loadedPath, QDir::toNativeSeparators(sys)); QCOMPARE(report.fileVersion, QStringLiteral("10.1.2.3"));
+        // A copy beside the exe does not take precedence over PEAK's installed one.
+        writePe(local, 0x8664); loaded.clear();
+        report = PcanRuntime::locate(candidates, loader, verifier);
+        QCOMPARE(report.path, sys); QCOMPARE(loaded, QStringList{sys});
+        // System32 copy not signed by PEAK: never loaded; the signed copy beside the exe is used.
+        untrusted = {sys}; loaded.clear();
+        report = PcanRuntime::locate(candidates, loader, verifier);
+        QCOMPARE(report.problem, Problem::None); QCOMPARE(report.path, local); QCOMPARE(loaded, QStringList{local});
+        QVERIFY(report.searched.first().contains("not used"));
+        // Neither signed: Untrusted, nothing loaded at all.
+        untrusted = {sys, local}; loaded.clear();
+        report = PcanRuntime::locate(candidates, loader, verifier);
+        QCOMPARE(report.problem, Problem::Untrusted); QCOMPARE(report.path, sys); QVERIFY(loaded.isEmpty());
+        QVERIFY(PcanRuntime::describe(report).contains("not a verified PEAK-System file"));
+        // No verifier at all: nothing is trusted.
+        untrusted.clear();
+        QCOMPARE(PcanRuntime::locate(candidates, loader, {}).problem, Problem::Untrusted);
+        // Windows mapped another file than the one checked: not used.
+        result.loadedPath = QDir::cleanPath(app.filePath("elsewhere/PCANBasic.dll"));
+        report = PcanRuntime::locate(candidates, loader, verifier);
+        QCOMPARE(report.problem, Problem::Untrusted); QVERIFY(report.detail.contains("not this verified file"));
+        result.loadedPath.clear();
+        QVERIFY(PcanRuntime::isPeakSigner("PEAK-System Technik GmbH")); QVERIFY(!PcanRuntime::isPeakSigner("Someone Else"));
+        QVERIFY(PcanRuntime::isPeakSigner("PEAK - System Technik GmbH")); // the certificate's own spelling
+        QVERIFY(!PcanRuntime::isPeakSigner("PEAK-System Technik GmbH Evil")); QVERIFY(!PcanRuntime::isPeakSigner("PEAK"));
+        QVERIFY(!PcanRuntime::isPeakSigner(QString()));
+        // Only a wrong-architecture file: WrongArchitecture, with its path; never checked or loaded.
+        QVERIFY(QFile::remove(local)); writePe(sys, 0x014c); loaded.clear(); verified.clear();
+        report = PcanRuntime::locate(candidates, loader, verifier);
+        QCOMPARE(report.problem, Problem::WrongArchitecture); QCOMPARE(report.path, sys); QVERIFY(loaded.isEmpty());
         QVERIFY(report.searched.first().contains("32-bit x86"));
-        // Only the wrong-architecture file: WrongArchitecture, with its path.
-        QVERIFY(QFile::remove(candidates[1]));
-        report = PcanRuntime::locate(candidates, loader);
-        QCOMPARE(report.problem, Problem::WrongArchitecture); QCOMPARE(report.path, candidates[0]);
         // x64 file whose dependency is missing / other load failures / missing exports.
-        writePe(candidates[0], 0x8664);
-        result = {false, 126, {}};
-        report = PcanRuntime::locate(candidates, loader);
-        QCOMPARE(report.problem, Problem::DependencyMissing); QCOMPARE(report.osError, 126u); QCOMPARE(report.path, candidates[0]);
-        result = {false, 193, {}};
-        QCOMPARE(PcanRuntime::locate(candidates, loader).problem, Problem::WrongArchitecture);
-        result = {false, 5, {}};
-        QCOMPARE(PcanRuntime::locate(candidates, loader).problem, Problem::LoadFailed);
-        result = {true, 0, {"CAN_Read", "CAN_SetValue"}};
-        report = PcanRuntime::locate(candidates, loader);
+        writePe(sys, 0x8664);
+        result = {false, 126, {}, {}, {}};
+        report = PcanRuntime::locate(candidates, loader, verifier);
+        QCOMPARE(report.problem, Problem::DependencyMissing); QCOMPARE(report.osError, 126u); QCOMPARE(report.path, sys);
+        result = {false, 193, {}, {}, {}};
+        QCOMPARE(PcanRuntime::locate(candidates, loader, verifier).problem, Problem::WrongArchitecture);
+        result = {false, 5, {}, {}, {}};
+        QCOMPARE(PcanRuntime::locate(candidates, loader, verifier).problem, Problem::LoadFailed);
+        result = {true, 0, {"CAN_Read", "CAN_SetValue"}, {}, {}};
+        report = PcanRuntime::locate(candidates, loader, verifier);
         QCOMPARE(report.problem, Problem::MissingExports); QCOMPARE(report.missingExports, QStringList({"CAN_Read", "CAN_SetValue"}));
-        // Operator-placed x64 copy beside the exe wins; System32 is not touched.
-        writePe(candidates[1], 0x8664); loaded.clear(); result = {true, 0, {}};
-        report = PcanRuntime::locate(candidates, loader);
-        QCOMPARE(report.problem, Problem::None); QCOMPARE(report.path, candidates[0]); QCOMPARE(loaded, QStringList{candidates[0]});
+        // Version not readable: UNKNOWN, still used.
+        result = {true, 0, {}, {}, {}};
+        report = PcanRuntime::locate(candidates, loader, verifier);
+        QCOMPARE(report.problem, Problem::None); QCOMPARE(report.fileVersion, QStringLiteral("UNKNOWN"));
         QCOMPARE(PcanRuntime::requiredExports().size(), 6);
 #ifndef Q_OS_WIN
         QCOMPARE(PcanRuntime::dll().problem, Problem::NotSupported);
