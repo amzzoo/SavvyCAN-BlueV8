@@ -1,12 +1,18 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：main bf32af4（#4 统一设置窗口、一次 Start/Stop；公开安装包 installer-bf32af4）（2026-12-09）
+## 当前 Checkpoint：main f7ee723（#4 ISO-TP 审计三项；公开安装包 installer-f7ee723）（2026-12-09）
 
-- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f。BlueV8 开发归 job 1434a78f（AGENTS.md「整个项目由一个会话做」）；8a 会话受托做 #4 [7533156359](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533156359) ISO-TP 审计（分支 `codex/d2-windows-claude-issue4-isotp-20261208`）。
-- main：`bf32af4`。
-- 最新公开安装包：Releases [installer-bf32af4](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-bf32af4)。**带内置凭据**（AFM 渠道只读 token、R2 key；在 File → BlueV8 Settings… 自己设的优先）。SHA256 `3bab8f25e04eddfcf30f3f61d05c60127797d9fb4980f552f9a6f38b061b7064`，19,658,626 字节，不登录下载核对一致。发法见 `scripts/README.md`「安装包发到 Releases」。
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f。BlueV8 开发归 job 1434a78f（AGENTS.md「整个项目由一个会话做」）；8a 会话受托做的 #4 [7533156359](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533156359) ISO-TP 审计已合并（本条由 8a 会话写）。
+- main：`f7ee723`。
+- 最新公开安装包：Releases [installer-f7ee723](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-f7ee723)。**带内置凭据**（AFM 渠道只读 token、R2 key；在 File → BlueV8 Settings… 自己设的优先）。SHA256 `9def10518a0a0ad2928b9047ce5da67fe81a95cca9d1caefff5b376e8ef17b31`，19,663,954 字节，不登录下载核对一致。发法见 `scripts/README.md`「安装包发到 Releases」。
 - 已合并：
+  - ISO-TP 审计三项（[7533156359](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533156359)）：
+    - 回答要回显请求的 PID/DID/子功能才算 matched，被新请求替换、还在窗口里的旧请求的迟到回答记 uncertain；
+    - 响应窗口从驱动接受请求（或 UNKNOWN）时开始算，Failed/not sent 不再等回答；
+    - 多帧请求按 ISO 15765-2 等流控（N_Bs 1000 ms，超时/溢出/无效流控就中止，不再 200 ms 后照发；新请求打断没发完的旧传输）。
+    - main `f7ee723`（分支提交 309d389），CI [48184845173](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48184845173)，Fake 测试 isotpLateAnswerOfReplacedRequest、isotpResponseWindowFromDriverResult、isotpFlowControlWaitTimeoutAndAbort。回报 [7534852250](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7534852250)。
+    - JS 发多帧请求要让过滤包含回答 ID。实际设备影响未验证。
   - BlueV8 Settings 统一设置窗口（[7533130257](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533130257)）+ 删 BlueV8 人工发送快捷入口（[7533210212](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533210212)）+ 日常只点 Start/Stop Capture（[7533294804](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533294804)：发送模式和确认项在采集控制区，确认后同一个 Start 启动发送会话 + Trace + 已验签 JS，Stop 先停 JS 再停会话；默认 Passive 不发）。main `bf32af4`（分支提交 5fe977d、83dab52），CI [48181468157](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48181468157)，Fake PCAN 测试 mainWindowStartCaptureSendSession。上游 SavvyCAN 的 Preferences、GitHub Account...、Frame Sender/OBD-II Poller/UDS Scanner 菜单保留。
   - JS 诊断协议接口（`isotp.*` / `uds.*`，见 `afm/API.md`）：main `4ee9b45`，安装包 installer-4ee9b45，#4 [7531101752](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7531101752)。
   - 车辆发送速率参数：车辆会话用自己的「Vehicle rate limit」（默认 50/s，1–50）和「Vehicle burst」（默认 10，1–10），按设置生效。main `99d51cc`，CI [48161412440](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48161412440)，#4 [7531687789](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7531687789)。
