@@ -922,7 +922,9 @@ private slots:
         now += 1500; poller.service(); QVERIFY(notSent.isEmpty());
         now += 501; poller.service();
         QCOMPARE(notSent.size(), 1); QVERIFY2(notSent[0].contains("within 2000 ms"), qPrintable(notSent[0]));
-        // ISO-TP response window: an answer is tied to the request for 1000 ms (real time), not 5000 ms.
+        // ISO-TP response window: an answer is tied to the request for 1000 ms (real time), not 5000 ms,
+        // from the driver result (7533156359 item 2).
+        accepted(unanswered);
         QVERIFY(isotp.awaitingAnswer(unanswered));
         QTest::qWait(1100);
         QVERIFY(!isotp.awaitingAnswer(unanswered));
@@ -2110,6 +2112,245 @@ private slots:
         const int before = got.size();
         DiagnosticNotes::setSink([&](QJsonObject e) { got << e; });
         QCOMPARE(got.size(), before);
+    }
+    // Issue #4 7533156359 item 1: two requests of one service, the first unanswered when the second
+    // goes out. The first one's late answer is not the second's: the PID, DID or sub-function the
+    // answer repeats tells them apart; when nothing does (a negative answer, the same request
+    // twice, an answer too short to show it) the answer is uncertain, never matched.
+    void isotpLateAnswerOfReplacedRequest() {
+        QVector<CommFrame> model; quint64 nextTicket = 0;
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame&) {
+                SendTicket t; t.id = ++nextTicket; t.state = TransmitState::Accepted; return t; }),
+            [] { return 1; }, {}, 0);
+        isotp.setProcessAll(true);
+        QList<ISOTP_MESSAGE> got;
+        QObject ctx;
+        connect(&isotp, &ISOTP_HANDLER::newISOMessage, &ctx, [&](const ISOTP_MESSAGE& m) { got << m; });
+        const auto answer = [&](const char* hex) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(0); f.setFrameId(0x7E8); f.setReceived(true);
+            QByteArray p = QByteArray::fromHex(hex); p.prepend(char(p.size())); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            const int before = got.size();
+            isotp.rapidFrames({f});
+            return got.size() == before + 1 ? got.last() : ISOTP_MESSAGE();
+        };
+        using A = ISOTP_MESSAGE::Attribution;
+        const auto send = [&](const char* hex) { return isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex(hex)); };
+        // Answered before the next request: matched, as before.
+        const SendTicket t0 = send("22F187");
+        QCOMPARE(answer("62F18731").attribution, A::Matched); QCOMPARE(got.last().requestTicket, t0.id);
+        // OBD-II 01 0C, then 01 0D before the 0C answer.
+        send("010C");
+        const SendTicket t2 = send("010D");
+        ISOTP_MESSAGE m = answer("410C1AF8");
+        QCOMPARE(m.attribution, A::Uncertain); QCOMPARE(m.requestTicket, quint64(0));
+        m = answer("410D20");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t2.id);
+        // UDS 22 F190, then 22 F18C.
+        send("22F190");
+        const SendTicket t4 = send("22F18C");
+        QCOMPARE(answer("62F19031").attribution, A::Uncertain);
+        m = answer("62F18C31");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t4.id);
+        // A negative answer repeats only the service: either request may have it.
+        send("220105");
+        const SendTicket t6 = send("220106");
+        QCOMPARE(answer("7F2231").attribution, A::Uncertain);
+        m = answer("620106BB");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t6.id);
+        // Sub-function: 10 03, then 10 01.
+        send("1003");
+        const SendTicket t8 = send("1001");
+        QCOMPARE(answer("5003003201F4").attribution, A::Uncertain);
+        m = answer("5001003201F4");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t8.id);
+        // The same request twice: its answer may be either one's.
+        send("220107");
+        send("220107");
+        QCOMPARE(answer("620107CC").attribution, A::Uncertain);
+        // An answer too short to show the DID it repeats.
+        isotp.setResponseWindow(100);
+        send("22F186");
+        QCOMPARE(answer("62F1").attribution, A::Uncertain);
+        // A replaced request whose window ended is not kept.
+        isotp.setResponseWindow(5000);
+        QTest::qWait(200); // the 22 F186 above: its 100 ms window ends
+        const SendTicket t12 = send("22F186");
+        m = answer("62F18601");
+        QVERIFY2(m.attribution == A::Matched, "the replaced 22 F186 had ended");
+        QCOMPARE(m.requestTicket, t12.id);
+    }
+    // Issue #4 7533156359 item 2: the response window starts when the driver took the request (or its
+    // call went UNKNOWN), not while it waits in the send queue; a request the driver failed or that
+    // was not sent waits for nothing, and an answer is not its. Nothing is resent.
+    void isotpResponseWindowFromDriverResult() {
+        QVector<CommFrame> model; quint64 nextTicket = 0; int sends = 0;
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame&) {
+                ++sends; SendTicket t; t.id = ++nextTicket; t.state = TransmitState::Queued; return t; }),
+            [] { return 1; }, {}, 0);
+        isotp.setProcessAll(true);
+        isotp.setResponseWindow(200);
+        QList<ISOTP_MESSAGE> got; QList<SendTicket> results;
+        QObject ctx;
+        connect(&isotp, &ISOTP_HANDLER::newISOMessage, &ctx, [&](const ISOTP_MESSAGE& m) { got << m; });
+        connect(&isotp, &ISOTP_HANDLER::sendResult, &ctx, [&](const SendTicket& r) { results << r; });
+        const auto result = [&](quint64 id, TransmitState state) {
+            SendTicket r; r.id = id; r.state = state; r.detail = "test"; isotp.transmitResult(r); };
+        const auto answer = [&](const char* hex) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(0); f.setFrameId(0x7E8); f.setReceived(true);
+            QByteArray p = QByteArray::fromHex(hex); p.prepend(char(p.size())); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            isotp.rapidFrames({f});
+            return got.last();
+        };
+        using A = ISOTP_MESSAGE::Attribution;
+        const auto send = [&](const char* hex) { return isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex(hex)); };
+        // Queued longer than the window: the driver has not taken it, it is still waiting.
+        const SendTicket t1 = send("220105");
+        QCOMPARE(t1.state, TransmitState::Queued);
+        QTest::qWait(350);
+        QVERIFY(isotp.awaitingAnswer(t1.id));
+        result(t1.id, TransmitState::Accepted); // the window starts
+        QVERIFY(isotp.awaitingAnswer(t1.id));
+        ISOTP_MESSAGE m = answer("620105AA");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t1.id);
+        // From the driver result the window runs; without an answer the request ends.
+        const SendTicket t2 = send("220106");
+        result(t2.id, TransmitState::Accepted);
+        QTest::qWait(350);
+        QVERIFY(!isotp.awaitingAnswer(t2.id));
+        QCOMPARE(answer("620106BB").attribution, A::Unrelated);
+        // An answer before its driver result is delivered: it was sent, the answer is its own.
+        const SendTicket t3 = send("220107");
+        m = answer("620107CC");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t3.id);
+        result(t3.id, TransmitState::Accepted);
+        // The driver failed it, or it was not sent: it waits for nothing.
+        for (const TransmitState end : {TransmitState::Failed, TransmitState::NotSent}) {
+            const SendTicket t = send("220108");
+            result(t.id, end);
+            QVERIFY(!isotp.awaitingAnswer(t.id));
+            QCOMPARE(answer("620108DD").attribution, A::Unrelated);
+        }
+        // UNKNOWN: it may be on the bus. The window starts, its answer is its own.
+        const SendTicket t6 = send("220109");
+        result(t6.id, TransmitState::Unknown);
+        QVERIFY(isotp.awaitingAnswer(t6.id));
+        m = answer("620109EE");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t6.id);
+        // UNKNOWN, then the late failure: it waits for nothing.
+        const SendTicket t7 = send("22010A");
+        result(t7.id, TransmitState::Unknown);
+        result(t7.id, TransmitState::LateFailed);
+        QVERIFY(!isotp.awaitingAnswer(t7.id));
+        // UNKNOWN and no answer: the window from the UNKNOWN result ends it.
+        const SendTicket t8 = send("22010B");
+        result(t8.id, TransmitState::Unknown);
+        QTest::qWait(350);
+        QVERIFY(!isotp.awaitingAnswer(t8.id));
+        // One frame per request, every driver result passed on.
+        QCOMPARE(sends, 8);
+        QCOMPARE(results.size(), 9);
+    }
+    // Issue #4 7533156359 item 3 (ISO 15765-2): a multi-frame request sends its consecutive frames
+    // only after the receiver's flow control. Without one within N_Bs (1000 ms), after an overflow
+    // or an invalid flow status, the rest is not sent and the request ends (reported with id 0;
+    // SavvyCAN sent the rest anyway after 200 ms). A wait restarts N_Bs, and so does each block. A
+    // new request ends an unfinished transfer: only its own frames go out.
+    void isotpFlowControlWaitTimeoutAndAbort() {
+        QVector<CommFrame> model; quint64 nextTicket = 0;
+        QList<QByteArray> sent;
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame& f) {
+                sent << f.payload(); SendTicket t; t.id = ++nextTicket; t.state = TransmitState::Accepted; return t; }),
+            [] { return 1; }, {}, 0);
+        isotp.setProcessAll(true);
+        QList<SendTicket> aborted;
+        QObject ctx;
+        connect(&isotp, &ISOTP_HANDLER::sendResult, &ctx, [&](const SendTicket& r) { if (!r.id) aborted << r; });
+        const auto flow = [&](const char* hex) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(0); f.setFrameId(0x7E8); f.setReceived(true);
+            QByteArray p = QByteArray::fromHex(hex); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            isotp.rapidFrames({f});
+        };
+        // 20 bytes: a first frame and two consecutive frames.
+        const auto request = [](int tag) {
+            QByteArray r = QByteArray::fromHex("2E0105");
+            for (int i = 0; i < 17; ++i) r.append(char(tag + i));
+            return r;
+        };
+        const auto send = [&](int tag) { return isotp.sendISOTPFrame(0, 0x7E0, request(tag)); };
+        // No flow control: after N_Bs the rest is not sent.
+        const SendTicket t1 = send(0x00);
+        QCOMPARE(sent.size(), 1); QCOMPARE(quint8(sent[0][0]), quint8(0x10));
+        QTest::qWait(700);
+        QCOMPARE(sent.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(aborted.size(), 1, 2000);
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(aborted[0].state, TransmitState::Failed);
+        QVERIFY2(aborted[0].detail.contains(QStringLiteral("no flow control within 1000 ms")), qPrintable(aborted[0].detail));
+        QVERIFY(!isotp.awaitingAnswer(t1.id));
+        // Clear to send: both consecutive frames follow; a complete transfer is not aborted.
+        sent.clear();
+        const SendTicket t2 = send(0x20);
+        flow("300000");
+        QTRY_COMPARE(sent.size(), 3);
+        QCOMPARE(sent[1], QByteArray(1, char(0x21)).append(request(0x20).mid(6, 7)));
+        QCOMPARE(sent[2], QByteArray(1, char(0x22)).append(request(0x20).mid(13, 7)));
+        QTest::qWait(1200);
+        QCOMPARE(aborted.size(), 1);
+        QVERIFY(isotp.awaitingAnswer(t2.id));
+        // Wait (flow status 1) restarts N_Bs; clear to send then sends the rest.
+        sent.clear();
+        send(0x40);
+        QTest::qWait(600);
+        flow("310000");
+        QTest::qWait(600); // 1200 ms after the first frame, 600 ms after the wait
+        QCOMPARE(sent.size(), 1); QCOMPARE(aborted.size(), 1);
+        flow("300000");
+        QTRY_COMPARE(sent.size(), 3);
+        // Wait, then nothing: N_Bs after the wait the rest is not sent.
+        sent.clear();
+        send(0x60);
+        flow("310000");
+        QTRY_COMPARE_WITH_TIMEOUT(aborted.size(), 2, 2500);
+        QCOMPARE(sent.size(), 1);
+        // A block of one frame (block size 1), then nothing: the block is sent, the rest is not.
+        sent.clear();
+        send(0x80);
+        flow("300100");
+        QTRY_COMPARE(sent.size(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(aborted.size(), 3, 2500);
+        QCOMPARE(sent.size(), 2);
+        // Overflow, and an invalid flow status: ended at once, nothing more sent.
+        for (const char* status : {"320000", "370000"}) {
+            sent.clear();
+            const SendTicket t = send(0xA0);
+            const qsizetype before = aborted.size();
+            flow(status);
+            QCOMPARE(aborted.size(), before + 1);
+            QCOMPARE(aborted.last().state, TransmitState::Failed);
+            QVERIFY2(aborted.last().detail.startsWith(QStringLiteral("ISO-TP transfer aborted")), qPrintable(aborted.last().detail));
+            QVERIFY(!isotp.awaitingAnswer(t.id));
+            QTest::qWait(300);
+            QCOMPARE(sent.size(), 1);
+        }
+        // A flow control nobody waits for is ignored.
+        flow("300000");
+        QTest::qWait(100);
+        QCOMPARE(sent.size(), 1);
+        // A new request ends the unfinished transfer: only its own consecutive frames go out.
+        sent.clear();
+        const qsizetype before = aborted.size();
+        send(0xC0);
+        send(0xD0);
+        flow("300000");
+        QTRY_COMPARE(sent.size(), 4);
+        QCOMPARE(sent[2], QByteArray(1, char(0x21)).append(request(0xD0).mid(6, 7)));
+        QCOMPARE(sent[3], QByteArray(1, char(0x22)).append(request(0xD0).mid(13, 7)));
+        QTest::qWait(1200);
+        QCOMPARE(sent.size(), 4);
+        QCOMPARE(aborted.size(), before);
     }
     // Issue #4 7522363555 item 2: what the record redacts. By content (also a DID not first in a
     // read of several), by the request an answer was matched to (also truncated), and every

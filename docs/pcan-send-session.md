@@ -115,7 +115,7 @@ run names the values it used in the `settings` field of its start record (`afm/A
 | AFM output queue | `AFM/OutputQueue` | 4096 | frames | 16–4096 | logic output waiting to be sent; more are dropped and counted (next AFM run) |
 | AFM download idle timeout | `AFM/DownloadIdleTimeoutS` | 30 | s | 1–30 | a logic download receiving nothing this long fails (next download) |
 | AFM download deadline | `AFM/DownloadDeadlineS` | 60 | s | 1–60 | a logic download not finished after this long fails (next download) |
-| ISO-TP response window | `Diagnostics/IsoTpResponseWindowMs` | 5000 | ms | 50–5000 | how long an answer is tied to its request, again after "response pending" (next OBD-II Poller or UDS Scanner Start, next AFM run; other windows when opened) |
+| ISO-TP response window | `Diagnostics/IsoTpResponseWindowMs` | 5000 | ms | 50–5000 | how long an answer is tied to its request, from the driver taking it (or its call going UNKNOWN), again after "response pending" (next OBD-II Poller or UDS Scanner Start, next AFM run; other windows when opened) |
 | OBD-II P2 | `Diagnostics/Obd2ReplyTimeoutMs` | 50 | ms | 50–5000 | OBD-II Poller: answer wait before a timeout (next Discover, Start polling or Read VIN) |
 | OBD-II P2* | `Diagnostics/Obd2PendingTimeoutMs` | 5000 | ms | 50–5000 | OBD-II Poller: wait after "response pending" (same) |
 | OBD-II driver result wait | `Diagnostics/Obd2DriverResultMs` | 1000 | ms | 50–5000 | OBD-II Poller: no driver result in time: not sent, UNKNOWN, never resent (same) |
@@ -210,10 +210,17 @@ record without a final line (power loss, process killed) is kept as it is and re
 Which answers are recorded (issue #4 7522133770): a handler records its own requests and the
 answers it can tie to them. An answer is `"attribution":"matched"` (with `request_ticket`) when bus,
 ID pair (0x7DF to 0x7E8-0x7EF, 0x7E0-0x7E7 to +8, 29-bit 0x18DB/0x18DA with source and target
-swapped), service (positive +0x40 or 7F with the service) and time (5 s after the request or the
-last "response pending") all fit; a physical request takes one final answer, a functional one
-answers until its time ends. `"uncertain"` is an answer whose service and time fit but whose ID pair
-is not a standard one: it is recorded without a ticket and its payload redacted. Anything else (other
+swapped), service (positive +0x40 or 7F with the service), the request parameter a positive answer
+repeats (OBD-II PID, TID, MID or InfoType; UDS sub-function, DID or routine identifier; issue #4
+7533156359 item 1) and time (5 s from the driver taking the request, or its call going UNKNOWN, or
+from the last "response pending"; waiting in the send queue does not count, and a request the
+driver failed or that was not sent waits for nothing; 7533156359 item 2) all fit, and no earlier
+request replaced before its answer and still inside its time fits as well; a physical request takes
+one final answer, a functional one answers until its time ends. `"uncertain"` is an answer that may be
+one of the handler's but cannot be tied to one: its ID pair is not a standard one, it is too short to
+show the repeated parameter, or an earlier request still inside its time fits as well (the same
+request twice, or a negative answer, which repeats only the service). It is recorded without a
+ticket and its payload redacted. Anything else (other
 service, another ECU, after the answer or the time, a request of an earlier record) is not in this
 record; it stays in the raw capture. OBD-II and UDS parsed results follow the same rule. Matched is
 "consistent with this request", not proof: an outside tester asking the same thing of the same

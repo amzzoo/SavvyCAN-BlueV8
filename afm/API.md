@@ -157,10 +157,17 @@ var onFrameFilter = {
 
 - `gotISOTPMessage(bus, id, length, data, info)`：符合 isotp 过滤的完整 ISO-TP 消息（多帧已组好）。`data` 是整个负载。
 - `gotUDSMessage(bus, id, service, subFunc, length, data, info)`：符合 uds 过滤的消息。`service` 是回答的服务字节（肯定回答为请求服务 + 0x40；否定回答 `7F xx NRC` 时为被拒的服务 `xx`，`subFunc` 为 NRC）；`data` 是整个 ISO-TP 负载（服务字节在最前，和原 SavvyCAN 相同）。
-- `info = {request, attribution}`：`attribution` 为 `"matched"`（总线、ID 对、服务和时间都对得上本次运行的请求，`request` 是它的请求号）、`"uncertain"`（服务和时间对得上，但 ID 对不是已知的诊断地址对，`request` 为 0）或 `"unrelated"`（`request` 为 0）。
+- `info = {request, attribution}`：`attribution` 为 `"matched"`、`"uncertain"` 或 `"unrelated"`。
+  - `"matched"`：总线、ID 对、服务、时间都对得上本次运行的请求，肯定回答回显的请求参数也对得上（OBD-II 的 PID/TID/MID/InfoType，UDS 的子功能、DID、例程 ID；#4 7533156359 第 1 项），而且不会是之前还在响应窗口里的请求的回答。`request` 是它的请求号。
+  - `"uncertain"`：可能是本次运行某个请求的回答，但不能确定，`request` 为 0。例如：ID 对不是已知的诊断地址对；回答太短，看不到回显的参数；之前被新请求替换、还在窗口里的请求也对得上（同一请求发了两次，或者否定回答只回显服务）。
+  - `"unrelated"`：`request` 为 0。
 - `onDiagResult(r)`：
-  - 发送结果 `r = {request, protocol: "isotp"|"uds", event: "send", state, detail}`。`state` 为 `"queued"`（已进会话队列）、`"accepted"`（驱动接受）、`"refused"`（会话、处理器拒绝，或没有发送会话）、`"failed"`、`"not sent"`、`"UNKNOWN"`、`"late accepted"`、`"late failed"`。每个请求先来一次（通常 `queued` 或 `refused`），`queued` 的随后再来最终状态。多帧请求的状态是首帧的；之后有连续帧被会话拒绝时再来一次 `refused`，`detail` 以 "ISO-TP transfer aborted" 开头，剩下的帧不发。
-  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（默认 5000 ms，可调 50–5000 ms，ECU 回 `7F xx 78` 时顺延）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。回答帧本身（如 0x7E8 的首帧、连续帧）也会进 `onFrame`：在 `onFrame` 里发请求的逻辑要先认清触发帧，否则多帧回答收到一半就发了下一个请求，前一个请求按超时结束、回答记为 unrelated。
+  - 发送结果 `r = {request, protocol: "isotp"|"uds", event: "send", state, detail}`。`state` 为 `"queued"`（已进会话队列）、`"accepted"`（驱动接受）、`"refused"`（会话、处理器拒绝，或没有发送会话）、`"failed"`、`"not sent"`、`"UNKNOWN"`、`"late accepted"`、`"late failed"`。每个请求先来一次（通常 `queued` 或 `refused`），`queued` 的随后再来最终状态。多帧请求的状态是首帧的。之后传输中止时再来一次，`detail` 以 "ISO-TP transfer aborted" 开头，剩下的帧不发，这个请求不再等回答：
+    - 有连续帧被会话拒绝时，`state` 为 `refused`。
+    - 对方 1000 ms（ISO 15765-2 的 N_Bs）内没回流控（FC）、回了溢出或无效的流控时，`state` 为 `failed`（#4 7533156359 第 3 项；原 SavvyCAN 等 200 ms 后照发）。流控帧在回答 ID 上，发多帧请求时 isotp 或 uds 的过滤要包含回答 ID。
+    - 流控说等待时，再等最多 1000 ms。
+    - 上一个多帧请求还没发完就发下一个请求时，上一个剩下的帧不再发；上一个请求照下面的超时规则结束。
+  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（默认 5000 ms，可调 50–5000 ms，从驱动接受请求或调用 UNKNOWN 时算起，在发送队列里等的时间不算；ECU 回 `7F xx 78` 时顺延；#4 7533156359 第 2 项）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。回答帧本身（如 0x7E8 的首帧、连续帧）也会进 `onFrame`：在 `onFrame` 里发请求的逻辑要先认清触发帧，否则多帧回答收到一半就发了下一个请求，前一个请求按超时结束、回答记为 unrelated。
 - 回调里抛异常和其他回调一样：本次运行 FAULT 并停止。Stop 之后不再调用任何诊断回调，晚到的回答不处理、不发 FC。
 
 ### 记录
