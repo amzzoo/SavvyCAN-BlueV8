@@ -53,6 +53,7 @@ public:
     void setApiUrl(const QString &url);
     void setToken(const QString &token);    //empty: not signed in (public repos only, 60 requests an hour)
     void setTimeout(int ms) { timeoutMs = ms; } //>0: a request that transfers nothing for ms ends with an error
+    void setDeadline(int ms) { deadlineMs = ms; } //>0: a request not finished after ms ends with an error, traffic or not
 
     //the signed-in account
     void getUser(std::function<void(const QString &login, const QString &error)> done);
@@ -109,10 +110,12 @@ private:
     QString apiUrl;
     QString token;
     int timeoutMs = 0;
+    int deadlineMs = 0;
 
     using ReplyCallback = std::function<void(QNetworkReply *reply, const QByteArray &body, const QString &error)>;
 
     QNetworkRequest request(const QString &apiPath) const;
+    void armDeadline(QNetworkReply *reply) const;
     QNetworkReply *get(const QString &apiPath, ReplyCallback done, bool raw = false);
     QNetworkReply *send(const QByteArray &verb, const QString &apiPath, const QByteArray &json, ReplyCallback done);
     void listInstallationReposFrom(qint64 installationId, int page, QStringList repos,

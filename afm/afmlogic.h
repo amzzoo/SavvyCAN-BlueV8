@@ -30,6 +30,9 @@ inline constexpr qint64 MaxScriptBytes = 256 * 1024;
 // Issue #4 7524658816: a logic download that transfers nothing for this long ends with an
 // error (QNetworkRequest transfer timeout), so a stalled channel never holds an update open.
 inline constexpr int FetchTimeoutMs = 30000;
+// Issue #4 7525872004: and one not finished after this long ends with an error even while
+// bytes still trickle in, so an older request never stays open behind a retry.
+inline constexpr int FetchDeadlineMs = 60000;
 
 // Default download location for the AFM logic: a reviewed, signed package in the private
 // savvycan-cap repository (issue #4 7523944624), fetched at program start and by "Update AFM

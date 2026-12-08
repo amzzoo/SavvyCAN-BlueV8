@@ -144,6 +144,7 @@ private:
     State mState = State::Idle;
     bool mUpdating = false;
     bool mUpdateFailed = false;  // the last download or install failed (for the capture question)
+    QString mUpdateNote;         // the update's status during a run, shown under the RUNNING line
     quint64 mUpdateRequest = 0;  // the newest download; older answers are dropped
     AfmLogicPackage mPinnedLogic; // set only inside startWithCapture(): the version the operator chose
     bool ask(const QString &question);

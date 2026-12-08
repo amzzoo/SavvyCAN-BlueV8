@@ -116,6 +116,7 @@ AfmSimPanel::Config AfmSimPanel::defaultConfig(std::function<QVector<CommFrame>(
         const QString apiUrl = GitHubSettings::apiUrl();
         client->setApiUrl(apiUrl);
         client->setTimeout(AfmLogic::FetchTimeoutMs); // 7524658816: a stalled download ends with an error
+        client->setDeadline(AfmLogic::FetchDeadlineMs); // 7525872004: and so does one that never finishes
         const QString token = BuiltInCredentials::gitHubToken(GitHubSettings::token(), apiUrl, owner, repo);
         if (!token.isEmpty()) client->setToken(token);
         client->download(owner, repo, ref, path, [client, done](const QByteArray &data, const QString &error) {
@@ -320,8 +321,9 @@ void AfmSimPanel::updateLogic()
     const bool again = mUpdating;
     const quint64 request = ++mUpdateRequest;
     mUpdating = true;
-    statusLabel->setText(again ? tr("Downloading the AFM logic again (the earlier download is ignored)…")
-                               : tr("Checking for AFM logic…"));
+    mUpdateNote = again ? tr("Downloading the AFM logic again (the earlier download is ignored)…")
+                        : tr("Checking for AFM logic…");
+    statusLabel->setText(mUpdateNote);
     refresh();
     QPointer<AfmSimPanel> self(this);
     mConfig.fetch([self, request](const QByteArray &data, const QString &error) {
@@ -342,6 +344,7 @@ void AfmSimPanel::finishUpdate(const QByteArray &data, const QString &error)
     if (!mStore.hasLogic()) message += tr(" (no verified logic in this session: capture only)");
     else if (result == AfmLogicStore::Result::Installed && mState != State::Idle)
         message += tr(" (the running simulation keeps v%1; the new version is used from the next Start)").arg(mRunLogicVersion);
+    mUpdateNote = message;
     statusLabel->setText(message);
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("update")},
                        {QStringLiteral("result"), result == AfmLogicStore::Result::Installed ? QStringLiteral("installed")
@@ -349,14 +352,17 @@ void AfmSimPanel::finishUpdate(const QByteArray &data, const QString &error)
                                                                                                      : QStringLiteral("rejected")},
                        {QStringLiteral("message"), message}};
     QString recordError;
-    if (!appendRecord(record, &recordError))
-        statusLabel->setText(message + tr("\nWARNING: record not written: %1").arg(recordError));
+    if (!appendRecord(record, &recordError)) {
+        mUpdateNote = message + tr("\nWARNING: record not written: %1").arg(recordError);
+        statusLabel->setText(mUpdateNote);
+    }
     refresh();
 }
 
 void AfmSimPanel::startSending()
 {
     if (mState != State::Idle) return;
+    mUpdateNote.clear(); // a run shows only the updates made while it runs
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
     const bool live = mStartingWithCapture || inputBox->currentIndex() == int(Input::Live);
     // With a capture the operator has already chosen to go on with the current version (7524744899).
@@ -1015,7 +1021,8 @@ void AfmSimPanel::refresh()
                                                : tr("%1 frames processed").arg(now.inputFrames);
         statusLabel->setText(tr("RUNNING (%1): %2; %3 outputs, %4, not sent %5")
                                  .arg(input, processed).arg(now.outputs).arg(progress)
-                                 .arg(mTransmit ? mSuppressed + failed + now.outputDropped : now.outputs) + pcan);
+                                 .arg(mTransmit ? mSuppressed + failed + now.outputDropped : now.outputs) + pcan
+                             + (mUpdateNote.isEmpty() ? QString() : QStringLiteral("\n") + mUpdateNote)); // 7523944624: the update's result stays visible
     } else if (mState == State::Stopping) {
         if (mActiveWriteTimedOut && mShared->activeFlushRunning)
             statusLabel->setText(mFault + tr("\nWaiting for the driver before releasing the device. Start is disabled and closing waits for release."));
