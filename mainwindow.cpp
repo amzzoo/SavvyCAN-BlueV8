@@ -436,13 +436,11 @@ MainWindow::MainWindow(QWidget *parent) :
             }
             // Issue #4 7525872004: the AFM question is modal, and the connection window's Remove or
             // Reset can finish while it is open. Start only the device that was chosen, if it is
-            // still the capture connection and still free to start; otherwise nothing starts and
-            // a JS run prepared for it ends as not started.
+            // still the capture connection (its own Start refuses it when busy); otherwise nothing
+            // starts and a JS run prepared for it ends as not started.
             int now = 0;
             CANConnection* const current = captureConnection(now);
-            const auto s = chosen ? chosen->captureControlState() : CANConnection::CaptureControlState();
-            if (!chosen || current != chosen.data() || !s.supported || s.active || s.startInFlight
-                || s.stopInFlight || s.stopPending || s.releaseUnknown) {
+            if (!chosen || current != chosen.data()) {
                 if (js) afmPanel->captureStartRequested(0);
                 // The message belongs to the connection shown now, so the refresh keeps it.
                 if (captureUi->owner != current) { captureUi->owner = current; captureUi->priorDirectory.clear(); }

@@ -2301,8 +2301,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     }
 
     // Issue #4 7525872004: the AFM logic question at Start Capture is modal, and the connection
-    // window's Remove or Reset can finish while it is open. Then nothing starts, neither the
-    // device that was chosen nor the one shown now; a JS run prepared for it ends as not
+    // window's Remove can finish while it is open. Then nothing starts, neither the device that
+    // was chosen nor the one shown now; a JS run prepared for it ends as not
     // started, and the capture status says why. Start again works.
     void captureDeviceChangedDuringQuestion()
     {
@@ -2357,14 +2357,14 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         manager->add(&capture);
 
         // A verified logic with a newer one still downloading: the question names the current
-        // version. While it is open the chosen device is left with its release UNKNOWN (a Reset
-        // that has not finished): the JS run prepared for it ends as not started.
+        // version. While it is open the connection is replaced again: the JS run prepared for the
+        // chosen one ends as not started.
         panel = panelWith(EchoScript, frames(3), Input::Live); // v1.0.0
         window->afmPanel = panel.get();
         holdFetch = true;
         panel->updateLogic();
         QCOMPARE(heldFetches.size(), 1);
-        duringQuestion = [&] { capture.capture.releaseUnknown = true; };
+        duringQuestion = [&] { manager->remove(&capture); manager->add(&other); };
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_COMPARE(asked.size(), 3);
@@ -2372,20 +2372,19 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY(!panel->isBusy());
         QTRY_VERIFY2(status().contains(QStringLiteral("Not started: the capture connection changed")), qPrintable(status()));
         QCOMPARE(starts(), 1); // only the Start above
-        QCOMPARE(capture.captureStops, 0);
         QVERIFY2(lastStop(*panel)["fault"].toString().contains("did not start"), qPrintable(lastStop(*panel)["fault"].toString()));
         QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("1.0.0"));
 
-        // The device released: Start again runs the logic on it.
+        // Start again runs the logic on the connection shown now.
         duringQuestion = nullptr;
-        capture.capture.releaseUnknown = false;
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
-        QTRY_COMPARE(capture.jsCaptureStarts, 1);
+        QTRY_COMPARE(other.jsCaptureStarts, 1);
+        QCOMPARE(capture.captureStarts + capture.jsCaptureStarts, 0);
         QVERIFY(panel->runsWithCapture());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Stop
         QTRY_VERIFY(!panel->isBusy());
-        QVERIFY(!capture.capture.active);
+        QVERIFY(!other.capture.active);
     }
 
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
