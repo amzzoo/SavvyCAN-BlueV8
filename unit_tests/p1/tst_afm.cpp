@@ -6,6 +6,7 @@
 #include <QCryptographicHash>
 #include <QCanBus>
 #include <QCanBusDevice>
+#include <QJSEngine>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -339,7 +340,7 @@ class TestP1Afm : public QObject
         QMetaObject::invokeMethod(worker, [worker, script, input] { worker->begin(script, input, false, true); });
         quint64 received = 0;
         for (const CommFrame &f : input) received += f.isReceived();
-        (void)QTest::qWaitFor([&] { return faulted || shared->inputFrames.load() == received; }, 20000);
+        (void)QTest::qWaitFor([&] { return faulted || shared->inputFrames.load() + shared->filtered.load() == received; }, 20000);
         QMetaObject::invokeMethod(worker, [worker] { worker->finish(); });
         if (!QTest::qWaitFor([&] { return result.finished; }, 10000)) {
             shared->stopping = true;
@@ -688,7 +689,10 @@ private slots:
         if (fault.isEmpty()) QCOMPARE(result.summary.fault, QString());
         else QVERIFY2(result.summary.fault.contains(fault), qPrintable(result.summary.fault));
         if (!fault.isEmpty()) return;
-        QCOMPARE(result.summary.inputFrames, quint64(input.size()));
+        // A vector whose logic declares onFrameFilter gives the expected filtered count.
+        const quint64 filtered = quint64(expect["filtered"].toInteger());
+        QCOMPARE(result.summary.filtered, filtered);
+        QCOMPARE(result.summary.inputFrames, quint64(input.size()) - filtered);
         QCOMPARE(result.summary.unprocessed, quint64(0));
         const QJsonArray outputs = expect["outputs"].toArray();
         QCOMPARE(result.outputs.size(), outputs.size());
@@ -806,7 +810,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(stop["fault"].toString().contains(expected));
         // Every loaded frame is accounted for, whichever handler faulted: given to onFrame or
         // unprocessed (a frame whose earlier tick faulted was counted in neither before).
-        QCOMPARE(stop["input"]["processed"].toInteger() + stop["input"]["unprocessed"].toInteger(), qint64(30));
+        QCOMPARE(stop["input"]["processed"].toInteger() + stop["input"]["filtered"].toInteger()
+                 + stop["input"]["unprocessed"].toInteger(), qint64(30));
         QVERIFY(panel->startButton->isEnabled()); // the installed logic may be started again
     }
 
@@ -1236,6 +1241,202 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         check(lastStop(*panel), panel->statusLabel->text());
         QCOMPARE(lastStop(*panel)["input"]["liveFrames"].toInt(), 5); // the Tx frame is not input
         QVERIFY(lastStop(*panel)["input"]["verdict"].toString().startsWith("UNKNOWN: CAN error/status frames"));
+    }
+
+    // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: the logic's onFrameFilter is parsed
+    // and checked when it loads, from the JavaScript value as the worker reads it. Boundaries of
+    // each field (CAN ID exact/list/range/mask/hex wildcard, 11/29-bit type, DLC) and every
+    // refused form.
+    void onFrameFilterRulesAndBoundaries()
+    {
+        QJSEngine engine;
+        auto parse = [&](const QString &js, AfmFrameFilter *filter, QString *error) {
+            const QJSValue v = engine.evaluate(QLatin1Char('(') + js + QLatin1Char(')'));
+            return AfmFrameFilter::parse(v.isUndefined() ? QVariant() : v.toVariant(QJSValue::ConvertJSObjects), filter, error);
+        };
+        AfmFrameFilter f;
+        QString error;
+        QVERIFY(parse(QStringLiteral("undefined"), &f, &error)); // not declared: every frame
+        QVERIFY(f.isAll());
+        QVERIFY(f.passes(0x1FFFFFFF, true, 0));
+        QCOMPARE(f.describe(), QStringLiteral("ALL"));
+        QVERIFY(parse(QStringLiteral("{mode: 'ALL', rules: []}"), &f, &error));
+        QVERIFY(f.isAll());
+        QVERIFY2(parse(QStringLiteral("{mode: 'INCLUDE', rules: [{id: '0x100-0x1FF', type: 11, dlc: 8},"
+                                      " {id: ['0x7E8', 0x7E9, '0x18DAF1xx', {value: '0x18DB0000', mask: '0x1FFF0000'}, {from: 0x200, to: '0x20F'}]},"
+                                      " {dlc: '0-1'}, {id: '0x1FFFFFFF', type: '29'}]}"), &f, &error), qPrintable(error));
+        QVERIFY(f.mode() == AfmFrameFilter::Mode::Include);
+        QCOMPARE(f.ruleCount(), 4);
+        QCOMPARE(f.describe(), QStringLiteral("INCLUDE [id 0x100-0x1ff & type 11 & dlc 8] | [id 0x7e8, 0x7e9, 0x18daf100/0x1fffff00,"
+                                              " 0x18db0000/0x1fff0000, 0x200-0x20f] | [dlc 0-1] | [id 0x1fffffff & type 29]"));
+        struct Case { quint32 id; bool extended; int length; bool passes; };
+        const Case include[] = {
+            {0x100, false, 8, true}, {0x1FF, false, 8, true}, {0x0FF, false, 8, false}, {0x200, false, 8, true},
+            {0x100, true, 8, false},  // rule 1 is 11-bit only
+            {0x100, false, 7, false}, // and 8 bytes only
+            {0x7E8, false, 3, true}, {0x7E9, true, 3, true}, {0x7EA, false, 3, false},
+            {0x18DAF1AB, true, 8, true}, {0x18DAF100, true, 8, true}, {0x18DAF2AB, true, 8, false}, {0x08DAF1AB, true, 8, false},
+            {0x18DB1234, true, 8, true}, {0x18DC0000, true, 8, false},
+            {0x20F, false, 5, true}, {0x210, false, 5, false},
+            {0x555, false, 0, true}, {0x555, false, 1, true}, {0x555, false, 2, false},
+            {0x1FFFFFFF, true, 8, true}, {0x1FFFFFFF, false, 8, false}, {0x1FFFFFFE, true, 8, false},
+        };
+        for (const Case &c : include)
+            QVERIFY2(f.passes(c.id, c.extended, c.length) == c.passes,
+                     qPrintable(QStringLiteral("INCLUDE 0x%1 ext=%2 dlc=%3").arg(c.id, 0, 16).arg(c.extended).arg(c.length)));
+        QVERIFY2(parse(QStringLiteral("{mode: 'EXCLUDE', rules: [{id: '0x7Ex'}, {id: '0x123', dlc: [2, '4-5']}]}"), &f, &error), qPrintable(error));
+        QCOMPARE(f.describe(), QStringLiteral("EXCLUDE [id 0x7e0/0x1ffffff0] | [id 0x123 & dlc 2, 4-5]"));
+        const Case exclude[] = {
+            {0x7DF, false, 8, true}, {0x7E0, false, 8, false}, {0x7EF, false, 8, false}, {0x7F0, false, 8, true},
+            {0x17E0, true, 8, true}, // digits not written are zero: 0x7Ex is 0x7E0..0x7EF only
+            {0x123, false, 2, false}, {0x123, false, 3, true}, {0x123, false, 4, false}, {0x123, false, 5, false}, {0x123, false, 6, true},
+        };
+        for (const Case &c : exclude)
+            QVERIFY2(f.passes(c.id, c.extended, c.length) == c.passes,
+                     qPrintable(QStringLiteral("EXCLUDE 0x%1 ext=%2 dlc=%3").arg(c.id, 0, 16).arg(c.extended).arg(c.length)));
+        QVERIFY(parse(QStringLiteral("{mode: 'INCLUDE', rules: [{id: '0x1xxxxxxx'}]}"), &f, &error));
+        QVERIFY(f.passes(0x1FFFFFFF, true, 8));
+        QVERIFY(!f.passes(0x0FFFFFFF, true, 8));
+
+        const QList<QPair<QString, QString>> refused{
+            {"null", "must be an object"}, {"'INCLUDE'", "must be an object"}, {"{}", "mode is missing"},
+            {"{mode: 'include', rules: [{id: 1}]}", "mode must be"}, {"{mode: 'INCLUDE'}", "needs at least one rule"},
+            {"{mode: 'EXCLUDE', rules: []}", "needs at least one rule"}, {"{mode: 'ALL', rules: [{id: 1}]}", "takes no rules"},
+            {"{mode: 'INCLUDE', rules: [{id: 1}], bus: 0}", "unknown key \"bus\""},
+            {"{mode: 'INCLUDE', rules: {id: 1}}", "rules must be a list"},
+            {"{mode: 'INCLUDE', rules: [{}]}", "rule 1 is empty"}, {"{mode: 'INCLUDE', rules: [{id: 1}, 5]}", "rule 2 must be an object"},
+            {"{mode: 'INCLUDE', rules: [{bus: 1}]}", "unknown key \"bus\""}, {"{mode: 'INCLUDE', rules: [{data: [1]}]}", "unknown key \"data\""},
+            {"{mode: 'INCLUDE', rules: [{id: '100'}]}", "0x-prefixed hex"}, {"{mode: 'INCLUDE', rules: [{id: '0x12g'}]}", "0x-prefixed hex"},
+            {"{mode: 'INCLUDE', rules: [{id: 0x20000000}]}", "from 0 to 536870911"}, {"{mode: 'INCLUDE', rules: [{id: '0x20000000'}]}", "0x1fffffff"},
+            {"{mode: 'INCLUDE', rules: [{id: -1}]}", "whole number"}, {"{mode: 'INCLUDE', rules: [{id: 1.5}]}", "whole number"},
+            {"{mode: 'INCLUDE', rules: [{id: true}]}", "must be a number"}, {"{mode: 'INCLUDE', rules: [{id: []}]}", "id list is empty"},
+            {"{mode: 'INCLUDE', rules: [{id: '0x1FF-0x100'}]}", "reversed"}, {"{mode: 'INCLUDE', rules: [{id: {from: 2, to: 1}}]}", "reversed"},
+            {"{mode: 'INCLUDE', rules: [{id: {from: 1}}]}", "needs keys from and to"},
+            {"{mode: 'INCLUDE', rules: [{id: {value: 0x101, mask: 0x100}}]}", "bits outside mask"},
+            {"{mode: 'INCLUDE', rules: [{id: '0x2xxxxxxx'}]}", "over 29 bits"}, {"{mode: 'INCLUDE', rules: [{id: '0x1xxxxxxxx'}]}", "up to 8 hex digits"},
+            {"{mode: 'INCLUDE', rules: [{id: '7Ex'}]}", "must be 0x"}, {"{mode: 'INCLUDE', rules: [{id: '0x7Gx'}]}", "not hex"},
+            {"{mode: 'INCLUDE', rules: [{id: '0x800', type: 11}]}", "can never be an 11-bit ID"},
+            {"{mode: 'INCLUDE', rules: [{id: '0x800-0x900', type: 11}]}", "can never be an 11-bit ID"},
+            {"{mode: 'INCLUDE', rules: [{type: 12}]}", "type must be 11 or 29"}, {"{mode: 'INCLUDE', rules: [{type: 'ext'}]}", "type must be 11 or 29"},
+            {"{mode: 'INCLUDE', rules: [{dlc: 9}]}", "from 0 to 8"}, {"{mode: 'INCLUDE', rules: [{dlc: '5-2'}]}", "reversed"},
+            {"{mode: 'INCLUDE', rules: [{dlc: []}]}", "dlc list is empty"}, {"{mode: 'INCLUDE', rules: [{dlc: '0x8'}]}", "number from 0 to 8"},
+        };
+        for (const auto &c : refused) {
+            AfmFrameFilter kept;
+            QVERIFY2(!parse(c.first, &kept, &error), qPrintable(c.first));
+            QVERIFY2(error.startsWith("onFrameFilter: ") && error.contains(c.second), qPrintable(c.first + " -> " + error));
+        }
+        // Bounded: more than MaxRules rules or MaxItems ids is refused, not precomputed.
+        QStringList many;
+        for (int i = 0; i <= AfmFrameFilter::MaxRules; ++i) many << QStringLiteral("{id: %1}").arg(i);
+        QVERIFY(!parse(QStringLiteral("{mode: 'INCLUDE', rules: [%1]}").arg(many.join(',')), &f, &error));
+        QVERIFY2(error.contains("more than 256 rules"), qPrintable(error));
+        QVERIFY(!parse(QStringLiteral("{mode: 'INCLUDE', rules: [{id: Array.from({length: 4097}, (_, i) => i)}]}"), &f, &error));
+        QVERIFY2(error.contains("more than 4096"), qPrintable(error));
+    }
+
+    // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: offline replay with an onFrameFilter.
+    // Only matching frames reach onFrame; filtered frames still move the frame clock, so onTick
+    // runs exactly as without a filter (every frame from 81 ms on is filtered: the 90 ms tick
+    // is due only through them, and still runs); processed + filtered = loaded frames, nothing counted as dropped or
+    // unprocessed; the stop record names the filter. A filter that removes everything is
+    // INSUFFICIENT; an invalid filter refuses the logic at load.
+    void onFrameFilterReplayKeepsTicksAndCounts()
+    {
+        const QString body = QStringLiteral(
+            "var seen = 0, wanted = 0, ticks = 0;\n"
+            "function onFrame(f) { seen++; if (f.id === 0x123 && f.data.length === 3) wanted++; }\n"
+            "function onTick(ms) { ticks++; }\n"
+            "function onStop() { sim.note('seen=' + seen + ' wanted=' + wanted + ' ticks=' + ticks); }\n");
+        QVector<CommFrame> input = frames(100); // 0x123, 3 bytes, at n ms
+        for (int n = 0; n < input.size(); n += 4) input[n].setFrameId(0x456); // 25 frames
+        for (int n = 81; n < input.size(); ++n) input[n].setFrameId(0x456);  // 15 more
+        input[50].setPayload(QByteArray(8, '\x50')); // 0x123 but 8 bytes: filtered by dlc
+        auto run = [&](const QString &filter, quint64 processedFrames, quint64 filteredFrames) {
+            auto panel = panelWith(filter + body, input);
+            panel->startButton->click();
+            [&] { QTRY_COMPARE(processed(*panel) + panel->mShared->filtered.load(), quint64(100)); }();
+            panel->stopButton->click();
+            [&] { QTRY_VERIFY(!panel->isBusy()); }();
+            const QJsonObject stop = lastStop(*panel);
+            [&] {
+                QCOMPARE(stop["input"]["loadedFrames"].toInt(), 100);
+                QCOMPARE(quint64(stop["input"]["processed"].toInteger()), processedFrames);
+                QCOMPARE(quint64(stop["input"]["filtered"].toInteger()), filteredFrames);
+                QCOMPARE(stop["input"]["dropped"].toInt(), 0);
+                QCOMPARE(stop["input"]["unprocessed"].toInt(), 0);
+                QCOMPARE(stop["ticks"].toInt(), 9);
+                QCOMPARE(stop["fault"].toString(), QString());
+            }();
+            return std::make_pair(stop, panel->statusLabel->text());
+        };
+        const auto [all, allStatus] = run(QString(), 100, 0);
+        QCOMPARE(all["input"]["onFrameFilter"].toString(), QStringLiteral("ALL"));
+        QCOMPARE(all["notes"].toArray(), QJsonArray({"seen=100 wanted=59 ticks=9"}));
+        QVERIFY2(!allStatus.contains("filtered"), qPrintable(allStatus));
+        const auto [some, someStatus] = run(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x123', type: 11, dlc: 3}]};\n"), 59, 41);
+        QCOMPARE(some["input"]["onFrameFilter"].toString(), QStringLiteral("INCLUDE [id 0x123 & type 11 & dlc 3]"));
+        QCOMPARE(some["notes"].toArray(), QJsonArray({"seen=59 wanted=59 ticks=9"}));
+        QVERIFY(some["input"]["verdict"].toString().startsWith("LOADED FRAMES PROCESSED"));
+        QVERIFY2(someStatus.contains("41 frames filtered"), qPrintable(someStatus));
+        const auto [none, noneStatus] = run(QStringLiteral("var onFrameFilter = {mode: 'EXCLUDE', rules: [{dlc: '0-8'}]};\n"), 0, 100);
+        QCOMPARE(none["notes"].toArray(), QJsonArray({"seen=0 wanted=0 ticks=9"}));
+        QVERIFY2(none["input"]["verdict"].toString().startsWith("INSUFFICIENT: no input frames passed the logic's onFrameFilter"),
+                 qPrintable(none["input"]["verdict"].toString()));
+
+        auto panel = panelWith(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x800', type: 11}]};\n") + body, input);
+        panel->startButton->click();
+        QTRY_VERIFY(!panel->isBusy()); // refused at load: the run ends as a logic fault
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["reason"].toString(), QStringLiteral("logic fault"));
+        QVERIFY2(stop["fault"].toString().contains("loading the logic: onFrameFilter: rule 1 id \"0x800\" can never be an 11-bit ID"),
+                 qPrintable(stop["fault"].toString()));
+        QCOMPARE(stop["input"]["processed"].toInt(), 0);
+        QCOMPARE(stop["input"]["filtered"].toInt(), 0);
+        QCOMPARE(stop["input"]["onFrameFilter"].toString(), QString());
+        QCOMPARE(stop["ticks"].toInt(), 0);
+        QVERIFY(panel->startButton->isEnabled());
+    }
+
+    // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: passive Shadow live input with an
+    // onFrameFilter: every live frame is received and counted (liveFrames); only the
+    // matching ones reach onFrame; outputs follow only those; nothing is sent.
+    void onFrameFilterShadowLiveInput()
+    {
+        auto *manager = CANConManager::getInstance();
+        FakeConnection vehicle(QStringLiteral("gvret"), CANCon::GVRET_SERIAL);
+        manager->add(&vehicle);
+        auto cleanup = qScopeGuard([&] { manager->remove(&vehicle); });
+        auto panel = panelWith(QStringLiteral("var onFrameFilter = {mode: 'EXCLUDE', rules: [{id: ['0x123', '0x7Ex']}]};\n") + EchoScript,
+                               {}, Input::Live);
+        QVERIFY(panel->modeLabel->text().startsWith("SHADOW ONLY"));
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QVector<CommFrame> live = frames(10); // 0x123: filtered
+        for (int n = 0; n < 4; ++n) {
+            CommFrame f = frame(n);
+            f.setFrameId(0x7E0 + quint32(n) * 8); // 0x7E0, 0x7E8 filtered; 0x7F0, 0x7F8 pass
+            live << f;
+        }
+        CommFrame extended = frame(9);
+        extended.setFrameId(0x18DAF1E8);
+        extended.setExtendedFrameFormat(true);
+        live << extended; // passes
+        emit manager->framesReceived(&vehicle, live);
+        QTRY_COMPARE(processed(*panel) + panel->mShared->filtered.load(), quint64(15));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(vehicle.sends.load(), 0);
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["mode"].toString(), QStringLiteral("shadow"));
+        QCOMPARE(stop["input"]["liveFrames"].toInt(), 15);
+        QCOMPARE(stop["input"]["processed"].toInt(), 3);
+        QCOMPARE(stop["input"]["filtered"].toInt(), 12);
+        QCOMPARE(stop["input"]["dropped"].toInt(), 0);
+        QCOMPARE(stop["input"]["onFrameFilter"].toString(), QStringLiteral("EXCLUDE [id 0x123, 0x7e0/0x1ffffff0]"));
+        QCOMPARE(stop["output"]["produced"].toInt(), 3);
+        QCOMPARE(stop["output"]["sent"].toInt(), 0);
+        QVERIFY(stop["input"]["verdict"].toString().startsWith("UNKNOWN"));
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 audit P0-4: Bench virtualcan sends exactly what the
@@ -2012,6 +2213,78 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(!api->wrongThread.load());
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
+    }
+
+    // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: Shadow with the production PCAN
+    // reader (Fake PCAN API, not a device) and an onFrameFilter. The filter acts only inside the
+    // simulation: CAN_Read, the reader's counts and the session's diagnostic files
+    // (session.json, events.txt, health.jsonl) see every frame; onFrame sees the matching ones.
+    void onFrameFilterPcanSessionRecordsEveryFrame()
+    {
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("pcan-filter"), api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        auto cleanup = qScopeGuard([&] {
+            QVERIFY(QTest::qWaitFor([&] { const auto s = capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; }, 4000));
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+        });
+        auto worker = [&](const std::function<void()> &f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
+        auto *original = window->afmPanel;
+        auto panel = panelWith(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x7E8', type: 11, dlc: 8}]};\n")
+                                   + EchoScript, {}, Input::Live);
+        window->afmPanel = panel.get();
+        auto restore = qScopeGuard([&] { window->afmPanel = original; });
+        panel->startButton->click();
+        QVERIFY(panel->isBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight, 4000);
+        QVERIFY2(capture.captureControlState().active, qPrintable(capture.captureControlState().health));
+        // Kept out of the QVERIFY argument below: a preprocessor directive inside a macro
+        // argument is undefined behaviour (MSVC C2121, CI 48088863667).
+        auto wakeReader = [&] {
+#ifdef Q_OS_WIN
+            if (api->receiveEvent) SetEvent(api->receiveEvent);
+#endif
+        };
+        QVERIFY(worker([&] {
+            api->data(6); // 0x321, 2 bytes: filtered
+            for (int i = 0; i < 4; ++i) {
+                FakeApi::Record r;
+                r.msg.ID = 0x7E8;
+                r.msg.MSGTYPE = PCAN_MESSAGE_STANDARD;
+                r.msg.LEN = 8;
+                r.msg.DATA[0] = BYTE(i);
+                r.stamp = {1234, 2, 0};
+                api->records.push_back(r);
+            }
+            wakeReader();
+        }));
+        QTRY_COMPARE(processed(*panel) + panel->mShared->filtered.load(), quint64(10));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
+        const auto state = capture.captureControlState();
+        QVERIFY(state.deviceReleased);
+        QVERIFY(!state.failed);
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["input"]["liveFrames"].toInt(), 10);
+        QCOMPARE(stop["input"]["processed"].toInt(), 4);
+        QCOMPARE(stop["input"]["filtered"].toInt(), 6);
+        QCOMPARE(stop["input"]["dropped"].toInt(), 0);
+        QCOMPARE(stop["output"]["produced"].toInt(), 4);
+        QCOMPARE(stop["output"]["sent"].toInt(), 0);
+        QVERIFY(stop["input"]["verdict"].toString().startsWith("UNKNOWN: PCAN live input"));
+        const QDir session(state.directory);
+        for (const QString &name : {QStringLiteral("session.json"), QStringLiteral("events.txt"), QStringLiteral("health.jsonl")})
+            QVERIFY2(session.exists(name), qPrintable(session.filePath(name)));
+        QVERIFY(session.entryList({QStringLiteral("*.trc")}, QDir::Files).isEmpty());
+        QFile sessionJson(session.filePath(QStringLiteral("session.json"))); // final_state lives here, not in health.jsonl
+        QVERIFY(sessionJson.open(QIODevice::ReadOnly));
+        const QJsonObject finalState = QJsonDocument::fromJson(sessionJson.readAll()).object()["final_state"].toObject();
+        QVERIFY2(!finalState.isEmpty(), "session.json has no final_state");
+        QCOMPARE(finalState["received"].toInt(), 10);    // the reader saw every frame
+        QCOMPARE(finalState["data_frames"].toInt(), 10);
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 audit item 7: sustained live input through the

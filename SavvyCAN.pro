@@ -26,6 +26,7 @@ ICON = icons/SavvyIcon.icns
 SOURCES += main.cpp\
     afm/afmlogic.cpp \
     afm/afmsimpanel.cpp \
+    afm/afmframefilter.cpp \
     afm/afmsimworker.cpp \
     third_party/monocypher/monocypher.c \
     third_party/monocypher/monocypher-ed25519.c \
@@ -146,6 +147,7 @@ SOURCES += main.cpp\
 HEADERS  += mainwindow.h \
     afm/afmlogic.h \
     afm/afmsimpanel.h \
+    afm/afmframefilter.h \
     afm/afmsimworker.h \
     third_party/monocypher/monocypher.h \
     third_party/monocypher/monocypher-ed25519.h \
