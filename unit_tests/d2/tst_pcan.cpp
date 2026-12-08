@@ -824,21 +824,30 @@ private slots:
         PcanSendSink::Settings defaults;
         QCOMPARE(defaults.retries, 3); QCOMPARE(defaults.backoffMs, 10); QCOMPARE(defaults.writeTimeoutMs, 500);
         QCOMPARE(defaults.queueCapacity, 256); QCOMPARE(defaults.maxFramesPerSecond, 200);
+        QCOMPARE(defaults.vehicleFramesPerSecond, 50); QCOMPARE(defaults.vehicleBurst, 10);
         PcanSendSink::Settings wild; wild.retries = 99; wild.backoffMs = 0; wild.writeTimeoutMs = 1;
-        wild.queueCapacity = 1000000; wild.maxFramesPerSecond = 0;
+        wild.queueCapacity = 1000000; wild.maxFramesPerSecond = 0; wild.vehicleFramesPerSecond = 500; wild.vehicleBurst = 0;
         const auto c = wild.clamped();
         QCOMPARE(c.retries, 5); QCOMPARE(c.backoffMs, 1); QCOMPARE(c.writeTimeoutMs, 50);
         QCOMPARE(c.queueCapacity, 4096); QCOMPARE(c.maxFramesPerSecond, 1);
+        QCOMPARE(c.vehicleFramesPerSecond, 50); QCOMPARE(c.vehicleBurst, 1);
+        PcanSendSink::Settings wild2; wild2.vehicleFramesPerSecond = 0; wild2.vehicleBurst = 99;
+        QCOMPARE(wild2.clamped().vehicleFramesPerSecond, 1); QCOMPARE(wild2.clamped().vehicleBurst, 10);
         QSettings().remove("ActiveSend");
         QCOMPARE(PcanSendSink::Settings::load().retries, 3);
         PcanSendSink::Settings custom; custom.retries = 0; custom.backoffMs = 50; custom.writeTimeoutMs = 2000;
-        custom.queueCapacity = 64; custom.maxFramesPerSecond = 20;
+        custom.queueCapacity = 64; custom.maxFramesPerSecond = 20; custom.vehicleFramesPerSecond = 25; custom.vehicleBurst = 4;
         custom.save();
         const auto loaded = PcanSendSink::Settings::load();
         QCOMPARE(loaded.retries, 0); QCOMPARE(loaded.backoffMs, 50); QCOMPARE(loaded.writeTimeoutMs, 2000);
         QCOMPARE(loaded.queueCapacity, 64); QCOMPARE(loaded.maxFramesPerSecond, 20);
+        QCOMPARE(loaded.vehicleFramesPerSecond, 25); QCOMPARE(loaded.vehicleBurst, 4);
         QSettings().setValue("ActiveSend/Retries", 42); // hand-edited settings are clamped on load
         QCOMPARE(PcanSendSink::Settings::load().retries, 5);
+        QSettings().setValue("ActiveSend/VehicleFramesPerSecond", 400);
+        QSettings().setValue("ActiveSend/VehicleBurst", 0);
+        QCOMPARE(PcanSendSink::Settings::load().vehicleFramesPerSecond, 50);
+        QCOMPARE(PcanSendSink::Settings::load().vehicleBurst, 1);
         QSettings().remove("ActiveSend");
     }
     // Issue #4 7522363555 item 4: a frame taken from the queue whose write returned before the
@@ -918,9 +927,10 @@ private slots:
         QCOMPARE(rate.submit(canFrame(0x800, "a")), PcanSendSink::Submit::Rejected); // 11-bit ID out of range
         QCOMPARE(rate.submit(canFrame(0x100, QByteArray(9, 'a'))), PcanSendSink::Submit::Rejected);
     }
-    // Issue #4 7522363555 item 5: a vehicle session admits at most 50 frames a second and 10 at
-    // once, whatever the (bench) setting; a lower setting lowers it further; the bench keeps the
-    // setting with a 1 s burst. Passive capture is not touched (no sink).
+    // Issue #4 7522363555 item 5, 7530183624: a vehicle session uses its own rate and burst
+    // settings as set (default 50 frames a second, 10 at once); the bench rate setting does not
+    // reach it, and the vehicle settings do not reach the bench (1 s burst). Passive capture is
+    // not touched (no sink).
     void sendVehicleRateBound() {
         const auto burst = [](PcanSendSink& sink, qint64& now) {
             sink.nowMs = [&now] { return now; };
@@ -930,7 +940,7 @@ private slots:
         };
         PcanSendSink::Settings fast; fast.maxFramesPerSecond = 2000; fast.queueCapacity = 4096;
         PcanSendSink vehicle(PcanSendSink::Mode::VehicleReadOnly, fast);
-        QCOMPARE(vehicle.effectiveRate(), PcanSendSink::VehicleMaxRate); QCOMPARE(vehicle.effectiveBurst(), PcanSendSink::VehicleBurst);
+        QCOMPARE(vehicle.effectiveRate(), 50); QCOMPARE(vehicle.effectiveBurst(), 10);
         qint64 now = 1000;
         QCOMPARE(burst(vehicle, now), 10);
         now += 100; // 100 ms at 50 frames/s: 5 more
@@ -944,10 +954,29 @@ private slots:
         QCOMPARE(settings.value("max_frames_per_second").toInt(), 2000);
         QCOMPARE(settings.value("effective_frames_per_second").toInt(), 50);
         QCOMPARE(settings.value("effective_burst").toInt(), 10);
-        PcanSendSink::Settings slow; slow.maxFramesPerSecond = 5;
-        PcanSendSink slowVehicle(PcanSendSink::Mode::VehicleReadOnly, slow);
-        QCOMPARE(slowVehicle.effectiveRate(), 5); QCOMPARE(slowVehicle.effectiveBurst(), 5);
-        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, fast);
+        QCOMPARE(settings.value("vehicle_frames_per_second").toInt(), 50);
+        QCOMPARE(settings.value("vehicle_burst").toInt(), 10);
+        // Set lower: used as set, shown as set, and the bench setting does not lower it.
+        PcanSendSink::Settings set; set.maxFramesPerSecond = 5; set.vehicleFramesPerSecond = 20; set.vehicleBurst = 5;
+        PcanSendSink setVehicle(PcanSendSink::Mode::VehicleReadOnly, set);
+        QCOMPARE(setVehicle.effectiveRate(), 20); QCOMPARE(setVehicle.effectiveBurst(), 5);
+        now = 1000;
+        QCOMPARE(burst(setVehicle, now), 5); // at most 5 at once, then RateLimited
+        QCOMPARE(setVehicle.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))), PcanSendSink::Submit::RateLimited);
+        now += 100; // 100 ms at 20 frames/s: 2 more
+        QCOMPARE(burst(setVehicle, now), 2);
+        const QJsonObject setReport = setVehicle.report().value("settings").toObject();
+        QCOMPARE(setReport.value("vehicle_frames_per_second").toInt(), 20);
+        QCOMPARE(setReport.value("vehicle_burst").toInt(), 5);
+        QCOMPARE(setReport.value("effective_frames_per_second").toInt(), 20);
+        QCOMPARE(setReport.value("effective_burst").toInt(), 5);
+        // The burst is used as set even when it is larger than one second's worth of the rate.
+        PcanSendSink::Settings slowRate; slowRate.vehicleFramesPerSecond = 3; slowRate.vehicleBurst = 10;
+        PcanSendSink slowVehicle(PcanSendSink::Mode::VehicleReadOnly, slowRate);
+        QCOMPARE(slowVehicle.effectiveRate(), 3); QCOMPARE(slowVehicle.effectiveBurst(), 10);
+        // The bench keeps its own setting; the vehicle settings do not reach it.
+        PcanSendSink::Settings benchSet = fast; benchSet.vehicleFramesPerSecond = 1; benchSet.vehicleBurst = 1;
+        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, benchSet);
         QCOMPARE(bench.effectiveRate(), 2000); QCOMPARE(bench.effectiveBurst(), 2000);
         now = 1000; QCOMPARE(burst(bench, now), 2000);
     }
@@ -976,7 +1005,7 @@ private slots:
         };
         const auto write = [&](const CommFrame& f) { at.append(now); return accept(sink, f); };
         sink.flushOutputs(write);
-        QCOMPARE(at.size(), PcanSendSink::VehicleBurst); // not the whole backlog at once
+        QCOMPARE(at.size(), PcanSendSink::Settings().vehicleBurst); // not the whole backlog at once
         for (int guard = 0; at.size() < queued && guard < 1000; ++guard) {
             QVERIFY(wakes.size() > 1 && wakes.last() > 0);
             now += wakes.last(); // the owner's timer
@@ -985,7 +1014,7 @@ private slots:
         QCOMPARE(at.size(), queued);
         for (int i = 0; i < at.size(); ++i)
             for (int j = i; j < at.size(); ++j)
-                QVERIFY2(j - i + 1 <= PcanSendSink::VehicleBurst + PcanSendSink::VehicleMaxRate * (at[j] - at[i]) / 1000.0 + 1e-9,
+                QVERIFY2(j - i + 1 <= PcanSendSink::Settings().vehicleBurst + PcanSendSink::Settings().vehicleFramesPerSecond * (at[j] - at[i]) / 1000.0 + 1e-9,
                          qPrintable(QString("%1 frames in %2 ms").arg(j - i + 1).arg(at[j] - at[i])));
         QVERIFY(sink.counters().writeWaits > 0);
         QCOMPARE(sink.counters().accepted, quint64(queued));
@@ -1005,12 +1034,12 @@ private slots:
             if (++calls == 1) now += 1000; // the first CAN_Write returns after 1 s
             return accept(slow, f);
         });
-        QCOMPARE(calls, PcanSendSink::VehicleBurst); // the slow one and 9 right after it, not 11
+        QCOMPARE(calls, PcanSendSink::Settings().vehicleBurst); // the slow one and 9 right after it, not 11
         slow.close("stopped by the operator");
         QCOMPARE(slow.counters().notSent, quint64(2));
         now += 1000;
         slow.flushOutputs([&](const CommFrame& f) { ++calls; return accept(slow, f); });
-        QCOMPARE(calls, PcanSendSink::VehicleBurst);
+        QCOMPARE(calls, PcanSendSink::Settings().vehicleBurst);
     }
     // Issue #10, through the device worker and the Fake PCAN: a backlog that built up during a
     // CAN_Write held for 1 s reaches the driver within the vehicle limit, then all of it.
@@ -1034,7 +1063,7 @@ private slots:
             if (sink->submit(request) == PcanSendSink::Submit::Queued) ++queued;
             QTest::qWait(5);
         }
-        QVERIFY2(queued > 3 * PcanSendSink::VehicleBurst, qPrintable(QString::number(queued))); // a real backlog
+        QVERIFY2(queued > 3 * PcanSendSink::Settings().vehicleBurst, qPrintable(QString::number(queued))); // a real backlog
         api->heldCall.release();
         QTRY_COMPARE_WITH_TIMEOUT(api->sentCount(), queued, 8000);
         QList<qint64> times;
@@ -1042,7 +1071,7 @@ private slots:
         // In any stretch of time at most the burst and the rate's share of it (+1: ms clock).
         for (int i = 0; i < times.size(); ++i)
             for (int j = i; j < times.size(); ++j)
-                QVERIFY2(j - i + 1 <= PcanSendSink::VehicleBurst + PcanSendSink::VehicleMaxRate * (times[j] - times[i]) / 1000.0 + 1,
+                QVERIFY2(j - i + 1 <= PcanSendSink::Settings().vehicleBurst + PcanSendSink::Settings().vehicleFramesPerSecond * (times[j] - times[i]) / 1000.0 + 1,
                          qPrintable(QString("%1 frames in %2 ms").arg(j - i + 1).arg(times[j] - times[i])));
         QVERIFY(sink->counters().writeWaits > 0);
         QCOMPARE(sink->counters().accepted, quint64(queued));

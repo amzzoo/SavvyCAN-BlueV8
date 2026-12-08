@@ -38,7 +38,8 @@ public:
 
     // Widgets are reachable by objectName for tests: modePassive, modeBench, modeVehicle,
     // confirmBench, confirmAuthorized, confirmStationary, confirmRisk, startButton, stopButton,
-    // retries, backoffMs, writeTimeoutMs, queueCapacity, maxFramesPerSecond, statusLabel.
+    // retries, backoffMs, writeTimeoutMs, queueCapacity, maxFramesPerSecond,
+    // vehicleFramesPerSecond, vehicleBurst, statusLabel.
 
 signals:
     void openFrameSender();
@@ -62,6 +63,7 @@ private:
     QRadioButton *mPassive = nullptr, *mBench = nullptr, *mVehicle = nullptr;
     QCheckBox *mConfirmBench = nullptr, *mConfirmAuthorized = nullptr, *mConfirmStationary = nullptr, *mConfirmRisk = nullptr;
     QSpinBox *mRetries = nullptr, *mBackoff = nullptr, *mTimeout = nullptr, *mQueue = nullptr, *mRate = nullptr;
+    QSpinBox *mVehicleRate = nullptr, *mVehicleBurst = nullptr;
     QPushButton *mStart = nullptr, *mStop = nullptr, *mFrameSender = nullptr, *mUds = nullptr;
     QLabel *mConnection = nullptr, *mStatus = nullptr, *mRisk = nullptr;
     QTimer* mTimer = nullptr;

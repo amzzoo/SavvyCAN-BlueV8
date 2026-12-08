@@ -77,17 +77,23 @@ Saved in the application settings (`ActiveSend/…`), used from the next Start, 
 | Retry wait | 10 | ms | 1–100 | wait before each retry (Stop ends the wait at once) |
 | CAN_Write timeout | 500 | ms | 50–5000 | a call running longer is UNKNOWN |
 | Queue | 256 | frames | 16–4096 | frames waiting for the device worker; more are refused |
-| Rate limit | 200 | frames/s | 1–2000 | rate of admission and of `CAN_Write` calls, with a 1 s burst; more are refused (vehicle session: at most 50/s, 10 at once, below) |
+| Bench rate limit | 200 | frames/s | 1–2000 | isolated bench only: rate of admission and of `CAN_Write` calls, with a 1 s burst; more are refused |
+| Vehicle rate limit | 50 | frames/s | 1–50 | vehicle read-only session only: rate of admission and of `CAN_Write` calls; more are refused (below) |
+| Vehicle burst | 10 | frames | 1–10 | vehicle read-only session only: most frames sent at once (below) |
 
 Always on and not configurable: stop on any driver error, the UNKNOWN stop, the bounded queue and
 the rate limit.
 
-### Vehicle rate limit (issue #4 7522363555 item 5)
+### Vehicle rate limit (issue #4 7522363555 item 5, 7530183624)
 
-A vehicle diagnostics session admits at most **50 frames a second and at most 10 at once**, whatever
-the rate setting says (a lower setting lowers it further). The isolated bench keeps the setting with a
-1 s burst; passive capture sends nothing and is not affected. The limit in force is shown in the
-window and written to `send-session.json` (`effective_frames_per_second`, `effective_burst`).
+A vehicle diagnostics session uses its own two settings, **Vehicle rate limit** (default 50 frames a
+second, range 1–50) and **Vehicle burst** (default 10 frames, range 1–10), exactly as set: the bench
+rate limit does not reach a vehicle session, and nothing lowers or caps the vehicle values behind
+the window's back. The isolated bench uses the bench rate limit with a 1 s burst; passive capture
+sends nothing and is not affected. The limit in force is shown in the window and written to
+`send-session.json` (`vehicle_frames_per_second`, `vehicle_burst`, `effective_frames_per_second`,
+`effective_burst`); a value outside the range cannot be entered (the field stops at its ends) and a
+stored one is brought into range when the settings are read.
 
 The limit holds where frames reach the driver, not only where they are admitted (issue #10). Frames
 admitted while the device worker was busy (a long `CAN_Write`, a large receive batch) wait in the
@@ -95,7 +101,8 @@ queue and go to the driver at the same rate and burst, never as one backlog burs
 builds up while a `CAN_Write` call runs. Each time a queued frame waits for its turn it is counted
 (`write_waits`); Stop and UNKNOWN still drop a waiting frame as not sent.
 
-Why these numbers:
+Why these defaults, and why the ranges end at 50 and 10 (a higher vehicle range needs its own bus
+load and diagnostic safety basis, which these sources do not give):
 
 - **What read-only diagnostics need.** The OBD-II poller keeps one request outstanding and sends at
   most 20 requests a second by default (`Obd2Poller::DEFAULT_MAX_REQUEST_RATE`); each request is one

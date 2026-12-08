@@ -35,6 +35,8 @@ PcanSendSink::Settings PcanSendSink::Settings::clamped() const
     s.writeTimeoutMs = std::clamp(s.writeTimeoutMs, MinWriteTimeoutMs, MaxWriteTimeoutMs);
     s.queueCapacity = std::clamp(s.queueCapacity, MinQueue, MaxQueue);
     s.maxFramesPerSecond = std::clamp(s.maxFramesPerSecond, MinRate, MaxRate);
+    s.vehicleFramesPerSecond = std::clamp(s.vehicleFramesPerSecond, MinVehicleRate, MaxVehicleRate);
+    s.vehicleBurst = std::clamp(s.vehicleBurst, MinVehicleBurst, MaxVehicleBurst);
     return s;
 }
 
@@ -48,6 +50,8 @@ PcanSendSink::Settings PcanSendSink::Settings::load()
     s.writeTimeoutMs = q.value("ActiveSend/WriteTimeoutMs", d.writeTimeoutMs).toInt();
     s.queueCapacity = q.value("ActiveSend/QueueCapacity", d.queueCapacity).toInt();
     s.maxFramesPerSecond = q.value("ActiveSend/MaxFramesPerSecond", d.maxFramesPerSecond).toInt();
+    s.vehicleFramesPerSecond = q.value("ActiveSend/VehicleFramesPerSecond", d.vehicleFramesPerSecond).toInt();
+    s.vehicleBurst = q.value("ActiveSend/VehicleBurst", d.vehicleBurst).toInt();
     return s.clamped();
 }
 
@@ -60,6 +64,8 @@ void PcanSendSink::Settings::save() const
     q.setValue("ActiveSend/WriteTimeoutMs", s.writeTimeoutMs);
     q.setValue("ActiveSend/QueueCapacity", s.queueCapacity);
     q.setValue("ActiveSend/MaxFramesPerSecond", s.maxFramesPerSecond);
+    q.setValue("ActiveSend/VehicleFramesPerSecond", s.vehicleFramesPerSecond);
+    q.setValue("ActiveSend/VehicleBurst", s.vehicleBurst);
 }
 
 PcanSendSink::PcanSendSink(Mode mode, const Settings& settings)
@@ -112,12 +118,12 @@ void PcanSendSink::setWake(std::function<void(int)> wake)
 
 int PcanSendSink::effectiveRate() const
 {
-    return mMode == Mode::VehicleReadOnly ? std::min(mSettings.maxFramesPerSecond, VehicleMaxRate) : mSettings.maxFramesPerSecond;
+    return mMode == Mode::VehicleReadOnly ? mSettings.vehicleFramesPerSecond : mSettings.maxFramesPerSecond;
 }
 
 int PcanSendSink::effectiveBurst() const
 {
-    return mMode == Mode::VehicleReadOnly ? std::min(effectiveRate(), VehicleBurst) : effectiveRate(); // bench: a 1 s burst
+    return mMode == Mode::VehicleReadOnly ? mSettings.vehicleBurst : mSettings.maxFramesPerSecond; // bench: a 1 s burst
 }
 
 bool PcanSendSink::Bucket::take(qint64 now, int rate, int burst, int* waitMs)
@@ -454,6 +460,8 @@ QJsonObject PcanSendSink::report() const
         {"settings", QJsonObject{{"retries", mSettings.retries}, {"backoff_ms", mSettings.backoffMs},
                                  {"write_timeout_ms", mSettings.writeTimeoutMs}, {"queue_capacity", mSettings.queueCapacity},
                                  {"max_frames_per_second", mSettings.maxFramesPerSecond},
+                                 {"vehicle_frames_per_second", mSettings.vehicleFramesPerSecond},
+                                 {"vehicle_burst", mSettings.vehicleBurst},
                                  {"effective_frames_per_second", effectiveRate()}, {"effective_burst", effectiveBurst()}}},
         {"rate_rule", "the effective rate and burst bound both admission and the CAN_Write calls: a frame admitted while the device worker was busy waits in the queue for its turn (counted as write_waits) and is not sent with the backlog at once"},
         {"retry_rule", "only PCAN_ERROR_QXMTFULL / PCAN_ERROR_XMTFULL (driver did not take the frame); a call that does not return is UNKNOWN and never resent"},
