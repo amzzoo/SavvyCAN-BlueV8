@@ -1,6 +1,17 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#4 7522801141（日常界面）+ 7522881382（发送明细上限 1000）已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），本机 Linux AWS，job 45fcd466。授权：#4 留言 7522801141、7522881382（API 作者 amzzoo/OWNER）。
+- 本批（分支 `codex/d2-windows-claude-issue4-simpleui-20261208` 头 c4e99aa，普通 merge 2524df5 进 main，树与测过的头一致）：
+  - AFM 面板的运行控件（输入、台架、随采集运行、Start/Stop、模式）收进开发/台架入口（`Config.developerControls`、`AFM/DeveloperControls`），日常只见逻辑状态、Update Logic 和 Trace Capture；采集中可 Update Logic，下次采集生效；开始/停止记录写明这次运行的逻辑；没有逻辑在跑时采集状态写明。开发控件按维护者要求保留（不算「能删就删」里没用的功能）。
+  - `PcanSendSink::MaxRecords` 500 → 1000（每次会话累计，超出计数）。
+  - `afm/API.md`：随采集运行的用法、与发送会话的边界（7522363555 第 6 项）。
+- 验证：Windows CI [Run 48102326352](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48102326352)（c4e99aa）通过。本机 Linux：D2 全量 289 过 / 7 跳过，P1 `bluev8_p1_afm` 80 过 / 1 跳过，`bluev8_p1_afm_isolation` 91 过 / 2 跳过。新用例 P1 `dailyViewAndUpdateDuringCapture`、D2 `sendRecordsBoundedAt1000`。
+- 合并方法：首次用 `scripts/merge_tested.sh`（在 CI 固定分支 `codex/d2-windows-claude-issue4-cipin-20261208` 上，7522363555 第 8 项，CI 中）检查：run 成功、测的是分支当前头、头已含 main，合并后树等于测过的树。
+- 未做（不宣称）：真实 PCAN 上没验收。接着：#4 诊断批（7522133770 第 1–3 项 + 7522363555 第 2–4 项）、7522385094（删 OBD-II Poller 窗口入口）、7522363555 第 5、7、8 项。
+
 ## 当前 Checkpoint：#4 7521941631（统一采集与被动 JS 实时会话）已合并 main（2026-12-08）
 
 - 更新：2026-12-08（UTC），Claude Code（Opus 5.5），本机 Linux AWS，job 45fcd466。授权：#4 留言 7521941631（维护者需求转达，API 作者 amzzoo/OWNER）；做法 7521977279。
