@@ -1441,6 +1441,15 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(stop["input"]["onFrameFilter"].toString(), QString());
         QCOMPARE(stop["ticks"].toInt(), 0);
         QVERIFY(panel->startButton->isEnabled());
+
+        // A function is not a filter declaration (converted, it would read as "not declared").
+        auto callback = panelWith(QStringLiteral("function onFrameFilter(f) { return true; }\n") + body, input);
+        callback->startButton->click();
+        QTRY_VERIFY(!callback->isBusy());
+        const QJsonObject refusedStop = lastStop(*callback);
+        QCOMPARE(refusedStop["reason"].toString(), QStringLiteral("logic fault"));
+        QVERIFY2(refusedStop["fault"].toString().contains("loading the logic: onFrameFilter: must be an object {mode, rules}, not a function"),
+                 qPrintable(refusedStop["fault"].toString()));
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: passive Shadow live input with an

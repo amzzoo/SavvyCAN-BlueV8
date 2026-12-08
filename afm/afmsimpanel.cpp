@@ -541,7 +541,7 @@ QString AfmSimPanel::liveInputProblem() const
 
 // Ends this run's live-input session once the run no longer takes input. The backend accepts
 // Stop only between its own operations, so an unaccepted request is repeated by watch().
-std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QString *refused)
+std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QString *refused, bool *cancelled)
 {
     if (refused) refused->clear();
     if (cancelled) *cancelled = false;
