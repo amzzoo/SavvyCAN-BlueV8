@@ -1,6 +1,20 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：会话叫醒流程修复并持久化（Mod 调度、GitHub 监看）已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Fable 5.2），本机 Windows，job 1434a78f。授权：维护者 2026-12-08 在会话窗口：「先等等开发，先解决 mod 问题」「所有修复都要持久化，要避免以后」；长期授权「验证、审查后可合并 main」。
+- 起因：job 1434a78f 的周额度 2026-12-06T19:56Z 用完，Mod 照设计延后到 2026-12-08T12:00Z 再叫醒（Mod 本身没查到 bug）。恢复后这个会话自己推断 #4 已归 Linux 会话，就宣布待命，并把监看改成不再叫醒自己；维护者批准的 #4 批次 7516969432 因此没人接，直到维护者来问。
+- 本批（分支 `codex/d2-windows-claude-watch-persist-20261208`，普通 merge 进 main）：只有规则、脚本和文档，没有改产品代码。
+  - 规则：`AGENTS.md` 新增「最高规则：修复和经验要持久化，防止重演」（照 temple 项目 #443）和「会话叫醒与接手」（不自己待命、不自己静音；多个 Claude Code 会话先认领；停了一段时间回来先 fetch main、读 issue）。规则源提交 8095c3b，Blob `e7d181b0`，执行副本已同步。
+  - 脚本：`scripts/watch/watch.sh`（`run`/`status`/`stop`）和 `scripts/watch/selftest.sh`。挡住五件出过的事：孤儿轮询、GitHub 错误内容被当成数据（误报 `GONE`）、重启丢掉停机期间的变化、`skip.txt` 把自己静音、监看死了没人知道。
+  - 文档：`scripts/README.md` 新增「GitHub 监看」（安装、用法、开机步骤、已知限制）和 Mod 的 Windows 实测（自动清空、额度延后与恢复）。
+- 验证：本机 Windows 的 bash 跑 `bash scripts/watch/selftest.sh --live`，35 项通过，含一次真实 GitHub 查询；把 `snap()` 换回旧写法再跑会失败 5 项，说明自测抓得到 2026-12-06 那个误报。job 1434a78f 已换用这份脚本。没跑 Windows CI（没有产品代码改动）。
+- 未做（不宣称）：
+  - 没在 Linux 上跑过自测，Linux 会话换用时跑。
+  - 监看被强杀、机器重启或 job 被收回时，没有东西叫醒会话；这个缺口没补，要常驻收集器或系统计划任务，后者要维护者先批准。
+  - #4 批次 7516969432 的两项（诊断独立落盘、onFrame 输入预筛选）还没做，本批之后由 job 1434a78f 继续（认领留言 7517126178）。
+
 ## 当前 Checkpoint：#4 性能 Profile（7515041492）已合并 main（2026-12-08）
 
 - 更新：2026-12-08（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」；2026-12-07 用户把 #4 交给 Claude Code。

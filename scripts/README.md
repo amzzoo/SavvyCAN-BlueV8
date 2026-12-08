@@ -54,7 +54,7 @@ Then you can run by using this command:
   - 清空上下文后的开机提示：`--boot <job> "<开机提示>"`；
   - 退回：`--remove <job>`。
   - 待办档和交接档放在仓库外（`~/.claude/<名字>/`），不改 Claude Code 的 `state.json`。
-- **每个 job 只留一个叫醒来源：** GitHub 监看改用背景 shell，把变化行写进待办档，由 Mod 决定什么时候叫醒会话；不要再用 Monitor 工具。
+- **每个 job 只留一个叫醒来源：** GitHub 监看用背景 shell 跑 `scripts/watch/watch.sh`（见下面「GitHub 监看」），把变化行写进待办档，由 Mod 决定什么时候叫醒会话；不要再用 Monitor 工具。
   - 2026-12-05 本机实测：Monitor 到期或用 TaskStop 停掉以后，它的 bash 进程还在，查到 9 个这样的孤儿轮询。
 - **自动清空：** 照 Temple 现行规则，上下文到 15 万 token、会话真的闲着才清。每一轮结束前把进度写进交接档或 issue。
 - **固定 job：** 要由维护者在 agent view 里选中 job 按 Ctrl+T 固定，否则闲置 60 分钟会被收回，Mod 也跟着停。
@@ -89,3 +89,69 @@ Then you can run by using this command:
     - `claude plugin uninstall wake-sched@jingshan-sched --scope user`；
     - `claude plugin marketplace remove jingshan-sched`；
     - 再 stop、resume 一次。
+- **Windows 实测（2026-12-05～08，Windows 11，job 1434a78f，`mod=547-bgwait`；数字取自该 job 的 `mod.log`）：** Linux 那边没验的前三项，这台机器都发生过。
+  - **到 15 万 token 自己清空：** 多次，例如 2026-12-08T12:06:45Z `auto clear (clear): ctx=166115 idle=62s`。
+  - **待办档有新行就叫醒闲着的会话：** 日常都在用（监看写一行，Mod 下一轮就提交）。
+  - **周额度用完会延后：** 2026-12-06T19:56:34Z 记 `turn ended at quota limit: owe one resume at 2026-12-08T12:00:00.000Z`，中间不叫醒；到点后提交了那一次 resume（12:05:45Z 记 `resume done`）。
+  - **清空后的开机提示只在待办档有事时才送：** 待办档是空的，会话就一直不动。所以监看必须活着，也不能把该叫醒自己的事跳过，见下面「GitHub 监看」。
+  - **仍未验：** 没固定的 job 闲置 60 分钟被收回。
+
+### GitHub 监看（`scripts/watch/`）
+
+`watch.sh` 把 GitHub 上的变化写进会话的待办档，Mod 看到待办档有事就叫醒会话。它每 5 秒用一次 GraphQL 查询看仓库的 issue（新开、编辑、留言、关闭）、PR 和分支头，不调用模型。规则在 `AGENTS.md`「会话叫醒与接手」，这里是操作。
+
+- **安装：** 每个会话在自己的机器上装一次；脚本改了并合进 main 以后，重装再重启监看。从 main 取，不直接跑工作区里的那份，因为工作区可能停在别的分支，也可能被删。
+
+  ```bash
+  mkdir -p ~/.claude/bluev8-watch
+  git -C <本仓库的任一工作区> fetch origin main
+  git -C <本仓库的任一工作区> show origin/main:scripts/watch/watch.sh > ~/.claude/bluev8-watch/watch.sh
+  ```
+
+- **用法：** `<dir>` 是会话自己的目录，就是在 Mod 登记的待办档所在的那个（例如 `~/.claude/bluev8-afm`）。
+  - 启动：`bash ~/.claude/bluev8-watch/watch.sh run <dir>`，作为会话的背景 shell 启动（Claude Code 的 Bash 工具加 `run_in_background`）。同一个目录已经有监看在跑时，再启动会直接退出，不会多出一个轮询。
+  - 查看：`watch.sh status <dir>`。结束码 0 是在跑而且最近查询成功，1 是没在跑，2 是在跑但很久没查询成功。
+  - 停：`watch.sh stop <dir>`。Windows 上 TaskStop 停不掉它的 bash，要用这个。
+- **`<dir>` 里的档案：**
+
+  | 档案 | 谁写 | 内容 |
+  |---|---|---|
+  | `todo.txt` | 监看追加，会话处理完删行 | Mod 的待办档 |
+  | `events.log` | 监看 | 监看印过的每一行，被跳过的也在 |
+  | `watch.conf` | 会话，可以没有 | `REPOS="amzzoo/SavvyCAN-BlueV8"`（默认值，空格分隔可以写多个）、`INTERVAL=5` |
+  | `skip.txt` | 会话，可以没有 | 一行一个扩展正则；符合的变化只进 `events.log`，不进待办档 |
+  | `watch.snapshot`、`watch.pid`、`watch.heartbeat`、`watch.stop` | 监看 | 状态，不用手改 |
+
+- **待办档里会出现的行：**
+  - `CHANGE <仓库> issue #N <状态> comments=<数> updated=<时间> <标题>`：issue 新开、有新留言、被编辑或关闭。PR 和分支的行类似。
+  - `GONE <仓库> branch <名字>`：分支被删。
+  - `WATCH WARNING: GitHub query failing for <秒数>s`：连续查询失败满 1 分钟记一次，之后每 10 分钟一次。
+  - `WATCH ERROR: …`：监看没启动或意外结束，照行里说的处理。
+- **`skip.txt` 只能跳过归别的会话的事**，而且那个分工要在 GitHub 上有记录。例子（本机 #4 会话：#3 归另一个会话；分支推送只记录，因为合并前本来就要 fetch）：
+
+  ```
+  # #3 归 job c0d35414（见 issue #3）
+  SavvyCAN-BlueV8 issue #3 (OPEN|CLOSED)
+  # 分支推送只记录
+  ^(CHANGE|GONE) [^ ]+ branch [^ ]
+  ```
+
+  不能用它让会话待命。启动时脚本拿一条「新开 issue」的假变化试 `skip.txt`，被跳过就不启动，并在待办档写 `WATCH ERROR`。
+- **开机步骤**（清空上下文、额度恢复、机器重启之后）：
+  1. `watch.sh status <dir>`；没在跑就 `run`。脚本存着上次的快照，重启后第一轮查询会把停机期间的变化报出来。
+  2. fetch main，读自己负责的 issue 的最新留言和 `PROJECT_STATUS.md`。
+  3. 处理待办档。
+
+  每轮结束前再做一次第 1 步。
+- **脚本挡住的问题**（都有自测）：
+
+  | 出过的事 | 脚本怎么挡 |
+  |---|---|
+  | 2026-12-05：Monitor 或 TaskStop 停掉以后 bash 还在，本机查到 9 个孤儿轮询 | 一个目录只跑一个（pid 档）；`stop` 按 pid 停 |
+  | 2026-12-06T12:17Z：GitHub 回了一段错误内容，被当成数据，所有分支报 `GONE`，6 秒后又全部 `CHANGE` 回来 | `gh` 失败、行的格式不对、少了某个仓库，都算这一轮查询失败，不比较 |
+  | 监看重启时拿当时的状态当基线，停机期间的变化就丢了 | 快照存盘，重启后从快照接着比 |
+  | 2026-12-08：一个会话自己推断工作归了别人，把 issue 的变化全部跳过；维护者批准的任务没人接 | 启动时检查 `skip.txt`，见上 |
+  | 监看死了没人知道 | 不是 `stop` 停的结束，会在待办档留一行 `WATCH ERROR` |
+
+- **还挡不住的：** 监看被强杀、机器重启或 job 被收回时，它留不下那一行；这时待办档是空的，就没有东西叫醒会话。现在靠「每轮结束前查一次」和维护者固定 job。要根治得有一个不靠会话的常驻收集器（Temple 路线图第 3 阶段）或系统计划任务；启用计划任务要维护者先批准（`AGENTS.md`）。
+- **改脚本以后：** 跑 `bash scripts/watch/selftest.sh`（用假的 `gh`，不联网，约 20 秒）；加 `--live` 再做一次真实查询。CI 不跑它。

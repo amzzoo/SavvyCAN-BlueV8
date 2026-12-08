@@ -1,0 +1,168 @@
+#!/bin/bash
+# Self-test of watch.sh with a stub gh: no network, no model calls, a few seconds.
+#   bash scripts/watch/selftest.sh          run it after every change to watch.sh
+#   bash scripts/watch/selftest.sh --live   also one real poll, to check the query against GitHub
+HERE=$(cd "$(dirname "$0")" && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+mkdir "$T/bin"
+# The stub prints answer number N of the test (or the last one there is) and returns its status.
+cat > "$T/bin/gh" << 'EOF'
+#!/bin/bash
+n=$(($(cat "$STUB/n" 2>/dev/null || echo 0) + 1))
+echo "$n" > "$STUB/n"
+while [ "$n" -gt 1 ] && [ ! -f "$STUB/out.$n" ]; do n=$((n - 1)); done
+cat "$STUB/out.$n"
+exit "$(cat "$STUB/rc.$n" 2>/dev/null || echo 0)"
+EOF
+chmod +x "$T/bin/gh"
+REALPATH=$PATH
+PATH="$T/bin:$PATH"
+
+pass=0
+fail=0
+ok() {   # ok <what> <command...>: the command must succeed
+  local what=$1
+  shift
+  if "$@" > /dev/null 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $what"; fi
+}
+no() {   # no <what> <command...>: the command must fail
+  local what=$1
+  shift
+  if "$@" > /dev/null 2>&1; then fail=$((fail + 1)); echo "FAIL: $what"; else pass=$((pass + 1)); fi
+}
+new() {   # a fresh session directory and stub answers
+  D=$(mktemp -d "$T/d.XXXXXX")
+  export STUB=$D/stub
+  mkdir "$STUB"
+  : > "$D/todo.txt"
+  printf 'REPOS="o/a o/b"\nINTERVAL=0\n' > "$D/watch.conf"
+}
+run() { WATCH_MAX_POLLS=$1 bash "$HERE/watch.sh" run "$D" > "$D/out" 2>&1; }
+A='o/a branch main 1111111
+o/a branch topic 2222222
+o/a issue #4 OPEN comments=1 updated=2026-01-01T00:00:00Z fix the branch picker
+o/b branch main 3333333'
+B='o/a branch main 9999999
+o/a issue #4 OPEN comments=2 updated=2026-01-02T00:00:00Z fix the branch picker
+o/a issue #9 OPEN comments=0 updated=2026-01-02T00:00:00Z a new request
+o/b branch main 3333333'
+
+new
+echo "$A" > "$STUB/out.1"
+run 3
+ok "baseline: prints nothing" test "$(cat "$D/out")" = ""
+ok "baseline: nothing in the todo" test ! -s "$D/todo.txt"
+ok "baseline: logged what it watches" grep -q 'watching 4 items' "$D/events.log"
+ok "baseline: snapshot saved" test "$(cat "$D/watch.snapshot")" = "$A"
+no "baseline: pid file removed at the end" test -e "$D/watch.pid"
+
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+run 3
+ok "change: comment on an issue" grep -q 'CHANGE o/a issue #4 OPEN comments=2' "$D/todo.txt"
+ok "change: new issue" grep -q 'CHANGE o/a issue #9 ' "$D/todo.txt"
+ok "change: moved branch tip" grep -q 'CHANGE o/a branch main 9999999' "$D/todo.txt"
+ok "change: deleted branch" grep -q 'GONE o/a branch topic$' "$D/todo.txt"
+ok "change: exactly four lines" test "$(grep -c . "$D/todo.txt")" = 4
+no "change: an issue title with the word branch is not a branch" grep -q 'GONE o/a branch #4' "$D/todo.txt"
+
+new
+echo "$A" > "$STUB/out.1"
+echo '{"errors":[{"message":"Something went wrong while executing your query."}]}' > "$STUB/out.2"
+echo "$A" > "$STUB/out.3"
+run 3
+ok "error body is a failed poll: nothing in the todo" test ! -s "$D/todo.txt"
+no "error body: no GONE or CHANGE logged" grep -qE 'GONE|CHANGE' "$D/events.log"
+
+new
+echo "$A" > "$STUB/out.1"
+echo "$A" | grep -v '^o/b ' > "$STUB/out.2"
+echo "$A" > "$STUB/out.3"
+run 3
+ok "answer without one repository is a failed poll" test ! -s "$D/todo.txt"
+
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+echo 1 > "$STUB/rc.2"
+echo "$A" > "$STUB/out.3"
+run 3
+ok "gh failure is a failed poll even with output" test ! -s "$D/todo.txt"
+
+new
+echo "$A" > "$STUB/out.1"
+run 1
+echo "$B" > "$STUB/out.1"
+run 1
+ok "restart: a change made while the watcher was down is reported" grep -q 'CHANGE o/a issue #9 ' "$D/todo.txt"
+ok "restart: says it resumed" grep -q 'watching again from the saved snapshot' "$D/events.log"
+
+new
+echo "$A" > "$STUB/out.1"
+run 1
+printf 'REPOS="o/a"\nINTERVAL=0\n' > "$D/watch.conf"
+echo "$A" | grep '^o/a ' > "$STUB/out.1"
+run 1
+ok "changed REPOS: new baseline, nothing reported" test ! -s "$D/todo.txt"
+
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+printf '# branches are only logged\n^(CHANGE|GONE) [^ ]+ branch \n' > "$D/skip.txt"
+run 3
+no "skip: branch lines stay out of the todo" grep -qE '(CHANGE|GONE) o/[ab] branch ' "$D/todo.txt"
+ok "skip: branch lines are logged" grep -q 'GONE o/a branch topic' "$D/events.log"
+ok "skip: issue lines still reach the todo" test "$(grep -c ' issue #' "$D/todo.txt")" = 2
+
+new
+echo "$A" > "$STUB/out.1"
+echo 'CHANGE' > "$D/skip.txt"
+run 3
+ok "mute guard: refuses to start (exit 3)" test $? = 3
+ok "mute guard: says so in the todo" grep -q 'WATCH ERROR: skip.txt mutes new issues of o/a' "$D/todo.txt"
+no "mute guard: did not poll" test -e "$STUB/n"
+
+new
+echo 'not an answer' > "$STUB/out.1"
+run 13
+ok "failing for 12 polls: one warning in the todo" test "$(grep -c 'WATCH WARNING' "$D/todo.txt")" = 1
+
+new
+echo "$A" > "$STUB/out.1"
+printf 'REPOS="o/a o/b"\nINTERVAL=1\n' > "$D/watch.conf"
+no "status: not running before start" bash "$HERE/watch.sh" status "$D"
+bash "$HERE/watch.sh" run "$D" > /dev/null 2>&1 &
+sleep 3
+ok "status: running" bash "$HERE/watch.sh" status "$D"
+ok "second start does not add a watcher" test "$(bash "$HERE/watch.sh" run "$D" | cut -d' ' -f1-2)" = "already running"
+ok "stop" bash "$HERE/watch.sh" stop "$D"
+no "status: not running after stop" bash "$HERE/watch.sh" status "$D"
+wait 2> /dev/null
+ok "stop: a wanted end leaves nothing in the todo" test ! -s "$D/todo.txt"
+no "stop: no state left behind" test -e "$D/watch.pid" -o -e "$D/watch.stop"
+
+new
+echo "$A" > "$STUB/out.1"
+printf 'REPOS="o/a o/b"
+INTERVAL=1
+' > "$D/watch.conf"
+bash "$HERE/watch.sh" run "$D" > /dev/null 2>&1 &
+sleep 3
+kill "$(cat "$D/watch.pid")"
+wait 2> /dev/null
+ok "killed, not stopped: the todo says the watcher ended" grep -q 'WATCH ERROR: the watcher ended without being stopped' "$D/todo.txt"
+no "killed: pid file removed" test -e "$D/watch.pid"
+
+if [ "$1" = --live ]; then
+  PATH=$REALPATH
+  D=$(mktemp -d "$T/d.XXXXXX")
+  : > "$D/todo.txt"
+  WATCH_MAX_POLLS=1 bash "$HERE/watch.sh" run "$D"
+  ok "live: one real poll of the default repository" grep -q 'watching [1-9][0-9]* items' "$D/events.log"
+  grep watching "$D/events.log"
+fi
+
+echo "watch selftest: $pass passed, $fail failed"
+[ "$fail" = 0 ]
