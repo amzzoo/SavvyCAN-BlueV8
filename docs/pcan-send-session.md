@@ -1,18 +1,31 @@
 # PCAN send and diagnostics session (issue #4, 7511654223)
 
-BlueV8 has three ways of using the PCAN-USB. Passive capture is the default; the two sending
-modes are opt-in, one session at a time, chosen for each session in the send session panel of
-the main window's capture controls (issue #4 7533294804; it was Send Frames → PCAN Send and
-Diagnostics Session…).
+**Daily use (issue #4 7534588370): one Start Capture / Stop Capture in the main window, and it
+only listens.** Start Capture starts the passive capture (listen-only, Trace on, TRC) with the
+signed JS on it; Stop Capture stops both. The main window has no sending mode and nothing in the
+daily UI arms a send session, so nothing is sent: the logic's `sim.output` frames are only counted
+(SHADOW ONLY), and its `isotp`/`uds` requests are refused with the reason recorded ("no PCAN send
+session (not authorized: ...)"). A signature is not a send authorization.
 
-**One Start, one Stop (issue #4 7533294804):** **Start Capture** in Passive captures (with the
-signed logic passive, as before). In a sending mode with every condition of this session
-confirmed, the same **Start Capture** starts the send session (Trace on, the capture's scenario,
-trial and video labels, the folder checked before Start) and, once it runs, the signed logic on it
-(`send-session` mode, `afm/API.md`); there is no separate Start send session or Start Sending.
-**Stop Capture** ends the logic first (no request after it), then the session. If the logic cannot
-start on the session, the session is stopped too. The confirmations are cleared after every
-session; the mode is never chosen by the logic, its signature or a plain Start.
+The send session described below (isolated bench, authorized read-only vehicle diagnostics) is
+still in the program and is verified with the Fake PCAN API; it has no entry in the daily UI. Where
+a send session is authorized from now on is the maintainer's decision (#4 7534629331).
+
+## Three separate checks
+
+Every frame the PCAN is asked to send passes three separate checks; a refusal names the check
+(the authorization is checked first, then the format and the policy):
+
+1. **Frame format** (every mode): a valid Classic CAN data frame, at most 8 bytes, an 11- or
+   29-bit ID. `PcanSendSink::submitLocked`: "not a valid Classic CAN data frame".
+2. **Diagnostic service policy** (vehicle diagnostics only): diagnostic request IDs, single-frame
+   read-only services and flow control (list below). `PcanSendSink::vehicleRejection`.
+3. **Send authorization**: the PCAN writes only through a send session armed for this session
+   with its conditions confirmed (below). `PCANBasicConnection::submitFrame` refuses anything else:
+   "not authorized: PCAN sends only through an armed send session, and none is armed". A signed
+   logic, a plain Start or a capture never arms one.
+
+The sending modes:
 
 | Mode | PCAN | What is sent | For |
 |---|---|---|---|
@@ -25,8 +38,7 @@ session (capture, AFM simulation or send) owns the PCAN at a time, the same devi
 `CAN_Write` call, the same session folder (`session.json`, `events.txt`, `health.jsonl`).
 A send session records TRC as a capture does (maintainer 2026-12-08: active diagnostics must
 record TRC): Trace is enabled and verified at Start, checked while it runs, turned off and
-verified at Stop, and the files are named `<start>_<scenario>_*.trc` in the session folder (the
-capture scenario of its Start Capture; `SendSession` for a session started without one).
+verified at Stop, and the files are named `<start>_SendSession_*.trc` in the session folder.
 It holds the frames sent and received through the session. Only the AFM live input (listen-only
 or isolated bench active, started from the AFM panel) runs without Trace. Uploads
 and file checks pause while a send session runs, as for capture. There is no second transmit

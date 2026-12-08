@@ -137,49 +137,21 @@ bool SendSessionWindow::running() const
 
 void SendSessionWindow::start()
 {
-    startSession(QString());
-}
-
-bool SendSessionWindow::sendingChosen() const
-{
-    return !mPassive->isChecked();
-}
-
-bool SendSessionWindow::readyToStart(QString* why) const
-{
-    QString reason;
+    if (running() || !mRecordFinal) return; // the last session's records are closed first
     const bool vehicle = mVehicle->isChecked();
     const bool confirmed = vehicle ? (mConfirmAuthorized->isChecked() && mConfirmStationary->isChecked() && mConfirmRisk->isChecked())
                                    : (mBench->isChecked() && mConfirmBench->isChecked() && mConfirmRisk->isChecked());
-    if (running() || !mRecordFinal) // the last session's records are closed first
-        reason = tr("The last send session's records are still being closed; Start again in a moment.");
-    else if (mPassive->isChecked() || !confirmed)
-        reason = tr("Choose a sending mode and confirm every condition first.");
-    else
-        sendConnection(&reason);
-    if (why) *why = reason;
-    return reason.isEmpty();
-}
-
-void SendSessionWindow::reject()
-{
-    if (isWindow()) QDialog::reject(); // shown in the capture controls, Escape does not hide it
-}
-
-bool SendSessionWindow::startSession(const QString& scenario)
-{
+    if (mPassive->isChecked() || !confirmed) { mMessage = tr("Choose a sending mode and confirm every condition first."); refresh(); return; }
     QString why;
-    if (!readyToStart(&why)) { mMessage = why; refresh(); return false; }
-    const bool vehicle = mVehicle->isChecked();
-    CANConnection* connection = sendConnection();
+    CANConnection* connection = sendConnection(&why);
+    if (!connection) { mMessage = why; refresh(); return; }
     const PcanSendSink::Settings settings = PcanSendSink::Settings::load(); // File > BlueV8 Settings
     auto sink = std::make_shared<PcanSendSink>(vehicle ? PcanSendSink::Mode::VehicleReadOnly : PcanSendSink::Mode::IsolatedBench,
                                                settings);
-    sink->setScenario(scenario);
     if (!connection->startSendSession(sink)) {
         mMessage = tr("Start refused: stop any capture or simulation on this PCAN connection first.");
         refresh();
-        return false;
+        return;
     }
     mSink = sink;
     mConnectionUsed = connection;
@@ -193,7 +165,6 @@ bool SendSessionWindow::startSession(const QString& scenario)
     DiagnosticNotes::setSink([log = mLog](QJsonObject entry) { log->add(std::move(entry)); });
     mMessage = tr("Starting…");
     refresh();
-    return true;
 }
 
 void SendSessionWindow::stop()
@@ -275,7 +246,7 @@ void SendSessionWindow::refresh()
         mRisk->setText(tr("Any valid Classic CAN frame is sent, including diagnostic writes. Only for ECUs or simulators "
                           "that are not connected to a vehicle."));
     else
-        mRisk->setText(tr("Start Capture captures listen-only; nothing is sent."));
+        mRisk->setText(tr("Capture stays passive and listen-only from the main window. Nothing is sent from here."));
     mConfirmBench->setVisible(bench);
     mConfirmAuthorized->setVisible(vehicle);
     mConfirmStationary->setVisible(vehicle);

@@ -41,7 +41,8 @@ class QThread;
 // consume a bounded output queue. Records summarize each run without storing frames.
 //
 // Active vehicle diagnostics by the logic (maintainer 2026-12-08): with a PCAN send session
-// running (Start Capture in a sending mode, issue #4 7533294804: startOnSendSession), the run is on
+// running (armed for this session only; the daily main window has none, issue #4 7534588370),
+// a live Start runs the logic on
 // that session (SendSession mode): its input is the frames the session receives, and every
 // sim.output goes to the session like a Frame Sender frame. The session's own rules decide
 // what is sent (an authorized vehicle session: read-only diagnostic requests only, its rate
@@ -100,14 +101,6 @@ public:
     // verified logic, or while a newer one downloads, it asks first (7524658816/7524744899);
     // No sets *cancelled and the capture does not start.
     std::shared_ptr<CANConnection::LiveInputSink> startWithCapture(QString *refused, bool *cancelled = nullptr);
-    // Issue #4 7533294804: Start Capture in a sending mode (the send session window in the capture
-    // controls). logicForStart asks the capture's logic question and returns the logic the run will
-    // use: invalid when the session runs without it ("Run the logic with Trace Capture" unchecked,
-    // no verified logic and Yes to going on without it); *cancelled: No, nothing starts. Once the
-    // send session runs, startOnSendSession starts that logic on it (SendSession mode, as Start
-    // Sending did); it never opens a session of its own. False with *refused: it did not start.
-    AfmLogicPackage logicForStart(bool *cancelled);
-    bool startOnSendSession(const AfmLogicPackage &logic, QString *refused);
     // Tests: answers the capture question instead of a dialog (true: Yes).
     static inline std::function<bool(const QString &question)> answerForTest;
     // The capture Start result for the run startWithCapture began: its request id, or 0 when
@@ -171,7 +164,7 @@ private:
     bool mUpdateFailed = false;  // the last download or install failed (for the capture question)
     QString mUpdateNote;         // the update's status during a run, shown under the RUNNING line
     quint64 mUpdateRequest = 0;  // the newest download; older answers are dropped
-    AfmLogicPackage mPinnedLogic; // set only inside startWithCapture()/startOnSendSession(): the version the operator chose
+    AfmLogicPackage mPinnedLogic; // set only inside startWithCapture(): the version the operator chose
     bool ask(const QString &question);
     Mode mMode = Mode::BenchOffline;
     QList<CANConnection *> mConnectionSet; // compared only, never dereferenced
@@ -195,7 +188,6 @@ private:
     bool mLiveReleasePending = false; // Stop not yet accepted by the backend; retried by watch()
     bool mCaptureOwned = false;       // this run's input is the main window's capture (Trace ON)
     bool mStartingWithCapture = false; // inside startWithCapture()
-    bool mStartingWithSession = false; // inside startOnSendSession()
     std::shared_ptr<CANConnection::LiveInputSink> mCaptureSink; // handed out by startWithCapture()
     // The logic this run loaded: an update during a capture applies to the next capture, and
     // the run's records keep naming the logic that actually ran.
