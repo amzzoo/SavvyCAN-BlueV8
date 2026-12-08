@@ -66,6 +66,12 @@ AFM stop record (`output.sendFailed`, `output.lastRefusal`); the driver results 
 session's `send-session.json`. Stop Sending ends the logic run and leaves the session open; the
 session's Stop, fault or UNKNOWN ends the run.
 
+The logic can also send ISO-TP / UDS requests on the session with the SavvyCAN script calls
+(`isotp.sendISOTP`, `uds.sendUDS`, answers to `gotISOTPMessage` / `gotUDSMessage`, results and
+timeouts to `onDiagResult`; see `afm/API.md`). The existing ISO-TP and UDS handlers do the framing
+and flow control, every frame goes to the session under the same rules, and the requests and
+answers are in this session's diagnostics record.
+
 ## Advanced settings
 
 Saved in the application settings (`ActiveSend/…`), used from the next Start, shown in
