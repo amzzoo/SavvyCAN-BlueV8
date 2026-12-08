@@ -48,6 +48,7 @@ public:
     CaptureControlState captureControlState() const override;
     bool startCapture(const QString& scenario) override;
     bool startLiveInput(std::shared_ptr<LiveInputSink> sink) override;
+    bool startCaptureWithLiveInput(const QString& scenario, std::shared_ptr<LiveInputSink> sink) override;
     bool supportsActiveLiveInput() const override;
     bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink> sink) override;
     // Issue #4 7511654223: an active session that sends what sendFrame(s) are given (manual
@@ -96,7 +97,8 @@ private:
     friend class PcanTest;
 #endif
     bool requestStart(const QString& scenario, std::shared_ptr<LiveInputSink> sink = {},
-                      std::shared_ptr<ActiveLiveInputSink> activeSink = {});
+                      std::shared_ptr<ActiveLiveInputSink> activeSink = {},
+                      std::shared_ptr<LiveInputSink> captureSink = {});
     LiveWriteResult writeActiveFrame(quint64 request, const CommFrame& frame);
     bool queueStop(bool retire, bool allowUnconfirmedTraceShutdown = false, bool allowIncompleteFiles = false);
     bool traceClosureSafe() const;
@@ -149,9 +151,12 @@ private:
     bool mLiveSession = false;    // worker only: the current/latest session runs without Trace
     // Worker only: the live-input session's frame sink, set by its Start and dropped on release.
     std::shared_ptr<LiveInputSink> mStartLiveSink, mLiveSink;
+    // Worker only: a capture's passive JS sink (Trace stays ON); becomes mLiveSink at Start.
+    std::shared_ptr<LiveInputSink> mStartCaptureSink;
     std::shared_ptr<ActiveLiveInputSink> mStartActiveSink, mActiveSink;
     std::shared_ptr<PcanSendSink> mSendSink; // atomic_load/atomic_store: read by any sender thread
     std::atomic<bool> mLiveInput{false}; // GUI snapshot: accepted Start or latest session is live input
+    std::atomic<bool> mCaptureJs{false}; // GUI snapshot: accepted Start or latest session is a capture with JS
     bool mClosing = false;
     bool mRetired = false;
     bool mCaptureStarted = false;

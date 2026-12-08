@@ -122,6 +122,7 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
     info.startInFlight = mStartInFlight.load(); info.startSucceeded = mStartSucceeded.load();
     info.retirementInFlight = mRetirementInFlight.load();
     info.liveInput = mLiveInput.load();
+    info.jsInput = mCaptureJs.load();
     info.stopRequest = mStopRequest.load(); info.stopCompleted = mStopCompleted.load();
     info.startRequest = mStartRequest.load(); info.startCompleted = mStartCompleted.load();
     info.deviceReleased = mDeviceReleased.load(); info.diagnosticsComplete = mDiagnosticsComplete.load();
@@ -180,6 +181,16 @@ bool PCANBasicConnection::startLiveInput(std::shared_ptr<LiveInputSink> sink)
 {
     if (!sink) return false;
     return requestStart(QString(), std::move(sink));
+}
+
+bool PCANBasicConnection::startCaptureWithLiveInput(const QString& input, std::shared_ptr<LiveInputSink> sink)
+{
+    if (!sink) return false;
+    const QString scenario = input.simplified();
+    if (scenario.isEmpty() || scenario.size() > 80) {
+        emit error("Capture scenario must contain 1 to 80 characters"); return false;
+    }
+    return requestStart(scenario, {}, {}, std::move(sink));
 }
 
 bool PCANBasicConnection::supportsActiveLiveInput() const
@@ -340,11 +351,13 @@ bool PCANBasicConnection::submitActiveFrames(const QList<CommFrame>& frames)
 }
 
 bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<LiveInputSink> sink,
-                                       std::shared_ptr<ActiveLiveInputSink> activeSink)
+                                       std::shared_ptr<ActiveLiveInputSink> activeSink,
+                                       std::shared_ptr<LiveInputSink> captureSink)
 {
     const bool liveInput = bool(sink);
+    if (liveInput) captureSink.reset(); // a Trace-off live session has its own sink
     quint64 request = 0;
-    bool previousLive = false;
+    bool previousLive = false, previousJs = false;
     {
         QMutexLocker control(&mControlMutex);
         if (mStartInFlight || mStopInFlight || mCaptureStopPending || mTraceNamingPending ||
@@ -355,6 +368,7 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
         mStartRequestedAt = PcanHealth::nowMs();
         request = ++mStartRequest;
         previousLive = mLiveInput.exchange(liveInput);
+        previousJs = mCaptureJs.exchange(bool(captureSink));
         if (!liveInput) {
             QMutexLocker metadata(&mCaptureMetadataMutex);
             mCaptureScenario = scenario;
@@ -372,13 +386,15 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
         manager->setProtocolFramesBySession(this, activeSink && send && activeSink.get() == send.get());
     }
 
-    const bool accepted = QMetaObject::invokeMethod(this, [this, request, sink, activeSink] {
+    const bool accepted = QMetaObject::invokeMethod(this, [this, request, sink, activeSink, captureSink] {
         if (mStartRequest.load() == request && !mRetired && !mStopInFlight &&
             !mCaptureStopPending && !mReleaseUnknown && traceClosureSafe() &&
             (!activeSink || activeSink->writesAllowed())) {
             mStartLiveSink = sink;
             mStartActiveSink = activeSink;
+            mStartCaptureSink = captureSink;
             start(); // runs on the existing Worker; SDK initialization never blocks the GUI
+            mStartCaptureSink.reset();
             mStartActiveSink.reset();
             mStartLiveSink.reset();
         } else {
@@ -402,6 +418,7 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
             mStartInFlight = false;
             mStartRequestedAt = -1;
             mLiveInput = previousLive; // no Start happened: keep describing the latest session
+            mCaptureJs = previousJs;
         }
         if (switchProtocol) manager->setProtocolFramesBySession(this, previousBySession);
         emit error("Unable to queue PCAN Start request; no SDK call was made");
@@ -822,7 +839,10 @@ void PCANBasicConnection::piStarted()
     const bool live = bool(mStartLiveSink);
     const bool active = bool(mStartActiveSink);
     mLiveSession = live; mLiveInput = live;
-    mLiveSink = mStartLiveSink;
+    // Issue #4 7521941631: a capture may hand its frames to a passive JS sink too; Trace is
+    // still enabled and verified as for every capture.
+    const bool js = !live && bool(mStartCaptureSink);
+    mLiveSink = live ? mStartLiveSink : mStartCaptureSink;
     mActiveSink = mStartActiveSink;
     // A live session never enables Trace: NotStarted ("not enabled") is its true state,
     // and stays a confirmed-safe closure for every existing check.
@@ -872,6 +892,8 @@ void PCANBasicConnection::piStarted()
         metadata.insert("capture_scenario", scenario);
         metadata.insert("trace_filename_prefix", tracePrefix(mSessionDirectory, scenario));
         metadata.insert("trace", "PEAK segmented TRC 1.1; file presence/durability unverified");
+        if (js) metadata.insert("js_input", "passive JS (AFM Shadow) also receives every frame read, from the same reader; "
+                                            "its onFrameFilter and its faults affect only the JS, never the TRC");
         metadata.insert("coverage", "requested recording interval: confirmed Trace ON to first accepted Stop request; startup and post-Stop tail excluded; completeness=UNKNOWN");
     }
     PcanDiagnostics::SinkFactory diagnosticSink;
@@ -899,7 +921,8 @@ void PCANBasicConnection::piStarted()
     }
     if (!event(QString(active ? "session begin; " + mActiveSink->sessionMode() + "; Trace not used"
                               : live ? "session begin; passive Classic CAN live input (AFM simulation); Trace not used"
-                                     : "session begin; passive Classic CAN; Trace 1.1 100us") +
+                                     : js ? "session begin; passive Classic CAN; Trace 1.1 100us; passive JS input attached"
+                                          : "session begin; passive Classic CAN; Trace 1.1 100us") +
                "; completeness UNKNOWN; port=" + getPort())) { release(); return; }
     mRuntimeLogging = true; // all subsequent event() calls are memory-only, including startup/fatal release
     if (!mApi || !mApi->available()) { fail(mApi ? mApi->loadError() : "No PCAN API",PCAN_ERROR_OK); return; }

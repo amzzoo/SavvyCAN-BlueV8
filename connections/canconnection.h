@@ -71,6 +71,9 @@ public:
         // Issue #4: the latest session (or the accepted Start) is a live-input session for the
         // AFM simulation: same listen-only session and reader, Trace never enabled, no TRC file.
         bool liveInput = false;
+        // Issue #4 7521941631: the latest session (or the accepted Start) is a capture (Trace
+        // ON, TRC recorded as usual) whose frames also go to a passive JS sink.
+        bool jsInput = false;
 
         // Issue #2 System Load: the existing receive overrun counters and receive queue backlog.
         qint64 rxOverruns = -1, rxQueueOverruns = -1;
@@ -137,6 +140,11 @@ public:
     // this session: it starts it at Start and ends it with requestCaptureStop at Stop. Every
     // frame the session reads also goes to sink, which the session holds until it is released.
     virtual bool startLiveInput(std::shared_ptr<LiveInputSink> sink) { (void)sink; return false; }
+    // Issue #4 7521941631: a normal capture (startCapture: Trace ON, the same naming, Stop and
+    // acceptance) whose every frame read also goes to sink, a passive JS consumer, on the same
+    // reader. The sink never affects Trace: what it filters or drops is its own business.
+    virtual bool startCaptureWithLiveInput(const QString& scenario, std::shared_ptr<LiveInputSink> sink)
+    { (void)scenario; (void)sink; return false; }
     // Legacy synchronous control for non-GUI callers.
     virtual bool stopCapture() { return false; }
     // True means accepted only. Completion is reported by the snapshot IDs.
