@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-unified-js-ui-20261208T160237Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Issue #4 unified capture JS lifecycle and minimal user interface clarification"
   ],
   "acquired_at_utc": "2026-12-08T16:02:37Z",
-  "previous_lock_id": "chatgpt-windows-cross-audit-20261208T154637Z"
+  "previous_lock_id": "chatgpt-windows-cross-audit-20261208T154637Z",
+  "released_at_utc": "2026-12-08T16:03:47.065Z",
+  "target_head_at_release": "1fb13419f8344645f60d3f9b2d7e60984743059d",
+  "release_reason": "Issue #4 unified JS UI comment 7522801141 posted and verified; no product edits."
 }
