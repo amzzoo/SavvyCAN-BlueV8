@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-afm-vehicle-requirement-20261208T104528Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Issue #4 AFM authorized vehicle test requirement"
   ],
   "acquired_at_utc": "2026-12-08T10:45:28Z",
-  "previous_lock_id": "chatgpt-active-communication-20261208T085811Z"
+  "previous_lock_id": "chatgpt-active-communication-20261208T085811Z",
+  "released_at_utc": "2026-12-08T10:46:27.166Z",
+  "target_head_at_release": "5126c6b47755d9363702456dacbd4e4ec72a798b",
+  "release_reason": "Issue #4 AFM authorized vehicle test requirement comment 7514459651 posted and verified; no product edits."
 }
