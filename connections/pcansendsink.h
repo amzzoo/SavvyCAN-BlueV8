@@ -31,10 +31,15 @@ public:
         int backoffMs = 10;           // wait before each retry, ms; 1..100
         int writeTimeoutMs = 500;     // a CAN_Write call running longer is UNKNOWN, ms; 50..5000
         int queueCapacity = 256;      // frames waiting for the device worker; 16..4096
-        int maxFramesPerSecond = 200; // admission and driver-call rate (1 s burst); 1..2000
+        int maxFramesPerSecond = 200; // isolated bench: admission and driver-call rate (1 s burst); 1..2000
+        // Vehicle read-only session (issue #4 7530183624): its own rate and burst, used as set.
+        // The upper ends are the values docs/pcan-send-session.md "Vehicle rate limit" justifies.
+        int vehicleFramesPerSecond = 50; // vehicle: admission and driver-call rate; 1..50
+        int vehicleBurst = 10;           // vehicle: largest burst at once, frames; 1..10
         static constexpr int MinRetries = 0, MaxRetries = 5, MinBackoffMs = 1, MaxBackoffMs = 100,
             MinWriteTimeoutMs = 50, MaxWriteTimeoutMs = 5000, MinQueue = 16, MaxQueue = 4096,
-            MinRate = 1, MaxRate = 2000;
+            MinRate = 1, MaxRate = 2000, MinVehicleRate = 1, MaxVehicleRate = 50,
+            MinVehicleBurst = 1, MaxVehicleBurst = 10;
         Settings clamped() const;
         static Settings load();  // QSettings, clamped
         void save() const;
@@ -142,11 +147,11 @@ private:
         qint64 atMs = -1;
         bool take(qint64 now, int rate, int burst, int* waitMs = nullptr);
     };
-    // Issue #4 7522363555 item 5: a vehicle session has its own, lower bound whatever the setting
-    // says (the setting may only lower it further): VehicleMaxRate frames a second with at most
-    // VehicleBurst at once. Why these numbers: docs/pcan-send-session.md "Vehicle rate limit".
 public:
-    static constexpr int VehicleMaxRate = 50, VehicleBurst = 10;
+    // Issue #4 7530183624: a vehicle session applies Settings::vehicleFramesPerSecond and
+    // vehicleBurst as set, a bench session maxFramesPerSecond with a 1 s burst; the bench rate
+    // never reaches a vehicle session. Why the vehicle ranges: docs/pcan-send-session.md
+    // "Vehicle rate limit".
     // The limit this session applies, rate a second and the largest burst: to admission (submit)
     // and, issue #10, to the driver calls (flushOutputs), so a backlog the device worker sends
     // late still reaches the bus within it.

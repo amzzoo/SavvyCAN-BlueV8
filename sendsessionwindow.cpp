@@ -84,12 +84,22 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     mQueue = spin(advanced, "queueCapacity", S::MinQueue, S::MaxQueue, d.queueCapacity, tr(" frames"),
                   tr("Frames waiting to be written; more are refused. Default %1, range %2-%3.").arg(d.queueCapacity).arg(S::MinQueue).arg(S::MaxQueue));
     mRate = spin(advanced, "maxFramesPerSecond", S::MinRate, S::MaxRate, d.maxFramesPerSecond, tr(" frames/s"),
-                 tr("Frames admitted per second (1 s burst); more are refused. Default %1, range %2-%3.").arg(d.maxFramesPerSecond).arg(S::MinRate).arg(S::MaxRate));
+                 tr("Isolated bench sessions only: frames admitted per second (1 s burst); more are refused. "
+                    "Default %1, range %2-%3. A vehicle session uses the vehicle rate below.").arg(d.maxFramesPerSecond).arg(S::MinRate).arg(S::MaxRate));
+    mVehicleRate = spin(advanced, "vehicleFramesPerSecond", S::MinVehicleRate, S::MaxVehicleRate, d.vehicleFramesPerSecond, tr(" frames/s"),
+                        tr("Vehicle read-only sessions: frames admitted and written per second; more are refused. Default %1, "
+                           "range %2-%3: the upper end is what the bus load and diagnostic safety basis in "
+                           "docs/pcan-send-session.md \"Vehicle rate limit\" covers.").arg(d.vehicleFramesPerSecond).arg(S::MinVehicleRate).arg(S::MaxVehicleRate));
+    mVehicleBurst = spin(advanced, "vehicleBurst", S::MinVehicleBurst, S::MaxVehicleBurst, d.vehicleBurst, tr(" frames"),
+                         tr("Vehicle read-only sessions: most frames sent at once before the rate applies. Default %1, "
+                            "range %2-%3 (docs/pcan-send-session.md \"Vehicle rate limit\").").arg(d.vehicleBurst).arg(S::MinVehicleBurst).arg(S::MaxVehicleBurst));
     form->addRow(tr("Retries (transmit full only):"), mRetries);
     form->addRow(tr("Retry wait:"), mBackoff);
     form->addRow(tr("CAN_Write timeout:"), mTimeout);
     form->addRow(tr("Queue:"), mQueue);
-    form->addRow(tr("Rate limit:"), mRate);
+    form->addRow(tr("Bench rate limit:"), mRate);
+    form->addRow(tr("Vehicle rate limit:"), mVehicleRate);
+    form->addRow(tr("Vehicle burst:"), mVehicleBurst);
     auto* defaults = new QPushButton(tr("Restore defaults"), advanced);
     form->addRow(QString(), defaults);
     auto* fixed = new QLabel(tr("Always on: stop on any driver error, UNKNOWN stop, bounded queue and rate."), advanced);
@@ -185,6 +195,8 @@ void SendSessionWindow::loadSettings()
     mTimeout->setValue(s.writeTimeoutMs);
     mQueue->setValue(s.queueCapacity);
     mRate->setValue(s.maxFramesPerSecond);
+    mVehicleRate->setValue(s.vehicleFramesPerSecond);
+    mVehicleBurst->setValue(s.vehicleBurst);
 }
 
 void SendSessionWindow::restoreDefaults()
@@ -195,6 +207,8 @@ void SendSessionWindow::restoreDefaults()
     mTimeout->setValue(d.writeTimeoutMs);
     mQueue->setValue(d.queueCapacity);
     mRate->setValue(d.maxFramesPerSecond);
+    mVehicleRate->setValue(d.vehicleFramesPerSecond);
+    mVehicleBurst->setValue(d.vehicleBurst);
 }
 
 void SendSessionWindow::start()
@@ -213,6 +227,8 @@ void SendSessionWindow::start()
     settings.writeTimeoutMs = mTimeout->value();
     settings.queueCapacity = mQueue->value();
     settings.maxFramesPerSecond = mRate->value();
+    settings.vehicleFramesPerSecond = mVehicleRate->value();
+    settings.vehicleBurst = mVehicleBurst->value();
     settings.save();
     auto sink = std::make_shared<PcanSendSink>(vehicle ? PcanSendSink::Mode::VehicleReadOnly : PcanSendSink::Mode::IsolatedBench,
                                                settings);
@@ -329,7 +345,7 @@ void SendSessionWindow::refresh()
     mStop->setEnabled(active && !mStopRequested);
     for (QWidget* w : std::initializer_list<QWidget*>{mPassive, mBench, mVehicle, mConfirmBench, mConfirmAuthorized,
                                                       mConfirmStationary, mConfirmRisk, mRetries, mBackoff, mTimeout,
-                                                      mQueue, mRate})
+                                                      mQueue, mRate, mVehicleRate, mVehicleBurst})
         w->setEnabled(!active);
     // The Frame Sender sends raw frames: a vehicle session refuses them, so it is offered on the bench only.
     mFrameSender->setEnabled(active && mSink->mode() == PcanSendSink::Mode::IsolatedBench);
