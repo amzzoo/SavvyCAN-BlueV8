@@ -631,18 +631,12 @@ private slots:
         QCOMPARE(installs, 2);
         QCOMPARE(rejections, 6);
 
-        AfmSimPanel reloaded(config({}, directory)); // verified again when loaded
-        QVERIFY(reloaded.versionLabel->text().contains("v1.0.1"));
-        QVERIFY(installed.open(QIODevice::ReadWrite));
-        QByteArray onDisk = installed.readAll();
-        onDisk.replace("// newer", "// edited");
-        QVERIFY(installed.seek(0));
-        QCOMPARE(installed.write(onDisk), qint64(onDisk.size()));
-        installed.close();
-        AfmSimPanel edited(config({}, directory));
-        QCOMPARE(edited.versionLabel->text(), QStringLiteral("Logic: none installed"));
-        QVERIFY(edited.statusLabel->text().contains("installed logic rejected"));
-        QVERIFY(!edited.startButton->isEnabled());
+        // Issue #4 7523944624: the logic is kept in memory only. A panel without that memory
+        // (a new program start) has none, and nothing was written for it in the data folder.
+        AfmSimPanel restarted(config({}, directory));
+        QCOMPARE(restarted.versionLabel->text(), QStringLiteral("Logic: none installed"));
+        QVERIFY(!restarted.startButton->isEnabled());
+        QVERIFY(!QDir(directory + "/logic").exists());
     }
 
     // The real one-click update through the private channel (issue #4 7523944624, 7524826583):
