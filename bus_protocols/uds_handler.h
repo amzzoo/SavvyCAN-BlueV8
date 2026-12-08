@@ -100,6 +100,8 @@ public:
     SendTicket sendUDSFrame(const UDS_MESSAGE &msg);
     void setProcessAllIDs(bool state);
     void setFlowCtrl(bool state);
+    // Issue #4 7526447639: the ISO-TP handler's response window (ISOTP_HANDLER::setResponseWindow)
+    void setResponseWindow(int ms) { isoHandler->setResponseWindow(ms); }
     void addFilter(uint32_t pBusId, uint32_t ID, uint32_t mask);
     void removeFilter(uint32_t pBusId, uint32_t ID, uint32_t mask);
     void clearAllFilters();

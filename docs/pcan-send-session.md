@@ -87,6 +87,27 @@ Saved in the application settings (`ActiveSend/…`), used from the next Start, 
 | Vehicle rate limit | 50 | frames/s | 1–50 | vehicle read-only session only: rate of admission and of `CAN_Write` calls; more are refused (below) |
 | Vehicle burst | 10 | frames | 1–10 | vehicle read-only session only: most frames sent at once (below) |
 
+The same group also holds the settings of runs started elsewhere (issue #4 7526447639). They are
+saved as soon as they change and used from the next Start of that run; their upper ends are the
+values fixed before, so none can loosen a protection. *Restore defaults* resets them too. An AFM
+run names the values it used in the `settings` field of its start record (`afm/API.md`).
+
+| Setting | Key | Default | Unit | Range | Meaning |
+|---|---|---|---|---|---|
+| AFM call limit | `AFM/CallLimitMs` | 250 | ms | 10–250 | a logic call running longer is interrupted (next AFM run) |
+| AFM thread end wait | `AFM/ThreadEndMs` | 5000 | ms | 100–5000 | after Stop or an interrupted call: how long the logic thread may take to end (next AFM run) |
+| AFM input queue | `AFM/InputQueue` | 100000 | frames | 1000–100000 | frames waiting for the logic; more are dropped and counted (next AFM run) |
+| AFM output queue | `AFM/OutputQueue` | 4096 | frames | 16–4096 | logic output waiting to be sent; more are dropped and counted (next AFM run) |
+| AFM download idle timeout | `AFM/DownloadIdleTimeoutS` | 30 | s | 1–30 | a logic download receiving nothing this long fails (next download) |
+| AFM download deadline | `AFM/DownloadDeadlineS` | 60 | s | 1–60 | a logic download not finished after this long fails (next download) |
+| ISO-TP response window | `Diagnostics/IsoTpResponseWindowMs` | 5000 | ms | 50–5000 | how long an answer is tied to its request, again after "response pending" (next OBD-II Poller or UDS Scanner Start, next AFM run; other windows when opened) |
+| OBD-II P2 | `Diagnostics/Obd2ReplyTimeoutMs` | 50 | ms | 50–5000 | OBD-II Poller: answer wait before a timeout (next Discover, Start polling or Read VIN) |
+| OBD-II P2* | `Diagnostics/Obd2PendingTimeoutMs` | 5000 | ms | 50–5000 | OBD-II Poller: wait after "response pending" (same) |
+| OBD-II driver result wait | `Diagnostics/Obd2DriverResultMs` | 1000 | ms | 50–5000 | OBD-II Poller: no driver result in time: not sent, UNKNOWN, never resent (same) |
+| UDS Scanner driver result wait | `Diagnostics/UdsScanDriverResultMs` | 5000 | ms | 50–5000 | UDS Scanner: no driver result in time: UNKNOWN, never resent (next scan) |
+
+The OBD-II Poller's request rate stays in its own window (*Rate*, 1–100 requests/s, default 20).
+
 Always on and not configurable: stop on any driver error, the UNKNOWN stop, the bounded queue and
 the rate limit.
 

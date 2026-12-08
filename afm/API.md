@@ -121,7 +121,7 @@ var onFrameFilter = {
 
 - 只发送逻辑用 `sim.output` 要求的帧，每帧一次，按顺序；输入帧本身从不转发。
 - 只计数的模式下，输出在模拟线程上计数，不交给界面线程。
-- BENCH（虚拟总线）下，输出先进入有界队列（4096 帧），界面线程取出发送。界面繁忙导致队列满时，超出的帧计入 `queueDropped`；Stop 时队列里尚未发送的帧计入 `notSent`。
+- BENCH（虚拟总线）下，输出先进入有界队列（默认 4096 帧，可调 16–4096，见下面的“运行参数”），界面线程取出发送。界面繁忙导致队列满时，超出的帧计入 `queueDropped`；Stop 时队列里尚未发送的帧计入 `notSent`。
 - 每次运行都满足：`produced = sent + sendFailed + notSent + queueDropped`，没有不计数的丢失。
 
 **ACTIVE PCAN** 只用于物理隔离且不连接车辆的台架。勾选只授权本次 Start，下一次 Start 默认回到只听。软件无法识别总线是否物理隔离。该模式使用同一有界输出队列，模拟线程直接通知设备线程处理输出，界面调度与显示暂停不影响此路径。启动时回读验证主动配置及 Trace OFF。它仅发送逻辑明确产生的 Classic CAN 数据帧，忽略驱动发送回显，驱动写入出错后停止会话且不重试该帧。回放、被动采集和随采集运行的逻辑都不能向 PCAN 发送。PCAN 发送会话（`docs/pcan-send-session.md`）是另一种会话，与采集和本接口的会话互斥：实车上只允许经授权的只读诊断，台架发送另需当次显式许可；逻辑不能通过它绕过这些准入。CAN FD、远程帧和多通道发送不在此接口范围。
@@ -160,7 +160,7 @@ var onFrameFilter = {
 - `info = {request, attribution}`：`attribution` 为 `"matched"`（总线、ID 对、服务和时间都对得上本次运行的请求，`request` 是它的请求号）、`"uncertain"`（服务和时间对得上，但 ID 对不是已知的诊断地址对，`request` 为 0）或 `"unrelated"`（`request` 为 0）。
 - `onDiagResult(r)`：
   - 发送结果 `r = {request, protocol: "isotp"|"uds", event: "send", state, detail}`。`state` 为 `"queued"`（已进会话队列）、`"accepted"`（驱动接受）、`"refused"`（会话、处理器拒绝，或没有发送会话）、`"failed"`、`"not sent"`、`"UNKNOWN"`、`"late accepted"`、`"late failed"`。每个请求先来一次（通常 `queued` 或 `refused`），`queued` 的随后再来最终状态。多帧请求的状态是首帧的；之后有连续帧被会话拒绝时再来一次 `refused`，`detail` 以 "ISO-TP transfer aborted" 开头，剩下的帧不发。
-  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（5000 ms，ECU 回 `7F xx 78` 时顺延）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。回答帧本身（如 0x7E8 的首帧、连续帧）也会进 `onFrame`：在 `onFrame` 里发请求的逻辑要先认清触发帧，否则多帧回答收到一半就发了下一个请求，前一个请求按超时结束、回答记为 unrelated。
+  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（默认 5000 ms，可调 50–5000 ms，ECU 回 `7F xx 78` 时顺延）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。回答帧本身（如 0x7E8 的首帧、连续帧）也会进 `onFrame`：在 `onFrame` 里发请求的逻辑要先认清触发帧，否则多帧回答收到一半就发了下一个请求，前一个请求按超时结束、回答记为 unrelated。
 - 回调里抛异常和其他回调一样：本次运行 FAULT 并停止。Stop 之后不再调用任何诊断回调，晚到的回答不处理、不发 FC。
 
 ### 记录
@@ -192,8 +192,8 @@ OBD-II 也走 isotp，例如 `isotp.sendISOTP(0, 0x7DF, 2, [0x09, 0x02])`（功�
 
 - 加载出错、未定义 `onFrame`、`onFrameFilter` 不合法；
 - 任何回调抛出异常；
-- 单次回调运行超过 250 ms，被中断；
-- 回调被中断后仍不返回，累计超过 5.5 s（2 × 250 ms + 5 s）。中断只能终止 JavaScript 代码，打断不了单个长时间的内置操作（例如灾难性回溯的正则匹配）。此时运行自行停止，fault 为 `a logic call did not return after it was interrupted`。
+- 单次回调运行超过调用上限（默认 250 ms），被中断；
+- 回调被中断后仍不返回，累计超过 2 × 调用上限 + 线程结束等待（默认 2 × 250 ms + 5 s = 5.5 s）。中断只能终止 JavaScript 代码，打断不了单个长时间的内置操作（例如灾难性回溯的正则匹配）。此时运行自行停止，fault 为 `a logic call did not return after it was interrupted`。
 
 逻辑无法用 try/catch 吞掉这种中断，`onStop` 中的死循环同样会被中断。
 
@@ -209,13 +209,30 @@ OBD-II 也走 isotp，例如 `isotp.sendISOTP(0, 0x7DF, 2, [0x09, 0x02])`（功�
 
 Stop 之后，只有以下三件事都确认完成，本次运行才算结束，才能再次 Start、开始采集：
 
-1. 逻辑已停止（`onStop` 已执行或已中断），stop 记录已写入。Stop 后 5.5 s 逻辑线程仍无应答时不再等它：按当时的计数写入 stop 记录（fault 为 `the logic did not end after Stop`，已接收而未确认送达逻辑的帧全部计入 `unprocessed`），该线程此后报告的任何结果都被忽略；
-2. 模拟线程已结束。超过 5 s 未结束时，状态显示线程尚未结束，继续等待，不会当作已空闲；
+1. 逻辑已停止（`onStop` 已执行或已中断），stop 记录已写入。Stop 后 2 × 调用上限 + 线程结束等待（默认 5.5 s）逻辑线程仍无应答时不再等它：按当时的计数写入 stop 记录（fault 为 `the logic did not end after Stop`，已接收而未确认送达逻辑的帧全部计入 `unprocessed`），该线程此后报告的任何结果都被忽略；
+2. 模拟线程已结束。超过线程结束等待（默认 5 s）未结束时，状态显示线程尚未结束，继续等待，不会当作已空闲；
 3. 用了 PCAN 实时输入时，该会话的设备释放已确认。释放仍在进行时显示“等待确认”；释放结果为 UNKNOWN 时，最多每秒重新请求一次 Stop（沿用采集的安全重试），直到确认。结果另写一条 `pcan-release` 记录（`confirmed`；会话已被后续会话接替时为 `confirmed (a later session started)`；PCAN 连接被移除时为 UNKNOWN）。
+
+
+## 运行参数
+
+在“PCAN Send and Diagnostics Session”窗口的“Advanced send settings”里调（#4 7526447639）。改了马上保存，从下一次 Start（下载的两项：下一次下载）起生效；*Restore defaults* 恢复默认。上限就是原来写死的值，调不松任何保护；手改 QSettings 超出范围的值读取时也会收回到范围内。
+
+| 参数 | QSettings 键 | 默认 | 范围 |
+|---|---|---|---|
+| 调用上限（单次回调） | `AFM/CallLimitMs` | 250 ms | 10–250 ms |
+| 线程结束等待 | `AFM/ThreadEndMs` | 5000 ms | 100–5000 ms |
+| 输入队列 | `AFM/InputQueue` | 100000 帧 | 1000–100000 帧 |
+| 输出队列 | `AFM/OutputQueue` | 4096 帧 | 16–4096 帧 |
+| 下载空闲超时 | `AFM/DownloadIdleTimeoutS` | 30 s | 1–30 s |
+| 下载总时限 | `AFM/DownloadDeadlineS` | 60 s | 1–60 s |
+| isotp / uds 响应窗口 | `Diagnostics/IsoTpResponseWindowMs` | 5000 ms | 50–5000 ms |
+
+tick 间隔（10 ms）和单次回调 64 帧的输出上限不可调。
 
 ## 记录
 
-每次运行在 `<AppData>/afm-sim/sessions.jsonl` 写入一条 start 和一条 stop 记录，每次更新写一条 update 记录，不逐帧写入。stop 记录包含：
+每次运行在 `<AppData>/afm-sim/sessions.jsonl` 写入一条 start 和一条 stop 记录，每次更新写一条 update 记录，不逐帧写入。start 记录的 `settings` 是这次运行实际用的运行参数：`callLimitMs`、`threadEndMs`、`inputQueue`、`outputQueue`，经 PCAN 发送会话运行时还有 `isotpResponseWindowMs`。stop 记录包含：
 
 - `input`：`source`（live / replay）、`loadedFrames`、`liveFrames`、`processed`、`onFrameFilter`、`filtered`（被 onFrameFilter 筛掉、未送入 onFrame）、`dropped`（输入队列满而丢弃）、`unprocessed`（Stop 或 FAULT 时尚未处理）、`errorFrames`、`remoteFrames`、`invalidFrames`、`maxBacklog`（输入队列最大积压）、`maxLatencyMs`（实时帧从到达到处理的最大延迟）、`latencyMs`（实时帧延迟分布：`counts[i]` 为延迟大于 `bounds[i-1]`、不超过 `bounds[i]` 毫秒的帧数，最后一项为超过 1000 ms 的帧数；`bounds` 为 1、2、5、10、20、50、100、200、500、1000），以及 verdict；
 - `output`：`produced`、`overflow`（单次回调超过 64 帧而拒绝）、`queueDropped`、`sent`、`notSent`、`sendFailed`；
@@ -258,7 +275,7 @@ verdict 不会把输入写成可靠：
 4. 把 `afm-logic.json` 发布到更新渠道（命令见下面的“签名、发布和换钥”）。默认渠道是私有仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`（2026-12-08 起私有，#4 7523944624）。可在 SavvyCAN 设置（QSettings）的 `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath` 改用其他渠道；无论用哪个渠道，验签规则都相同。
 5. 程序每次启动时自动下载、验签一次（`AFM/UpdateOnStart`，默认开）；“Update AFM Logic”可以手动再取一次。下载用的 GitHub 凭据：先用用户手动设置的（GitHub 账号对话框里登录或粘贴的 token），没有就用本构建内置的只读 token（见“默认凭据”），都没有就匿名访问（私有渠道会失败）。程序检查格式、SHA-256、Ed25519 签名和版本号，通过后才换用新版本；失败时保留本进程里已有的有效版本，没有有效版本就只采集。
 6. 逻辑包和其中的 JS 只放在进程内存里：不写本地文件、日志或 ZIP。同一进程里多次 Start/Stop 都用这份已验证的逻辑；运行中取到的新版本从下一次 Start 起生效（记录里的 `logicVersion` 是那次运行实际用的版本）。旧版本留下的明文副本 `<AppData>/afm-sim/logic/afm-logic.json` 不再读取；启动时如果确认它是 BlueV8 逻辑包，就把它删掉（`logic` 文件夹空了一并删掉），其他文件一律不动。
-7. 下载有上限：30 秒没有收到数据就算失败（`AfmLogic::FetchTimeoutMs`），保留原来的逻辑。下载中再点“Update AFM Logic”会重新下载，之前那次的结果不管什么时候回来都丢掉，不会盖掉新的结果（#4 7524658816）。
+7. 下载有上限：30 秒没有收到数据，或 60 秒还没下载完，就算失败，保留原来的逻辑（两个值见下面的“运行参数”，从下一次下载起生效）。下载中再点“Update AFM Logic”会重新下载，之前那次的结果不管什么时候回来都丢掉，不会盖掉新的结果（#4 7524658816）。
 8. 主窗口 Start Capture 时（勾选了“Run the logic … with Trace Capture”）：
    - 本进程里没有已验签的逻辑（下载中、下载失败或还没下载）：先问是否只采集、不带逻辑；选 No 不启动。
    - 已有有效逻辑，但新版本还在下载：问“逻辑更新尚未完成，是否用当前已验签版本 vX 继续采集？”（界面是英文）。选 Yes 就固定用 vX，即使问的时候下载刚好完成；选 No 不启动。下载完成的新版本从下一次 Start 起生效（#4 7524744899）。

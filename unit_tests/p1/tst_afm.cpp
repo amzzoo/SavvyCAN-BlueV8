@@ -47,6 +47,7 @@
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
 #include "fake_pcan_api.h"
 #include "connections/pcansendsink.h"
+#include "bus_protocols/diagnosticsettings.h"
 #endif
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -305,7 +306,7 @@ class TestP1Afm : public QObject
             done(nextPackage, nextError);
         };
         c.offlineFrames = [offline] { return offline; };
-        c.callLimitMs = 150;
+        c.run.callLimitMs = 150;
         return c;
     }
     // A panel with the script installed through the Update button and the input chosen.
@@ -1502,7 +1503,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
         manager->add(&bench);
         auto cleanup = qScopeGuard([&] { manager->remove(&bench); });
-        auto panel = panelWith(EchoScript, {}, Input::Live, [](AfmSimPanel::Config &c) { c.outputCapacity = 16; });
+        auto panel = panelWith(EchoScript, {}, Input::Live, [](AfmSimPanel::Config &c) { c.run.outputQueue = 16; });
         panel->startButton->click();
         QVERIFY(panel->isBusy());
         QTest::qWait(50);
@@ -1764,7 +1765,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     // time is kept and watched, never dropped as Idle; the run ends once it has ended.
     void stuckThreadIsNotIdle()
     {
-        auto panel = panelWith(EchoScript, frames(3), Input::Replay, [](AfmSimPanel::Config &c) { c.threadEndMs = 50; });
+        auto panel = panelWith(EchoScript, frames(3), Input::Replay, [](AfmSimPanel::Config &c) { c.run.threadEndMs = 50; });
         panel->startButton->click();
         QTRY_COMPARE(processed(*panel), quint64(3));
         auto hold = std::make_shared<QSemaphore>(); // shared: the simulation thread may outlive a failed check
@@ -1798,7 +1799,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     void blockedThreadStillEndsTheRun()
     {
         // given up on after 2 x 150 ms + 50 ms
-        auto panel = panelWith(EchoScript, frames(5), Input::Replay, [](AfmSimPanel::Config &c) { c.threadEndMs = 50; });
+        auto panel = panelWith(EchoScript, frames(5), Input::Replay, [](AfmSimPanel::Config &c) { c.run.threadEndMs = 50; });
         panel->startButton->click();
         QTRY_COMPARE(processed(*panel), quint64(5));
         auto hold = std::make_shared<QSemaphore>(); // shared: the simulation thread may outlive a failed check
@@ -1827,7 +1828,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY(!panel->isBusy());
         QVERIFY(!panel->mThread);
         QCOMPARE(records(*panel).size(), before + 1); // nothing more is written for that run
-        panel->mConfig.threadEndMs = 5000; // the usual allowance for the run that follows
+        panel->mConfig.run.threadEndMs = 5000; // the usual allowance for the run that follows
         panel->startButton->click(); // the next run starts normally
         QVERIFY(panel->isBusy());
         QTRY_COMPARE(processed(*panel), quint64(5));
@@ -1843,7 +1844,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     void hungCallStopsTheRun()
     {
         // given up on after 2 x 150 ms + 50 ms
-        auto panel = panelWith(EchoScript, frames(5), Input::Replay, [](AfmSimPanel::Config &c) { c.threadEndMs = 50; });
+        auto panel = panelWith(EchoScript, frames(5), Input::Replay, [](AfmSimPanel::Config &c) { c.run.threadEndMs = 50; });
         panel->startButton->click();
         QTRY_COMPARE(processed(*panel), quint64(5));
         auto hold = std::make_shared<QSemaphore>(); // shared: the simulation thread may outlive a failed check
@@ -1870,7 +1871,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(!panel->isBusy());
         QVERIFY(!panel->mThread);
         QCOMPARE(records(*panel).size(), written);
-        panel->mConfig.threadEndMs = 5000; // the usual allowance for the run that follows
+        panel->mConfig.run.threadEndMs = 5000; // the usual allowance for the run that follows
         panel->startButton->click();
         QVERIFY(panel->isBusy());
         QCoreApplication::sendPostedEvents(panel.get(), QEvent::MetaCall); // the late report: not this run's
@@ -2003,7 +2004,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(!error.isEmpty());
         QVERIFY(!held.isEmpty()); // it did reach the server: the timeout ended it
         QVERIFY2(timer.elapsed() < 15000, qPrintable(QString::number(timer.elapsed())));
-        QVERIFY(AfmLogic::FetchTimeoutMs > 0);
+        QCOMPARE(AfmRunSettings().downloadIdleS, 30); // the default; adjustable (afmDownloadSettingsAtNextDownload)
     }
 
     // Issue #4 7525872004: a download whose answer keeps trickling in never goes quiet long
@@ -2050,7 +2051,171 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY2(error.contains(QStringLiteral("within 1 s")), qPrintable(error));
         QVERIFY2(elapsed >= 900, qPrintable(QString::number(elapsed))); // not the 400 ms idle timeout
         QVERIFY2(elapsed < 15000, qPrintable(QString::number(elapsed)));
-        QVERIFY(AfmLogic::FetchDeadlineMs > AfmLogic::FetchTimeoutMs);
+        QCOMPARE(AfmRunSettings().downloadDeadlineS, 60); // the default; adjustable (afmDownloadSettingsAtNextDownload)
+    }
+
+    // Issue #4 7526447639: the AFM run settings (PCAN Send and Diagnostics Session window,
+    // "Advanced send settings"). The defaults are the values fixed before; values out of range are
+    // clamped on save and load (no upper end above the old value); a panel with loadRun reads them
+    // at each Start: the run uses them, its start record names them, and a change applies from the
+    // next Start.
+    void afmRunSettingsAtNextStart()
+    {
+        const auto clearSaved = [] {
+            QSettings q;
+            for (const char *key : {"AFM/CallLimitMs", "AFM/ThreadEndMs", "AFM/InputQueue", "AFM/OutputQueue",
+                                    "AFM/DownloadIdleTimeoutS", "AFM/DownloadDeadlineS"})
+                q.remove(QLatin1String(key));
+        };
+        clearSaved();
+        const auto restore = qScopeGuard(clearSaved);
+        const AfmRunSettings d;
+        QCOMPARE(d.callLimitMs, 250); QCOMPARE(d.threadEndMs, 5000); QCOMPARE(d.inputQueue, 100000);
+        QCOMPARE(d.outputQueue, 4096); QCOMPARE(d.downloadIdleS, 30); QCOMPARE(d.downloadDeadlineS, 60);
+        QCOMPARE(AfmSimPanel::Config().run.callLimitMs, 250); // a Config of its own: the defaults, as given
+        QVERIFY(!AfmSimPanel::Config().loadRun);
+        AfmRunSettings low; low.callLimitMs = 1; low.threadEndMs = 0; low.inputQueue = 10; low.outputQueue = 0;
+        low.downloadIdleS = 0; low.downloadDeadlineS = -5;
+        const auto l = low.clamped();
+        QCOMPARE(l.callLimitMs, 10); QCOMPARE(l.threadEndMs, 100); QCOMPARE(l.inputQueue, 1000);
+        QCOMPARE(l.outputQueue, 16); QCOMPARE(l.downloadIdleS, 1); QCOMPARE(l.downloadDeadlineS, 1);
+        AfmRunSettings high; high.callLimitMs = 1000; high.threadEndMs = 99999; high.inputQueue = 1 << 30;
+        high.outputQueue = 1000000; high.downloadIdleS = 600; high.downloadDeadlineS = 3600;
+        const auto h = high.clamped();
+        QCOMPARE(h.callLimitMs, 250); QCOMPARE(h.threadEndMs, 5000); QCOMPARE(h.inputQueue, 100000);
+        QCOMPARE(h.outputQueue, 4096); QCOMPARE(h.downloadIdleS, 30); QCOMPARE(h.downloadDeadlineS, 60);
+        const auto none = AfmRunSettings::load(); // nothing saved: the defaults
+        QCOMPARE(none.callLimitMs, 250); QCOMPARE(none.outputQueue, 4096); QCOMPARE(none.downloadDeadlineS, 60);
+        AfmRunSettings custom; custom.callLimitMs = 100; custom.threadEndMs = 2000; custom.inputQueue = 5000;
+        custom.outputQueue = 16; custom.downloadIdleS = 10; custom.downloadDeadlineS = 20;
+        custom.save();
+        const auto loaded = AfmRunSettings::load();
+        QCOMPARE(loaded.callLimitMs, 100); QCOMPARE(loaded.threadEndMs, 2000); QCOMPARE(loaded.inputQueue, 5000);
+        QCOMPARE(loaded.outputQueue, 16); QCOMPARE(loaded.downloadIdleS, 10); QCOMPARE(loaded.downloadDeadlineS, 20);
+        QSettings().setValue("AFM/CallLimitMs", 5000); // hand-edited settings are clamped on load
+        QSettings().setValue("AFM/InputQueue", 0);
+        QCOMPARE(AfmRunSettings::load().callLimitMs, 250);
+        QCOMPARE(AfmRunSettings::load().inputQueue, 1000);
+        custom.save();
+
+        // The run uses them: an output queue of 16 keeps 16 of 100 outputs (as in
+        // outputQueueIsBoundedAndCounted, there set in the Config), the rest is counted as dropped.
+        auto *manager = CANConManager::getInstance();
+        FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
+        manager->add(&bench);
+        auto cleanup = qScopeGuard([&] { manager->remove(&bench); });
+        auto panel = panelWith(EchoScript, {}, Input::Live, [](AfmSimPanel::Config &c) { c.loadRun = &AfmRunSettings::load; });
+        QCOMPARE(panel->mConfig.run.callLimitMs, 150); // the test Config's own until a Start
+        const auto startSettings = [&] {
+            QJsonObject start;
+            for (const QJsonObject &r : records(*panel))
+                if (r.value("event").toString() == QLatin1String("start")) start = r;
+            return start.value("settings").toObject();
+        };
+        panel->startButton->click();
+        QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
+        QCOMPARE(panel->mConfig.run.callLimitMs, 100);
+        QCOMPARE(panel->mConfig.run.threadEndMs, 2000);
+        QCOMPARE(panel->mConfig.run.inputQueue, 5000);
+        QCOMPARE(panel->mConfig.run.outputQueue, 16);
+        QCOMPARE(startSettings().value("callLimitMs").toInt(), 100);
+        QCOMPARE(startSettings().value("threadEndMs").toInt(), 2000);
+        QCOMPARE(startSettings().value("inputQueue").toInt(), 5000);
+        QCOMPARE(startSettings().value("outputQueue").toInt(), 16);
+        QVERIFY(!startSettings().contains("isotpResponseWindowMs")); // only a run on a send session uses it
+        QTest::qWait(50);
+        QVector<CommFrame> live = frames(100);
+        emit manager->framesReceived(&bench, live);
+        QElapsedTimer t; // the GUI thread does not run its event loop meanwhile
+        t.start();
+        while (processed(*panel) < 100 && t.elapsed() < 5000) QThread::msleep(5);
+        QThread::msleep(50);
+        QCOMPARE(processed(*panel), quint64(100));
+        QTRY_COMPARE(bench.sends.load(), 16);
+        QTest::qWait(100);
+        QCOMPARE(bench.sends.load(), 16);
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        const QJsonObject out = lastStop(*panel)["output"].toObject();
+        QCOMPARE(out["queueDropped"].toInt(), 84);
+
+        // A change applies from the next Start.
+        AfmRunSettings next = AfmRunSettings::load();
+        next.callLimitMs = 200;
+        next.outputQueue = 32;
+        next.save();
+        panel->startButton->click();
+        QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
+        QCOMPARE(startSettings().value("callLimitMs").toInt(), 200);
+        QCOMPARE(startSettings().value("outputQueue").toInt(), 32);
+        QCOMPARE(panel->mConfig.run.outputQueue, 32);
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+    }
+
+    // Issue #4 7526447639: the program's own download (defaultConfig) reads the saved download
+    // limits at each download: a channel that answers and then only trickles is ended by a saved
+    // 1 s deadline, and at the next download a channel that stays silent by a saved 1 s idle
+    // timeout (the defaults are 60 s and 30 s).
+    void afmDownloadSettingsAtNextDownload()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        bool trickleMode = true;
+        QList<QTcpSocket *> answering;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (server.hasPendingConnections()) {
+                QTcpSocket *socket = server.nextPendingConnection();
+                socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
+                connect(socket, &QTcpSocket::readyRead, socket, [&answering, &trickleMode, socket] {
+                    socket->readAll();
+                    if (!trickleMode || answering.contains(socket)) return; // silent: never answers
+                    answering << socket;
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n");
+                });
+            }
+        });
+        QTimer trickle;
+        connect(&trickle, &QTimer::timeout, &server, [&] {
+            for (QTcpSocket *socket : answering)
+                if (socket->state() == QAbstractSocket::ConnectedState) socket->write("x");
+        });
+        trickle.start(50);
+        QSettings().setValue("GitHub/ApiUrl", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+        const auto restore = qScopeGuard([] {
+            QSettings q;
+            q.remove("GitHub/ApiUrl");
+            q.remove("AFM/DownloadIdleTimeoutS");
+            q.remove("AFM/DownloadDeadlineS");
+        });
+        const AfmSimPanel::Config config = AfmSimPanel::defaultConfig({});
+        QVERIFY(bool(config.loadRun));
+        AfmRunSettings limits;
+        limits.downloadDeadlineS = 1; // the idle timeout stays 30 s
+        limits.save();
+        QString error;
+        bool done = false;
+        QElapsedTimer timer;
+        timer.start();
+        config.fetch([&](const QByteArray &, const QString &e) { error = e; done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 20000);
+        qint64 elapsed = timer.elapsed();
+        QVERIFY(!answering.isEmpty());
+        QVERIFY2(error.contains(QStringLiteral("within 1 s")), qPrintable(error));
+        QVERIFY2(elapsed >= 900 && elapsed < 15000, qPrintable(QString::number(elapsed)));
+
+        trickleMode = false;
+        limits.downloadDeadlineS = 60;
+        limits.downloadIdleS = 1;
+        limits.save();
+        error.clear();
+        done = false;
+        timer.restart();
+        config.fetch([&](const QByteArray &, const QString &e) { error = e; done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 20000);
+        elapsed = timer.elapsed();
+        QVERIFY(!error.isEmpty());
+        QVERIFY2(elapsed >= 800 && elapsed < 15000, qPrintable(QString::number(elapsed)));
     }
 
     // Issue #4 7523944624: the logic is never on disk; an old build's plaintext copy is
@@ -2752,9 +2917,20 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         };
         const auto frame = [&] { return QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection); };
         const auto notes = [&] { return panel->mShared ? panel->mShared->snapshot().notes : QStringList(); };
+        // Issue #4 7526447639: the ISO-TP response window saved in the Send Session window is the one
+        // this run uses (1000 ms here, the default is 5000 ms), and the start record names it.
+        QSettings().remove(QStringLiteral("Diagnostics"));
+        const auto restoreDiagnostics = qScopeGuard([] { QSettings().remove(QStringLiteral("Diagnostics")); });
+        DiagnosticSettings diagnostics;
+        diagnostics.isotpResponseWindowMs = 1000;
+        diagnostics.save();
 
         panel->startButton->click();
         QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
+        QJsonObject startRecord;
+        for (const QJsonObject &r : records(*panel))
+            if (r.value("event").toString() == QLatin1String("start")) startRecord = r;
+        QCOMPARE(startRecord.value("settings").toObject().value("isotpResponseWindowMs").toInt(), 1000);
         // 1: UDS 22 F190 as one single frame; the VIN comes back in three frames.
         int before = api->writes.load();
         QVERIFY(frame());
@@ -2778,11 +2954,15 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY2(notes().contains(QStringLiteral("send 2 isotp refused")), qPrintable(notes().join('|')));
         QTest::qWait(200);
         QCOMPARE(api->writes.load(), before);
-        // 3: a read nobody answers: timeout when the handler's response window (5 s) ends.
+        // 3: a read nobody answers: timeout when the handler's response window (1000 ms, above) ends.
         QVERIFY(frame());
         QTRY_COMPARE(api->writes.load(), before + 1);
+        QElapsedTimer unanswered;
+        unanswered.start();
         QCOMPARE(api->sent.last().DATA[1], BYTE(0x22));
         QTRY_VERIFY_WITH_TIMEOUT(notes().contains(QStringLiteral("timeout 3 isotp")), 8000);
+        QVERIFY2(unanswered.elapsed() >= 500 && unanswered.elapsed() < 4000, // not the default 5000 ms
+                 qPrintable(QString::number(unanswered.elapsed())));
         // 4: tester present; the answer's callback throws: FAULT, the run ends.
         QVERIFY(frame());
         QTRY_COMPARE(api->writes.load(), before + 2);

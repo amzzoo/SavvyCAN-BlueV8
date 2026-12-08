@@ -1,4 +1,5 @@
 #include "obd2window.h"
+#include "bus_protocols/diagnosticsettings.h"
 #include "bus_protocols/obd2_dbc.h"
 
 #include <QCheckBox>
@@ -511,6 +512,9 @@ void Obd2Window::rateChanged(int perSecond)
 void Obd2Window::discover()
 {
     cbVinEcu->clear();
+    //Issue #4 7526447639: P2, P2*, the driver-result wait and the ISO-TP response window saved in the
+    //PCAN Send and Diagnostics Session window apply from each Start (Discover, Start polling, Read VIN)
+    DiagnosticSettings::load().applyTo(*poller);
     poller->discover();
     updateControls();
     if (poller->isDiscovering()) lblStatus->setText(tr("Discovering ECUs..."));
@@ -549,6 +553,7 @@ void Obd2Window::startPolling()
         lblStatus->setText(tr("Tick the PIDs to poll first."));
         return;
     }
+    DiagnosticSettings::load().applyTo(*poller);
     poller->start();
     updateControls();
 }
@@ -564,6 +569,7 @@ void Obd2Window::readVin()
     quint32 ecu = cbVinEcu->currentData().toUInt();
     if (ecu == 0) //nothing discovered yet: the engine ECU's usual address
         ecu = (poller->addressing() == Obd2Poller::Addressing::Standard11Bit) ? 0x7E8 : 0x18DAF110;
+    DiagnosticSettings::load().applyTo(*poller);
     if (poller->readVin(ecu)) lblVin->setText(tr("Reading the VIN from %1...").arg(ecuText(ecu)));
 }
 

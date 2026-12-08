@@ -48,6 +48,7 @@ qt_standard_project_setup()
 
 qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     afm/afmlogic.cpp afm/afmlogic.h
+    afm/afmrunsettings.h
     afm/afmdiagbridge.cpp afm/afmdiagbridge.h
     afm/afmsimpanel.cpp afm/afmsimpanel.h
     afm/afmframefilter.cpp afm/afmframefilter.h
@@ -58,6 +59,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     blfhandler.cpp blfhandler.h
     croplogdialog.cpp croplogdialog.h
     bus_protocols/isotp_handler.cpp bus_protocols/isotp_handler.h bus_protocols/diagnosticnotes.h
+    bus_protocols/diagnosticsettings.h
     bus_protocols/handler_factory.cpp bus_protocols/handler_factory.h
     bus_protocols/isotp_message.h
     bus_protocols/j1939_handler.cpp bus_protocols/j1939_handler.h
