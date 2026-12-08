@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-private-logic-credentials-20261208T164306Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-logic-config-20261208T165519Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "main",
-  "target_head_at_acquisition": "e8727d9fd6cb77a123a7c79ef132b707f8e647f9",
+  "target_head_at_acquisition": "886b16791055601ad6b28c2aa1094ae24f1cc045",
   "scope": [
-    "Issue #4 private logic download memory-only and credential defaults"
+    "Issue #4 confirmed secret name and administrator public key setting"
   ],
-  "acquired_at_utc": "2026-12-08T16:43:06Z",
-  "previous_lock_id": "chatgpt-preserve-upstream-20261208T162856Z",
-  "released_at_utc": "2026-12-08T16:44:13.685Z",
-  "target_head_at_release": "e8727d9fd6cb77a123a7c79ef132b707f8e647f9",
-  "release_reason": "Issue #4 private logic and credentials comment 7523944624 posted and verified; no product edits."
+  "acquired_at_utc": "2026-12-08T16:55:19Z",
+  "previous_lock_id": "chatgpt-private-logic-credentials-20261208T164306Z"
 }
