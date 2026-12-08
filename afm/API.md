@@ -14,7 +14,14 @@
 
 - 每次 Start 都新建一个 QJSEngine，脚本顶层代码执行一次。引擎不提供扩展：没有 console、定时器、文件、网络或 Qt 对象。
 - 一次 Start 到 Stop 之间，全局变量会保留。Stop 后引擎销毁，下次 Start 从头开始。
-- 逻辑在独立线程中运行，不阻塞界面。不保存 TRC，不逐帧写盘，运行期间不刷新帧列表。
+- 逻辑在独立线程中运行，不阻塞界面。逻辑自己不保存 TRC，也不逐帧写盘。
+- **日常用法：随采集运行（#4 7521941631、7522801141）。** 主窗口的 Trace Capture 是唯一的 Start/Stop。装了已验签的逻辑时，每次采集都在同一个 PCAN 会话里（只有一个读取线程，Trace 照常开）把每一帧交给逻辑，逻辑被动运行，什么都不发：
+  - 每次采集开始时调用一次 `onStart`（第一帧之前），采集正常 Stop 时调用一次 `onStop`；FAULT 时不调用。
+  - TRC 照旧录下全部帧。`onFrameFilter` 和逻辑出错都只影响逻辑本身，不影响 TRC 和采集；逻辑出错停止后，采集继续进行。
+  - 没有已验签的逻辑时只采集，采集状态写明 `capture only, no logic running`。
+  - 采集进行中可以 Update Logic，新逻辑从下一次采集开始生效；这次采集的记录仍写实际运行的版本。
+  - 面板日常只显示逻辑版本、状态和 Update Logic。下面的输入选择、单独的 Start/Stop、台架主动发送都是开发和台架测试入口，设置 `AFM/DeveloperControls=true` 才显示，保护和限制不因隐藏而改变。
+- 单独运行（开发入口）时不刷新帧列表；随采集运行时，帧列表照常刷新。
 - 每次运行只有一种输入，Start 前在面板的输入选择框中指定，运行中不能更改，两种输入从不混合：
   - **实时（Live，默认）**：只送入本次 Start 之后、Stop 之前收到的帧。帧列表里已有的帧、上一次运行的帧都不会送入。没有任何连接时拒绝 Start。
   - **回放（Replay）**：只送入 Start 那一刻帧列表的快照，按列表顺序和帧时间戳回放。不开 PCAN 会话，运行期间收到的实时帧不会送入。
@@ -117,7 +124,7 @@ var onFrameFilter = {
 - BENCH（虚拟总线）下，输出先进入有界队列（4096 帧），界面线程取出发送。界面繁忙导致队列满时，超出的帧计入 `queueDropped`；Stop 时队列里尚未发送的帧计入 `notSent`。
 - 每次运行都满足：`produced = sent + sendFailed + notSent + queueDropped`，没有不计数的丢失。
 
-**ACTIVE PCAN** 只用于物理隔离且不连接车辆的台架。勾选只授权本次 Start，下一次 Start 默认回到只听。软件无法识别总线是否物理隔离。该模式使用同一有界输出队列，模拟线程直接通知设备线程处理输出，界面调度与显示暂停不影响此路径。启动时回读验证主动配置及 Trace OFF。它仅发送逻辑明确产生的 Classic CAN 数据帧，忽略驱动发送回显，驱动写入出错后停止会话且不重试该帧。通用发送入口、回放和被动采集无法向 PCAN 发送。CAN FD、远程帧和多通道发送不在此接口范围。
+**ACTIVE PCAN** 只用于物理隔离且不连接车辆的台架。勾选只授权本次 Start，下一次 Start 默认回到只听。软件无法识别总线是否物理隔离。该模式使用同一有界输出队列，模拟线程直接通知设备线程处理输出，界面调度与显示暂停不影响此路径。启动时回读验证主动配置及 Trace OFF。它仅发送逻辑明确产生的 Classic CAN 数据帧，忽略驱动发送回显，驱动写入出错后停止会话且不重试该帧。回放、被动采集和随采集运行的逻辑都不能向 PCAN 发送。PCAN 发送会话（`docs/pcan-send-session.md`）是另一种会话，与采集和本接口的会话互斥：实车上只允许经授权的只读诊断，台架发送另需当次显式许可；逻辑不能通过它绕过这些准入。CAN FD、远程帧和多通道发送不在此接口范围。
 
 主动模式的 `sent` 表示 `CAN_Write` 接受进入驱动队列，实际总线交付由另一个台架节点验证。Stop 关闭应用提交并等待在途 SDK 调用与设备释放；PEAK 驱动可能在释放期间继续发送已入队的帧。若 SDK 写入超过默认 2 秒，应用请求 Stop、提示结果 UNKNOWN，并写入 `pcan-write-timeout` 记录。仍在运行的 SDK 调用继续持有设备，应用保持响应，设备释放前禁止重新 Start，并延后关闭主窗口。应从释放确认时刻验证总线无该会话的输出。[PEAK Write](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/2fa5aaec-7451-e977-697b-4316bbeeadc8.htm) · [PEAK Uninitialize](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/3bafa30a-5574-a93b-bc7e-3ec6f395c961.htm)
 
