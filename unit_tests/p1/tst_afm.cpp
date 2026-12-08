@@ -2043,7 +2043,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         // the frames at Rate per second of real time and signals the receive event.
         QTimer *injector = nullptr;
         std::atomic<quint64> injected{0};
-        QElapsedTimer injectClock;
+        // The injector counts from the load's own clock (wall) and tops up once more at Stop,
+        // so the frames injected always cover the whole load window: a last timer tick a few
+        // ms before Stop must not leave the count short (CI 48027718709).
+        QElapsedTimer wall, injectClock;
         quint64 injectBase = 0;
         // Kept out of the QVERIFY argument below: a preprocessor directive inside a macro
         // argument is undefined behaviour (MSVC C2121).
@@ -2052,25 +2055,26 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             if (api->receiveEvent) SetEvent(api->receiveEvent);
 #endif
         };
-        auto startInjecting = [&] {
+        auto topUp = [&] { // on the reader's thread
+            const quint64 due = injectBase + quint64(injectClock.elapsed()) * Rate / 1000;
+            if (due <= injected) return;
+            api->data(int(due - injected));
+            injected = due;
+            wakeReader();
+        };
+        auto startInjecting = [&](bool fromLoadStart) {
             QVERIFY(worker([&] {
                 injectBase = injected;
-                injectClock.start();
+                if (fromLoadStart) injectClock = wall; else injectClock.start();
                 injector = new QTimer;
                 injector->setTimerType(Qt::PreciseTimer);
-                QObject::connect(injector, &QTimer::timeout, injector, [&] {
-                    const quint64 due = injectBase + quint64(injectClock.elapsed()) * Rate / 1000;
-                    if (due <= injected) return;
-                    api->data(int(due - injected));
-                    injected = due;
-                    wakeReader();
-                });
+                QObject::connect(injector, &QTimer::timeout, injector, topUp);
                 injector->start(2);
             }));
         };
-        auto stopInjecting = [&] { QVERIFY(worker([&] { delete injector; injector = nullptr; })); };
+        auto stopInjecting = [&](bool finalTopUp) { QVERIFY(worker([&] { if (finalTopUp) topUp(); delete injector; injector = nullptr; })); };
         auto cleanup = qScopeGuard([&] {
-            if (injector) stopInjecting();
+            if (injector) stopInjecting(false);
             QVERIFY(QTest::qWaitFor([&] { const auto s = capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; }, 4000));
             manager->remove(&capture);
             capture.prepareForDestruction();
@@ -2089,9 +2093,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         panel->startButton->click();
         QVERIFY(panel->isBusy());
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
-        QElapsedTimer wall;
         wall.start();
-        startInjecting();
+        startInjecting(true);
         qint64 nextSample = SampleMs;
         QVector<quint64> latencyBefore(int(AfmSimShared::LatencyBoundsMs.size()) + 1, 0);
         auto sample = [&] {
@@ -2125,7 +2128,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             until(cycle + 4000); QThread::msleep(300);
             until(qMin(cycle + CycleMs, LoadMs));
         }
-        stopInjecting();
+        stopInjecting(true);
         const quint64 loadFrames = injected;
         QVERIFY(loadFrames >= quint64(Rate) * LoadMs / 1000);
         QElapsedTimer catchUp;
@@ -2139,7 +2142,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(atLoadEnd.outputs, loadFrames);
         QVERIFY2(!capture.captureControlState().failed, qPrintable(capture.captureControlState().health));
 
-        startInjecting(); // Stop while frames keep coming
+        startInjecting(false); // Stop while frames keep coming
         QTest::qWait(1000);
         QElapsedTimer stopClock;
         stopClock.start();
@@ -2147,7 +2150,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 10000);
         const qint64 stopMs = stopClock.elapsed();
         const qint64 wallMs = wall.elapsed(), cpuUsed = cpuMs() - cpuBefore, memoryAfter = privateBytes();
-        stopInjecting();
+        stopInjecting(false);
         const QJsonObject stop = lastStop(*panel);
         const QJsonObject in = stop["input"].toObject(), out = stop["output"].toObject();
         QStringList measured;
