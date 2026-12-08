@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-public-release-20261208T194833Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-rate-settings-20261208T202532Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "main",
-  "target_head_at_acquisition": "99d74de128bf1e89de65e52135455f257b81ab37",
+  "target_head_at_acquisition": "1780e489bf8584a59dd9bb9ffa30b90955e4ff7c",
   "scope": [
-    "Request public Releases download for ordinary installer"
+    "Submit maintainer instruction resolving hardcoded rate settings conflict"
   ],
-  "acquired_at_utc": "2026-12-08T19:48:33Z",
-  "previous_lock_id": "chatgpt-resume-private-build-20261208T193850Z",
-  "released_at_utc": "2026-12-08T19:49:28.979Z",
-  "target_head_at_release": "99d74de128bf1e89de65e52135455f257b81ab37",
-  "release_reason": "Public installer release request comment 7529183726 verified; no product edits."
+  "acquired_at_utc": "2026-12-08T20:25:32Z",
+  "previous_lock_id": "chatgpt-public-release-20261208T194833Z"
 }
