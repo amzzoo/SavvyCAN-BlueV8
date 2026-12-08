@@ -436,6 +436,15 @@ private slots:
         if (qtTestMessageHandler) qInstallMessageHandler(qtTestMessageHandler);
     }
 
+    // Issue #4 7522385094: daily diagnostics use the JS interface; the OBD-II Poller window and
+    // its menu entry are gone, the UDS Scanner and ISO-TP decoder stay.
+    void obd2PollerEntryRemoved()
+    {
+        QStringList texts;
+        for (auto *action : window->findChildren<QAction *>()) texts << action->text().remove('&');
+        QVERIFY2(!texts.contains("OBD-II Poller"), qPrintable(texts.join(", ")));
+        QVERIFY(texts.contains("UDS Scanner")); QVERIFY(texts.contains("ISO-TP Decoder"));
+    }
     void ed25519Rfc8032Vectors()
     {
         // RFC 8032 section 7.1 TEST 1 and TEST 2; tools/afm_logic_sign.py selftest uses the same.

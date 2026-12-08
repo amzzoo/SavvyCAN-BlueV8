@@ -37,4 +37,4 @@ You need to also set a type of scan to do. Each test you register will do one ty
 "Run test in session type" is supported for some of the above scan types. This will cause the program to attempt to put the ECU into the chosen session type before doing the test. This can be useful as some things will only be supported in diagnostics mode or programming mode. Unfortunately, entering programming mode is likely to require one to elevate the security level which this program is not set up to do (that being a proprietary process.)
 
 
-To read live OBD-II values (speed, engine speed, temperatures) rather than scan for UDS services, use the [OBD-II Poller](obd2.md).
+To read live OBD-II values (speed, engine speed, temperatures) rather than scan for UDS services, use a script with the ISO-TP or UDS interface (see [Scripting](scriptingwindow.md)).

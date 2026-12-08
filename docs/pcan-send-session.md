@@ -141,7 +141,7 @@ operator actions; nothing is uploaded by itself.
 - **OBD-II:** a request is submitted, then the reply timeout (P2, default 50 ms) starts only when
   the driver has taken it. Until then the send timeout applies (default 1000 ms: queue wait and
   driver call). Refused, failed, not sent, UNKNOWN or no driver result in time ends the request
-  with `requestNotSent` (shown as *Not sent* in the OBD-II window); it is never resent.
+  with `requestNotSent`; it is never resent.
 - **UDS Scanner:** the reply wait starts when the driver has taken the request. A refused request
   is listed as *Not sent* and the scan goes on with the next one; failed, not sent or UNKNOWN (or
   no driver result within 5 s) is listed and ends the scan. The firmware uploader logs every

@@ -13,7 +13,7 @@ timeline (Tom-evnut fork). Written against `fork-ci` (2026-10-25). Each phase br
 | 0: ISO-TP and UDS unit tests building again | Done (`obd2-phase0-tests`): both pass, also under ASan/UBSan; UDS payload rule written down; UDS Scanner negative reply code fixed |
 | 1: PID table and decoder | Done (`obd2-phase1-pids`): 101 Mode 01 PIDs (8 of them supported-PID bitmaps), supported-PID bitmaps, replies with several PIDs, Mode 09 VIN and ECU name; `TestObd2Pids` |
 | 2: poll engine | Done (`obd2-phase2-poller`): `Obd2Poller` with discovery, polling, timeouts, response pending, rate limit, VIN; `TestObd2Poller` |
-| 3: OBD-II window | Done (`obd2-phase3-window`): Send Frames > OBD-II Poller, poll sets (`.obd`), VIN, help page `help/obd2.md`; `TestObd2Window` |
+| 3: OBD-II window | Removed 2026-12-08 (issue #4 7522385094): daily diagnostics use the JS script interface; the window, its menu entry, the send session's OBD-II button, its help page and `TestObd2Window` were deleted. `Obd2Poller`, the PID decoder and the DBC generator stay. Was `obd2-phase3-window` |
 | 4: generated OBD DBC, graphing and comparison | Done (`obd2-phase4-dbc`): Make DBC..., Graph Polled PIDs, clock warning; `TestObd2Dbc` (also checked with cantools); two graph/DBC bugs fixed |
 | 5: scripting, Mode 22 DID lists, docs | Next |
 
@@ -126,7 +126,7 @@ it isn't polled again; other negative replies (0x22 conditions not correct, for 
 after its request timed out is still reported as a value. VIN requests go to one ECU only, since flow control goes
 to the ID last sent to.
 
-### 4.3 OBD-II window (`re/obd2window.{h,cpp}`, `ui/obd2window.ui`)
+### 4.3 OBD-II window (`re/obd2window.{h,cpp}`; removed 2026-12-08, issue #4 7522385094, kept here as history)
 
 Under **Send Frames**, next to the UDS Scanner.
 
