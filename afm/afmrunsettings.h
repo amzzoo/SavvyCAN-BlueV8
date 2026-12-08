@@ -5,7 +5,7 @@
 #include <algorithm>
 
 // Issue #4 7526447639: the AFM run and logic download parameters the operator can change, in
-// the PCAN Send and Diagnostics Session window ("Advanced send settings"). Saved in QSettings
+// File > BlueV8 Settings, Send and diagnostics (issue #4 7533130257). Saved in QSettings
 // group "AFM", loaded clamped; a run uses them from its next Start, a download from the next
 // download. The defaults are the values used before they were adjustable. Each upper end is
 // that value: every one of them is a protection bound (the call interrupt, the stuck-thread

@@ -1,8 +1,6 @@
 #include "sendsessionwindow.h"
 
-#include "afm/afmrunsettings.h"
 #include "bus_protocols/diagnosticnotes.h"
-#include "bus_protocols/diagnosticsettings.h"
 #include "connections/canconmanager.h"
 #include "connections/canconnection.h"
 #include "connections/diagnosticslog.h"
@@ -10,38 +8,15 @@
 
 #include <QButtonGroup>
 #include <QCheckBox>
-#include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QRadioButton>
-#include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
 
 namespace {
-QSpinBox* spin(QWidget* parent, const char* name, int minimum, int maximum, int value, const QString& suffix,
-               const QString& help)
-{
-    auto* box = new QSpinBox(parent);
-    box->setObjectName(QLatin1String(name));
-    box->setRange(minimum, maximum);
-    box->setValue(value);
-    box->setSuffix(suffix);
-    box->setToolTip(help);
-    return box;
-}
-
-QLabel* heading(QWidget* parent, const QString& text)
-{
-    auto* label = new QLabel(text, parent);
-    QFont font = label->font();
-    font.setBold(true);
-    label->setFont(font);
-    return label;
-}
-
 QCheckBox* check(QWidget* parent, const char* name, const QString& text)
 {
     auto* box = new QCheckBox(text, parent);
@@ -79,124 +54,14 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     for (auto* b : {mConfirmBench, mConfirmAuthorized, mConfirmStationary, mConfirmRisk}) modeLayout->addWidget(b);
     layout->addWidget(modes);
 
-    auto* advanced = new QGroupBox(tr("Advanced send settings (apply at the next Start)"), this);
-    auto* advancedLayout = new QVBoxLayout(advanced);
-    auto* columns = new QHBoxLayout;
-    advancedLayout->addLayout(columns);
-    auto* form = new QFormLayout;
-    columns->addLayout(form);
-    form->addRow(heading(advanced, tr("Send session (saved at its Start)")));
-    const PcanSendSink::Settings d;
-    using S = PcanSendSink::Settings;
-    mRetries = spin(advanced, "retries", S::MinRetries, S::MaxRetries, d.retries, QString(),
-                    tr("Extra CAN_Write calls, only when the driver reports its transmit queue or buffer full (the frame "
-                       "was not taken). Default %1, range %2-%3. Any other error stops the session; a call that does "
-                       "not return is UNKNOWN and is never resent.").arg(d.retries).arg(S::MinRetries).arg(S::MaxRetries));
-    mBackoff = spin(advanced, "backoffMs", S::MinBackoffMs, S::MaxBackoffMs, d.backoffMs, tr(" ms"),
-                    tr("Wait before each retry. Default %1 ms, range %2-%3 ms.").arg(d.backoffMs).arg(S::MinBackoffMs).arg(S::MaxBackoffMs));
-    mTimeout = spin(advanced, "writeTimeoutMs", S::MinWriteTimeoutMs, S::MaxWriteTimeoutMs, d.writeTimeoutMs, tr(" ms"),
-                    tr("A CAN_Write call running longer is UNKNOWN: sending closes and the session stops; the frame is "
-                       "never resent. Default %1 ms, range %2-%3 ms.").arg(d.writeTimeoutMs).arg(S::MinWriteTimeoutMs).arg(S::MaxWriteTimeoutMs));
-    mQueue = spin(advanced, "queueCapacity", S::MinQueue, S::MaxQueue, d.queueCapacity, tr(" frames"),
-                  tr("Frames waiting to be written; more are refused. Default %1, range %2-%3.").arg(d.queueCapacity).arg(S::MinQueue).arg(S::MaxQueue));
-    mRate = spin(advanced, "maxFramesPerSecond", S::MinRate, S::MaxRate, d.maxFramesPerSecond, tr(" frames/s"),
-                 tr("Isolated bench sessions only: frames admitted per second (1 s burst); more are refused. "
-                    "Default %1, range %2-%3. A vehicle session uses the vehicle rate below.").arg(d.maxFramesPerSecond).arg(S::MinRate).arg(S::MaxRate));
-    mVehicleRate = spin(advanced, "vehicleFramesPerSecond", S::MinVehicleRate, S::MaxVehicleRate, d.vehicleFramesPerSecond, tr(" frames/s"),
-                        tr("Vehicle read-only sessions: frames admitted and written per second; more are refused. Default %1, "
-                           "range %2-%3: the upper end is what the bus load and diagnostic safety basis in "
-                           "docs/pcan-send-session.md \"Vehicle rate limit\" covers.").arg(d.vehicleFramesPerSecond).arg(S::MinVehicleRate).arg(S::MaxVehicleRate));
-    mVehicleBurst = spin(advanced, "vehicleBurst", S::MinVehicleBurst, S::MaxVehicleBurst, d.vehicleBurst, tr(" frames"),
-                         tr("Vehicle read-only sessions: most frames sent at once before the rate applies. Default %1, "
-                            "range %2-%3 (docs/pcan-send-session.md \"Vehicle rate limit\").").arg(d.vehicleBurst).arg(S::MinVehicleBurst).arg(S::MaxVehicleBurst));
-    form->addRow(tr("Retries (transmit full only):"), mRetries);
-    form->addRow(tr("Retry wait:"), mBackoff);
-    form->addRow(tr("CAN_Write timeout:"), mTimeout);
-    form->addRow(tr("Queue:"), mQueue);
-    form->addRow(tr("Bench rate limit:"), mRate);
-    form->addRow(tr("Vehicle rate limit:"), mVehicleRate);
-    form->addRow(tr("Vehicle burst:"), mVehicleBurst);
-    auto* fixed = new QLabel(tr("Always on: stop on any driver error, UNKNOWN stop, bounded queue and rate."), advanced);
-    fixed->setWordWrap(true);
-    form->addRow(fixed);
-
-    // Issue #4 7526447639: the AFM run and download parameters and the diagnostic waits that were
-    // fixed before. Each upper end is today's value or an existing bound above it; none is raised.
-    const AfmRunSettings a;
-    using A = AfmRunSettings;
-    auto* afmForm = new QFormLayout;
-    columns->addLayout(afmForm);
-    afmForm->addRow(heading(advanced, tr("AFM logic (next run; downloads: next download)")));
-    mAfmCallLimit = spin(advanced, "afmCallLimitMs", A::MinCallLimitMs, A::MaxCallLimitMs, a.callLimitMs, tr(" ms"),
-                         tr("A logic call (onFrame, onTick, onStop, ...) running longer is interrupted and the run stops "
-                            "as a fault. Default %1 ms, range %2-%3 ms (the upper end is the existing limit). From the "
-                            "next AFM run.").arg(a.callLimitMs).arg(A::MinCallLimitMs).arg(A::MaxCallLimitMs));
-    mAfmThreadEnd = spin(advanced, "afmThreadEndMs", A::MinThreadEndMs, A::MaxThreadEndMs, a.threadEndMs, tr(" ms"),
-                         tr("After Stop, how long the simulation thread may take to end before it is shown as stuck "
-                            "(still watched, Start stays disabled until it ends); a call that does not return after its "
-                            "interrupt ends the run after 2 x call limit + this. Default %1 ms, range %2-%3 ms. From the "
-                            "next AFM run.").arg(a.threadEndMs).arg(A::MinThreadEndMs).arg(A::MaxThreadEndMs));
-    mAfmInputQueue = spin(advanced, "afmInputQueue", A::MinInputQueue, A::MaxInputQueue, a.inputQueue, tr(" frames"),
-                          tr("Frames waiting for the logic; more are dropped and counted (input.dropped, INCOMPLETE). "
-                             "Default %1, range %2-%3. From the next AFM run.").arg(a.inputQueue).arg(A::MinInputQueue).arg(A::MaxInputQueue));
-    mAfmOutputQueue = spin(advanced, "afmOutputQueue", A::MinOutputQueue, A::MaxOutputQueue, a.outputQueue, tr(" frames"),
-                           tr("Logic outputs waiting to be sent (and diagnostic requests and results waiting); more are "
-                              "dropped and counted (queueDropped). Default %1, range %2-%3, as the send queue. From the next "
-                              "AFM run.").arg(a.outputQueue).arg(A::MinOutputQueue).arg(A::MaxOutputQueue));
-    mAfmDownloadIdle = spin(advanced, "afmDownloadIdleS", A::MinDownloadIdleS, A::MaxDownloadIdleS, a.downloadIdleS, tr(" s"),
-                            tr("A logic download that receives nothing for this long fails; the logic in use is kept. "
-                               "Default %1 s, range %2-%3 s. From the next download.").arg(a.downloadIdleS).arg(A::MinDownloadIdleS).arg(A::MaxDownloadIdleS));
-    mAfmDownloadDeadline = spin(advanced, "afmDownloadDeadlineS", A::MinDownloadDeadlineS, A::MaxDownloadDeadlineS, a.downloadDeadlineS, tr(" s"),
-                                tr("A logic download not finished after this long fails, even while data still arrives; the "
-                                   "logic in use is kept. Default %1 s, range %2-%3 s. From the next download.")
-                                    .arg(a.downloadDeadlineS).arg(A::MinDownloadDeadlineS).arg(A::MaxDownloadDeadlineS));
-    afmForm->addRow(tr("Call limit:"), mAfmCallLimit);
-    afmForm->addRow(tr("Thread end wait:"), mAfmThreadEnd);
-    afmForm->addRow(tr("Input queue:"), mAfmInputQueue);
-    afmForm->addRow(tr("Output queue:"), mAfmOutputQueue);
-    afmForm->addRow(tr("Download idle timeout:"), mAfmDownloadIdle);
-    afmForm->addRow(tr("Download deadline:"), mAfmDownloadDeadline);
-
-    const DiagnosticSettings g;
-    using G = DiagnosticSettings;
-    auto* diagForm = new QFormLayout;
-    columns->addLayout(diagForm);
-    diagForm->addRow(heading(advanced, tr("Diagnostics (next OBD-II Poller or UDS Scanner Start, next AFM run)")));
-    mIsoTpWindow = spin(advanced, "isotpResponseWindowMs", G::MinMs, G::MaxMs, g.isotpResponseWindowMs, tr(" ms"),
-                        tr("How long after a diagnostic request (or after an ECU's \"response pending\") an answer is "
-                           "still tied to it; later answers are unrelated, and an AFM request then times out. Default %1 ms, "
-                           "range %2-%3 ms (the upper end is the UDS P2* limit). From the next Start of the OBD-II Poller or "
-                           "the UDS Scanner and the next AFM run; other windows when next opened.")
-                            .arg(g.isotpResponseWindowMs).arg(G::MinMs).arg(G::MaxMs));
-    mObdReply = spin(advanced, "obdReplyTimeoutMs", G::MinMs, G::MaxMs, g.obdReplyTimeoutMs, tr(" ms"),
-                     tr("OBD-II Poller: how long it waits for an answer before the request counts as a timeout (P2). "
-                        "Default %1 ms (ISO 15765-4), range %2-%3 ms. From the next Discover, Start polling or Read VIN.")
-                         .arg(g.obdReplyTimeoutMs).arg(G::MinMs).arg(G::MaxMs));
-    mObdPending = spin(advanced, "obdPendingTimeoutMs", G::MinMs, G::MaxMs, g.obdPendingTimeoutMs, tr(" ms"),
-                       tr("OBD-II Poller: how long it waits after an ECU's \"response pending\" (P2*). Default %1 ms, "
-                          "range %2-%3 ms. From the next Discover, Start polling or Read VIN.")
-                           .arg(g.obdPendingTimeoutMs).arg(G::MinMs).arg(G::MaxMs));
-    mObdSend = spin(advanced, "obdSendTimeoutMs", G::MinMs, G::MaxMs, g.obdSendTimeoutMs, tr(" ms"),
-                    tr("OBD-II Poller: how long it waits for the driver to take a request (queue and CAN_Write); none "
-                       "in time: not sent, outcome UNKNOWN, never resent. Default %1 ms, range %2-%3 ms. From the next "
-                       "Discover, Start polling or Read VIN.").arg(g.obdSendTimeoutMs).arg(G::MinMs).arg(G::MaxMs));
-    mUdsSend = spin(advanced, "udsSendTimeoutMs", G::MinMs, G::MaxMs, g.udsSendTimeoutMs, tr(" ms"),
-                    tr("UDS Scanner: how long it waits for the driver to take a request; none in time: outcome UNKNOWN, "
-                       "never resent. Default %1 ms, range %2-%3 ms. From the next scan.")
-                        .arg(g.udsSendTimeoutMs).arg(G::MinMs).arg(G::MaxMs));
-    diagForm->addRow(tr("ISO-TP response window:"), mIsoTpWindow);
-    diagForm->addRow(tr("OBD-II P2 (answer wait):"), mObdReply);
-    diagForm->addRow(tr("OBD-II P2* (after pending):"), mObdPending);
-    diagForm->addRow(tr("OBD-II driver result wait:"), mObdSend);
-    diagForm->addRow(tr("UDS Scanner driver result wait:"), mUdsSend);
-
-    auto* defaults = new QPushButton(tr("Restore defaults"), advanced);
-    defaults->setObjectName(QStringLiteral("restoreDefaults"));
-    auto* defaultsRow = new QHBoxLayout;
-    defaultsRow->addWidget(defaults);
-    defaultsRow->addStretch();
-    advancedLayout->addLayout(defaultsRow);
-    layout->addWidget(advanced);
+    // Issue #4 7533130257: the send-session settings (with the AFM and diagnostic parameters) are in
+    // File > BlueV8 Settings, Send and diagnostics; a session uses the saved ones from its Start.
+    auto* settings = new QPushButton(tr("Send settings (BlueV8 Settings)…"), this);
+    settings->setObjectName(QStringLiteral("openSettings"));
+    auto* settingsRow = new QHBoxLayout;
+    settingsRow->addWidget(settings);
+    settingsRow->addStretch(1);
+    layout->addLayout(settingsRow);
 
     mConnection = new QLabel(this);
     mConnection->setWordWrap(true);
@@ -209,30 +74,19 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     buttons->addWidget(mStart);
     buttons->addWidget(mStop);
     layout->addLayout(buttons);
-    auto* tools = new QHBoxLayout;
-    mFrameSender = new QPushButton(tr("Frame Sender…"), this);
-    mUds = new QPushButton(tr("UDS Scanner…"), this);
-    for (auto* b : {mFrameSender, mUds}) tools->addWidget(b);
-    layout->addLayout(tools);
     mStatus = new QLabel(this);
     mStatus->setObjectName(QStringLiteral("statusLabel"));
     mStatus->setWordWrap(true);
     mStatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
     layout->addWidget(mStatus);
 
-    loadSettings();
-    connect(defaults, &QPushButton::clicked, this, &SendSessionWindow::restoreDefaults);
-    for (auto* box : {mAfmCallLimit, mAfmThreadEnd, mAfmInputQueue, mAfmOutputQueue, mAfmDownloadIdle, mAfmDownloadDeadline,
-                      mIsoTpWindow, mObdReply, mObdPending, mObdSend, mUdsSend})
-        connect(box, &QSpinBox::valueChanged, this, &SendSessionWindow::saveRunSettings);
+    connect(settings, &QPushButton::clicked, this, &SendSessionWindow::openSettings);
     for (auto* b : {mPassive, mBench, mVehicle})
         connect(b, &QRadioButton::toggled, this, &SendSessionWindow::refresh);
     for (auto* b : {mConfirmBench, mConfirmAuthorized, mConfirmStationary, mConfirmRisk})
         connect(b, &QCheckBox::toggled, this, &SendSessionWindow::refresh);
     connect(mStart, &QPushButton::clicked, this, &SendSessionWindow::start);
     connect(mStop, &QPushButton::clicked, this, &SendSessionWindow::stop);
-    connect(mFrameSender, &QPushButton::clicked, this, &SendSessionWindow::openFrameSender);
-    connect(mUds, &QPushButton::clicked, this, &SendSessionWindow::openUdsScanner);
     mTimer = new QTimer(this);
     mTimer->setInterval(50); // the UNKNOWN watchdog; the rest is refreshed every 5th tick
     connect(mTimer, &QTimer::timeout, this, &SendSessionWindow::tick);
@@ -281,102 +135,51 @@ bool SendSessionWindow::running() const
     return mSink && !mSessionEnded;
 }
 
-void SendSessionWindow::loadSettings()
-{
-    const auto s = PcanSendSink::Settings::load();
-    mRetries->setValue(s.retries);
-    mBackoff->setValue(s.backoffMs);
-    mTimeout->setValue(s.writeTimeoutMs);
-    mQueue->setValue(s.queueCapacity);
-    mRate->setValue(s.maxFramesPerSecond);
-    mVehicleRate->setValue(s.vehicleFramesPerSecond);
-    mVehicleBurst->setValue(s.vehicleBurst);
-    const auto a = AfmRunSettings::load();
-    mAfmCallLimit->setValue(a.callLimitMs);
-    mAfmThreadEnd->setValue(a.threadEndMs);
-    mAfmInputQueue->setValue(a.inputQueue);
-    mAfmOutputQueue->setValue(a.outputQueue);
-    mAfmDownloadIdle->setValue(a.downloadIdleS);
-    mAfmDownloadDeadline->setValue(a.downloadDeadlineS);
-    const auto g = DiagnosticSettings::load();
-    mIsoTpWindow->setValue(g.isotpResponseWindowMs);
-    mObdReply->setValue(g.obdReplyTimeoutMs);
-    mObdPending->setValue(g.obdPendingTimeoutMs);
-    mObdSend->setValue(g.obdSendTimeoutMs);
-    mUdsSend->setValue(g.udsSendTimeoutMs);
-}
-
-void SendSessionWindow::restoreDefaults()
-{
-    const PcanSendSink::Settings d;
-    mRetries->setValue(d.retries);
-    mBackoff->setValue(d.backoffMs);
-    mTimeout->setValue(d.writeTimeoutMs);
-    mQueue->setValue(d.queueCapacity);
-    mRate->setValue(d.maxFramesPerSecond);
-    mVehicleRate->setValue(d.vehicleFramesPerSecond);
-    mVehicleBurst->setValue(d.vehicleBurst);
-    const AfmRunSettings a; // saved as they change (saveRunSettings)
-    mAfmCallLimit->setValue(a.callLimitMs);
-    mAfmThreadEnd->setValue(a.threadEndMs);
-    mAfmInputQueue->setValue(a.inputQueue);
-    mAfmOutputQueue->setValue(a.outputQueue);
-    mAfmDownloadIdle->setValue(a.downloadIdleS);
-    mAfmDownloadDeadline->setValue(a.downloadDeadlineS);
-    const DiagnosticSettings g;
-    mIsoTpWindow->setValue(g.isotpResponseWindowMs);
-    mObdReply->setValue(g.obdReplyTimeoutMs);
-    mObdPending->setValue(g.obdPendingTimeoutMs);
-    mObdSend->setValue(g.obdSendTimeoutMs);
-    mUdsSend->setValue(g.udsSendTimeoutMs);
-}
-
-void SendSessionWindow::saveRunSettings()
-{
-    // Issue #4 7526447639: these are used at the next Start of an AFM run, a download, the OBD-II
-    // Poller or the UDS Scanner, not of this window's session, so they are saved as they change.
-    AfmRunSettings a;
-    a.callLimitMs = mAfmCallLimit->value();
-    a.threadEndMs = mAfmThreadEnd->value();
-    a.inputQueue = mAfmInputQueue->value();
-    a.outputQueue = mAfmOutputQueue->value();
-    a.downloadIdleS = mAfmDownloadIdle->value();
-    a.downloadDeadlineS = mAfmDownloadDeadline->value();
-    a.save();
-    DiagnosticSettings g;
-    g.isotpResponseWindowMs = mIsoTpWindow->value();
-    g.obdReplyTimeoutMs = mObdReply->value();
-    g.obdPendingTimeoutMs = mObdPending->value();
-    g.obdSendTimeoutMs = mObdSend->value();
-    g.udsSendTimeoutMs = mUdsSend->value();
-    g.save();
-}
-
 void SendSessionWindow::start()
 {
-    if (running() || !mRecordFinal) return; // the last session's records are closed first
+    startSession(QString());
+}
+
+bool SendSessionWindow::sendingChosen() const
+{
+    return !mPassive->isChecked();
+}
+
+bool SendSessionWindow::readyToStart(QString* why) const
+{
+    QString reason;
     const bool vehicle = mVehicle->isChecked();
     const bool confirmed = vehicle ? (mConfirmAuthorized->isChecked() && mConfirmStationary->isChecked() && mConfirmRisk->isChecked())
                                    : (mBench->isChecked() && mConfirmBench->isChecked() && mConfirmRisk->isChecked());
-    if (mPassive->isChecked() || !confirmed) { mMessage = tr("Choose a sending mode and confirm every condition first."); refresh(); return; }
+    if (running() || !mRecordFinal) // the last session's records are closed first
+        reason = tr("The last send session's records are still being closed; Start again in a moment.");
+    else if (mPassive->isChecked() || !confirmed)
+        reason = tr("Choose a sending mode and confirm every condition first.");
+    else
+        sendConnection(&reason);
+    if (why) *why = reason;
+    return reason.isEmpty();
+}
+
+void SendSessionWindow::reject()
+{
+    if (isWindow()) QDialog::reject(); // shown in the capture controls, Escape does not hide it
+}
+
+bool SendSessionWindow::startSession(const QString& scenario)
+{
     QString why;
-    CANConnection* connection = sendConnection(&why);
-    if (!connection) { mMessage = why; refresh(); return; }
-    PcanSendSink::Settings settings;
-    settings.retries = mRetries->value();
-    settings.backoffMs = mBackoff->value();
-    settings.writeTimeoutMs = mTimeout->value();
-    settings.queueCapacity = mQueue->value();
-    settings.maxFramesPerSecond = mRate->value();
-    settings.vehicleFramesPerSecond = mVehicleRate->value();
-    settings.vehicleBurst = mVehicleBurst->value();
-    settings.save();
+    if (!readyToStart(&why)) { mMessage = why; refresh(); return false; }
+    const bool vehicle = mVehicle->isChecked();
+    CANConnection* connection = sendConnection();
+    const PcanSendSink::Settings settings = PcanSendSink::Settings::load(); // File > BlueV8 Settings
     auto sink = std::make_shared<PcanSendSink>(vehicle ? PcanSendSink::Mode::VehicleReadOnly : PcanSendSink::Mode::IsolatedBench,
                                                settings);
+    sink->setScenario(scenario);
     if (!connection->startSendSession(sink)) {
         mMessage = tr("Start refused: stop any capture or simulation on this PCAN connection first.");
         refresh();
-        return;
+        return false;
     }
     mSink = sink;
     mConnectionUsed = connection;
@@ -390,6 +193,7 @@ void SendSessionWindow::start()
     DiagnosticNotes::setSink([log = mLog](QJsonObject entry) { log->add(std::move(entry)); });
     mMessage = tr("Starting…");
     refresh();
+    return true;
 }
 
 void SendSessionWindow::stop()
@@ -485,12 +289,8 @@ void SendSessionWindow::refresh()
     mStart->setEnabled(!active && mRecordFinal && confirmed && connection);
     mStop->setEnabled(active && !mStopRequested);
     for (QWidget* w : std::initializer_list<QWidget*>{mPassive, mBench, mVehicle, mConfirmBench, mConfirmAuthorized,
-                                                      mConfirmStationary, mConfirmRisk, mRetries, mBackoff, mTimeout,
-                                                      mQueue, mRate, mVehicleRate, mVehicleBurst})
+                                                      mConfirmStationary, mConfirmRisk})
         w->setEnabled(!active);
-    // The Frame Sender sends raw frames: a vehicle session refuses them, so it is offered on the bench only.
-    mFrameSender->setEnabled(active && mSink->mode() == PcanSendSink::Mode::IsolatedBench);
-    mUds->setEnabled(active);
     QString text;
     if (mSink) {
         const auto c = mSink->counters();

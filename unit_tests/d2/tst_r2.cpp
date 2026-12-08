@@ -460,7 +460,7 @@ private slots:
         });
         const auto r = run(u, file);
         QCOMPARE(r.outcome, Uploader::Outcome::CredentialsRejected);
-        QVERIFY(r.error.contains(QStringLiteral("R2 Upload Settings")));
+        QVERIFY(r.error.contains(QStringLiteral("BlueV8 Settings")));
         QVERIFY(!r.error.contains(s3.secret));
         bool ok = false;
         const int kept = R2::UploadState::load(file, &ok).parts.size();
@@ -643,7 +643,10 @@ private slots:
         auto* keyId = dialog.findChild<QLineEdit*>(QStringLiteral("r2KeyId"));
         auto* secret = dialog.findChild<QLineEdit*>(QStringLiteral("r2Secret"));
         QVERIFY(keyId && secret);
-        QCOMPARE(dialog.findChild<QLineEdit*>(QStringLiteral("r2Endpoint"))->text(), s3.settings().endpoint);
+        // Issue #4 7533130257: the fields are empty and show the value in use; empty keeps it.
+        auto* endpoint = dialog.findChild<QLineEdit*>(QStringLiteral("r2Endpoint"));
+        QVERIFY(endpoint->text().isEmpty());
+        QCOMPARE(endpoint->placeholderText(), s3.settings().endpoint);
         QCOMPARE(secret->echoMode(), QLineEdit::Password);
         QVERIFY(dialog.findChild<QLabel*>(QStringLiteral("r2KeyState"))->text().contains(QStringLiteral("No key saved")));
 

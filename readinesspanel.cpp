@@ -118,7 +118,7 @@ ReadinessPanel::ReadinessPanel(QWidget* parent) : QWidget(parent)
     connect(copy, &QPushButton::clicked, this, [] {
         QApplication::clipboard()->setText(QDir::toNativeSeparators(CaptureLocation::root()));
     });
-    connect(change, &QPushButton::clicked, this, &ReadinessPanel::chooseCaptureFolder);
+    connect(change, &QPushButton::clicked, this, &ReadinessPanel::captureFolderSettingsRequested);
     connect(mLegacy, &QPushButton::clicked, this, [this] {
         const QString legacy = CaptureLocation::legacyRoot();
         if (!QDesktopServices::openUrl(QUrl::fromLocalFile(legacy)))

@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QSettings>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -54,9 +55,11 @@ R2SettingsDialog::R2SettingsDialog(QWidget* parent) : QDialog(parent)
     intro->setWordWrap(true);
     layout->addWidget(intro);
     auto* form = new QFormLayout;
-    const auto line = [this, form](const QString& label, const QString& name, const QString& value) {
-        auto* edit = new QLineEdit(value, this);
+    // Issue #4 7533130257: the fields start empty and show the value in use; one left empty keeps it.
+    const auto line = [this, form](const QString& label, const QString& name, const QString& inUse) {
+        auto* edit = new QLineEdit(this);
         edit->setObjectName(name);
+        edit->setPlaceholderText(inUse);
         form->addRow(label, edit);
         return edit;
     };
@@ -91,6 +94,7 @@ R2SettingsDialog::R2SettingsDialog(QWidget* parent) : QDialog(parent)
     mClear = new QPushButton(tr("Clear saved key"), this);
     mClear->setObjectName(QStringLiteral("r2Clear"));
     auto* close = new QPushButton(tr("Close"), this);
+    close->setObjectName(QStringLiteral("r2SettingsClose"));
     buttons->addWidget(mTest);
     buttons->addStretch(1);
     buttons->addWidget(mClear);
@@ -166,7 +170,14 @@ void R2SettingsDialog::cancelForCapture()
 
 R2::Settings R2SettingsDialog::currentSettings() const
 {
-    R2::Settings s{mEndpoint->text().trimmed(), mBucket->text().trimmed(), mRegion->text().trimmed(), mPrefix->text().trimmed()};
+    // Issue #4 7533130257: a field left empty keeps the saved value.
+    const R2::Settings saved = R2::Settings::load();
+    const auto typed = [](const QLineEdit* edit, const QString& kept) {
+        const QString text = edit->text().trimmed();
+        return text.isEmpty() ? kept : text;
+    };
+    R2::Settings s{typed(mEndpoint, saved.endpoint), typed(mBucket, saved.bucket), typed(mRegion, saved.region),
+                   typed(mPrefix, saved.keyPrefix)};
     while (s.endpoint.endsWith(QLatin1Char('/'))) s.endpoint.chop(1);
     return s;
 }
@@ -217,7 +228,17 @@ bool R2SettingsDialog::saveAll()
         mKeyId->clear();
         mShowSecret->setChecked(false);
     }
-    s.save();
+    // Only the typed fields are written: one left empty keeps what is saved, or the built-in value
+    // while nothing is saved (issue #4 7533130257).
+    QSettings settings;
+    const struct { QLineEdit* edit; const char* key; const QString& value; } fields[] = {
+        {mEndpoint, "R2/Endpoint", s.endpoint}, {mBucket, "R2/Bucket", s.bucket},
+        {mRegion, "R2/Region", s.region}, {mPrefix, "R2/KeyPrefix", s.keyPrefix}};
+    for (const auto& f : fields) {
+        if (!f.edit->text().trimmed().isEmpty()) settings.setValue(QLatin1String(f.key), f.value);
+        f.edit->clear();
+        f.edit->setPlaceholderText(f.value);
+    }
     refreshKeyState();
     mStatus->setText(c.isComplete() ? tr("Saved. The key is used automatically from now on.") : tr("Settings saved."));
     emit saved();
@@ -280,6 +301,7 @@ void R2SettingsDialog::testConnection()
 
 std::function<R2::Uploader::Options()> R2UploadDialog::optionsForTest;
 std::function<bool(const QString&, QString*)> R2UploadDialog::finalZipCheck;
+std::function<void(QWidget*)> R2UploadDialog::openSettings;
 
 namespace {
 bool gCaptureBusy = false;
@@ -428,10 +450,9 @@ R2UploadDialog::R2UploadDialog(const QString& zipPath, const QString& sessionId,
     connect(mCancel, &QPushButton::clicked, this, &R2UploadDialog::cancelUpload);
     connect(mVerify, &QPushButton::clicked, this, &R2UploadDialog::verifyByDownload);
     connect(mDiscard, &QPushButton::clicked, this, &R2UploadDialog::discardUnfinished);
+    // Issue #4 7533130257: the key and the bucket are set in File > BlueV8 Settings.
     connect(mSettings, &QPushButton::clicked, this, [this] {
-        auto* dialog = new R2SettingsDialog(this);
-        dialog->setAttribute(Qt::WA_DeleteOnClose);
-        dialog->open();
+        if (openSettings) openSettings(this);
     });
     connect(mClose, &QPushButton::clicked, this, &QDialog::close);
     openDialogs().append(this);
@@ -525,7 +546,7 @@ std::optional<R2::Credentials> R2UploadDialog::credentialsOrAsk()
     const R2::Settings s = R2::Settings::load();
     QString error;
     if (auto c = BuiltInCredentials::r2(R2::CredentialStore::load(s.credentialTarget(), &error))) return c;
-    setStatus(error.isEmpty() ? tr("No R2 key is saved yet. Enter it once in R2 Settings, then press Upload again.")
+    setStatus(error.isEmpty() ? tr("No R2 key is saved yet. Enter it once in BlueV8 Settings (R2 Settings…), then press Upload again.")
                               : tr("The saved R2 key could not be read: %1").arg(error), true);
     if (!optionsForTest) mSettings->click();
     return std::nullopt;

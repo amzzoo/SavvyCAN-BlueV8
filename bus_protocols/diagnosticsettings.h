@@ -7,8 +7,8 @@
 #include <QSettings>
 #include <algorithm>
 
-// Issue #4 7526447639: the diagnostic waits the operator can change, in the PCAN Send and
-// Diagnostics Session window ("Advanced send settings"). Saved in QSettings group
+// Issue #4 7526447639: the diagnostic waits the operator can change, in File > BlueV8 Settings,
+// Send and diagnostics (issue #4 7533130257). Saved in QSettings group
 // "Diagnostics", loaded clamped. Used from the next Start: the OBD-II Poller's Discover, Start
 // polling and Read VIN, the UDS Scanner's scan, an AFM run on a send session; ISO-TP handlers
 // created later start with the response window. The defaults are the values used before they
