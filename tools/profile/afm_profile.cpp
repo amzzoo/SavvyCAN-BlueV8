@@ -11,7 +11,8 @@
 //           step by step on a QJSEngine running the production bootstrap (extracted verbatim
 //           from afm/afmsimworker.cpp at configure time). Checked against `replay`.
 //  replay   the real AfmSimWorker on its own thread, replay input: wall time and worker-thread
-//           CPU for several logic scripts; full bus mix vs only the frames of interest
+//           CPU for several logic scripts; full bus mix vs only the frames of interest, and the
+//           full mix with the C++ onFrameFilter declared (interest+filter)
 //  prefilter C++ cost of an ID-set check per frame (what an optional onFrame prefilter would add)
 //  live     the real PCANBasicConnection + Fake API reader + real AfmSimWorker at --rate frames/s
 //           for --seconds: reader-side AfmSimShared::offer cost, thread CPU of reader, worker and
@@ -151,6 +152,12 @@ QString hexIds()
     for (quint32 id : InterestIds) l << QStringLiteral("0x%1: 1").arg(id, 0, 16);
     return l.join(QStringLiteral(", "));
 }
+QString filterIds()
+{
+    QStringList l;
+    for (quint32 id : InterestIds) l << QStringLiteral("'0x%1'").arg(id, 0, 16);
+    return l.join(QStringLiteral(", "));
+}
 struct Script { QString name, text; };
 QVector<Script> scripts()
 {
@@ -170,6 +177,16 @@ QVector<Script> scripts()
                      "  if ((n & 63) === 0) sim.output(0x7E0, [acc & 255, (acc >> 8) & 255]);\n"
                      "}\n"
                      "function onTick(ms) { ticks++; }\n"},
+        // the same logic with the C++ onFrame prefilter (issue #4 7516969432 item 2) declared
+        // for its 3 IDs: the JavaScript check stays, so the business result must not change
+        {"interest+filter", "var onFrameFilter = {mode: 'INCLUDE', rules: [{id: [" + filterIds() + "]}]};\n"
+                            "var want = {" + hexIds() + "}, n = 0, acc = 0, ticks = 0;\n"
+                            "function onFrame(f) {\n"
+                            "  if (!want[f.id]) return;\n"
+                            "  n++; acc = (acc + f.data[0] + (f.data[1] << 8) + (f.data[6] & 15)) | 0;\n"
+                            "  if ((n & 63) === 0) sim.output(0x7E0, [acc & 255, (acc >> 8) & 255]);\n"
+                            "}\n"
+                            "function onTick(ms) { ticks++; }\n"},
     };
 }
 
@@ -273,6 +290,7 @@ void profileSegments(int frames)
     const QVector<CommFrame> bus = busFrames(frames, 8000, false);
     QJsonObject all;
     for (const Script &s : scripts()) {
+        if (s.name == "interest+filter") continue; // the replica has no prefilter: see replay
         if (s.name == "empty+tick") continue; // ticks are timed in replay (frame clock)
         // (a) whole step, one clock around the loop: the replica's own cost per frame
         {
@@ -337,7 +355,7 @@ Run runWorker(const QString &script, const QVector<CommFrame> &replay)
     QMetaObject::invokeMethod(worker, [&] { worker->begin(script, replay, false, false); }, Qt::BlockingQueuedConnection);
     r.beginMs = double(clock.nsecsElapsed()) / 1e6;
     const quint64 expected = quint64(replay.size());
-    while (shared->inputFrames.load() < expected && shared->snapshot().fault.isEmpty()) QThread::usleep(500);
+    while (shared->inputFrames.load() + shared->filtered.load() < expected && shared->snapshot().fault.isEmpty()) QThread::usleep(500);
     r.wallMs = double(clock.nsecsElapsed()) / 1e6;
     r.cpuMs = double(cpuOn(worker) - cpu0) / 1e6;
     QMetaObject::invokeMethod(worker, [&] { worker->finish(); }, Qt::BlockingQueuedConnection);
@@ -365,6 +383,7 @@ void profileReplay(int frames)
             std::sort(perFrameCpu.begin(), perFrameCpu.end());
             all[s.name + "." + in.first] = QJsonObject{
                 {"frames", in.second->size()}, {"processed", qint64(last.summary.inputFrames)},
+                {"filtered", qint64(last.summary.filtered)},
                 {"outputs", qint64(last.summary.outputs)}, {"ticks", qint64(last.summary.ticks)},
                 {"fault", last.summary.fault},
                 {"beginMs", last.beginMs}, {"wallMs", last.wallMs}, {"workerCpuMs", last.cpuMs},
@@ -637,7 +656,7 @@ int main(int argc, char **argv)
     if (want("live")) {
         const auto list = scripts();
         for (const Script &s : list)
-            if (s.name == "output" || s.name == "interest") profileLive(s.name, s.text, rate, seconds);
+            if (s.name == "output" || s.name.startsWith("interest")) profileLive(s.name, s.text, rate, seconds);
     }
     if (want("send")) profileSend(1000, std::max(1, seconds / 2), 2000);
     struct rusage ru{};

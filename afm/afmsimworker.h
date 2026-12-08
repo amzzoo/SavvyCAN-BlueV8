@@ -1,6 +1,7 @@
 #ifndef AFMSIMWORKER_H
 #define AFMSIMWORKER_H
 
+#include "afm/afmframefilter.h"
 #include "can_structs.h"
 #include "connections/canconnection.h"
 
@@ -31,6 +32,7 @@ struct AfmSimOutput
 struct AfmSimSummary
 {
     quint64 inputFrames = 0;   // data frames delivered to onFrame
+    quint64 filtered = 0;      // data frames the logic's onFrameFilter kept from onFrame
     quint64 liveFrames = 0;    // live frames received for this run (not local echoes)
     quint64 inputDropped = 0;  // live frames lost because the input queue was full
     quint64 unprocessed = 0;   // frames received but not delivered before Stop or a fault
@@ -46,6 +48,7 @@ struct AfmSimSummary
     QVector<quint64> latency;   // live: onFrame deliveries per AfmSimShared::LatencyBoundsMs bucket
     QStringList insufficient, notes; // reported by the logic, bounded
     QString fault;                   // empty: the logic did not fail
+    QString inputFilter;             // AfmFrameFilter::describe() of the run; empty before it loaded
 };
 
 // State shared by the GUI thread, the simulation thread and (as the live-input sink) a
@@ -108,7 +111,7 @@ public:
 
     std::atomic<bool> stopping{false};
     std::atomic<bool> ended{false}; // simulation thread: finish() is done, its report is on its way
-    std::atomic<quint64> inputFrames{0}, errorFrames{0}, remoteFrames{0}, invalidFrames{0};
+    std::atomic<quint64> inputFrames{0}, filtered{0}, errorFrames{0}, remoteFrames{0}, invalidFrames{0};
     std::atomic<quint64> outputs{0}, outputOverflow{0}, ticks{0}, tickGaps{0};
     std::atomic<qint64> maxLatencyUs{0};
     std::array<std::atomic<quint64>, LatencyBounds + 1> latencyCounts{};
@@ -141,7 +144,7 @@ private:
 
     mutable QMutex mInfoMutex;
     QStringList mInsufficient, mNotes;
-    QString mFault;
+    QString mFault, mInputFilter;
 };
 
 // Runs one logic script in its own QJSEngine on the simulation thread. The logic gets no
@@ -202,6 +205,7 @@ private:
     QJSEngine *mEngine = nullptr;
     QTimer *mClock = nullptr; // live: the run clock's tick
     QJSValue mTake, mCall, mOnFrame, mOnTick, mOnStop;
+    AfmFrameFilter mFilter; // what reaches onFrame; ALL unless the logic declares onFrameFilter
     bool mLive = false, mTransmit = false;
     QVector<CommFrame> mReplay;
     int mReplayIndex = 0;

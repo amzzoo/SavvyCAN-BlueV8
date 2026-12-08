@@ -114,7 +114,8 @@ if(BLUEV8_AFM_PROFILE AND NOT WIN32)
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/afm_profile_bootstrap.h"
         "#pragma once\nstatic const char ProfileBootstrap[] = ${AFM_BOOTSTRAP};\n")
     add_executable(bluev8_afm_profile "${ROOT}/tools/profile/afm_profile.cpp"
-        "${ROOT}/afm/afmsimworker.cpp" "${ROOT}/afm/afmsimworker.h" ${D2_PRODUCTION_SOURCES})
+        "${ROOT}/afm/afmsimworker.cpp" "${ROOT}/afm/afmsimworker.h"
+        "${ROOT}/afm/afmframefilter.cpp" "${ROOT}/afm/afmframefilter.h" ${D2_PRODUCTION_SOURCES})
     target_include_directories(bluev8_afm_profile PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_BINARY_DIR}" "${PCAN_BASIC_INCLUDE_DIR}")
     target_compile_definitions(bluev8_afm_profile PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_TEST_HOOKS BLUEV8_PCAN_FAKE)

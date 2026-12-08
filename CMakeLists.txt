@@ -49,6 +49,7 @@ qt_standard_project_setup()
 qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     afm/afmlogic.cpp afm/afmlogic.h
     afm/afmsimpanel.cpp afm/afmsimpanel.h
+    afm/afmframefilter.cpp afm/afmframefilter.h
     afm/afmsimworker.cpp afm/afmsimworker.h
     third_party/monocypher/monocypher.c third_party/monocypher/monocypher.h
     third_party/monocypher/monocypher-ed25519.c third_party/monocypher/monocypher-ed25519.h

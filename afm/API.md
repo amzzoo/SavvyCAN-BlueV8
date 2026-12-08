@@ -45,6 +45,32 @@
   - 远程帧（RTR）：`remoteFrames`，即使它与数据帧同 ID；
   - CAN FD 帧、无效帧：`invalidFrames`。
 - 长度不够的数据帧仍然送入，由逻辑判断是否输入不足（例如调用 `sim.flagInsufficient`）。
+- 逻辑声明了 `onFrameFilter` 时，只有通过筛选的帧送入，见下一节。
+
+## onFrame 输入预筛选（可选）
+
+逻辑可以在脚本里声明全局变量 `onFrameFilter`，让 C++ 先按 CAN ID、ID 类型、DLC 筛掉不需要的帧，省掉这些帧的 JavaScript 调用。声明写在脚本里，逻辑包的 SHA-256 和签名照常覆盖它，包格式不变。示例见 [examples/filter-example.js](examples/filter-example.js)。
+
+```js
+var onFrameFilter = {
+    mode: "INCLUDE",                                  // "ALL"、"INCLUDE" 或 "EXCLUDE"
+    rules: [
+        {id: "0x100-0x1FF", type: 11, dlc: 8},        // 同一条规则内各字段都要满足（AND）
+        {id: ["0x7E8", "0x18DAF1xx", {value: "0x18DB0000", mask: "0x1FFF0000"}]}
+    ]                                                 // 规则之间任一满足即匹配（OR）
+};
+```
+
+- **不声明（或 `mode: "ALL"`）：** 所有帧照旧送入，旧逻辑包不受影响。
+- **`INCLUDE`：** 只送入匹配任一规则的帧；**`EXCLUDE`：** 送入不匹配任何规则的帧。
+- 每条规则至少写一个字段，只有三个字段：
+  - `id`：一项或一个列表。每项可以是数字、`"0x7E8"`（精确值，字符串必须带 `0x`，按十六进制）、`"0x100-0x1FF"` 或 `{from, to}`（闭区间）、`{value, mask}`（`(id & mask) == value`），或十六进制通配 `"0x18DAF1xx"`（`x`、`X`、`?` 代表任意一位十六进制数，等价于 value/mask；没写出的高位为 0，例如 `"0x7Ex"` 只匹配 0x7E0–0x7EF）。
+  - `type`：`11`（标准帧）或 `29`（扩展帧）。
+  - `dlc`：数据长度 0–8，一项或一个列表；每项可以是数字、`"8"`、`"0-4"` 或 `{from, to}`。
+- **加载时检查：** 规则在脚本加载时解析、预计算一次。写法不合法（未知的键或字段、ID 超过 29 位、`type: 11` 却写了不可能是 11 位的 ID、空列表、区间颠倒、value 有 mask 以外的位、规则超过 256 条或 id/dlc 项超过 4096 个等）时拒绝该逻辑：本次运行以 FAULT 停止，fault 为 `loading the logic: onFrameFilter: …`。
+- **只影响 onFrame：** 被筛掉的帧照常被接收（`CAN_Read`、PCAN 会话的 `health.jsonl` 等计数）、显示和记录，诊断收发不受影响；它们同样推进逻辑时钟，`onTick` 的次数和时间与不筛选时相同。
+- **计数分开：** 被筛掉的帧记入 stop 记录的 `input.filtered`，不算 `dropped`、`unprocessed`，也不算 `processed`（`processed` 只算送入 `onFrame` 的帧）。`input.onFrameFilter` 记录本次实际使用的规则（规范化文本，例如 `INCLUDE [id 0x100-0x1ff & type 11 & dlc 8] | [id 0x7e8]`）。所有帧都被筛掉时 verdict 为 `INSUFFICIENT: no input frames passed the logic's onFrameFilter`。
+- 不能按总线或数据内容筛选；需要时在 `onFrame` 里判断。
 
 **PCAN 实时输入**（PCAN-Basic 连接，最多一个；只用于实时输入）：
 
@@ -99,7 +125,7 @@
 
 以下情况都会使本次运行以 FAULT 停止，原因记为 `logic fault`：
 
-- 加载出错、未定义 `onFrame`；
+- 加载出错、未定义 `onFrame`、`onFrameFilter` 不合法；
 - 任何回调抛出异常；
 - 单次回调运行超过 250 ms，被中断；
 - 回调被中断后仍不返回，累计超过 5.5 s（2 × 250 ms + 5 s）。中断只能终止 JavaScript 代码，打断不了单个长时间的内置操作（例如灾难性回溯的正则匹配）。此时运行自行停止，fault 为 `a logic call did not return after it was interrupted`。
@@ -126,14 +152,14 @@ Stop 之后，只有以下三件事都确认完成，本次运行才算结束，
 
 每次运行在 `<AppData>/afm-sim/sessions.jsonl` 写入一条 start 和一条 stop 记录，每次更新写一条 update 记录，不逐帧写入。stop 记录包含：
 
-- `input`：`source`（live / replay）、`loadedFrames`、`liveFrames`、`processed`、`dropped`（输入队列满而丢弃）、`unprocessed`（Stop 或 FAULT 时尚未处理）、`errorFrames`、`remoteFrames`、`invalidFrames`、`maxBacklog`（输入队列最大积压）、`maxLatencyMs`（实时帧从到达到处理的最大延迟）、`latencyMs`（实时帧延迟分布：`counts[i]` 为延迟大于 `bounds[i-1]`、不超过 `bounds[i]` 毫秒的帧数，最后一项为超过 1000 ms 的帧数；`bounds` 为 1、2、5、10、20、50、100、200、500、1000），以及 verdict；
+- `input`：`source`（live / replay）、`loadedFrames`、`liveFrames`、`processed`、`onFrameFilter`、`filtered`（被 onFrameFilter 筛掉、未送入 onFrame）、`dropped`（输入队列满而丢弃）、`unprocessed`（Stop 或 FAULT 时尚未处理）、`errorFrames`、`remoteFrames`、`invalidFrames`、`maxBacklog`（输入队列最大积压）、`maxLatencyMs`（实时帧从到达到处理的最大延迟）、`latencyMs`（实时帧延迟分布：`counts[i]` 为延迟大于 `bounds[i-1]`、不超过 `bounds[i]` 毫秒的帧数，最后一项为超过 1000 ms 的帧数；`bounds` 为 1、2、5、10、20、50、100、200、500、1000），以及 verdict；
 - `output`：`produced`、`overflow`（单次回调超过 64 帧而拒绝）、`queueDropped`、`sent`、`notSent`、`sendFailed`；
 - `ticks`、`tickGaps`、insufficient、notes、fault、逻辑版本和 SHA-256；
 - 使用了 PCAN 实时输入时另有 `pcan` 段：Start 请求号，以及在模拟停止取帧那一刻、属于本次会话的计数（会话目录、显示队列丢帧、是否出错、健康摘要）。设备释放结果见随后的 `pcan-release` 记录。
 
 verdict 不会把输入写成可靠：
 
-- 没有输入时为 `INSUFFICIENT`；
+- 没有输入时为 `INSUFFICIENT`（有帧但全部被 onFrameFilter 筛掉时另行注明）；
 - 模拟输入队列满而丢帧时为 `INCOMPLETE`；
 - Stop 时还有帧未处理为 `PARTIAL`；
 - 只有加载帧时，注明源日志的完整性未经验证；
@@ -149,7 +175,7 @@ verdict 不会把输入写成可靠：
  "expect": {"outputs": [["0x200", [bytes]]], "insufficient": [], "notes": [], "ticks": 80, "fault": ""}}
 ```
 
-测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。`fault` 非空时，只断言 FAULT 包含该文本。示例有两组向量：`threshold-example.test.json`（正常判定）和 `threshold-example-stale.test.json`（输入中断、恢复）。
+测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。`fault` 非空时，只断言 FAULT 包含该文本。示例有三组向量：`threshold-example.test.json`（正常判定）、`threshold-example-stale.test.json`（输入中断、恢复）和 `filter-example.test.json`（onFrameFilter；`expect.filtered` 为被筛掉的帧数，不写为 0）。
 
 向量在运行时读取，因此修改 `.js` 或 `.test.json` 后不需要重新编译。
 

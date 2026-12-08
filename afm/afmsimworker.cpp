@@ -203,6 +203,7 @@ AfmSimSummary AfmSimShared::snapshot() const
 {
     AfmSimSummary summary;
     summary.inputFrames = inputFrames;
+    summary.filtered = filtered;
     summary.errorFrames = errorFrames;
     summary.remoteFrames = remoteFrames;
     summary.invalidFrames = invalidFrames;
@@ -227,6 +228,7 @@ AfmSimSummary AfmSimShared::snapshot() const
     summary.insufficient = mInsufficient;
     summary.notes = mNotes;
     summary.fault = mFault;
+    summary.inputFilter = mInputFilter;
     return summary;
 }
 
@@ -277,6 +279,15 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay
         mOnTick = global.property(QStringLiteral("onTick"));
         mOnStop = global.property(QStringLiteral("onStop"));
         onStart = global.property(QStringLiteral("onStart"));
+        // The optional input prefilter is read and checked once, here: a filter that is not
+        // valid refuses the logic. Converted under the watchdog (the object is the logic's).
+        const QJSValue filter = global.property(QStringLiteral("onFrameFilter"));
+        QString why;
+        if (!AfmFrameFilter::parse(filter.isUndefined() ? QVariant() : filter.toVariant(QJSValue::ConvertJSObjects),
+                                   &mFilter, &why))
+            return QJSValue(why);
+        QMutexLocker lock(&mShared->mInfoMutex);
+        mShared->mInputFilter = mFilter.describe();
         return QJSValue();
     });
     if (!loaded) return;
@@ -352,13 +363,19 @@ bool AfmSimWorker::deliver(const CommFrame &frame, qint64 arrivalUs)
                                 : frame.timeStamp().seconds() * 1000000 + frame.timeStamp().microSeconds();
     // A tick due before this frame faulted: the frame was taken but never reached onFrame.
     if (!runTicks(timeUs)) { ++mDiscarded; return false; }
+    const QByteArray payload = frame.payload();
+    // The prefilter only decides whether onFrame is called: the frame has already moved the
+    // logic clock (onTick runs as without a filter) and was received, recorded and displayed.
+    if (!mFilter.passes(quint32(frame.frameId()), frame.hasExtendedFrameFormat(), int(payload.size()))) {
+        ++mShared->filtered;
+        return true;
+    }
     if (mLive) {
         const qint64 latencyUs = mShared->runUs() - arrivalUs;
         raiseTo(mShared->maxLatencyUs, latencyUs);
         mShared->countLatency(latencyUs);
     }
     ++mShared->inputFrames;
-    const QByteArray payload = frame.payload();
     return guarded(QStringLiteral("onFrame"), [&] {
         QJSValue data = mEngine->newArray(uint(payload.size()));
         for (int i = 0; i < payload.size(); ++i) data.setProperty(quint32(i), int(quint8(payload.at(i))));

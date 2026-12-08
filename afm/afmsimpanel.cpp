@@ -507,6 +507,9 @@ void AfmSimPanel::closeRun(AfmSimSummary summary)
                                           .value(QStringLiteral("verdict")).toString())
                     .arg(summary.inputFrames)
                     .arg(summary.outputs).arg(result).arg(notSent);
+    if (!summary.inputFilter.isEmpty() && summary.inputFilter != QLatin1String("ALL"))
+        mStopText += tr("\nonFrameFilter %1: %2 frames filtered (received, not given to onFrame)")
+                         .arg(summary.inputFilter).arg(summary.filtered);
     if (summary.errorFrames || summary.remoteFrames || summary.invalidFrames)
         mStopText += tr("\nNot given to the logic: %1 error/status, %2 remote request, %3 invalid frames")
                          .arg(summary.errorFrames).arg(summary.remoteFrames).arg(summary.invalidFrames);
@@ -593,7 +596,9 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
     // PCAN counters are used only when they belong to this run's own session.
     const bool pcanCounters = mLiveUsed && mLiveAtStop.supported && mLiveAtStop.startRequest == mLiveStartRequest;
     QString verdict;
-    if (summary.inputFrames == 0) verdict = QStringLiteral("INSUFFICIENT: no input frames");
+    if (summary.inputFrames == 0 && summary.filtered)
+        verdict = QStringLiteral("INSUFFICIENT: no input frames passed the logic's onFrameFilter");
+    else if (summary.inputFrames == 0) verdict = QStringLiteral("INSUFFICIENT: no input frames");
     else if (summary.inputDropped) verdict = QStringLiteral("INCOMPLETE: live frames dropped (simulation input queue full)");
     else if (summary.unprocessed) verdict = QStringLiteral("PARTIAL: stopped before all input was processed");
     else if (!mLive) verdict = QStringLiteral("LOADED FRAMES PROCESSED (the source log's completeness is not verified)");
@@ -608,6 +613,10 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
                             {QStringLiteral("loadedFrames"), qint64(mReplayFrames)},
                             {QStringLiteral("liveFrames"), qint64(summary.liveFrames)},
                             {QStringLiteral("processed"), qint64(summary.inputFrames)},
+                            // onFrameFilter: what reached onFrame; filtered frames were received,
+                            // recorded and kept the logic clock, they are not lost (not dropped)
+                            {QStringLiteral("onFrameFilter"), summary.inputFilter},
+                            {QStringLiteral("filtered"), qint64(summary.filtered)},
                             {QStringLiteral("dropped"), qint64(summary.inputDropped)},
                             {QStringLiteral("unprocessed"), qint64(summary.unprocessed)},
                             {QStringLiteral("errorFrames"), qint64(summary.errorFrames)},
@@ -733,7 +742,7 @@ void AfmSimPanel::watch()
         // accepted for the run and not counted as delivered is taken as not processed. Replay:
         // an upper bound (a logged Tx frame is skipped without a count), never less.
         const quint64 accepted = mLive ? summary.liveFrames - summary.inputDropped : mReplayFrames;
-        const quint64 seen = summary.inputFrames + summary.errorFrames + summary.remoteFrames + summary.invalidFrames;
+        const quint64 seen = summary.inputFrames + summary.filtered + summary.errorFrames + summary.remoteFrames + summary.invalidFrames;
         summary.unprocessed = accepted > seen ? accepted - seen : 0;
         if (summary.fault.isEmpty()) summary.fault = mFault.isEmpty() ? tr("the logic did not end after Stop") : mFault;
         closeRun(summary);
@@ -799,8 +808,10 @@ void AfmSimPanel::refresh()
         const quint64 sent = active ? mShared->driverAccepted.load() : mSent;
         const quint64 failed = active ? mShared->driverFailed.load() : mSendFailed;
         const QString progress = active ? tr("driver accepted %1").arg(sent) : tr("sent %1").arg(sent);
-        statusLabel->setText(tr("RUNNING (%1): %2 frames processed; %3 outputs, %4, not sent %5")
-                                 .arg(input).arg(now.inputFrames).arg(now.outputs).arg(progress)
+        const QString processed = now.filtered ? tr("%1 frames processed, %2 filtered").arg(now.inputFrames).arg(now.filtered)
+                                               : tr("%1 frames processed").arg(now.inputFrames);
+        statusLabel->setText(tr("RUNNING (%1): %2; %3 outputs, %4, not sent %5")
+                                 .arg(input, processed).arg(now.outputs).arg(progress)
                                  .arg(mTransmit ? mSuppressed + failed + now.outputDropped : now.outputs) + pcan);
     } else if (mState == State::Stopping) {
         if (mActiveWriteTimedOut && mShared->activeFlushRunning)
