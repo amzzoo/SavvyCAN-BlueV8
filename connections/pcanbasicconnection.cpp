@@ -293,11 +293,17 @@ bool PCANBasicConnection::startSendSession(std::shared_ptr<PcanSendSink> sink)
     // The device worker drains the queue for the session that owns this sink only.
     QPointer<PCANBasicConnection> self(this);
     std::weak_ptr<PcanSendSink> weak = sink;
-    sink->setWake([self, weak] {
+    // Issue #10: delayMs > 0 is the rate limit holding the next frame back (pcansendsink.h).
+    sink->setWake([self, weak](int delayMs) {
         if (!self) return;
-        QMetaObject::invokeMethod(self.data(), [self, weak] {
-            const auto owner = weak.lock();
-            if (self && owner && self->mActiveSink == owner) self->flushActiveOutput(self->mStartRequest.load());
+        QMetaObject::invokeMethod(self.data(), [self, weak, delayMs] {
+            const auto flush = [self, weak] {
+                const auto owner = weak.lock();
+                if (self && owner && self->mActiveSink == owner) self->flushActiveOutput(self->mStartRequest.load());
+            };
+            if (!self) return;
+            if (delayMs > 0) QTimer::singleShot(delayMs, Qt::PreciseTimer, self.data(), flush);
+            else flush();
         }, Qt::QueuedConnection);
     });
     // Issue #4 audit 7514603428: received frames and transmit results reach the protocol

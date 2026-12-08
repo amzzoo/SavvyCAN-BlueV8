@@ -338,7 +338,7 @@ try {
         'sendVehicleReadOnlyPolicy(isotp-flow-control)','sendVehicleReadOnlyPolicy(obd-04-clear)',
         'sendVehicleReadOnlyPolicy(uds-14-clear)','sendVehicleReadOnlyPolicy(uds-27-security)',
         'sendVehicleReadOnlyPolicy(uds-2e-write)','sendVehicleReadOnlyPolicy(uds-31-routine)','sendVehicleReadOnlyPolicy(raw-id)',
-        'sendRecordsBoundedAt1000','sendSettingsRangesAndPersistence','sendQueueAndRateBounds','sendRefusedWithoutSession','sendThroughActiveSession',
+        'sendRecordsBoundedAt1000','sendSettingsRangesAndPersistence','sendQueueAndRateBounds','sendVehicleRateBound','sendWritesPacedAfterBacklog','sendBacklogPacedOnTheBus','sendRefusedWithoutSession','sendThroughActiveSession',
         'sendRetriesOnlyWhenNotTaken','sendRetryLimitAndHardErrors(qxmtfull-exhausted)','sendRetryLimitAndHardErrors(no-retries)',
         'sendRetryLimitAndHardErrors(busoff-not-retried)','sendRetryLimitAndHardErrors(unknown-status-not-retried)',
         'sendUnknownIsNeverResent(late-accepted)','sendUnknownIsNeverResent(late-not-taken)','sendUnknownIsNeverResent(late-error)',

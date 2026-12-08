@@ -918,6 +918,135 @@ private slots:
         QCOMPARE(rate.submit(canFrame(0x800, "a")), PcanSendSink::Submit::Rejected); // 11-bit ID out of range
         QCOMPARE(rate.submit(canFrame(0x100, QByteArray(9, 'a'))), PcanSendSink::Submit::Rejected);
     }
+    // Issue #4 7522363555 item 5: a vehicle session admits at most 50 frames a second and 10 at
+    // once, whatever the (bench) setting; a lower setting lowers it further; the bench keeps the
+    // setting with a 1 s burst. Passive capture is not touched (no sink).
+    void sendVehicleRateBound() {
+        const auto burst = [](PcanSendSink& sink, qint64& now) {
+            sink.nowMs = [&now] { return now; };
+            int queued = 0;
+            while (sink.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))) == PcanSendSink::Submit::Queued) ++queued;
+            return queued;
+        };
+        PcanSendSink::Settings fast; fast.maxFramesPerSecond = 2000; fast.queueCapacity = 4096;
+        PcanSendSink vehicle(PcanSendSink::Mode::VehicleReadOnly, fast);
+        QCOMPARE(vehicle.effectiveRate(), PcanSendSink::VehicleMaxRate); QCOMPARE(vehicle.effectiveBurst(), PcanSendSink::VehicleBurst);
+        qint64 now = 1000;
+        QCOMPARE(burst(vehicle, now), 10);
+        now += 100; // 100 ms at 50 frames/s: 5 more
+        QCOMPARE(burst(vehicle, now), 5);
+        now += 10000; // a long pause refills only the burst
+        QCOMPARE(burst(vehicle, now), 10);
+        int second = 0; // over one second, paced: 50
+        for (int ms = 0; ms < 1000; ms += 20) { now += 20; second += burst(vehicle, now); }
+        QVERIFY2(second >= 49 && second <= 51, qPrintable(QString::number(second)));
+        const QJsonObject settings = vehicle.report().value("settings").toObject();
+        QCOMPARE(settings.value("max_frames_per_second").toInt(), 2000);
+        QCOMPARE(settings.value("effective_frames_per_second").toInt(), 50);
+        QCOMPARE(settings.value("effective_burst").toInt(), 10);
+        PcanSendSink::Settings slow; slow.maxFramesPerSecond = 5;
+        PcanSendSink slowVehicle(PcanSendSink::Mode::VehicleReadOnly, slow);
+        QCOMPARE(slowVehicle.effectiveRate(), 5); QCOMPARE(slowVehicle.effectiveBurst(), 5);
+        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, fast);
+        QCOMPARE(bench.effectiveRate(), 2000); QCOMPARE(bench.effectiveBurst(), 2000);
+        now = 1000; QCOMPARE(burst(bench, now), 2000);
+    }
+    // Issue #10: the vehicle limit holds for the driver calls, not only for admission. Frames
+    // admitted over 2 s while the device worker was away go to the driver at most 10 at once,
+    // then 50 a second; a driver call that ran long leaves no tokens behind; Stop still settles
+    // a frame held back as not sent.
+    void sendWritesPacedAfterBacklog() {
+        using R = CANConnection::LiveWriteResult;
+        const CommFrame request = canFrame(0x7DF, QByteArray::fromHex("02010C"));
+        qint64 now = 1000;
+        PcanSendSink sink(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        sink.nowMs = [&now] { return now; };
+        QList<int> wakes;
+        sink.setWake([&](int delayMs) { wakes.append(delayMs); });
+        int queued = 0;
+        for (int ms = 0; ms <= 2000; ms += 5, now += 5)
+            if (sink.submit(request) == PcanSendSink::Submit::Queued) ++queued;
+        QVERIFY2(queued >= 105 && queued <= 111, qPrintable(QString::number(queued))); // 10 + 2 s at 50/s
+        QCOMPARE(wakes, QList<int>{0}); // one wake for the batch; the worker did not come
+        QList<qint64> at;
+        const auto accept = [&](PcanSendSink& s, const CommFrame& f) {
+            CANConnection::LiveWriteOutcome o; o.result = R::Accepted; o.attempts = 1;
+            s.writeFinished(f, o);
+            return R::Accepted;
+        };
+        const auto write = [&](const CommFrame& f) { at.append(now); return accept(sink, f); };
+        sink.flushOutputs(write);
+        QCOMPARE(at.size(), PcanSendSink::VehicleBurst); // not the whole backlog at once
+        for (int guard = 0; at.size() < queued && guard < 1000; ++guard) {
+            QVERIFY(wakes.size() > 1 && wakes.last() > 0);
+            now += wakes.last(); // the owner's timer
+            sink.flushOutputs(write);
+        }
+        QCOMPARE(at.size(), queued);
+        for (int i = 0; i < at.size(); ++i)
+            for (int j = i; j < at.size(); ++j)
+                QVERIFY2(j - i + 1 <= PcanSendSink::VehicleBurst + PcanSendSink::VehicleMaxRate * (at[j] - at[i]) / 1000.0 + 1e-9,
+                         qPrintable(QString("%1 frames in %2 ms").arg(j - i + 1).arg(at[j] - at[i])));
+        QVERIFY(sink.counters().writeWaits > 0);
+        QCOMPARE(sink.counters().accepted, quint64(queued));
+        QCOMPARE(sink.report().value("counters").toObject().value("write_waits").toInt(), int(sink.counters().writeWaits));
+
+        PcanSendSink slow(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        slow.nowMs = [&now] { return now; };
+        slow.setWake([](int) {});
+        now = 1000;
+        int behind = 0;
+        while (slow.submit(request) == PcanSendSink::Submit::Queued) ++behind;
+        now += 40;
+        while (slow.submit(request) == PcanSendSink::Submit::Queued) ++behind;
+        QCOMPARE(behind, 12);
+        int calls = 0;
+        slow.flushOutputs([&](const CommFrame& f) {
+            if (++calls == 1) now += 1000; // the first CAN_Write returns after 1 s
+            return accept(slow, f);
+        });
+        QCOMPARE(calls, PcanSendSink::VehicleBurst); // the slow one and 9 right after it, not 11
+        slow.close("stopped by the operator");
+        QCOMPARE(slow.counters().notSent, quint64(2));
+        now += 1000;
+        slow.flushOutputs([&](const CommFrame& f) { ++calls; return accept(slow, f); });
+        QCOMPARE(calls, PcanSendSink::VehicleBurst);
+    }
+    // Issue #10, through the device worker and the Fake PCAN: a backlog that built up during a
+    // CAN_Write held for 1 s reaches the driver within the vehicle limit, then all of it.
+    void sendBacklogPacedOnTheBus() {
+        QElapsedTimer clock; clock.start();
+        QList<qint64> at; // when the fake driver took each frame (device thread, under api->mutex)
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        { QMutexLocker lock(&api->mutex); api->onSent = [&](const TPCANMsg&) { at.append(clock.elapsed()); }; }
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { api->heldCall.release(); (void)stopAndWait(c); c.prepareForDestruction(); });
+        PcanSendSink::Settings s; s.writeTimeoutMs = 5000; // a slow driver call here, not UNKNOWN
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, s);
+        QVERIFY(sendStartAndWait(c, sink));
+        const CommFrame request = canFrame(0x7DF, QByteArray::fromHex("02010C"));
+        api->holdCall = true;
+        QCOMPARE(sink->submit(request), PcanSendSink::Submit::Queued);
+        QVERIFY(api->writeEntered.tryAcquire(1, 3000));
+        int queued = 1;
+        QElapsedTimer held; held.start();
+        while (held.elapsed() < 1000) {
+            if (sink->submit(request) == PcanSendSink::Submit::Queued) ++queued;
+            QTest::qWait(5);
+        }
+        QVERIFY2(queued > 3 * PcanSendSink::VehicleBurst, qPrintable(QString::number(queued))); // a real backlog
+        api->heldCall.release();
+        QTRY_COMPARE_WITH_TIMEOUT(api->sentCount(), queued, 8000);
+        QList<qint64> times;
+        { QMutexLocker lock(&api->mutex); times = at; }
+        // In any stretch of time at most the burst and the rate's share of it (+1: ms clock).
+        for (int i = 0; i < times.size(); ++i)
+            for (int j = i; j < times.size(); ++j)
+                QVERIFY2(j - i + 1 <= PcanSendSink::VehicleBurst + PcanSendSink::VehicleMaxRate * (times[j] - times[i]) / 1000.0 + 1,
+                         qPrintable(QString("%1 frames in %2 ms").arg(j - i + 1).arg(times[j] - times[i])));
+        QVERIFY(sink->counters().writeWaits > 0);
+        QCOMPARE(sink->counters().accepted, quint64(queued));
+    }
     void sendRefusedWithoutSession() {
         QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
