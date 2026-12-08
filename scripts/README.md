@@ -46,6 +46,17 @@ Then you can run by using this command:
   | 故意编译失败的 CMake 小项目（未定义符号） | 1 | 8 行 | `FAIL（结束码 1）` 加编译器报错和 `ninja: build stopped` |
   | 以 42 结束的命令 | 42 | | |
 
+### 省额度的具体写法（规则在 `AGENTS.md`「省额度」）
+
+temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.md`，这里是本机 2026-12-08 用过、有效的写法：
+
+- **Mod 日志**每 5 秒一行 `tick`，直接 `tail` 几乎全是重复：`grep -v ' tick ' mod.log | grep -E '<关键字>' | cut -c1-150`；只要当前状态就 `tail -1 mod.log | grep -o -E 'status=[a-z]+|items=[0-9]+|ctx=[0-9]+'`。
+- **GitHub 留言**只取要的字段：`gh api repos/<仓库>/issues/<号>/comments --jq '.[] | "\(.id) \(.created_at) \(.body[0:90])"'`，要全文再按留言 ID 单取一条。
+- **读档**按行号或关键字：`sed -n '起,止p' 文件 | cut -c1-300`、`grep -n '<关键字>' 文件`；先 `grep -n '^#'` 看目录再取段。
+- **进程**不印整张表：按脚本名过滤，再按 `/proc/<pid>/environ` 里的 `CLAUDE_JOB_DIR` 认出自己的。
+- **git** 用 `-C <目录>`、`status -sb | head`、`log --oneline -3`、`diff --stat`；push 的输出 `| tail -2`，再用 `rev-parse` 回读。
+- **测试、构建、CI 记录**经 `quiet.mjs`（上一节）。
+
 ### Mod 调度（本机后台 Claude Code 会话）
 
 - **用的是 Temple 的 Mod：** 用户级插件 `wake-sched@jingshan-sched`，说明见 Temple 的 `scripts/sched/README.md`。本仓库不重做。
