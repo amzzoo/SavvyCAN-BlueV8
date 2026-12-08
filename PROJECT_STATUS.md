@@ -1,6 +1,13 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#7 真实 R2 测试已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」。
+- 本批（分支 `codex/d2-windows-claude-r2live-20261208` 头 e4060f4，普通 merge 进 main 1f496bb）：tools/r2live/r2live.cpp（`bluev8_r2_live`，直接链接产品的 r2upload/r2client/sessionzip，不改产品代码）；run_d2_windows.ps1 加 R2Live 阶段；fork-build.yml 加 `r2_live` 输入（只在手动 dispatch、只在 main 或 `codex/d2-windows-claude-*` 上运行，Actions secrets R2ID/R2KEY 只给这一步）。
+- 实测：Windows CI [Run 48021040020](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48021040020)（`r2_live=true`，GitHub Windows runner → 维护者的 R2 桶 bluev8-capture）。连接测试通过；10/100/500 MiB 定稿 ZIP，100/500 MiB 各测单路、双路，全部 Uploaded，每个都下载回来 SHA-256 一致；500 MiB 中断用例在 13/32 分片（218103808 字节）时进程硬结束（exit 42），重开后续传复用 13 片、补传 19 片，SHA 一致；最后删除 `ci-r2live/48021040020-1/` 下 6 个对象，残留 0 对象/0 未完成上传。数据见 #7 回报和 validation artifact `r2-live/r2-live.{json,md}`。
+- 未做（不宣称）：真拔网线（是进程硬结束模拟）；维护者本人网络上的测速（本次是 CI runner 的网络）；PCAN 真实台架验收（#4 AFM 实时输入、#2 采集）。
+
 ## 当前 Checkpoint：#2 英文 UI 已合并 main（2026-12-07）
 
 - 更新：2026-12-07（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」。
