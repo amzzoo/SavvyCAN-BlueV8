@@ -25,6 +25,7 @@
 #include "connections/canconmanager.h"
 #include "bus_protocols/isotp_handler.h"
 #include "bus_protocols/obd2_poller.h"
+#include "bus_protocols/uds_handler.h"
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSettings>
@@ -840,6 +841,60 @@ private slots:
         QCOMPARE(PcanSendSink::Settings::load().retries, 5);
         QSettings().remove("ActiveSend");
     }
+    // Issue #4 7522363555 item 4: a frame taken from the queue whose write returned before the
+    // driver was called (Stop came in between, or the session failed) is settled exactly once,
+    // as not sent; a write that settled it itself (writeFinished) is not settled again.
+    void sendDequeuedTicketSettledOnce() {
+        using R = CANConnection::LiveWriteResult;
+        PcanSendSink::Settings s; s.maxFramesPerSecond = 2000;
+        PcanSendSink sink(PcanSendSink::Mode::IsolatedBench, s);
+        quint64 first = 0, second = 0, third = 0;
+        QCOMPARE(sink.submit(canFrame(0x100, "a"), &first), PcanSendSink::Submit::Queued);
+        QCOMPARE(sink.submit(canFrame(0x100, "b"), &second), PcanSendSink::Submit::Queued);
+        QCOMPARE(sink.submit(canFrame(0x100, "c"), &third), PcanSendSink::Submit::Queued);
+        int writes = 0;
+        // The first is sent and settled by the write; during the second, Stop closes sending
+        // before the driver is called (as writeActiveFrame's entry check returns Closed).
+        sink.flushOutputs([&](const CommFrame& f) {
+            ++writes;
+            if (writes == 1) {
+                CANConnection::LiveWriteOutcome o; o.result = R::Accepted; o.attempts = 1;
+                sink.writeFinished(f, o);
+                return R::Accepted;
+            }
+            sink.close("stopped by the operator");
+            return R::Closed;
+        });
+        QCOMPARE(writes, 2);
+        const auto results = sink.takeDelivery().results;
+        QMap<quint64, QList<CANConnection::TransmitState>> by;
+        for (const auto& r : results) by[r.id].append(r.state);
+        QCOMPARE(by.value(first), QList<CANConnection::TransmitState>{CANConnection::TransmitState::Accepted});
+        QCOMPARE(by.value(second), QList<CANConnection::TransmitState>{CANConnection::TransmitState::NotSent});
+        QCOMPARE(by.value(third), QList<CANConnection::TransmitState>{CANConnection::TransmitState::NotSent}); // by close()
+        QCOMPARE(results.size(), 3);
+        const auto c = sink.counters();
+        QCOMPARE(c.accepted, quint64(1)); QCOMPARE(c.notSent, quint64(2)); QCOMPARE(c.unknown, quint64(0));
+        // A failure before the driver call (an invalid frame ends the session) is not sent either.
+        PcanSendSink failing(PcanSendSink::Mode::IsolatedBench, s);
+        quint64 bad = 0;
+        QCOMPARE(failing.submit(canFrame(0x100, "d"), &bad), PcanSendSink::Submit::Queued);
+        failing.flushOutputs([&](const CommFrame&) { return R::Failed; });
+        const auto failed = failing.takeDelivery().results;
+        QCOMPARE(failed.size(), 1); QCOMPARE(failed[0].id, bad);
+        QCOMPARE(failed[0].state, CANConnection::TransmitState::NotSent);
+        QCOMPARE(failing.counters().notSent, quint64(1)); QCOMPARE(failing.counters().failed, quint64(0));
+        // A write that settled its frame itself (driver called, sending then closed) is settled once.
+        PcanSendSink once(PcanSendSink::Mode::IsolatedBench, s);
+        quint64 one = 0;
+        QCOMPARE(once.submit(canFrame(0x100, "e"), &one), PcanSendSink::Submit::Queued);
+        once.flushOutputs([&](const CommFrame& f) {
+            CANConnection::LiveWriteOutcome o; o.result = R::Closed; o.attempts = 1;
+            once.writeFinished(f, o);
+            return R::Closed;
+        });
+        QCOMPARE(once.takeDelivery().results.size(), 1); QCOMPARE(once.counters().notSent, quint64(1));
+    }
     void sendQueueAndRateBounds() {
         PcanSendSink::Settings s; s.queueCapacity = 16; s.maxFramesPerSecond = 2000;
         PcanSendSink queue(PcanSendSink::Mode::IsolatedBench, s);
@@ -1436,10 +1491,11 @@ private slots:
             return QJsonDocument(QJsonObject{{"type", "final"}, {"reason", "session ended"}, {"entries_written", written},
                 {"dropped_queue_full", dropped}, {"lost_write_failed", 0}, {"complete", complete}}).toJson(QJsonDocument::Compact) + '\n';
         };
-        auto sendReport = [](const QJsonObject& diagnostics) {
+        auto sendReport = [](const QJsonObject& diagnostics, qint64 receiveDropped = 0, qint64 resultsDropped = 0, bool counters = true) {
             QJsonArray records; records.append(QJsonObject{{"id", 291}});
             QJsonObject o{{"schema", 1}, {"mode", "isolated-bench"}};
             o.insert("records", records);
+            if (counters) o.insert("counters", QJsonObject{{"received", 10}, {"receive_dropped", receiveDropped}, {"results_dropped", resultsDropped}});
             if (!diagnostics.isEmpty()) o.insert("diagnostics", diagnostics);
             return QJsonDocument(o).toJson();
         };
@@ -1478,11 +1534,35 @@ private slots:
         QVERIFY2(zip.ok, qPrintable(zip.error));
         QCOMPARE(zip.acceptance, QStringLiteral("stale"));
         QVERIFY2(zip.acceptanceDetail.contains("diagnostics.jsonl"), qPrintable(zip.acceptanceDetail));
-        // Entries that did not fit the queue: the record is closed, and it is a failure.
+        // Issue #4 7522133770 item 2: a complete record of a session that lost received frames or
+        // send results on the way to the handlers is not complete evidence; each loss is named.
+        writeFile(recordPath, header + entry + finalLine(true, 1, 0));
+        writeFile(sendPath, sendReport(QJsonObject(), 2, 0));
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Fail);
+        QVERIFY2(row(r, "Diagnostics record")->detail.contains("NOT complete: 2 received frame(s)")
+                 && row(r, "Diagnostics record")->detail.contains("0 send result(s)"), qPrintable(row(r, "Diagnostics record")->detail));
+        writeFile(sendPath, sendReport(QJsonObject(), 0, 4));
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Fail);
+        QVERIFY2(row(r, "Diagnostics record")->detail.contains("4 send result(s) not given"), qPrintable(row(r, "Diagnostics record")->detail));
+        // Without the delivery counters a closed record is INCOMPLETE, never a pass.
+        writeFile(sendPath, sendReport(QJsonObject(), 0, 0, false));
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Unknown);
+        QVERIFY2(row(r, "Diagnostics record")->detail.contains("INCOMPLETE"), qPrintable(row(r, "Diagnostics record")->detail));
+        writeFile(sendPath, sendReport(QJsonObject()));
+        // Entries that did not fit the queue: the record is closed, and it is a failure; delivery
+        // losses are added to it.
         writeFile(recordPath, header + entry + finalLine(false, 1, 3));
         r = Acceptance::checkSession(folder);
         QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Fail);
         QVERIFY2(row(r, "Diagnostics record")->detail.contains("3 not recorded"), qPrintable(row(r, "Diagnostics record")->detail));
+        writeFile(sendPath, sendReport(QJsonObject(), 5, 1));
+        r = Acceptance::checkSession(folder);
+        QVERIFY2(row(r, "Diagnostics record")->detail.contains("3 not recorded")
+                 && row(r, "Diagnostics record")->detail.contains("also 5 received frame(s)"), qPrintable(row(r, "Diagnostics record")->detail));
+        writeFile(sendPath, sendReport(QJsonObject()));
         // No final line: UNKNOWN; a failure when the send report says that writing failed.
         writeFile(recordPath, header + entry);
         r = Acceptance::checkSession(folder);
@@ -1631,6 +1711,189 @@ private slots:
         QVERIFY(names.contains("send-session.json")); QVERIFY(names.contains("diagnostics.jsonl"));
         QVERIFY2(zip.acceptance == QStringLiteral("current"), qPrintable(zip.acceptance + ": " + zip.acceptanceDetail));
         QVERIFY(SessionZip::verify(zip.zipPath)); QVERIFY(SessionZip::isFinalZip(zip.zipPath));
+    }
+    // Issue #4 7522133770 item 3: closing the record never waits without limit for a disk that
+    // hangs. The writer is not killed: it keeps the record's state and ends the file when the
+    // disk returns. Until then the file has no final line and the summary is not complete.
+    void diagnosticsRecordStuckDiskBoundedClose() {
+        QTemporaryDir dir; QSemaphore entered, resume;
+        auto release = qScopeGuard([&] { resume.release(100); });
+        auto log = std::make_unique<DiagnosticsLog>();
+        QVERIFY(log->open(dir.path(), "isolated-bench"));
+        log->setWriteHookForTest([&] { entered.release(); resume.acquire(); });
+        log->add(QJsonObject{{"n", 1}});
+        QVERIFY(entered.tryAcquire(1, 2000)); // the writer is in the disk now
+        const QJsonObject summary = log->summary();
+        QVERIFY(!summary.value("finalized").toBool()); QVERIFY(!summary.value("complete").toBool());
+        QElapsedTimer closing; closing.start();
+        log.reset();
+        QVERIFY2(closing.elapsed() < DiagnosticsLog::CloseWaitMs + 1500, qPrintable(QString::number(closing.elapsed())));
+        QVERIFY(closing.elapsed() >= DiagnosticsLog::CloseWaitMs - 100);
+        auto lines = diagnosticsLines(dir.path());
+        QVERIFY(!lines.isEmpty()); QVERIFY(lines.last().value("type").toString() != QStringLiteral("final"));
+        resume.release(100); // the disk returns: the writer writes what it had and the final line
+        QTRY_VERIFY_WITH_TIMEOUT((lines = diagnosticsLines(dir.path()), !lines.isEmpty()
+                                  && lines.last().value("type").toString() == QStringLiteral("final")), 3000);
+        QCOMPARE(lines.last().value("reason").toString(), QStringLiteral("record closed"));
+        QCOMPARE(lines.size(), 3);
+        QTest::qWait(50); // the writer leaves the hook behind before the semaphores go
+    }
+    // Issue #4 7522133770 item 1: the diagnostics record keeps this handler's requests and the
+    // answers that belong to them. Unrelated answers (another service, a wrong or answered ECU,
+    // after the request ended, of an earlier record) stay out; answers that may belong are marked
+    // uncertain and redacted; only a matched answer carries the request ticket.
+    void diagnosticsAnswerAttribution() {
+        QVector<CommFrame> model; quint64 nextTicket = 0;
+        auto* isotp = new ISOTP_HANDLER(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame&) {
+                SendTicket t; t.id = ++nextTicket; t.state = TransmitState::Accepted; return t; }),
+            [] { return 2; }, {}, 0);
+        isotp->setProcessAll(true);
+        UDS_HANDLER uds(isotp, [] { return 2; }, {}); // owns isotp
+        connect(isotp, &ISOTP_HANDLER::newISOMessage, &uds, &UDS_HANDLER::gotISOTPFrame);
+        QList<ISOTP_MESSAGE> delivered;
+        connect(isotp, &ISOTP_HANDLER::newISOMessage, this, [&](const ISOTP_MESSAGE& m) { delivered << m; });
+        QList<QJsonObject> got;
+        auto done = qScopeGuard([] { DiagnosticNotes::setSink({}); });
+        DiagnosticNotes::setSink([&](QJsonObject e) { got << e; });
+        const auto answer = [&](quint32 id, const char* hex, int bus = 0) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(bus); f.setFrameId(id);
+            f.setExtendedFrameFormat(id > 0x7FF); f.setReceived(true);
+            QByteArray p = QByteArray::fromHex(hex); p.prepend(char(p.size())); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            isotp->rapidFrames({f});
+        };
+        const auto responses = [&] {
+            QList<QJsonObject> r;
+            for (const auto& e : got) if (e.value("source") == "isotp" && e.value("event") == "response") r << e;
+            return r;
+        };
+        const auto udsResults = [&] {
+            QList<QJsonObject> r;
+            for (const auto& e : got) if (e.value("source") == "uds" && e.value("event") == "result") r << e;
+            return r;
+        };
+        using A = ISOTP_MESSAGE::Attribution;
+
+        // A handler that never asked records nothing, though it passes everything on.
+        answer(0x7E8, "620105AA");
+        QVERIFY(responses().isEmpty()); QCOMPARE(delivered.size(), 1); QCOMPARE(delivered[0].attribution, A::Unrelated);
+
+        // Physical request 0x7E0 22 01 05: another ECU's, another service's answer are not ours;
+        // the first fitting one is (with the ticket); after it the request is answered.
+        const SendTicket t1 = isotp->sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220105"));
+        QVERIFY(t1.id);
+        answer(0x7E9, "620105AA");       // other ECU of the standard pairs
+        answer(0x7E8, "410C1AF8");       // other service
+        answer(0x7E8, "620105AA", 1);    // other bus
+        QVERIFY(responses().isEmpty()); QVERIFY(udsResults().isEmpty());
+        answer(0x7E8, "620105AA");
+        QCOMPARE(responses().size(), 1);
+        QCOMPARE(responses()[0].value("attribution").toString(), QStringLiteral("matched"));
+        QCOMPARE(responses()[0].value("request_ticket").toInteger(), qint64(t1.id));
+        QCOMPARE(responses()[0].value("payload").toString(), QStringLiteral("62 01 05 AA"));
+        QCOMPARE(udsResults().size(), 1);
+        QCOMPARE(udsResults()[0].value("request_ticket").toInteger(), qint64(t1.id));
+        QCOMPARE(delivered.last().attribution, A::Matched); QCOMPARE(delivered.last().requestTicket, t1.id);
+        answer(0x7E8, "620105AA");       // a second, identical answer: the request was answered
+        QCOMPARE(responses().size(), 1); QCOMPARE(udsResults().size(), 1);
+        QCOMPARE(delivered.last().attribution, A::Unrelated); QCOMPARE(delivered.last().requestTicket, quint64(0));
+
+        // Response pending (7F 22 78) keeps the request open; the final answer then ends it.
+        const SendTicket t2 = isotp->sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220106"));
+        answer(0x7E8, "7F2278");
+        answer(0x7E8, "620106BB");
+        answer(0x7E8, "620106BB");
+        QCOMPARE(responses().size(), 3);
+        QCOMPARE(responses()[1].value("payload").toString(), QStringLiteral("7F 22 78"));
+        QCOMPARE(responses()[2].value("request_ticket").toInteger(), qint64(t2.id));
+        const auto negative = udsResults()[1];
+        QVERIFY(negative.value("negative").toBool()); QCOMPARE(negative.value("request_ticket").toInteger(), qint64(t2.id));
+
+        // Functional 0x7DF: every ECU may answer while the window is open, none after it.
+        isotp->setResponseWindow(150);
+        const SendTicket t3 = isotp->sendISOTPFrame(0, 0x7DF, QByteArray::fromHex("010C"));
+        answer(0x7E8, "410C1AF8"); answer(0x7EA, "410C0BB8");
+        QCOMPARE(responses().size(), 5);
+        QCOMPARE(responses()[3].value("request_ticket").toInteger(), qint64(t3.id));
+        QCOMPARE(responses()[4].value("id").toString(), QStringLiteral("0x7EA"));
+        QTest::qWait(250);
+        answer(0x7E9, "410C1AF8");       // after the request ended
+        QCOMPARE(responses().size(), 5);
+
+        // An ID pair whose answer ID is not known: service and time fit, so it may be ours.
+        isotp->setResponseWindow(5000);
+        isotp->sendISOTPFrame(0, 0x740, QByteArray::fromHex("220107"));
+        answer(0x760, "620107CC");
+        QCOMPARE(responses().size(), 6);
+        const auto uncertain = responses()[5];
+        QCOMPARE(uncertain.value("attribution").toString(), QStringLiteral("uncertain"));
+        QVERIFY(!uncertain.contains("request_ticket"));
+        QCOMPARE(uncertain.value("payload").toString(), QStringLiteral("REDACTED"));
+        QCOMPARE(uncertain.value("payload_bytes").toInt(), 4);
+        QCOMPARE(udsResults().last().value("attribution").toString(), QStringLiteral("uncertain"));
+        QVERIFY(!udsResults().last().contains("request_ticket"));
+
+        // 29-bit physical: 0x18DA10F1 is answered by 0x18DAF110 only.
+        const SendTicket t5 = isotp->sendISOTPFrame(0, 0x18DA10F1, QByteArray::fromHex("220108"));
+        answer(0x18DAF111, "620108DD");
+        QCOMPARE(responses().size(), 6);
+        answer(0x18DAF110, "620108DD");
+        QCOMPARE(responses().size(), 7);
+        QCOMPARE(responses()[6].value("request_ticket").toInteger(), qint64(t5.id));
+
+        // A request of one record is not answered in the next.
+        isotp->sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220109"));
+        QList<QJsonObject> next;
+        DiagnosticNotes::setSink([&](QJsonObject e) { next << e; });
+        answer(0x7E8, "620109EE");
+        QVERIFY(next.isEmpty());
+        QCOMPARE(delivered.last().attribution, A::Unrelated);
+        const int before = got.size();
+        DiagnosticNotes::setSink([&](QJsonObject e) { got << e; });
+        QCOMPARE(got.size(), before);
+    }
+    // Issue #4 7522363555 item 2: what the record redacts. By content (also a DID not first in a
+    // read of several), by the request an answer was matched to (also truncated), and every
+    // answer not matched to a request. Negative answers and other answers stay as hex.
+    void diagnosticsRedaction() {
+        const QByteArray vin("TESTVIN0000000001");
+        const auto hidden = [&](const QJsonObject& o) {
+            const QByteArray text = QJsonDocument(o).toJson().toUpper();
+            return o.value("payload").toString() == QStringLiteral("REDACTED") && !o.value("payload_redacted").toString().isEmpty()
+                   && !text.contains("TESTVIN") && !text.contains("54 45 53 54");
+        };
+        // By content.
+        for (const char* prefix : {"490201", "490D01", "62F190", "62F18C", "62F198", "5A90", "2EF190", "62F1890102F190"}) {
+            QJsonObject o; DiagnosticNotes::putPayload(o, QByteArray::fromHex(prefix) + vin);
+            QVERIFY2(hidden(o), prefix);
+            QCOMPARE(o.value("payload_bytes").toInt(), int(QByteArray::fromHex(prefix).size() + vin.size()));
+        }
+        // By the matched request: several DIDs, the identifying one second; a truncated answer.
+        const QByteArray multi = QByteArray::fromHex("22F189F190");
+        QJsonObject o1; DiagnosticNotes::putAnswer(o1, QByteArray::fromHex("62F1890102") + vin, multi, true);
+        QVERIFY(hidden(o1));
+        QJsonObject o2; DiagnosticNotes::putAnswer(o2, QByteArray::fromHex("62F1890102") + vin.left(3), multi, true);
+        QVERIFY(hidden(o2));
+        QJsonObject o3; DiagnosticNotes::putAnswer(o3, QByteArray::fromHex("4902") + vin.left(5), QByteArray::fromHex("0902"), true);
+        QVERIFY(hidden(o3));
+        // Not matched: redacted whatever it holds.
+        QJsonObject o4; DiagnosticNotes::putAnswer(o4, QByteArray::fromHex("620105") + vin, QByteArray::fromHex("220105"), false);
+        QVERIFY(hidden(o4));
+        QCOMPARE(o4.value("payload_redacted").toString(), QStringLiteral("not matched to a request of this handler"));
+        // Negative answers carry no data; other matched answers stay as hex.
+        QJsonObject o5; DiagnosticNotes::putAnswer(o5, QByteArray::fromHex("7F2231"), multi, true);
+        QCOMPARE(o5.value("payload").toString(), QStringLiteral("7F 22 31"));
+        QJsonObject o6; DiagnosticNotes::putAnswer(o6, QByteArray::fromHex("7F2231"), multi, false);
+        QCOMPARE(o6.value("payload").toString(), QStringLiteral("7F 22 31"));
+        QJsonObject o7; DiagnosticNotes::putAnswer(o7, QByteArray::fromHex("620105AA"), QByteArray::fromHex("220105"), true);
+        QCOMPARE(o7.value("payload").toString(), QStringLiteral("62 01 05 AA"));
+        QJsonObject o8; DiagnosticNotes::putAnswer(o8, QByteArray::fromHex("410C1AF8"), QByteArray::fromHex("010C"), true);
+        QCOMPARE(o8.value("payload").toString(), QStringLiteral("41 0C 1A F8"));
+        // Requests: a read asks, it holds nothing; a write of the VIN holds it.
+        QJsonObject r1; DiagnosticNotes::putPayload(r1, multi);
+        QCOMPARE(r1.value("payload").toString(), QStringLiteral("22 F1 89 F1 90"));
+        QJsonObject r2; DiagnosticNotes::putPayload(r2, QByteArray::fromHex("2EF190") + vin);
+        QVERIFY(hidden(r2));
     }
     void liveInputSession() {
         QTemporaryDir dir; auto api = std::make_shared<FakeApi>();

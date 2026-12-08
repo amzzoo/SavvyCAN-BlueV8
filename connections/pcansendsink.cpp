@@ -293,7 +293,24 @@ void PcanSendSink::flushOutputs(const std::function<CANConnection::LiveWriteResu
             mInFlight = mQueue.front().ticket;
             mQueue.pop_front();
         }
-        if (write(frame) != CANConnection::LiveWriteResult::Accepted) return; // the session is failing or closing
+        const quint64 ticket = mInFlight;
+        const auto result = write(frame);
+        // Issue #4 7522363555 item 4: a write that returned before calling the driver (Stop or a
+        // failure came after this frame left the queue) did not call writeFinished. The frame is
+        // then settled here, once, as not sent: it is no longer in the queue close() settles.
+        std::function<void()> wake;
+        {
+            QMutexLocker lock(&mMutex);
+            if (ticket && mInFlight == ticket) {
+                mInFlight = 0;
+                ++mCounters.notSent;
+                const QString detail = QStringLiteral("not sent: sending closed before the driver was called");
+                if (!mUnknown.load()) mCounters.lastResult = detail;
+                wake = pushResult(ticket, CANConnection::TransmitState::NotSent, detail);
+            }
+        }
+        if (wake) wake();
+        if (result != CANConnection::LiveWriteResult::Accepted) return; // the session is failing or closing
     }
 }
 
