@@ -1,6 +1,18 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#4 审计 7514603428（诊断收发三项）已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」；2026-12-07 用户把 #4 交给 Claude Code。
+- 本批（分支 `codex/d2-windows-claude-issue4-diagaudit-20261208` 头 b0306c9，普通 merge 进 main）：
+  - 1 诊断接收不经显示队列：发送会话的 sink 有界收下读到的帧（MaxReceived 8192，溢出计数），经 `CANConManager::protocolFramesReceived` 交给协议处理；显示暂停/满不影响诊断回复，发送会话期间只走这一条，不重复接收。
+  - 2 OBD-II：提交、驱动接受、ECU 回复分开计时（发送期限与回复超时各自独立），排队/驱动等待不算进 ECU 响应时间。
+  - 3 发送结果显式回传：`SendTicket`（`connections/sendticket.h`）+ `submitFrame` + `frameTransmitResult`；ISO-TP/UDS/OBD-II 调用方区分拒绝、发送失败/UNKNOWN、完成；UDS 扫描按结果推进（发送期限 5 s）；脚本 sendISOTP/sendUDS 返回状态字符串；固件上传器只记录结果，不自动停。
+  - 新增发现并修：`sendFrames` 一批帧在同一把锁下准入、只唤醒一次（b0306c9），设备线程不会在其余帧准入前先发第一帧。
+  - D2 Fake 新用例（显示暂停下的回复、有界交付、发送票据、OBD-II 计时、请求/回复闭环）进 CI 必需清单。
+- 验证：Windows CI [Run 48047611026](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48047611026)（b0306c9）通过；本机 Linux D2 Fake 全量两次 282 过。
+- 未做（不宣称）：真 PCAN、隔离台架、任何实车使用；PCAN 真实台架验收。
+
 ## 当前 Checkpoint：#4 PCAN 发送与诊断会话（7511654223）已合并 main（2026-12-08）
 
 - 更新：2026-12-08（UTC），Claude Code（Opus 5.5），AWS 主机，会话 ID UNKNOWN。授权：长期授权「验证、审查后可合并 main」；2026-12-07 用户把 #4 交给 Claude Code。
