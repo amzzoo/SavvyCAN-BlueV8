@@ -73,6 +73,7 @@ AfmSimPanel::Config AfmSimPanel::defaultConfig(std::function<QVector<CommFrame>(
     const QString ref = settings.value(QStringLiteral("AFM/UpdateRef"), QLatin1String(AfmLogic::ChannelRef)).toString();
     const QString path = settings.value(QStringLiteral("AFM/UpdatePath"), QLatin1String(AfmLogic::ChannelPath)).toString();
     const bool signIn = settings.value(QStringLiteral("AFM/UpdateUseGitHubSignIn"), false).toBool();
+    config.developerControls = settings.value(QStringLiteral("AFM/DeveloperControls"), false).toBool();
     config.fetch = [owner, repo, ref, path, signIn](std::function<void(const QByteArray &, const QString &)> done) {
         auto *client = new GitHubClient;
         client->setApiUrl(GitHubSettings::apiUrl());
@@ -146,6 +147,12 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     for (QWidget *widget : std::initializer_list<QWidget *>{versionLabel, modeLabel, inputBox, activeBenchBox, withCaptureBox, updateButton,
                                                             startButton, stopButton, statusLabel})
         layout->addWidget(widget);
+    // Issue #4 7522801141: the daily view runs the logic with Trace Capture only; the separate
+    // run controls stay for development and bench tests (AFM/DeveloperControls). Hidden is not
+    // removed: every protection behind them is unchanged.
+    for (QWidget *widget : std::initializer_list<QWidget *>{modeLabel, inputBox, activeBenchBox, withCaptureBox,
+                                                            startButton, stopButton})
+        widget->setVisible(mConfig.developerControls);
 
     connect(updateButton, &QPushButton::clicked, this, &AfmSimPanel::updateLogic);
     connect(startButton, &QPushButton::clicked, this, &AfmSimPanel::startSending);
@@ -200,7 +207,8 @@ QString AfmSimPanel::recordPath() const
 
 void AfmSimPanel::updateLogic()
 {
-    if (mState != State::Idle) {
+    // A run on a capture keeps the logic it loaded; the update applies to the next capture.
+    if (mState != State::Idle && !runsWithCapture()) {
         statusLabel->setText(tr("Update refused: stop the simulation first"));
         return;
     }
@@ -311,7 +319,11 @@ void AfmSimPanel::startSending()
                            : active ? QStringLiteral("active isolated bench session, Trace OFF")
                                    : pcan ? QStringLiteral("listen-only session, Trace OFF, nothing recorded")
                                           : QStringLiteral("n/a");
+    mRunLogicVersion = mStore.current().version;
+    mRunLogicSha256 = mStore.current().sha256;
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("start")},
+                       {QStringLiteral("logicVersion"), mRunLogicVersion},
+                       {QStringLiteral("logicSha256"), mRunLogicSha256},
                        {QStringLiteral("mode"), modeName(mode)},
                        {QStringLiteral("input"), live ? QStringLiteral("live") : QStringLiteral("replay")},
                        {QStringLiteral("loadedFrames"), replay.size()},
@@ -699,6 +711,8 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
         if (resultPending) output.insert(QStringLiteral("notSent"), QJsonValue::Null);
     }
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("stop")},
+                       {QStringLiteral("logicVersion"), mRunLogicVersion},
+                       {QStringLiteral("logicSha256"), mRunLogicSha256},
                        {QStringLiteral("mode"), modeName(mMode)},
                        {QStringLiteral("reason"), reason},
                        {QStringLiteral("durationMs"), mStarted.msecsTo(QDateTime::currentDateTimeUtc())},
@@ -730,8 +744,11 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
 bool AfmSimPanel::appendRecord(QJsonObject record, QString *error) const
 {
     record.insert(QStringLiteral("time"), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
-    record.insert(QStringLiteral("logicVersion"), mStore.current().version);
-    record.insert(QStringLiteral("logicSha256"), mStore.current().sha256);
+    // A run's start and stop records name the logic that ran (see mRunLogicVersion).
+    if (!record.contains(QStringLiteral("logicVersion"))) {
+        record.insert(QStringLiteral("logicVersion"), mStore.current().version);
+        record.insert(QStringLiteral("logicSha256"), mStore.current().sha256);
+    }
     QFile file(recordPath());
     if (!QDir().mkpath(mConfig.dataDirectory) || !file.open(QIODevice::WriteOnly | QIODevice::Append)) {
         *error = file.errorString();
@@ -818,7 +835,7 @@ void AfmSimPanel::refresh()
         activeBenchBox->setChecked(false);
     activeBenchBox->setEnabled(idle && !mUpdating && canArm);
     withCaptureBox->setEnabled(idle && !mUpdating);
-    activeBenchBox->setVisible(canArm);
+    activeBenchBox->setVisible(canArm && mConfig.developerControls);
     const Mode mode = idle ? (activeBenchBox->isChecked() ? Mode::BenchPcanActive : modeFor(connections)) : mMode;
     QString text;
     switch (mode) {
@@ -840,7 +857,7 @@ void AfmSimPanel::refresh()
     modeLabel->setText(text);
     versionLabel->setText(tr("Logic: %1").arg(mStore.describe()));
     inputBox->setEnabled(idle);
-    updateButton->setEnabled(idle && !mUpdating);
+    updateButton->setEnabled((idle || runsWithCapture()) && !mUpdating);
     startButton->setEnabled(idle && !mUpdating && mStore.hasLogic());
     stopButton->setEnabled(mState == State::Running);
     if (mState == State::Running) {
