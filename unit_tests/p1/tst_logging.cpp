@@ -1175,7 +1175,7 @@ private slots:
         });
         QSettings().setValue("Capture/Directory", rootA);
         auto api = std::make_shared<FakeApi>();
-        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("load-root"), api);
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, QString(), api); // no fixed root: the checked root applies
         auto *manager = CANConManager::getInstance(); manager->add(&capture);
         auto cleanup = qScopeGuard([&] {
             QVERIFY(QTest::qWaitFor([&] { const auto s=capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; },4000));
