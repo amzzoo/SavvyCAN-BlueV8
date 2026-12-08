@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-configurable-parameters-20261208T181137Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-simplify-p0-20261208T181753Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "main",
   "target_head_at_acquisition": "19080c2478e2c2fa2bbaed8c2c31a4ff93feff94",
   "scope": [
-    "Issue #4 P0 configurable operational parameters within existing safety scope"
+    "Issue #4 immediate P0 simplification within existing safety scope"
   ],
-  "acquired_at_utc": "2026-12-08T18:11:37Z",
-  "previous_lock_id": "chatgpt-separate-logic-ci-20261208T171447Z",
-  "released_at_utc": "2026-12-08T18:12:55.729Z",
-  "target_head_at_release": "19080c2478e2c2fa2bbaed8c2c31a4ff93feff94",
-  "release_reason": "Issue #4 P0 operational parameter configuration comment 7526447639 posted and verified; no product edits."
+  "acquired_at_utc": "2026-12-08T18:17:53Z",
+  "previous_lock_id": "chatgpt-configurable-parameters-20261208T181137Z"
 }
