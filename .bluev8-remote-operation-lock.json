@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-separate-logic-ci-20261208T171447Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-configurable-parameters-20261208T181137Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "main",
-  "target_head_at_acquisition": "886b16791055601ad6b28c2aa1094ae24f1cc045",
+  "target_head_at_acquisition": "19080c2478e2c2fa2bbaed8c2c31a4ff93feff94",
   "scope": [
-    "Issue #4 separate private logic channel and public engine tests"
+    "Issue #4 P0 configurable operational parameters within existing safety scope"
   ],
-  "acquired_at_utc": "2026-12-08T17:14:47Z",
-  "previous_lock_id": "chatgpt-codex-takeover-20261208T165921Z",
-  "released_at_utc": "2026-12-08T17:15:49.235Z",
-  "target_head_at_release": "886b16791055601ad6b28c2aa1094ae24f1cc045",
-  "release_reason": "Issue #4 private logic CI separation comment 7524826583 posted and verified; no product edits."
+  "acquired_at_utc": "2026-12-08T18:11:37Z",
+  "previous_lock_id": "chatgpt-separate-logic-ci-20261208T171447Z"
 }
