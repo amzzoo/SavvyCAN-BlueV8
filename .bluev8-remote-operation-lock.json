@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-diagnostic-files-input-filter-20261208T122849Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Issue #4 diagnostic logging and passive/offline input filter"
   ],
   "acquired_at_utc": "2026-12-08T12:28:49Z",
-  "previous_lock_id": "chatgpt-bench-profile-20261208T111000Z"
+  "previous_lock_id": "chatgpt-bench-profile-20261208T111000Z",
+  "released_at_utc": "2026-12-08T12:30:16.450Z",
+  "target_head_at_release": "0e10132ff494f9e583f1dcb3a4fb82169c7bdc1b",
+  "release_reason": "Issue #4 diagnostic logging and input filtering comment 7516969432 posted and verified; no product edits."
 }
