@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-codex-takeover-20261208T165921Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-separate-logic-ci-20261208T171447Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "main",
   "target_head_at_acquisition": "886b16791055601ad6b28c2aa1094ae24f1cc045",
   "scope": [
-    "Issue #4 Codex takeover and CI dependency clarification"
+    "Issue #4 separate private logic channel and public engine tests"
   ],
-  "acquired_at_utc": "2026-12-08T16:59:21Z",
-  "previous_lock_id": "chatgpt-logic-config-20261208T165519Z",
-  "released_at_utc": "2026-12-08T17:00:22.601Z",
-  "target_head_at_release": "886b16791055601ad6b28c2aa1094ae24f1cc045",
-  "release_reason": "Issue #4 Codex takeover comment 7524394320 posted and verified; no product edits."
+  "acquired_at_utc": "2026-12-08T17:14:47Z",
+  "previous_lock_id": "chatgpt-codex-takeover-20261208T165921Z"
 }
