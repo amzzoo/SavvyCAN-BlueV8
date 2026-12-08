@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-trace-gap-alert-20261208T190559Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Create alert on trace evidence gap during existing authorized diagnostics"
   ],
   "acquired_at_utc": "2026-12-08T19:05:59Z",
-  "previous_lock_id": "chatgpt-simplify-p0-20261208T181753Z"
+  "previous_lock_id": "chatgpt-simplify-p0-20261208T181753Z",
+  "released_at_utc": "2026-12-08T19:07:05.599Z",
+  "target_head_at_release": "335e198607b02106ece96eb791429e442818dbd3",
+  "release_reason": "Issue #11 trace evidence gap alert created and verified; no product edits."
 }
