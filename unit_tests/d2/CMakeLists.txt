@@ -77,3 +77,12 @@ if(BLUEV8_ASAN_UBSAN)
 endif()
 add_test(NAME bluev8_d2_r2 COMMAND bluev8_d2_r2 -o "r2-qt.txt,txt" -o "r2-qt.xml,junitxml")
 set_tests_properties(bluev8_d2_r2 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+
+# Issue #7 real R2 test (not a CTest test: it needs the maintainer's secrets and the internet; the
+# workflow runs it only when asked to). Links the product upload, ZIP and session-check code as is.
+add_executable(bluev8_r2_live "${ROOT}/tools/r2live/r2live.cpp"
+    "${ROOT}/r2client.cpp" "${ROOT}/r2client.h" "${ROOT}/r2upload.cpp" "${ROOT}/r2upload.h"
+    "${ROOT}/sessionzip.cpp" "${ROOT}/sessionzip.h" "${ROOT}/sessionacceptance.cpp" "${ROOT}/sessionacceptance.h"
+    "${ROOT}/third_party/miniz/miniz.c" "${ROOT}/third_party/miniz/miniz.h")
+target_include_directories(bluev8_r2_live PRIVATE "${ROOT}")
+target_link_libraries(bluev8_r2_live PRIVATE Qt6::Core Qt6::Network)

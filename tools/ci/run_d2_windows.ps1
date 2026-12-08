@@ -4,7 +4,7 @@
 param(
     [Parameter(Mandatory)][string]$QtRoot,
     [string]$BuildRoot = 'build/d2-windows',
-    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','SoakAfm','RepeatAfm','Finalize','Package','Installer','CacheStats')]
+    [ValidateSet('All','Prepare','BuildApp','BuildTests','TestD2','TestD1','TestP1','SoakAfm','RepeatAfm','R2Live','Finalize','Package','Installer','CacheStats')]
     [string]$Stage = 'All',
     [switch]$Focused = ($env:BLUEV8_D2_FOCUSED_VALIDATION -eq 'true')
 )
@@ -389,6 +389,26 @@ try {
             Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
         }
         Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue
+    }
+    # Issue #7: the opt-in real Cloudflare R2 test of the product upload code. Never part of All or of
+    # a normal CI run; the workflow gives this step (and only this step) the maintainer's R2 secrets as
+    # BLUEV8_R2_ID / BLUEV8_R2_KEY. Nothing secret is printed or written: the tool reports sizes, times,
+    # counts and object keys, and deletes everything under its own ci-r2live/<run>/ prefix at the end.
+    if ($Stage -eq 'R2Live') {
+        if (-not $env:BLUEV8_R2_ID -or -not $env:BLUEV8_R2_KEY) { throw 'R2Live needs BLUEV8_R2_ID and BLUEV8_R2_KEY' }
+        Invoke-Logged 'build-r2-live' 'cmake' @('--build',$fakePath,'--config','Release','--target','bluev8_r2_live','--parallel',"$parallel")
+        $liveExe = Get-ChildItem -Path $fakePath -Recurse -Filter 'bluev8_r2_live.exe' | Select-Object -First 1
+        if (-not $liveExe) { throw 'bluev8_r2_live.exe not found' }
+        $work = Join-Path ($env:RUNNER_TEMP ?? [IO.Path]::GetTempPath()) 'bluev8-r2live'
+        $report = Join-Path $logPath 'r2-live'
+        $liveFailure = $null
+        try { Invoke-Logged 'test-r2-live' $liveExe.FullName @('run',$work,$report) }
+        catch { $liveFailure = $_ }
+        finally { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }
+        Get-Content (Join-Path $logPath 'test-r2-live.log') -ErrorAction SilentlyContinue | Write-Output
+        $md = Join-Path $report 'r2-live.md'
+        if ((Test-Path $md) -and $env:GITHUB_STEP_SUMMARY) { Get-Content -Raw $md | Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+        if ($liveFailure) { throw $liveFailure }
     }
     # Issue #4: the opt-in long run of sustainedLiveLoad (BLUEV8_AFM_SOAK_SECONDS of load, Fake PCAN
     # API). Never part of All or of a normal CI run; the workflow runs it only when asked to.

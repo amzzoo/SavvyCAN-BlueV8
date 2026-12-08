@@ -20,6 +20,10 @@ on:
         description: 'Issue #4: also repeat the main-window AFM tests this many times per logging arm (Windows job; empty: no repeat)'
         required: false
         default: ''
+      r2_live:
+        description: 'Issue #7: also run the real Cloudflare R2 test with the R2ID/R2KEY secrets (main or codex/d2-windows-claude-* only; "true" to run)'
+        required: false
+        default: ''
 
 jobs:
   buildlinux:
@@ -128,7 +132,7 @@ jobs:
     name: D2 Windows x64 compile and Fake API
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (startsWith(github.ref, 'refs/heads/codex/d2-windows-') || github.ref == 'refs/heads/main') }}
     runs-on: windows-2022
-    timeout-minutes: ${{ (inputs.afm_soak_seconds != '' || inputs.afm_repeat != '') && 90 || 40 }}
+    timeout-minutes: ${{ (inputs.afm_soak_seconds != '' || inputs.afm_repeat != '' || inputs.r2_live == 'true') && 90 || 40 }}
     permissions:
       contents: read
     env:
@@ -218,6 +222,16 @@ jobs:
         if: ${{ !cancelled() && steps.build-d2-tests.outcome == 'success' }}
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestP1
+
+      # Issue #7: opt-in only (workflow_dispatch input r2_live), only on main or this repository's own
+      # Claude branches (no pull request ever gets here). The secrets go to this step alone, as env.
+      - name: Real R2 upload test (opt-in, maintainer secrets)
+        if: ${{ !cancelled() && steps.build-d2-tests.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.r2_live == 'true' && github.repository == 'amzzoo/SavvyCAN-BlueV8' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/d2-windows-claude-')) }}
+        shell: pwsh
+        env:
+          BLUEV8_R2_ID: ${{ secrets.R2ID }}
+          BLUEV8_R2_KEY: ${{ secrets.R2KEY }}
+        run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage R2Live
 
       # Issue #4: opt-in only (workflow_dispatch input afm_soak_seconds); never in a normal run.
       - name: AFM live-input soak (opt-in)
