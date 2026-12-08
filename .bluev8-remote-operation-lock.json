@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-cancel-private-build-20261208T192854Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Cancel credential embedding delivery per maintainer"
   ],
   "acquired_at_utc": "2026-12-08T19:28:54Z",
-  "previous_lock_id": "chatgpt-private-build-20261208T191244Z"
+  "previous_lock_id": "chatgpt-private-build-20261208T191244Z",
+  "released_at_utc": "2026-12-08T19:30:17.202Z",
+  "target_head_at_release": "335e198607b02106ece96eb791429e442818dbd3",
+  "release_reason": "Cancellation comment 7528669207 verified; no product edits."
 }
