@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-active-communication-20261208T085811Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-afm-vehicle-requirement-20261208T104528Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "main",
-  "target_head_at_acquisition": "b9ae05e4a8f5cda7f496405d26e5c4dec76dc549",
+  "target_head_at_acquisition": "5126c6b47755d9363702456dacbd4e4ec72a798b",
   "scope": [
-    "Post maintainer communication requirements and safe implementation scope to #4"
+    "Issue #4 AFM authorized vehicle test requirement"
   ],
-  "acquired_at_utc": "2026-12-08T08:58:11Z",
-  "previous_lock_id": "chatgpt-r2-secrets-disk-bug-20261208T082951Z",
-  "released_at_utc": "2026-12-08T08:59:37.734Z",
-  "target_head_at_release": "b9ae05e4a8f5cda7f496405d26e5c4dec76dc549",
-  "release_reason": "Issue #4 communication requirements comment 7511654223 posted and verified; no product edits."
+  "acquired_at_utc": "2026-12-08T10:45:28Z",
+  "previous_lock_id": "chatgpt-active-communication-20261208T085811Z"
 }
