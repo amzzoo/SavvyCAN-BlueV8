@@ -806,6 +806,19 @@ private slots:
         PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
         QCOMPARE(bench.submit(frame), PcanSendSink::Submit::Queued); // the bench sends any valid Classic CAN frame
     }
+    // 【Claude Code（Opus 5.5）】Issue #4 7522881382: the noteworthy-frame records are bounded per
+    // session at 1000; later ones are only counted, and the counters still see every frame.
+    void sendRecordsBoundedAt1000() {
+        QCOMPARE(PcanSendSink::MaxRecords, 1000);
+        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
+        const CommFrame invalid = canFrame(0x800, QByteArray(1, 0x01), false); // over 11 bits: refused
+        for (int i = 0; i < 1005; ++i) QCOMPARE(bench.submit(invalid), PcanSendSink::Submit::Rejected);
+        QCOMPARE(bench.records().size(), 1000);
+        QCOMPARE(bench.counters().rejected, quint64(1005));
+        const QJsonObject report = bench.report();
+        QCOMPARE(report["records"].toArray().size(), 1000);
+        QCOMPARE(report["records_dropped"].toInt(), 5);
+    }
     void sendSettingsRangesAndPersistence() {
         PcanSendSink::Settings defaults;
         QCOMPARE(defaults.retries, 3); QCOMPARE(defaults.backoffMs, 10); QCOMPARE(defaults.writeTimeoutMs, 500);
