@@ -132,6 +132,15 @@ public:
 
 private:
     bool takeToken(); // under mMutex
+    // Issue #4 7522363555 item 5: a vehicle session has its own, lower bound whatever the setting
+    // says (the setting may only lower it further): VehicleMaxRate frames a second with at most
+    // VehicleBurst at once. Why these numbers: docs/pcan-send-session.md "Vehicle rate limit".
+public:
+    static constexpr int VehicleMaxRate = 50, VehicleBurst = 10;
+    // The admission limit this session applies: rate a second and the largest burst.
+    int effectiveRate() const;
+    int effectiveBurst() const;
+private:
     Submit submitLocked(const CommFrame& frame, quint64* ticket, std::function<void()>& wake); // under mMutex
     // Under mMutex; returns the wake to call after unlocking (empty if already pending).
     std::function<void()> pushResult(quint64 id, CANConnection::TransmitState state, const QString& detail);

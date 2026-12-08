@@ -61,10 +61,34 @@ Saved in the application settings (`ActiveSend/…`), used from the next Start, 
 | Retry wait | 10 | ms | 1–100 | wait before each retry (Stop ends the wait at once) |
 | CAN_Write timeout | 500 | ms | 50–5000 | a call running longer is UNKNOWN |
 | Queue | 256 | frames | 16–4096 | frames waiting for the device worker; more are refused |
-| Rate limit | 200 | frames/s | 1–2000 | admission rate with a 1 s burst; more are refused |
+| Rate limit | 200 | frames/s | 1–2000 | admission rate with a 1 s burst; more are refused (vehicle session: at most 50/s, 10 at once, below) |
 
 Always on and not configurable: stop on any driver error, the UNKNOWN stop, the bounded queue and
 the rate limit.
+
+### Vehicle rate limit (issue #4 7522363555 item 5)
+
+A vehicle diagnostics session admits at most **50 frames a second and at most 10 at once**, whatever
+the rate setting says (a lower setting lowers it further). The isolated bench keeps the setting with a
+1 s burst; passive capture sends nothing and is not affected. The limit in force is shown in the
+window and written to `send-session.json` (`effective_frames_per_second`, `effective_burst`).
+
+Why these numbers:
+
+- **What read-only diagnostics need.** The OBD-II poller keeps one request outstanding and sends at
+  most 20 requests a second by default (`Obd2Poller::DEFAULT_MAX_REQUEST_RATE`); each request is one
+  frame, plus one flow-control frame when the answer spans several frames: at most about 40 frames a
+  second. 50 leaves room for a script or the UDS Scanner beside it, nothing more.
+- **What vehicles take.** Many vehicles answer diagnostics only through a gateway that passes about
+  10–30 answers a second in all (`docs/obd2-roadmap.md`, Risks); asking faster only adds load and
+  timeouts, and some ECUs log a fault or slow down when polled hard.
+- **Bus load.** 50 Classic CAN frames of at most 8 bytes (about 135 bits each with stuffing) are about
+  6.8 kbit/s, under 1.5 % of a 500 kbit/s bus. A burst of 10 occupies the bus for under 3 ms.
+- **Requests that span frames.** Read-only requests are short; 10 frames at once carry a first frame
+  and 9 consecutive frames (up to 69 bytes), more than any read-only request needs.
+
+These are engineering bounds from the sources above, not a manufacturer specification; a slower
+vehicle or gateway is handled by the reply timeouts, never by sending faster.
 
 ## CAN_Write results
 

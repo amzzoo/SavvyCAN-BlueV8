@@ -109,12 +109,22 @@ void PcanSendSink::setWake(std::function<void()> wake)
     mWakePending = false;
 }
 
+int PcanSendSink::effectiveRate() const
+{
+    return mMode == Mode::VehicleReadOnly ? std::min(mSettings.maxFramesPerSecond, VehicleMaxRate) : mSettings.maxFramesPerSecond;
+}
+
+int PcanSendSink::effectiveBurst() const
+{
+    return mMode == Mode::VehicleReadOnly ? std::min(effectiveRate(), VehicleBurst) : effectiveRate(); // bench: a 1 s burst
+}
+
 bool PcanSendSink::takeToken()
 {
     const qint64 now = nowMs();
-    const double rate = mSettings.maxFramesPerSecond;
-    if (mTokensAtMs < 0) mTokens = rate;
-    else mTokens = std::min(rate, mTokens + double(now - mTokensAtMs) * rate / 1000.0);
+    const double rate = effectiveRate(), burst = effectiveBurst();
+    if (mTokensAtMs < 0) mTokens = burst;
+    else mTokens = std::min(burst, mTokens + double(now - mTokensAtMs) * rate / 1000.0);
     mTokensAtMs = now;
     if (mTokens < 1.0) return false;
     mTokens -= 1.0;
@@ -404,7 +414,8 @@ QJsonObject PcanSendSink::report() const
         {"session_mode", sessionMode()},
         {"settings", QJsonObject{{"retries", mSettings.retries}, {"backoff_ms", mSettings.backoffMs},
                                  {"write_timeout_ms", mSettings.writeTimeoutMs}, {"queue_capacity", mSettings.queueCapacity},
-                                 {"max_frames_per_second", mSettings.maxFramesPerSecond}}},
+                                 {"max_frames_per_second", mSettings.maxFramesPerSecond},
+                                 {"effective_frames_per_second", effectiveRate()}, {"effective_burst", effectiveBurst()}}},
         {"retry_rule", "only PCAN_ERROR_QXMTFULL / PCAN_ERROR_XMTFULL (driver did not take the frame); a call that does not return is UNKNOWN and never resent"},
         {"counters", QJsonObject{{"submitted", qint64(c.submitted)}, {"queued", qint64(c.queued)}, {"refused", qint64(c.rejected)},
                                  {"queue_full", qint64(c.queueFull)}, {"rate_limited", qint64(c.rateLimited)},

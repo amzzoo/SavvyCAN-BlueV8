@@ -863,6 +863,39 @@ private slots:
         QCOMPARE(rate.submit(canFrame(0x800, "a")), PcanSendSink::Submit::Rejected); // 11-bit ID out of range
         QCOMPARE(rate.submit(canFrame(0x100, QByteArray(9, 'a'))), PcanSendSink::Submit::Rejected);
     }
+    // Issue #4 7522363555 item 5: a vehicle session admits at most 50 frames a second and 10 at
+    // once, whatever the (bench) setting; a lower setting lowers it further; the bench keeps the
+    // setting with a 1 s burst. Passive capture is not touched (no sink).
+    void sendVehicleRateBound() {
+        const auto burst = [](PcanSendSink& sink, qint64& now) {
+            sink.nowMs = [&now] { return now; };
+            int queued = 0;
+            while (sink.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))) == PcanSendSink::Submit::Queued) ++queued;
+            return queued;
+        };
+        PcanSendSink::Settings fast; fast.maxFramesPerSecond = 2000; fast.queueCapacity = 4096;
+        PcanSendSink vehicle(PcanSendSink::Mode::VehicleReadOnly, fast);
+        QCOMPARE(vehicle.effectiveRate(), PcanSendSink::VehicleMaxRate); QCOMPARE(vehicle.effectiveBurst(), PcanSendSink::VehicleBurst);
+        qint64 now = 1000;
+        QCOMPARE(burst(vehicle, now), 10);
+        now += 100; // 100 ms at 50 frames/s: 5 more
+        QCOMPARE(burst(vehicle, now), 5);
+        now += 10000; // a long pause refills only the burst
+        QCOMPARE(burst(vehicle, now), 10);
+        int second = 0; // over one second, paced: 50
+        for (int ms = 0; ms < 1000; ms += 20) { now += 20; second += burst(vehicle, now); }
+        QVERIFY2(second >= 49 && second <= 51, qPrintable(QString::number(second)));
+        const QJsonObject settings = vehicle.report().value("settings").toObject();
+        QCOMPARE(settings.value("max_frames_per_second").toInt(), 2000);
+        QCOMPARE(settings.value("effective_frames_per_second").toInt(), 50);
+        QCOMPARE(settings.value("effective_burst").toInt(), 10);
+        PcanSendSink::Settings slow; slow.maxFramesPerSecond = 5;
+        PcanSendSink slowVehicle(PcanSendSink::Mode::VehicleReadOnly, slow);
+        QCOMPARE(slowVehicle.effectiveRate(), 5); QCOMPARE(slowVehicle.effectiveBurst(), 5);
+        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, fast);
+        QCOMPARE(bench.effectiveRate(), 2000); QCOMPARE(bench.effectiveBurst(), 2000);
+        now = 1000; QCOMPARE(burst(bench, now), 2000);
+    }
     void sendRefusedWithoutSession() {
         QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
