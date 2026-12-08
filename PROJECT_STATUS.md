@@ -1,6 +1,28 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#4 批次 7516969432 第 2 项（onFrame 输入预筛选）已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），本机 Linux AWS，job 45fcd466。授权：维护者 2026-12-08 在会话里「另外cc额度没有了 你接手开发」；批次内容是 #4 留言 7516969432。
+- 本批（分支 `codex/d2-windows-claude-issue4-prefilter-20261208` 头 8078565（代码在 99e1ee3，8078565 只加报告 §3.1），普通 merge 9ef6559 进 main）：
+  - 逻辑脚本可选声明 `onFrameFilter = {mode, rules}`：`ALL`（默认，旧包不受影响）、`INCLUDE`、`EXCLUDE`；条件只有 CAN ID（精确值、列表、范围、掩码、十六进制通配）、ID 类型（11/29 位）和 DLC（值或范围）；同一条规则内 AND，规则之间 OR。规则写在逻辑脚本里，受包签名保护；加载时检查并预计算，非法规则（未知字段、超过 29 位、范围反了等）一律拒绝，运行报 fault。新文件 `afm/afmframefilter.{h,cpp}`。
+  - 只决定是否调用 onFrame：帧照常接收、记录、显示，照常推进逻辑时钟，onTick 时序不变。`filtered` 和 `dropped` 分开计数。适用于离线回放和被动 Shadow。
+  - `tools/ci/check_macro_directives.py`：宏参数里有 `#ifdef` 等指令就报错（GCC 不报、MSVC C2121），D2 Windows CI 编译前先跑；今天出过两次（CI 48027718709、48088863667）。用法在 `scripts/README.md`。
+  - Profile 工具：实时阶段追平时把被筛掉的帧也算上（原来白等 30 秒超时），每帧 CPU 按注入帧数平均。
+- 验证：Windows CI [Run 48091778581](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48091778581)（99e1ee3；新的宏检查一步也跑了）通过。本机 Linux（Qt 6.8.3）`bluev8_p1_afm` 78 过 / 1 跳过，`bluev8_p1_afm_isolation` 88 过 / 2 跳过。
+- 收益（本机 Linux 实测各一次，见 `reports/Development/AFM_Send_Profile_2026-12-08.md` §3.1 和 #4 留言 7521509966）：200000 帧里只有 15000 帧是逻辑要的 3 个 ID 时，离线回放 worker CPU 4.64 → 0.46 µs/帧；实时 8000 帧/秒时 worker 7.59 → 2.59 µs/帧、整个进程 10.03 → 5.38 µs/帧；输出和 onTick 次数不变，丢帧 0。
+- 未做（不宣称）：Windows 上没跑 Profile（CI 不跑这个工具）；真实 PCAN、台架和实车都没跑过。开筛选时读取线程送帧平均耗时 792 → 1569 ns，原因未验证。
+- #4 批次 7516969432 两项都已交付。
+
+## 当前 Checkpoint：#2「错误记录附最近空间观测及年龄，区分未测/过期」已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），本机 Linux AWS，job 45fcd466。授权：#2 正文「空间预警」最后一句；缺口见 #2 留言 7516363584，认领 7521112850。
+- 本批（分支 `codex/d2-windows-claude-issue2-storagectx-20261208` 头 2c93a30，普通 merge ba893ae 进 main）：
+  - `PcanHealth::storageContext`：返回「disk space not measured yet」「disk free N MiB」（低于 1 GiB、低于 256 MiB 另加标记）或「disk space query failed」，后两种带「observed M ms ago」，超过 30 s（连续错过三轮 10 s 检查）加「(STALE)」。
+  - `PCANBasicConnection::fail()` 把这段接在 events.txt 那一行、`last_failure`（health.jsonl / session.json）和 error 信号的文本后面；年龄用给观测打时间戳的同一个时钟算。只读原子量（fail() 也在读取线程上跑）。健康摘要里过期的空间观测也标出来。
+- 验证：Windows CI [Run 48090123651](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48090123651)（2c93a30）通过；新增 D2 用例 `storageContextForErrorRecord`、`captureFailureRecordsStorageContext`，已进 CI 必需清单。本机 Linux D2 Fake 全量 287 过 / 0 失败 / 7 跳过。
+- 未做（不宣称）：真实 PCAN、真实盘满都没测过，只用 Fake API 和注入的空间状态验证。
+
 ## 当前 Checkpoint：#4 批次 7516969432 第 1 项（诊断结果独立落盘）已合并 main（2026-12-08）
 
 - 更新：2026-12-08（UTC），Claude Code（Fable 5.2），本机 Windows，job 1434a78f。授权：维护者 2026-12-08 在会话窗口把整个 BlueV8 项目交给本会话（开发、测试、合并）；批次内容是 #4 留言 7516969432。
