@@ -21,6 +21,9 @@ $qtPath = (Resolve-Path $QtRoot).Path
 $env:PATH = (Join-Path $qtPath 'bin') + [IO.Path]::PathSeparator + $env:PATH
 $env:QT_PLUGIN_PATH = Join-Path $qtPath 'plugins'
 $env:QT_QPA_PLATFORM = 'offscreen'
+# Pass the private channel credential only to the P1 AFM test.
+$afmChannelToken = $env:AFM_CHANNEL_TOKEN
+Remove-Item Env:AFM_CHANNEL_TOKEN -ErrorAction SilentlyContinue
 $sdkPath = Join-Path $repoRoot 'build/pcan-sdk'
 $sdkInclude = Join-Path $sdkPath 'Include'
 $dllPath = Join-Path $sdkPath 'x64/PCANBasic.dll'
@@ -398,11 +401,16 @@ try {
                 'pcanActiveBench(stop-during-write)','pcanActiveBench(write-timeout)','pcanActiveBench(disconnect)',
                 'pcanActiveBench(release-unknown)') } elseif ($case -eq 'ui') { @(
                 'senderGetsCopiesNotTheLiveList') } else { @() }
-            # Only the afm case downloads the published package from the public update channel (issue #4).
-            if ($case -eq 'afm') { $env:BLUEV8_AFM_LIVE_CHANNEL = '1' } else { Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue }
-            Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
+            try {
+                if ($case -eq 'afm') {
+                    $env:BLUEV8_AFM_LIVE_CHANNEL = '1'
+                    $env:AFM_CHANNEL_TOKEN = $afmChannelToken
+                }
+                Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
+            } finally {
+                Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL, Env:AFM_CHANNEL_TOKEN -ErrorAction SilentlyContinue
+            }
         }
-        Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue
     }
     # Issue #7: the opt-in real Cloudflare R2 test of the product upload code. Never part of All or of
     # a normal CI run; the workflow gives this step (and only this step) the maintainer's R2 secrets as

@@ -179,3 +179,14 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
 - **现象：** 新写的测试函数编译进去了，跑的时候 QTest 却报 `Function not found: <名字>`，再构建一次显示 `ninja: no work to do`。
 - **原因：** 构建进行中改了测试源文件。AUTOMOC 已经按旧内容生成了 moc，编译却用了新内容，目标文件比源文件新，ninja 就认为不用再生成。2026-12-08 在 `tst_pcan.cpp` 上遇到过一次。
 - **处理：** `touch` 该测试源文件后重新构建；以后避免在构建进行中改源文件。
+
+## 合并 main 只用测过的树（#4 7522363555 第 8 项）
+
+`scripts/merge_tested.sh <分支> <CI run id>`：只有 Windows CI（`fork-build.yml`）在该分支**当前远程头**上成功、
+而且这个头已经包含 `origin/main`（不是的话先把 main 合进分支、推送、重跑 CI），才把分支普通合并进 main；
+合并后检查 main 的树和测过的头完全一样，再单独推送 main（不 force）。加 `--dry-run` 只检查不合并。
+这样 main 上的产品代码就是 CI 实际测过的那棵树，不用为合并提交再跑一次 CI。
+
+`fork-build.yml` 里所有 Action 都钉在核实过的完整提交 SHA 上（注释写原来的标签）；升级 Action 时用
+`gh api repos/<owner>/<repo>/git/ref/tags/<tag>` 查到提交 SHA（标签对象再解一层）后再改。
+上游的 `build.yml` 只在 `QT6WIP` 分支推送时跑，本仓库不用，保持上游原样。
