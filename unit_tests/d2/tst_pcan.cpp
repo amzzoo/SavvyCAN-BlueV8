@@ -1762,6 +1762,58 @@ private slots:
         QVERIFY(c.stopCapture());
         QVERIFY(!api->wrongThread.load());
     }
+    // 【Claude Code（Opus 5.5）】Issue #4 7521941631: capture and passive JS in one session. Trace
+    // is enabled and closed as for every capture, the one reader hands every frame to both the
+    // sink and the display queue, the adapter stays listen-only, and the sink gets nothing after
+    // Stop. A sink that stops taking frames (the JS ended or faulted) never affects the capture.
+    void captureWithJsInput() {
+        QTemporaryDir dir; auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { c.prepareForDestruction(); });
+        auto sink = std::make_shared<RecordingSink>();
+        QVERIFY(!c.startCaptureWithLiveInput("baseline-A", nullptr)); // a JS capture has a sink
+        QVERIFY(!c.startCaptureWithLiveInput("   ", sink));           // and a scenario
+        QVERIFY(c.startCaptureWithLiveInput("baseline-A", sink));
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().startInFlight,4000);
+        auto state = c.captureControlState();
+        QVERIFY(state.startSucceeded); QVERIFY(state.active); QVERIFY(state.traceOn);
+        QVERIFY(!state.liveInput); QVERIFY(state.jsInput);
+        QCOMPARE(state.traceClosure,CANConnection::TraceClosure::Active);
+        QCOMPARE(state.scenario,QString("baseline-A"));
+        worker(c,[&] {
+            QVERIFY(c.mReading); QVERIFY(c.mTrace);
+            QCOMPARE(api->values[PCAN_LISTEN_ONLY],DWORD(PCAN_PARAMETER_ON)); // passive: nothing can be sent
+            QCOMPARE(api->values[PCAN_TRACE_STATUS],DWORD(PCAN_PARAMETER_ON));
+            api->data(5); c.drain();
+        });
+        QCOMPARE(sink->taken().size(),5);
+        for (int i=0;i<5;++i) {
+            QVERIFY(c.getQueue().peek()); QCOMPARE(c.getQueue().peek()->frameId(),quint32(0x321)); c.getQueue().dequeue();
+        }
+        QCOMPARE(c.mHealth->received.load(),quint64(5));
+        const QString directory = c.sessionDirectory();
+
+        QVERIFY(c.stopCapture());
+        state = c.captureControlState();
+        QVERIFY(!state.active); QVERIFY(state.deviceReleased); QVERIFY(!state.failed); QVERIFY(state.jsInput);
+        QCOMPARE(state.traceClosure,CANConnection::TraceClosure::ConfirmedOff);
+        worker(c,[&] { api->data(2); c.drain(); api->records.clear(); });
+        QCOMPARE(sink->taken().size(),5); // nothing after Stop
+        const auto meta = QJsonDocument::fromJson(journal(c)).object();
+        QCOMPARE(meta.value("capture_scenario").toString(),QString("baseline-A"));
+        QVERIFY(meta.value("trace").toString().startsWith("PEAK segmented TRC 1.1"));
+        QVERIFY(meta.value("js_input").toString().contains("never the TRC"));
+        QVERIFY(!QDir(directory).entryList({"*.trc"},QDir::Files).isEmpty());
+
+        // The next plain capture has no sink and no JS flag.
+        QVERIFY(startAndWait(c,"capture-only"));
+        state = c.captureControlState();
+        QVERIFY(!state.jsInput); QVERIFY(!state.liveInput);
+        worker(c,[&] { api->data(1); c.drain(); });
+        QCOMPARE(sink->taken().size(),5);
+        QVERIFY(c.stopCapture());
+        QVERIFY(!api->wrongThread.load());
+    }
     void guiActionsRejectedDuringAsyncStart() {
         QTemporaryDir dir; guiCaptureRoot=dir.path(); guiApis.clear();
         guiApiFactory=[] { return std::make_shared<FakeApi>(); };

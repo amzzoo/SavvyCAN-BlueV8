@@ -134,12 +134,16 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     inputBox->addItem(tr("Input: live (frames received during the run)")); // Input::Live
     inputBox->addItem(tr("Input: replay the loaded frames"));             // Input::Replay
     activeBenchBox = new QCheckBox(tr("Enable PCAN transmission for this run on an isolated, non-vehicle bench"), this);
+    // Issue #4 7521941631: default work view is capture + JS when a logic is installed. The JS
+    // is passive (listen-only capture, nothing sent); unchecked, the capture runs alone.
+    withCaptureBox = new QCheckBox(tr("Run the logic (passive, nothing sent) with Trace Capture"), this);
+    withCaptureBox->setChecked(true);
     updateButton = new QPushButton(tr("Update AFM Logic"), this);
     startButton = new QPushButton(tr("Start Sending"), this);
     stopButton = new QPushButton(tr("Stop Sending"), this);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
-    for (QWidget *widget : std::initializer_list<QWidget *>{versionLabel, modeLabel, inputBox, activeBenchBox, updateButton,
+    for (QWidget *widget : std::initializer_list<QWidget *>{versionLabel, modeLabel, inputBox, activeBenchBox, withCaptureBox, updateButton,
                                                             startButton, stopButton, statusLabel})
         layout->addWidget(widget);
 
@@ -240,12 +244,15 @@ void AfmSimPanel::startSending()
 {
     if (mState != State::Idle) return;
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
-    const bool live = inputBox->currentIndex() == int(Input::Live);
+    const bool live = mStartingWithCapture || inputBox->currentIndex() == int(Input::Live);
     QString why = mUpdating ? tr("an update is in progress")
                 : !mStore.hasLogic() ? tr("no verified AFM logic is installed")
                 : mLiveReleasePending ? tr("the previous run's PCAN live input is still being released")
                                       : startBlocker(connections);
     const bool active = activeBenchBox->isChecked();
+    // With a capture the JS is passive only: A/B/A2 baselines never get an active sink.
+    if (why.isEmpty() && mStartingWithCapture && active)
+        why = tr("the active bench option is checked; a run with Trace Capture is passive only");
     if (why.isEmpty() && active &&
         (!canArmActiveBench(connections, live) || connections.first() != mArmedPcan.data()))
         why = tr("active bench requires live input and exactly one write-capable PCAN connection");
@@ -290,15 +297,18 @@ void AfmSimPanel::startSending()
     if (pcan) {
         shared->setBusOffset(pcanBusBase);
         // The device thread hands this session's input to shared, ahead of the display queue.
-        const bool accepted = active ? pcan->startActiveLiveInput(shared) : pcan->startLiveInput(shared);
+        // With a capture, the main window starts the session (Trace ON) with this sink.
+        if (mStartingWithCapture) mCaptureSink = shared;
+        const bool accepted = mStartingWithCapture || (active ? pcan->startActiveLiveInput(shared) : pcan->startLiveInput(shared));
         if (!accepted) {
             statusLabel->setText(tr("Not started: the PCAN live-input session was refused (see the capture status)"));
             emit liveStarting(false);
             return;
         }
-        liveRequest = pcan->captureControlState().startRequest;
+        if (!mStartingWithCapture) liveRequest = pcan->captureControlState().startRequest;
     }
-    const QString pcanMode = active ? QStringLiteral("active isolated bench session, Trace OFF")
+    const QString pcanMode = mStartingWithCapture ? QStringLiteral("listen-only capture session (Trace ON, started by Trace Capture), JS input")
+                           : active ? QStringLiteral("active isolated bench session, Trace OFF")
                                    : pcan ? QStringLiteral("listen-only session, Trace OFF, nothing recorded")
                                           : QStringLiteral("n/a");
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("start")},
@@ -310,7 +320,8 @@ void AfmSimPanel::startSending()
     if (pcan) record.insert(QStringLiteral("pcanStartRequest"), qint64(liveRequest));
     mLiveSource = pcan;
     mLiveStartRequest = liveRequest;
-    mLiveReleasePending = pcan != nullptr;
+    mCaptureOwned = mStartingWithCapture && pcan;
+    mLiveReleasePending = pcan != nullptr && !mCaptureOwned; // the capture is the main window's to stop
     if (!appendRecord(record, &error)) {
         shared->stopping = true;
         releaseLiveInput(); // retried by watch() while its Start is still in flight
@@ -397,6 +408,10 @@ QString AfmSimPanel::liveInputProblem() const
     if (s.startRequest != mLiveStartRequest) return tr("another session took over the PCAN connection");
     if (s.startInFlight) return {}; // still opening
     if (!s.startSucceeded) return tr("PCAN live input did not start (see the capture status)");
+    if (mCaptureOwned) {
+        if (!s.active || !s.jsInput) return tr("the capture ended (stopped, released or failed; see the capture status)");
+        return {};
+    }
     if (!s.active || !s.liveInput) return tr("PCAN live input ended (released or failed; see the capture status)");
     if (mMode == Mode::BenchPcanActive && s.failed) return tr("active PCAN reported a bus or driver error");
     return {};
@@ -404,6 +419,37 @@ QString AfmSimPanel::liveInputProblem() const
 
 // Ends this run's live-input session once the run no longer takes input. The backend accepts
 // Stop only between its own operations, so an unaccepted request is repeated by watch().
+std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QString *refused)
+{
+    if (refused) refused->clear();
+    if (!withCaptureBox->isChecked() || !mStore.hasLogic()) return {}; // capture only
+    if (mState != State::Idle) {
+        if (refused) *refused = tr("the AFM simulation is running; stop it first");
+        return {};
+    }
+    mStartingWithCapture = true;
+    mCaptureSink.reset();
+    startSending();
+    mStartingWithCapture = false;
+    auto sink = std::move(mCaptureSink);
+    mCaptureSink.reset();
+    if (!sink) {
+        if (refused) *refused = tr("the logic did not start (see the AFM panel)");
+        if (mState != State::Idle) stopSending(); // started without a sink: never leave it running
+    }
+    return sink;
+}
+
+void AfmSimPanel::captureStartRequested(quint64 request)
+{
+    if (!mCaptureOwned || mState != State::Running) return;
+    mLiveStartRequest = request;
+    if (!request) { // the capture was refused: the JS has no input
+        mFault = tr("the capture did not start");
+        stopSending();
+    }
+}
+
 void AfmSimPanel::releaseLiveInput()
 {
     if (!mLiveReleasePending || mState == State::Running) return;
@@ -421,6 +467,8 @@ void AfmSimPanel::releaseLiveInput()
 // Whether this run's PCAN session is over and its device confirmed released.
 AfmSimPanel::Release AfmSimPanel::liveRelease() const
 {
+    // The capture outlives the JS run and is released by its own Stop in the main window.
+    if (mCaptureOwned) return Release::Confirmed;
     if (!mLiveSource) return Release::Removed;
     const auto s = mLiveSource->captureControlState();
     // A later Start is accepted only after a confirmed release of the session before it.
@@ -769,6 +817,7 @@ void AfmSimPanel::refresh()
     if (idle && activeBenchBox->isChecked() && (!canArm || connections.first() != mArmedPcan.data()))
         activeBenchBox->setChecked(false);
     activeBenchBox->setEnabled(idle && !mUpdating && canArm);
+    withCaptureBox->setEnabled(idle && !mUpdating);
     activeBenchBox->setVisible(canArm);
     const Mode mode = idle ? (activeBenchBox->isChecked() ? Mode::BenchPcanActive : modeFor(connections)) : mMode;
     QString text;
