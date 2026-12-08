@@ -46,6 +46,7 @@
 #include "third_party/monocypher/monocypher-ed25519.h"
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
 #include "fake_pcan_api.h"
+#include "connections/pcansendsink.h"
 #endif
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -2580,6 +2581,95 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
         QVERIFY(api->listenBeforeInit);
         QCOMPARE(api->writes.load(), expectedWrites);
+    }
+
+    // Maintainer 2026-12-08: active vehicle diagnostics by the logic. With an authorized vehicle
+    // send session running, Start (in the daily view too) runs the logic on that session: its
+    // received frames in, its outputs to the session, whose read-only policy refuses the write.
+    // The run's Stop leaves the session open; the session's Stop ends the run.
+    void sendSessionVehicleDiagnostics()
+    {
+        class WriteApi : public FakeApi
+        {
+        public:
+            bool supportsWrite() const override { return true; }
+            TPCANStatus write(TPCANHandle channel, TPCANMsg* message) override
+            {
+                (void)channel;
+                checkThread();
+                sent.append(*message);
+                ++writes;
+                return PCAN_ERROR_OK;
+            }
+            QList<TPCANMsg> sent;
+            std::atomic<int> writes{0};
+        };
+        const auto api = std::make_shared<WriteApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("send-session-afm"), api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        const auto cleanup = qScopeGuard([&] {
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            if (capture.captureControlState().active) (void)capture.requestCaptureStop();
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.active && !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+        });
+        // Per received frame: UDS ReadDataByIdentifier F190 (read-only) and WriteDataByIdentifier F190.
+        const QString script = QStringLiteral(
+            "function onFrame(f) { sim.output(0x7E0,[0x03,0x22,0xF1,0x90]); sim.output(0x7E0,[0x04,0x2E,0xF1,0x90,f.data[0]]); }");
+        auto panel = panelWith(script, {}, Input::Live);
+        QVERIFY(panel->startButton->isHidden()); // daily view, no send session: no run controls
+
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        QVERIFY(capture.startSendSession(sink));
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
+        QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (vehicle-diagnostics-read-only)")));
+        QVERIFY(!panel->startButton->isHidden());
+        QVERIFY(!panel->stopButton->isHidden());
+
+        for (int run = 0; run < 2; ++run) {
+            const int before = api->writes.load();
+            panel->startButton->click();
+            QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
+            QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection));
+            QTRY_COMPARE(processed(*panel), quint64(1));
+            QTRY_COMPARE(api->writes.load(), before + 1);
+            QTest::qWait(200);
+            QCOMPARE(api->writes.load(), before + 1); // the write request was refused, never sent
+            QCOMPARE(api->sent.last().ID, DWORD(0x7E0));
+            QCOMPARE(api->sent.last().LEN, BYTE(4));
+            QCOMPARE(api->sent.last().DATA[1], BYTE(0x22));
+            if (run == 0) {
+                panel->stopButton->click(); // the run ends; the session stays open
+                QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+                QVERIFY(capture.captureControlState().active);
+                QVERIFY(!sink->isClosed());
+            } else {
+                sink->close(QStringLiteral("stopped by the operator")); // as the Send Session window's Stop
+                QVERIFY(capture.requestCaptureStop());
+                QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+            }
+            const QJsonObject stop = lastStop(*panel);
+            QCOMPARE(stop["mode"].toString(), QStringLiteral("send-session"));
+            QCOMPARE(stop["input"]["processed"].toInt(), 1);
+            QCOMPARE(stop["output"]["produced"].toInt(), 2);
+            QCOMPARE(stop["output"]["sent"].toInt(), 1);
+            QCOMPARE(stop["output"]["sendFailed"].toInt(), 1);
+            QCOMPARE(stop["output"]["sendSessionMode"].toString(), QStringLiteral("vehicle-diagnostics-read-only"));
+            QVERIFY2(stop["output"]["lastRefusal"].toString().contains(QStringLiteral("not a read-only service")),
+                     qPrintable(stop["output"]["lastRefusal"].toString()));
+            if (run == 1) QVERIFY2(stop["reason"].toString().contains(QStringLiteral("send session ended")),
+                                   qPrintable(stop["reason"].toString()));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active, 7000);
+        QTRY_VERIFY(panel->startButton->isHidden()); // the session ended: back to the daily view
     }
 
     void pcanCaptureAndSimulationExclusive()

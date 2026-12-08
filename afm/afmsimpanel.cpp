@@ -1,6 +1,7 @@
 #include "afm/afmsimpanel.h"
 
 #include "connections/canconmanager.h"
+#include "connections/pcansendsink.h"
 #include "github/githubclient.h"
 #include "github/githubsettings.h"
 #include "r2client.h"
@@ -64,6 +65,7 @@ QString modeName(AfmSimPanel::Mode mode)
     case AfmSimPanel::Mode::Shadow: return QStringLiteral("shadow");
     case AfmSimPanel::Mode::BenchVirtual: return QStringLiteral("bench-virtualcan");
     case AfmSimPanel::Mode::BenchPcanActive: return QStringLiteral("bench-pcan-active");
+    case AfmSimPanel::Mode::SendSession: return QStringLiteral("send-session");
     default: return QStringLiteral("bench-offline");
     }
 }
@@ -158,6 +160,17 @@ QString AfmSimPanel::startBlocker(const QList<CANConnection *> &connections, con
     return {};
 }
 
+CANConnection *AfmSimPanel::runningSendSession(const QList<CANConnection *> &connections)
+{
+    for (CANConnection *connection : connections) {
+        const auto sink = connection->sendSession();
+        if (!sink || sink->isClosed()) continue;
+        const auto state = connection->captureControlState();
+        if (state.active && !state.startInFlight && !state.stopInFlight && !state.stopPending) return connection;
+    }
+    return nullptr;
+}
+
 AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     : QGroupBox(tr("AFM Simulation"), parent),
       mConfig(std::move(config)),
@@ -214,6 +227,7 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     });
     auto *manager = CANConManager::getInstance();
     connect(manager, &CANConManager::framesReceived, this, &AfmSimPanel::framesReceived);
+    connect(manager, &CANConManager::protocolFramesReceived, this, &AfmSimPanel::sessionFramesReceived);
     connect(manager, &CANConManager::connectionListChanged, this, [this, manager] {
         if (mState == State::Running && manager->getConnections() != mConnectionSet)
             requestStop(tr("the connections changed"));
@@ -365,12 +379,16 @@ void AfmSimPanel::startSending()
     mUpdateNote.clear(); // a run shows only the updates made while it runs
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
     const bool live = mStartingWithCapture || inputBox->currentIndex() == int(Input::Live);
+    const bool active = activeBenchBox->isChecked();
+    // Active vehicle diagnostics by the logic: a live run on the running PCAN send session.
+    CANConnection *session = live && !active && !mStartingWithCapture ? runningSendSession(connections) : nullptr;
+    const std::shared_ptr<PcanSendSink> sessionSink = session ? session->sendSession() : nullptr;
+    if (!sessionSink) session = nullptr;
     // With a capture the operator has already chosen to go on with the current version (7524744899).
     QString why = mUpdating && !mStartingWithCapture ? tr("an update is in progress")
                 : !mStore.hasLogic() && !mPinnedLogic.isValid() ? tr("no verified AFM logic is installed")
                 : mLiveReleasePending ? tr("the previous run's PCAN live input is still being released")
-                                      : startBlocker(connections);
-    const bool active = activeBenchBox->isChecked();
+                                      : startBlocker(connections, session);
     // With a capture the JS is passive only: A/B/A2 baselines never get an active sink.
     if (why.isEmpty() && mStartingWithCapture && active)
         why = tr("the active bench option is checked; a run with Trace Capture is passive only");
@@ -383,7 +401,7 @@ void AfmSimPanel::startSending()
         statusLabel->setText(tr("Not started: %1").arg(why));
         return;
     }
-    const Mode mode = active ? Mode::BenchPcanActive : modeFor(connections);
+    const Mode mode = active ? Mode::BenchPcanActive : session ? Mode::SendSession : modeFor(connections);
     // Replay takes the loaded frames as they are now; live takes none of them.
     const QVector<CommFrame> replay = !live && mConfig.offlineFrames ? mConfig.offlineFrames() : QVector<CommFrame>();
     auto shared = std::make_shared<AfmSimShared>(mConfig.inputCapacity, mConfig.outputCapacity);
@@ -400,6 +418,7 @@ void AfmSimPanel::startSending()
         busBase += connection->getNumBuses();
     }
     if (!live) pcan = nullptr; // a replay never opens a session; capture stays excluded while it runs
+    if (session) pcan = nullptr; // the send session is running already: this run opens nothing
     emit liveStarting(true); // before the PCAN session opens: background file work and uploads stop now
     QString error;
     if (active) {
@@ -430,6 +449,8 @@ void AfmSimPanel::startSending()
     }
     const QString pcanMode = mStartingWithCapture ? QStringLiteral("listen-only capture session (Trace ON, started by Trace Capture), JS input")
                            : active ? QStringLiteral("active isolated bench session, Trace OFF")
+                           : session ? QStringLiteral("the running PCAN send session (%1): its received frames in, outputs to it")
+                                           .arg(sessionSink->sessionMode())
                                    : pcan ? QStringLiteral("listen-only session, Trace OFF, nothing recorded")
                                           : QStringLiteral("n/a");
     // Issue #4 7524744899: a run started after the capture question runs the version the
@@ -446,6 +467,10 @@ void AfmSimPanel::startSending()
                        {QStringLiteral("pcanLiveInput"), pcanMode},
                        {QStringLiteral("lastCaptureDirectory"), captureDirectory}};
     if (pcan) record.insert(QStringLiteral("pcanStartRequest"), qint64(liveRequest));
+    if (session) {
+        record.insert(QStringLiteral("sendSessionMode"), PcanSendSink::modeName(sessionSink->mode()));
+        record.insert(QStringLiteral("pcanPort"), session->getPort());
+    }
     mLiveSource = pcan;
     mLiveStartRequest = liveRequest;
     mCaptureOwned = mStartingWithCapture && pcan;
@@ -460,7 +485,11 @@ void AfmSimPanel::startSending()
 
     mMode = mode;
     mLive = live;
-    mTransmit = active || mode == Mode::BenchVirtual;
+    mTransmit = active || mode == Mode::BenchVirtual || mode == Mode::SendSession;
+    mSessionConnection = session;
+    mSessionSink = sessionSink;
+    mSessionBusBase = pcanBusBase;
+    mSessionRefusal.clear();
     mConnectionSet = connections;
     mStopReason.clear();
     mFault.clear();
@@ -643,6 +672,16 @@ void AfmSimPanel::framesReceived(CANConnection *connection, QVector<CommFrame> &
     // Replay takes no live frame; the PCAN session's frames come through its sink instead.
     if (mState != State::Running || !mLive || mMode == Mode::BenchPcanActive ||
         (mLiveUsed && connection == mLiveSource.data())) return;
+    // The send session's frames come by the session (sessionFramesReceived), not the display path.
+    if (mMode == Mode::SendSession && connection == mSessionConnection.data()) return;
+    mShared->push(frames);
+}
+
+// SendSession mode: the frames the send session received (bus numbers already global).
+void AfmSimPanel::sessionFramesReceived(CANConnection *connection, const QVector<CommFrame> &frames)
+{
+    if (mState != State::Running || mMode != Mode::SendSession || !connection || connection != mSessionConnection.data())
+        return;
     mShared->push(frames);
 }
 
@@ -654,6 +693,30 @@ void AfmSimPanel::sendOutputs()
     const QVector<AfmSimOutput> outputs = mShared->takeOutputs();
     if (outputs.isEmpty()) return;
     const QList<CANConnection *> connections = CANConManager::getInstance()->getConnections();
+    if (mMode == Mode::SendSession) {
+        // Each output goes to the send session as a Frame Sender frame does; the session's own
+        // rules decide whether it is queued, and its report has the driver result.
+        for (const AfmSimOutput &output : outputs) {
+            if (mState != State::Running || !mTransmit || connections != mConnectionSet || !mSessionConnection
+                || !mSessionSink || mSessionSink->isClosed() || mSessionConnection->sendSession() != mSessionSink) {
+                ++mSuppressed;
+                continue;
+            }
+            CommFrame frame;
+            frame.setFrameId(output.id);
+            frame.setExtendedFrameFormat(output.extended);
+            frame.setPayload(output.data);
+            frame.setBus(mSessionBusBase);
+            const auto ticket = CANConManager::getInstance()->submitFrame(frame);
+            if (ticket.state == TransmitState::Queued) {
+                ++mSent;
+            } else {
+                ++mSendFailed;
+                mSessionRefusal = ticket.detail;
+            }
+        }
+        return;
+    }
     if (mState != State::Running || !mTransmit || connections != mConnectionSet
         || modeFor(connections) != Mode::BenchVirtual) {
         mSuppressed += quint64(outputs.size());
@@ -704,7 +767,9 @@ void AfmSimPanel::closeRun(AfmSimSummary summary)
     const auto sent = output.value(QStringLiteral("sent")).toInteger();
     const auto notSent = output.value(QStringLiteral("notSent")).toInteger() +
                          output.value(QStringLiteral("sendFailed")).toInteger() + qint64(summary.outputDropped);
-    const QString result = mMode == Mode::BenchPcanActive ? tr("driver accepted %1").arg(sent) : tr("sent %1").arg(sent);
+    const QString result = mMode == Mode::BenchPcanActive ? tr("driver accepted %1").arg(sent)
+                         : mMode == Mode::SendSession ? tr("queued to the send session %1").arg(sent)
+                                                      : tr("sent %1").arg(sent);
     mStopText = tr("Stopped (%1). Input %2: %3 frames processed. Outputs %4: %5, not sent %6.")
                     .arg(mStopReason, record.value(QStringLiteral("input")).toObject()
                                           .value(QStringLiteral("verdict")).toString())
@@ -718,6 +783,8 @@ void AfmSimPanel::closeRun(AfmSimSummary summary)
                          .arg(summary.errorFrames).arg(summary.remoteFrames).arg(summary.invalidFrames);
     if (!summary.insufficient.isEmpty())
         mStopText += tr("\nINSUFFICIENT INPUT (logic): %1").arg(summary.insufficient.join(QStringLiteral("; ")));
+    if (!mSessionRefusal.isEmpty())
+        mStopText += tr("\nRefused by the send session: %1 (last: %2)").arg(mSendFailed).arg(mSessionRefusal);
     if (!summary.fault.isEmpty()) mStopText += tr("\nFAULT: %1").arg(summary.fault);
     if (!recorded) mStopText += tr("\nWARNING: stop record not written: %1").arg(error);
     mState = State::Releasing; // the logic has ended; the thread and the PCAN session follow
@@ -853,6 +920,13 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
         output.insert(QStringLiteral("sentMeaning"), QStringLiteral("CAN_Write accepted by driver; delivery unverified"));
         if (resultPending) output.insert(QStringLiteral("notSent"), QJsonValue::Null);
     }
+    if (mMode == Mode::SendSession) {
+        output.insert(QStringLiteral("sentMeaning"),
+                      QStringLiteral("queued to the send session; its driver results are in its send-session.json"));
+        output.insert(QStringLiteral("sendFailedMeaning"), QStringLiteral("refused by the send session"));
+        output.insert(QStringLiteral("lastRefusal"), mSessionRefusal);
+        if (mSessionSink) output.insert(QStringLiteral("sendSessionMode"), PcanSendSink::modeName(mSessionSink->mode()));
+    }
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("stop")},
                        {QStringLiteral("logicVersion"), mRunLogicVersion},
                        {QStringLiteral("logicSha256"), mRunLogicSha256},
@@ -960,7 +1034,11 @@ void AfmSimPanel::watch()
         QString why;
         if (connections != mConnectionSet) why = tr("the connections changed");
         else if (mLiveUsed) why = liveInputProblem();
-        if (why.isEmpty()) why = startBlocker(connections, mLiveSource.data());
+        else if (mMode == Mode::SendSession && (!mSessionConnection || !mSessionSink || mSessionSink->isClosed()
+                                                || mSessionConnection->sendSession() != mSessionSink))
+            why = tr("the send session ended (Stop, fault or UNKNOWN)");
+        if (why.isEmpty())
+            why = startBlocker(connections, mMode == Mode::SendSession ? mSessionConnection.data() : mLiveSource.data());
         if (!why.isEmpty()) requestStop(why);
     }
     releaseLiveInput();
@@ -979,9 +1057,20 @@ void AfmSimPanel::refresh()
     activeBenchBox->setEnabled(idle && !mUpdating && canArm);
     withCaptureBox->setEnabled(idle && !mUpdating);
     activeBenchBox->setVisible(canArm && mConfig.developerControls);
-    const Mode mode = idle ? (activeBenchBox->isChecked() ? Mode::BenchPcanActive : modeFor(connections)) : mMode;
+    CANConnection *session = idle && live && !activeBenchBox->isChecked() ? runningSendSession(connections) : nullptr;
+    const Mode mode = idle ? (activeBenchBox->isChecked() ? Mode::BenchPcanActive
+                              : session ? Mode::SendSession : modeFor(connections)) : mMode;
+    const std::shared_ptr<PcanSendSink> sink = idle ? (session ? session->sendSession() : nullptr) : mSessionSink;
+    // The run controls are for development, and for a run on a running send session.
+    for (QWidget *widget : std::initializer_list<QWidget *>{modeLabel, startButton, stopButton})
+        widget->setVisible(mConfig.developerControls || mode == Mode::SendSession);
     QString text;
     switch (mode) {
+    case Mode::SendSession:
+        text = tr("SEND SESSION (%1): the logic's input is the frames the running PCAN send session receives, and "
+                  "its outputs go to that session, whose rules decide what is sent")
+                   .arg(sink ? PcanSendSink::modeName(sink->mode()) : QStringLiteral("ended"));
+        break;
     case Mode::Shadow:
         text = tr("SHADOW ONLY: a vehicle or hardware connection is present; nothing is transmitted");
         break;
@@ -995,7 +1084,7 @@ void AfmSimPanel::refresh()
         text = tr("BENCH (offline): no connection; outputs are counted, not sent");
         break;
     }
-    if (live && mode != Mode::BenchPcanActive && hasCaptureBackend(connections))
+    if (live && mode != Mode::BenchPcanActive && mode != Mode::SendSession && hasCaptureBackend(connections))
         text += tr("\nPCAN live input: Start opens a listen-only session with Trace OFF (nothing recorded); Stop releases it");
     modeLabel->setText(text);
     versionLabel->setText(tr("Logic: %1").arg(mStore.describe()));
@@ -1016,7 +1105,11 @@ void AfmSimPanel::refresh()
         const bool active = mMode == Mode::BenchPcanActive;
         const quint64 sent = active ? mShared->driverAccepted.load() : mSent;
         const quint64 failed = active ? mShared->driverFailed.load() : mSendFailed;
-        const QString progress = active ? tr("driver accepted %1").arg(sent) : tr("sent %1").arg(sent);
+        const QString progress = active ? tr("driver accepted %1").arg(sent)
+                               : mMode == Mode::SendSession ? tr("queued to the send session %1").arg(sent)
+                                                            : tr("sent %1").arg(sent);
+        if (mMode == Mode::SendSession && !mSessionRefusal.isEmpty())
+            pcan += tr("\nRefused by the send session: %1 (last: %2)").arg(failed).arg(mSessionRefusal);
         const QString processed = now.filtered ? tr("%1 frames processed, %2 filtered").arg(now.inputFrames).arg(now.filtered)
                                                : tr("%1 frames processed").arg(now.inputFrames);
         statusLabel->setText(tr("RUNNING (%1): %2; %3 outputs, %4, not sent %5")

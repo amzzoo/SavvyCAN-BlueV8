@@ -54,7 +54,7 @@ public:
     // Issue #4 7511654223: an active session that sends what sendFrame(s) are given (manual
     // sending and diagnostics) through sink. Same Start/Stop and single-session rules.
     bool startSendSession(std::shared_ptr<PcanSendSink> sink) override;
-    std::shared_ptr<PcanSendSink> sendSession() const { return std::atomic_load(&mSendSink); }
+    std::shared_ptr<PcanSendSink> sendSession() const override { return std::atomic_load(&mSendSink); }
     bool submitActiveFrames(const QList<CommFrame>& frames) override;
     SendTicket submitFrame(const CommFrame& frame) override;
     void flushActiveOutput(quint64 request) override;

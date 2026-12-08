@@ -131,6 +131,8 @@ public:
     virtual SendTicket submitFrame(const CommFrame& frame);
     // Starts that session (PCAN only). Same Start/Stop and single-session rules as capture.
     virtual bool startSendSession(std::shared_ptr<class PcanSendSink> sink) { (void)sink; return false; }
+    // The send session started last (null: none); it may have ended (PcanSendSink::isClosed).
+    virtual std::shared_ptr<class PcanSendSink> sendSession() const { return {}; }
     virtual bool supportsActiveLiveInput() const { return false; }
     virtual bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink>) { return false; }
     // Device worker only. The queued notification belongs to this Start ID.

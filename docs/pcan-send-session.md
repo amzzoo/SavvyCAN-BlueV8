@@ -50,6 +50,17 @@ is not part of this batch.
 The existing windows send through it: **Frame Sender** (bench only; a vehicle session refuses
 raw frames), **OBD-II**, **UDS Scanner** (buttons in the session window).
 
+### The AFM logic package on the session (maintainer 2026-12-08)
+
+With a send session running, **Start Sending** in the AFM panel (shown in the daily view while the
+session runs) runs the verified logic on that session, mode `send-session`: `onFrame` gets the frames
+the session receives, and every `sim.output` goes to the session like a Frame Sender frame. The
+session's rules above decide what is sent (vehicle: read-only diagnostic requests only, the vehicle
+rate limit, UNKNOWN closes the session and nothing is resent). Refused outputs are counted in the
+AFM stop record (`output.sendFailed`, `output.lastRefusal`); the driver results are in this
+session's `send-session.json`. Stop Sending ends the logic run and leaves the session open; the
+session's Stop, fault or UNKNOWN ends the run.
+
 ## Advanced settings
 
 Saved in the application settings (`ActiveSend/…`), used from the next Start, shown in
