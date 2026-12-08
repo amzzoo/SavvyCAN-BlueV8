@@ -103,6 +103,16 @@ private:
     TicketSendCallback canSendCallback;
     SendTicket sendFrameTracked(const CommFrame& frame);
     QSet<quint64> issuedTickets;
+    // Issue #4 7516969432: what goes to the send session's diagnostics record (diagnosticnotes.h).
+    // sendISOTPFrame records the request around this; deliver() records an answer before the
+    // windows get it. Only a handler that has sent a request records answers, so a window that
+    // only listens adds nothing; "handler" tells the instances apart.
+    SendTicket sendISOTPFrameUnrecorded(int bus, int ID, const QByteArray& data);
+    void deliver(const ISOTP_MESSAGE& msg);
+    QSet<quint64> flowTickets; // flow-control frames: recorded, never passed on through sendResult
+    int noteHandler = 0;
+    bool requestSent = false;
+    quint64 requestTicket = 0;
     GetNoOfBusesCallback getNoOfBusesCallback;
 
     PendingConnection<ISOTP_HANDLER> pendingConnection;

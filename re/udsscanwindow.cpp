@@ -4,7 +4,9 @@
 #include "connections/canconmanager.h"
 #include "bus_protocols/handler_factory.h"
 #include "bus_protocols/uds_handler.h"
+#include "bus_protocols/diagnosticnotes.h"
 #include "utility.h"
+#include <QJsonObject>
 #include "helpwindow.h"
 
 
@@ -915,6 +917,18 @@ void UDSScanWindow::setupNodes(uint32_t replyID)
 
 void UDSScanWindow::timeOut()
 {
+    // Issue #4 7516969432: no answer is a result too. It goes to the send session's diagnostics
+    // record whether or not "show no reply" is ticked.
+    if (DiagnosticNotes::active() && currIdx >= 0 && currIdx < sendingFrames.count())
+    {
+        const UDS_MESSAGE &msg = sendingFrames[currIdx];
+        DiagnosticNotes::note(QStringLiteral("uds"), QStringLiteral("timeout"),
+            QJsonObject{{"bus", int(msg.getBus())}, {"id", DiagnosticNotes::hexId(msg.frameId())},
+                        {"service", QStringLiteral("0x") + QString::number(msg.service, 16).toUpper()},
+                        {"sub_function", QStringLiteral("0x") + QString::number(msg.subFunc, 16).toUpper()},
+                        {"ticket", qint64(noteTicket)}, {"waited_ms", waitTimer->interval()},
+                        {"detail", "no answer within the scan's reply wait"}});
+    }
     if (ui->ckShowNoReply->isChecked())
     {
         setupNodes(0xDEAD5EA1);
@@ -942,6 +956,12 @@ void UDSScanWindow::notSent(const QString &why, bool stopScanning)
     if (currIdx >= 0 && currIdx < sendingFrames.count())
     {
         const UDS_MESSAGE &msg = sendingFrames[currIdx];
+        if (DiagnosticNotes::active())
+            DiagnosticNotes::note(QStringLiteral("uds"), QStringLiteral("not_sent"),
+                QJsonObject{{"bus", int(msg.getBus())}, {"id", DiagnosticNotes::hexId(msg.frameId())},
+                            {"service", QStringLiteral("0x") + QString::number(msg.service, 16).toUpper()},
+                            {"sub_function", QStringLiteral("0x") + QString::number(msg.subFunc, 16).toUpper()},
+                            {"ticket", qint64(noteTicket)}, {"why", why}});
         auto *item = new QTreeWidgetItem();
         item->setText(0, tr("Not sent: ID 0x%1 service 0x%2 subfunction 0x%3: %4")
                              .arg(msg.frameId(), 0, 16).arg(msg.service, 0, 16).arg(msg.subFunc, 0, 16).arg(why));
@@ -964,6 +984,7 @@ void UDSScanWindow::sendNextMsg()
     if (currIdx < sendingFrames.count())
     {
         const SendTicket ticket = udsHandler->sendUDSFrame(sendingFrames[currIdx]);
+        noteTicket = ticket.id;
         if (ticket.pending())
         {
             waitTimer->stop(); //queued is not sent: wait for the driver result first

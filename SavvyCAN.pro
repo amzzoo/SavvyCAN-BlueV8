@@ -93,6 +93,7 @@ SOURCES += main.cpp\
     motorcontrollerconfigwindow.cpp \
     connections/canconnection.cpp \
     connections/pcansendsink.cpp \
+    connections/diagnosticslog.cpp \
     connections/serialbusconnection.cpp \
     connections/canconfactory.cpp \
     connections/gvretserial.cpp \
@@ -229,6 +230,7 @@ HEADERS  += mainwindow.h \
     connections/canconnection.h \
     connections/sendticket.h \
     connections/pcansendsink.h \
+    connections/diagnosticslog.h \
     connections/serialbusconnection.h \
     connections/canconconst.h \
     connections/canconfactory.h \
@@ -261,6 +263,7 @@ HEADERS  += mainwindow.h \
     bisectwindow.h \
     signalviewerwindow.h \
     bus_protocols/isotp_handler.h \
+    bus_protocols/diagnosticnotes.h \
     bus_protocols/j1939_handler.h \
     bus_protocols/obd2_pids.h \
     bus_protocols/obd2_poller.h \

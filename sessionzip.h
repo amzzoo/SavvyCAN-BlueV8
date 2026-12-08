@@ -1,5 +1,7 @@
 // BlueV8 issue #2; Claude Code. One-click ZIP of a stopped session: its TRC volumes,
-// session.json, health.jsonl, events.txt, acceptance.json and a manifest with the
+// session.json, health.jsonl, events.txt, acceptance.json, a send session's
+// send-session.json and diagnostics.jsonl (issue #4 7516969432; such a session has no TRC
+// volume) and a manifest with the
 // name, size and SHA-256 of every file. Streams each file (bounded memory), writes
 // <capture root>/<session>.zip via a .partial file, then re-reads the whole ZIP and
 // checks every entry against the manifest. The session's files are only read.

@@ -87,7 +87,9 @@ struct Report {
     QString checkedUtc;
     bool sessionJsonRead = false;
     TraceResult trace;
-    QList<Input> inputs; // TRC volumes, session.json and health.jsonl
+    // TRC volumes, session.json, health.jsonl and, of a send session, send-session.json and
+    // diagnostics.jsonl
+    QList<Input> inputs;
     QList<Row> rows;
     int failures() const;
     int unknowns() const;

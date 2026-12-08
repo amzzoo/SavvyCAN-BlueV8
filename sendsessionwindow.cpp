@@ -1,7 +1,9 @@
 #include "sendsessionwindow.h"
 
+#include "bus_protocols/diagnosticnotes.h"
 #include "connections/canconmanager.h"
 #include "connections/canconnection.h"
+#include "connections/diagnosticslog.h"
 #include "connections/pcansendsink.h"
 
 #include <QButtonGroup>
@@ -140,6 +142,19 @@ SendSessionWindow::~SendSessionWindow()
 {
     // Closing the window never leaves a session sending unattended.
     if (running()) stop();
+    if (mLog && !mRecordFinal) {
+        // The record is closed with the window: what is queued and the final line are written
+        // (the writer is given a moment), then the report gets the record's last summary.
+        endRecord(QStringLiteral("window closed"));
+        mLog->waitFinished(2000);
+        saveReport();
+    }
+}
+
+void SendSessionWindow::endRecord(const QString& reason)
+{
+    DiagnosticNotes::setSink({});
+    if (mLog) mLog->finish(reason);
 }
 
 CANConnection* SendSessionWindow::sendConnection(QString* why)
@@ -186,7 +201,7 @@ void SendSessionWindow::restoreDefaults()
 
 void SendSessionWindow::start()
 {
-    if (running()) return;
+    if (running() || !mRecordFinal) return; // the last session's records are closed first
     const bool vehicle = mVehicle->isChecked();
     const bool confirmed = vehicle ? (mConfirmAuthorized->isChecked() && mConfirmStationary->isChecked() && mConfirmRisk->isChecked())
                                    : (mBench->isChecked() && mConfirmBench->isChecked() && mConfirmRisk->isChecked());
@@ -212,6 +227,12 @@ void SendSessionWindow::start()
     mConnectionUsed = connection;
     mSessionDirectory.clear();
     mSessionEnded = mStopRequested = false;
+    // Issue #4 7516969432: the session's own record of its diagnostic requests and answers.
+    // The handlers add to it whether or not a window shows the result; entries wait in its
+    // bounded queue until the session folder is known (tick()).
+    mLog = std::make_shared<DiagnosticsLog>();
+    mRecordFinal = false;
+    DiagnosticNotes::setSink([log = mLog](QJsonObject entry) { log->add(std::move(entry)); });
     mMessage = tr("Starting…");
     refresh();
 }
@@ -229,7 +250,8 @@ void SendSessionWindow::saveReport()
 {
     if (!mSink || mSessionDirectory.isEmpty()) return;
     QString error;
-    if (!mSink->writeReport(mSessionDirectory, &error)) mMessage = tr("send-session.json not written: %1").arg(error);
+    if (!mSink->writeReport(mSessionDirectory, &error, mLog ? mLog->summary() : QJsonObject()))
+        mMessage = tr("send-session.json not written: %1").arg(error);
 }
 
 void SendSessionWindow::tick()
@@ -238,11 +260,15 @@ void SendSessionWindow::tick()
         if (!mConnectionUsed) {
             mSink->close(tr("connection removed"));
             mSessionEnded = true;
+            endRecord(QStringLiteral("connection removed"));
         } else {
             const auto state = mConnectionUsed->captureControlState();
             if (mSessionDirectory.isEmpty() && state.active && !state.directory.isEmpty()) {
                 mSessionDirectory = state.directory;
                 mMessage.clear(); // "Starting…" is over
+                QString error;
+                if (mLog && !mLog->open(mSessionDirectory, PcanSendSink::modeName(mSink->mode()), &error))
+                    mMessage = tr("diagnostics.jsonl not written: %1").arg(error);
             }
             if (mSink->markUnknownIfOverdue(state)) {
                 // UNKNOWN: never resend; stop the session (Stop waits for the call to return).
@@ -254,12 +280,22 @@ void SendSessionWindow::tick()
             if (!state.startInFlight && !state.active && !state.stopInFlight) {
                 mSink->close(tr("session ended"));
                 mSessionEnded = true;
+                // Stop is complete: no more entries, the writer finishes the record (final line).
+                endRecord(mStopRequested ? QStringLiteral("session ended after Stop") : QStringLiteral("session ended"));
                 // Every new session is confirmed again, after a fault or UNKNOWN most of all.
                 for (auto* b : {mConfirmBench, mConfirmAuthorized, mConfirmStationary, mConfirmRisk}) b->setChecked(false);
                 saveReport();
                 refresh();
             }
         }
+    }
+    if (mLog && !mRecordFinal && mSessionEnded && mLog->finished()) {
+        // diagnostics.jsonl is closed: the report gets the record's last summary, and the
+        // folder can be checked and packed (a send session has no Trace, see AcceptancePanel).
+        mRecordFinal = true;
+        saveReport();
+        if (!mSessionDirectory.isEmpty()) emit sessionRecorded(mSessionDirectory);
+        refresh();
     }
     if (++mTicks % 5 == 0) {
         if ((mTicks % 20) == 0 && running()) saveReport(); // about once a second while running
@@ -291,7 +327,7 @@ void SendSessionWindow::refresh()
     CANConnection* connection = running() ? mConnectionUsed.data() : sendConnection(&why);
     mConnection->setText(connection ? tr("Connection: %1").arg(connection->getPort()) : why);
     const bool active = running();
-    mStart->setEnabled(!active && confirmed && connection);
+    mStart->setEnabled(!active && mRecordFinal && confirmed && connection);
     mStop->setEnabled(active && !mStopRequested);
     for (QWidget* w : std::initializer_list<QWidget*>{mPassive, mBench, mVehicle, mConfirmBench, mConfirmAuthorized,
                                                       mConfirmStationary, mConfirmRisk, mRetries, mBackoff, mTimeout,
@@ -314,6 +350,18 @@ void SendSessionWindow::refresh()
         text += tr("\nReceived %1 (not delivered: %2)").arg(c.received).arg(c.receiveDropped);
         if (!c.lastRejection.isEmpty()) text += tr("\nLast refused: %1").arg(c.lastRejection);
         if (!mSessionDirectory.isEmpty()) text += tr("\nRecord: %1/send-session.json").arg(mSessionDirectory);
+        if (mLog) {
+            // Shown so a record that is not complete is never mistaken for a complete one.
+            const auto d = mLog->counters();
+            if (d.opened)
+                text += tr("\nDiagnostics record: diagnostics.jsonl, %1 entries written%2%3%4")
+                            .arg(d.written)
+                            .arg(d.dropped ? tr(", %1 NOT recorded (queue full)").arg(d.dropped) : QString(),
+                                 d.writeFailed ? tr(", WRITE FAILED: %1 (%2 lost)").arg(d.error).arg(d.lost) : QString(),
+                                 d.finished ? tr(", closed") : QString());
+            else if (d.writeFailed)
+                text += tr("\nDiagnostics record NOT written: %1").arg(d.error);
+        }
     }
     if (!mMessage.isEmpty())
         text = mMessage + (text.isEmpty() ? QString() : QStringLiteral("\n") + text);

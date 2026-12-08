@@ -4,11 +4,16 @@
 // diagnostics), shows the risks and conditions, holds the advanced send settings, starts and
 // stops the session, watches CAN_Write for UNKNOWN, and shows/saves the write results. The
 // frames themselves come from the existing Frame Sender, OBD-II and UDS windows.
+// Issue #4 7516969432: the session also keeps diagnostics.jsonl, its own record of the diagnostic
+// requests and answers (connections/diagnosticslog.h), fed by the handlers and not by any
+// window. It is closed once the session has ended; then sessionRecorded says the folder can be
+// checked and packed like a Trace session.
 #include <QDialog>
 #include <QPointer>
 #include <memory>
 
 class CANConnection;
+class DiagnosticsLog;
 class PcanSendSink;
 class QCheckBox;
 class QLabel;
@@ -27,6 +32,8 @@ public:
     // The one write-capable PCAN connection, or null with the reason.
     static CANConnection* sendConnection(QString* why = nullptr);
     std::shared_ptr<PcanSendSink> session() const { return mSink; }
+    // The running or last session's diagnostics record (null before the first session).
+    std::shared_ptr<DiagnosticsLog> diagnostics() const { return mLog; }
     bool running() const;
 
     // Widgets are reachable by objectName for tests: modePassive, modeBench, modeVehicle,
@@ -37,6 +44,9 @@ signals:
     void openFrameSender();
     void openObd2();
     void openUdsScanner();
+    // The session has ended and its records in this folder are final: send-session.json and,
+    // when the folder was known in time, diagnostics.jsonl with its final line.
+    void sessionRecorded(const QString& folder);
 
 public slots:
     void start();
@@ -48,6 +58,7 @@ private:
     void loadSettings();
     void restoreDefaults();
     void saveReport();
+    void endRecord(const QString& reason);
 
     QRadioButton *mPassive = nullptr, *mBench = nullptr, *mVehicle = nullptr;
     QCheckBox *mConfirmBench = nullptr, *mConfirmAuthorized = nullptr, *mConfirmStationary = nullptr, *mConfirmRisk = nullptr;
@@ -57,7 +68,9 @@ private:
     QTimer* mTimer = nullptr;
     QPointer<CANConnection> mConnectionUsed;
     std::shared_ptr<PcanSendSink> mSink;
+    std::shared_ptr<DiagnosticsLog> mLog;
     QString mSessionDirectory, mMessage;
     bool mSessionEnded = false, mStopRequested = false;
+    bool mRecordFinal = true; // false from Start until the ended session's records are final
     int mTicks = 0;
 };

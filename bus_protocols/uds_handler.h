@@ -128,6 +128,11 @@ private:
     void processFrame(const CommFrame &frame);
 
     ISOTP_HANDLER *isoHandler;
+    // Issue #4 7516969432: for the send session's diagnostics record (diagnosticnotes.h). Only a
+    // handler that has sent a request records results; the last request ties an answer to its ticket.
+    bool requestSent = false;
+    int lastService = -1;
+    quint64 lastTicket = 0;
 
     ISOTP_HANDLER::GetNoOfBusesCallback getNoOfBusesCallback;
 

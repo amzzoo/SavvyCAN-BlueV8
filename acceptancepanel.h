@@ -35,6 +35,10 @@ public:
     // Issue #4 audit: any live work the capture state does not show yet (AFM starting or running,
     // the pre-Start check). While set, file checks and ZIPs are canceled and none may start.
     void setLiveBusy(bool busy);
+    // Issue #4 7516969432: a send session (Trace off) has ended and written its records
+    // (send-session.json, diagnostics.jsonl). Its folder is checked once at the next observe()
+    // that finds the capture ended, so it can be packed like a Trace session.
+    void sessionRecorded(const QString& folder);
     bool captureBusy() const { return mCaptureBusy; }
     // true when the check started or was queued; false when refused (capture or ZIP busy).
     bool checkFolder(const QString& folder);
@@ -81,6 +85,7 @@ private:
     Acceptance::Report mReport;
     QString mSaveNote;
     QString mAutoChecked;   // last session folder checked automatically
+    QString mRecorded;      // send session folder waiting for its check (sessionRecorded)
     QString mPendingFolder; // asked for while another check was running
     std::shared_ptr<std::atomic_bool> mCancel; // set while a check runs
     bool mCaptureBusy = false;

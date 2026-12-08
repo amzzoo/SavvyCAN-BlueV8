@@ -1,5 +1,8 @@
 #include "isotp_handler.h"
+#include "diagnosticnotes.h"
 #include <QDebug>
+#include <QJsonObject>
+#include <atomic>
 
 #define CAN_FRAME_SIZE  8
 #define FF_PCI_SIZE 2
@@ -38,6 +41,8 @@ ISOTP_HANDLER::ISOTP_HANDLER(const QVector<CommFrame> &modelFrames,
     lastSenderBus = 0;
     lastSenderID = 0;
     padByte = (char)0xAA;
+    static std::atomic<int> handlers{0};
+    noteHandler = ++handlers;
 
     connect(&frameTimer, &QTimer::timeout, this, &ISOTP_HANDLER::frameTimerTick);
     updateIsoTpCanFrameInfo();
@@ -90,13 +95,51 @@ SendTicket ISOTP_HANDLER::sendFrameTracked(const CommFrame &frame)
 
 void ISOTP_HANDLER::transmitResult(const SendTicket &result)
 {
-    if (!result.id || !issuedTickets.contains(result.id)) return;
+    if (!result.id) return;
+    const bool flow = flowTickets.contains(result.id);
+    if (!flow && !issuedTickets.contains(result.id)) return;
+    if (DiagnosticNotes::active()) {
+        QJsonObject o{{"handler", noteHandler}, {"ticket", qint64(result.id)},
+                      {"state", transmitStateName(result.state)}, {"detail", result.detail}};
+        if (flow) o.insert("flow_control", true);
+        DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("transmit"), o);
+    }
     // UNKNOWN may still be followed by the late result of the same call.
-    if (result.state != TransmitState::Unknown) issuedTickets.remove(result.id);
-    emit sendResult(result);
+    if (result.state != TransmitState::Unknown) { issuedTickets.remove(result.id); flowTickets.remove(result.id); }
+    if (!flow) emit sendResult(result);
 }
 
 SendTicket ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
+{
+    const SendTicket ticket = sendISOTPFrameUnrecorded(bus, ID, data);
+    if (ticket.state != TransmitState::Refused) requestSent = true;
+    requestTicket = ticket.id;
+    if (DiagnosticNotes::active()) {
+        // The raw request and what became of its first (or only) frame. The final state of a
+        // Queued ticket follows as a "transmit" entry with the same ticket number.
+        QJsonObject o{{"handler", noteHandler}, {"bus", bus}, {"id", DiagnosticNotes::hexId(quint32(ID))},
+                      {"bytes", int(data.size())}, {"multi_frame", data.size() >= 8},
+                      {"ticket", qint64(ticket.id)}, {"state", transmitStateName(ticket.state)}, {"detail", ticket.detail}};
+        DiagnosticNotes::putPayload(o, data);
+        DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("request"), o);
+    }
+    return ticket;
+}
+
+void ISOTP_HANDLER::deliver(const ISOTP_MESSAGE &msg)
+{
+    if (requestSent && msg.isReceived() && DiagnosticNotes::active()) {
+        const int bytes = int(msg.payload().size());
+        QJsonObject o{{"handler", noteHandler}, {"bus", int(msg.getBus())}, {"id", DiagnosticNotes::hexId(msg.frameId())},
+                      {"bytes", bytes}, {"announced_bytes", int(msg.reportedLength)},
+                      {"complete", int(msg.reportedLength) <= bytes}};
+        DiagnosticNotes::putPayload(o, msg.payload());
+        DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("response"), o);
+    }
+    emit newISOMessage(msg);
+}
+
+SendTicket ISOTP_HANDLER::sendISOTPFrameUnrecorded(int bus, int ID, const QByteArray& data)
 {
     CommFrame frame;
     frame.setFrameType(CommFrame::CANDataFrame);
@@ -270,7 +313,7 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
 
         qDebug() << "Emitting single frame ISOTP message";
         msg.setPayload(dataBytes);
-        emit newISOMessage(msg);
+        deliver(msg);
         break;
 
     case 1: //first frame of a multi-frame message
@@ -314,7 +357,17 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
             bytes[1] = 0; //dont ask again about flow control
             bytes[2] = 3; //separation time in milliseconds between messages.
             outFrame.setPayload(bytes);
-            canSendCallback(outFrame);
+            const SendTicket flow = canSendCallback(outFrame);
+            if (DiagnosticNotes::active()) {
+                if (flow.pending() && flow.id) {
+                    if (flowTickets.size() >= 256) flowTickets.clear(); // bounded: results that never came
+                    flowTickets.insert(flow.id);
+                }
+                DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("flow_control"),
+                    QJsonObject{{"handler", noteHandler}, {"bus", int(outFrame.getBus())},
+                                {"id", DiagnosticNotes::hexId(outFrame.frameId())}, {"answers", DiagnosticNotes::hexId(frame.frameId())},
+                                {"ticket", qint64(flow.id)}, {"state", transmitStateName(flow.state)}, {"detail", flow.detail}});
+            }
         }
         break;
 
@@ -391,16 +444,25 @@ void ISOTP_HANDLER::checkNeedFlush(const ReceptionKey &key)
         if (msg->reportedLength <= msg->payload().length())
         {
             qDebug() << "Flushing full frame" << QString::number(msg->frameId(), 16) << "  " << msg->reportedLength << "  " << msg->payload().length();
-            if (msg->reportedLength > 0) emit newISOMessage(*msg);
+            if (msg->reportedLength > 0) deliver(*msg);
         }
         else
         {
             if (sendPartialMessages)
             {
                 qDebug() << "Flushing a partial frame " << QString::number(msg->frameId(), 16) << "  " << msg->reportedLength << "  " << msg->payload().length();
-                if (msg->reportedLength > 0) emit newISOMessage(*msg);
+                if (msg->reportedLength > 0) deliver(*msg);
             }
-            else qDebug() << "Have a partial message but sending of such is disabled. Throwing it away";
+            else
+            {
+                qDebug() << "Have a partial message but sending of such is disabled. Throwing it away";
+                if (requestSent && msg->isReceived() && DiagnosticNotes::active())
+                    DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("response_discarded"),
+                        QJsonObject{{"handler", noteHandler}, {"bus", int(msg->getBus())},
+                                    {"id", DiagnosticNotes::hexId(msg->frameId())}, {"bytes", int(msg->payload().size())},
+                                    {"announced_bytes", int(msg->reportedLength)},
+                                    {"detail", "incomplete multi-frame answer, not passed on"}});
+            }
         }
         messageBuffer.remove(key);
     }
@@ -415,6 +477,11 @@ void ISOTP_HANDLER::frameTimerTick()
         {
             frame = sendingFrames.takeFirst();
             const SendTicket ticket = sendFrameTracked(frame);
+            if (DiagnosticNotes::active())
+                DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("consecutive_frame"),
+                    QJsonObject{{"handler", noteHandler}, {"request_ticket", qint64(requestTicket)},
+                                {"ticket", qint64(ticket.id)}, {"state", transmitStateName(ticket.state)},
+                                {"detail", ticket.detail}, {"frames_left", int(sendingFrames.size())}});
             if (ticket.state == TransmitState::Refused)
             {
                 //a later frame of the message was not admitted: the rest is not sent
@@ -423,6 +490,9 @@ void ISOTP_HANDLER::frameTimerTick()
                 SendTicket aborted = ticket;
                 aborted.id = 0;
                 aborted.detail = QStringLiteral("ISO-TP transfer aborted, consecutive frame not admitted: ") + ticket.detail;
+                DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("aborted"),
+                    QJsonObject{{"handler", noteHandler}, {"request_ticket", qint64(requestTicket)},
+                                {"state", transmitStateName(aborted.state)}, {"detail", aborted.detail}});
                 emit sendResult(aborted);
                 return;
             }

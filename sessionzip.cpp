@@ -19,8 +19,11 @@
 
 namespace SessionZip {
 namespace {
+// send-session.json and diagnostics.jsonl: a send session's sent frames and its diagnostic
+// requests and answers (issue #4 7516969432). Packed when present, like the others.
 const QStringList sessionRecords{QStringLiteral("session.json"), QStringLiteral("health.jsonl"),
-                                 QStringLiteral("events.txt"), QStringLiteral("acceptance.json")};
+                                 QStringLiteral("events.txt"), QStringLiteral("acceptance.json"),
+                                 QStringLiteral("send-session.json"), QStringLiteral("diagnostics.jsonl")};
 const QString manifestJson = QStringLiteral("manifest.json");
 const QString manifestSums = QStringLiteral("SHA256SUMS.txt");
 constexpr mz_uint compression = 3; // fast; TRC text still shrinks several times
@@ -124,7 +127,8 @@ void linkAcceptance(const QString& folder, Result& r)
     }
     for (const auto& e : r.entries)
         if ((e.name.endsWith(QStringLiteral(".trc"), Qt::CaseInsensitive) || e.name == QStringLiteral("session.json") ||
-             e.name == QStringLiteral("health.jsonl")) && !checked.contains(e.name))
+             e.name == QStringLiteral("health.jsonl") || e.name == QStringLiteral("send-session.json") ||
+             e.name == QStringLiteral("diagnostics.jsonl")) && !checked.contains(e.name))
             unchecked << e.name;
     if (!differs.isEmpty() || !unchecked.isEmpty()) {
         QStringList parts;
