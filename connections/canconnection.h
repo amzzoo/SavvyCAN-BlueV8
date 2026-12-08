@@ -88,6 +88,20 @@ public:
         virtual void offer(const CommFrame& frame) = 0;
     };
     enum class LiveWriteResult { Accepted, Failed, Closed };
+    // Issue #4 7511654223: how the device worker treats driver write results for one sink.
+    // Only results that prove the driver did not take the frame (its transmit queue or
+    // buffer was full) are retried, at most `retries` times with `backoffMs` between tries.
+    // Every other error ends the session. A call that has not returned is never retried:
+    // its result is UNKNOWN (the owner's watchdog closes admission after timeoutMs) and the
+    // late result, when it comes, is only recorded.
+    struct LiveWritePolicy { int retries = 0; int backoffMs = 0; int timeoutMs = 0; };
+    struct LiveWriteOutcome
+    {
+        LiveWriteResult result = LiveWriteResult::Closed;
+        quint32 lastStatus = 0;  // driver status of the last attempt (0 = OK)
+        int attempts = 0;        // driver calls made for this frame
+        qint64 longestCallMs = 0;
+    };
     // An explicitly armed session. The device worker drains the owner's bounded output
     // queue through write; writesAllowed is polled across threads to close admission.
     class ActiveLiveInputSink : public LiveInputSink
@@ -95,7 +109,17 @@ public:
     public:
         virtual bool writesAllowed() const = 0;
         virtual void flushOutputs(const std::function<LiveWriteResult(const CommFrame&)>& write) = 0;
+        virtual LiveWritePolicy writePolicy() const { return {}; }
+        // Session metadata "mode" and the session-begin event for this sink's session.
+        virtual QString sessionMode() const { return QStringLiteral("active Classic CAN isolated bench (AFM)"); }
+        // Device worker, after the last driver call for frame has returned.
+        virtual void writeFinished(const CommFrame& frame, const LiveWriteOutcome& outcome) { (void)frame; (void)outcome; }
     };
+    // Issue #4 7511654223: frames given to sendFrame(s) on a connection that sends only
+    // through an armed active session (PCAN). False: no such session, or it refused them.
+    virtual bool submitActiveFrames(const QList<CommFrame>& frames) { (void)frames; return false; }
+    // Starts that session (PCAN only). Same Start/Stop and single-session rules as capture.
+    virtual bool startSendSession(std::shared_ptr<class PcanSendSink> sink) { (void)sink; return false; }
     virtual bool supportsActiveLiveInput() const { return false; }
     virtual bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink>) { return false; }
     // Device worker only. The queued notification belongs to this Start ID.

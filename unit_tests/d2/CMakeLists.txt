@@ -24,6 +24,8 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp"
 add_executable(bluev8_d2_fake tst_pcan.cpp
     "${ROOT}/connections/pcandiagnostics.cpp" "${ROOT}/connections/pcandiagnostics.h"
     "${ROOT}/connections/pcanbasicconnection.cpp" "${ROOT}/connections/pcanbasicconnection.h"
+    "${ROOT}/connections/pcansendsink.cpp" "${ROOT}/connections/pcansendsink.h"
+    "${ROOT}/sendsessionwindow.cpp" "${ROOT}/sendsessionwindow.h"
     "${ROOT}/connections/canconnection.cpp" "${ROOT}/connections/canconnection.h"
     "${ROOT}/connections/canconmanager.cpp" "${ROOT}/connections/canconmanager.h"
     "${ROOT}/connections/canconnectionmodel.cpp" "${ROOT}/connections/canconnectionmodel.h"

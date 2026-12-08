@@ -1,0 +1,123 @@
+#pragma once
+// Issue #4 7511654223: the one shared transmit path for manual sending and diagnostics on
+// PCAN. It is an ActiveLiveInputSink, so it runs on the existing active PCAN session (its
+// Start/Stop, single-session lock, device worker, CAN_Write and event log); it adds a bounded
+// queue, a rate guard, the vehicle read-only policy and per-frame write records. The existing
+// frame sender, ISO-TP, UDS and OBD-II windows reach it through CANConnection::sendFrame.
+#include <QJsonObject>
+#include <QList>
+#include <QMutex>
+#include <QString>
+#include <atomic>
+#include <deque>
+#include <functional>
+#include "canconnection.h"
+
+class PcanSendSink final : public CANConnection::ActiveLiveInputSink
+{
+public:
+    enum class Mode {
+        IsolatedBench,   // non-vehicle bench: raw frames and diagnostic requests
+        VehicleReadOnly, // authorized vehicle: only read-only diagnostic requests (see vehicleRejection)
+    };
+    enum class Submit { Queued, Closed, Rejected, QueueFull, RateLimited };
+
+    // Advanced settings (QSettings group "ActiveSend"). Ranges are enforced by clamped();
+    // fault stop, the bounded queue and the rate guard cannot be turned off.
+    struct Settings
+    {
+        int retries = 3;              // extra CAN_Write calls, only after "transmit queue/buffer full"; 0..5
+        int backoffMs = 10;           // wait before each retry, ms; 1..100
+        int writeTimeoutMs = 500;     // a CAN_Write call running longer is UNKNOWN, ms; 50..5000
+        int queueCapacity = 256;      // frames waiting for the device worker; 16..4096
+        int maxFramesPerSecond = 200; // admission rate (1 s burst); 1..2000
+        static constexpr int MinRetries = 0, MaxRetries = 5, MinBackoffMs = 1, MaxBackoffMs = 100,
+            MinWriteTimeoutMs = 50, MaxWriteTimeoutMs = 5000, MinQueue = 16, MaxQueue = 4096,
+            MinRate = 1, MaxRate = 2000;
+        Settings clamped() const;
+        static Settings load();  // QSettings, clamped
+        void save() const;
+    };
+
+    struct Counters
+    {
+        quint64 submitted = 0, queued = 0, rejected = 0, queueFull = 0, rateLimited = 0, closed = 0;
+        quint64 accepted = 0, acceptedAfterRetry = 0, retries = 0, failed = 0, notSent = 0;
+        quint64 unknown = 0, lateAccepted = 0, lateFailed = 0;
+        quint32 lastStatus = 0;
+        QString lastResult, lastRejection;
+    };
+
+    // One noteworthy frame result: refused, retried, failed, not sent or UNKNOWN. Plain first-try
+    // acceptances are only counted. At most MaxRecords are kept; later ones are counted as dropped.
+    struct Record
+    {
+        QString utc;
+        quint32 id = 0;
+        bool extended = false;
+        QByteArray data;
+        int attempts = 0;
+        quint32 status = 0;
+        QString result;
+    };
+    static constexpr int MaxRecords = 500;
+
+    PcanSendSink(Mode mode, const Settings& settings);
+    static QString modeName(Mode mode);
+
+    Mode mode() const { return mMode; }
+    Settings settings() const { return mSettings; }
+
+    // Any thread, never blocks: admits frames or says why not. Rejected frames are not queued.
+    Submit submit(const CommFrame& frame);
+    // Empty when frame may be sent in VehicleReadOnly mode, otherwise the reason it may not.
+    static QString vehicleRejection(const CommFrame& frame);
+
+    // Owner (any thread): wake the device worker when frames are queued. Called at most once
+    // per queued batch until the worker drains it.
+    void setWake(std::function<void()> wake);
+    // Closes admission for good: Stop, session end or UNKNOWN. Queued frames are dropped
+    // (counted as not sent).
+    void close(const QString& why);
+    bool isClosed() const { return mClosed.load(); }
+
+    // Watchdog (GUI thread): when the active write has run for writeTimeoutMs or longer,
+    // records UNKNOWN, closes admission and returns true (once per session).
+    bool markUnknownIfOverdue(const CANConnection::CaptureControlState& state);
+    bool unknownRecorded() const { return mUnknown.load(); }
+
+    Counters counters() const;
+    QList<Record> records() const;
+    // Mode, settings, counters and records as JSON; writeReport saves it as send-session.json in
+    // the session folder (GUI thread, at Stop and while running).
+    QJsonObject report() const;
+    bool writeReport(const QString& sessionDirectory, QString* error = nullptr) const;
+
+    // ActiveLiveInputSink
+    void offer(const CommFrame&) override {} // received frames reach the windows by the display path
+    bool writesAllowed() const override { return !mClosed.load(); }
+    void flushOutputs(const std::function<CANConnection::LiveWriteResult(const CommFrame&)>& write) override;
+    CANConnection::LiveWritePolicy writePolicy() const override;
+    QString sessionMode() const override;
+    void writeFinished(const CommFrame& frame, const CANConnection::LiveWriteOutcome& outcome) override;
+
+    // For tests: a monotonic ms clock that can be replaced.
+    std::function<qint64()> nowMs;
+
+private:
+    bool takeToken(); // under mMutex
+    void addRecord(const CommFrame* frame, int attempts, quint32 status, const QString& result); // under mMutex
+
+    const Mode mMode;
+    const Settings mSettings;
+    mutable QMutex mMutex;
+    std::deque<CommFrame> mQueue;
+    Counters mCounters;
+    QList<Record> mRecords;
+    quint64 mDroppedRecords = 0;
+    std::function<void()> mWake;
+    bool mWakePending = false;
+    double mTokens = 0;
+    qint64 mTokensAtMs = -1;
+    std::atomic<bool> mClosed{false}, mUnknown{false};
+};

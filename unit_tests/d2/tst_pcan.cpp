@@ -10,6 +10,12 @@
 #include <map>
 #include <atomic>
 #include "connections/pcanbasicconnection.h"
+#include "connections/pcansendsink.h"
+#include "sendsessionwindow.h"
+#include <QRadioButton>
+#include <QSpinBox>
+#include <QCheckBox>
+#include <QPushButton>
 #include "framefileio.h"
 #include "connections/canconnectionmodel.h"
 #include "connections/canconmanager.h"
@@ -299,6 +305,55 @@ class PcanTest : public QObject
         if (!f.open(QIODevice::ReadOnly)) return {};
         return f.readAll();
     }
+    // ---- Issue #4 7511654223: manual sending / diagnostics through the active PCAN session ----
+    class WriteApi : public FakeApi
+    {
+    public:
+        bool supportsWrite() const override { return true; }
+        TPCANStatus write(TPCANHandle, TPCANMsg* message) override
+        {
+            checkThread();
+            ++calls;
+            writeEntered.release();
+            if (holdCall.exchange(false)) (void)heldCall.tryAcquire(1, 8000);
+            QMutexLocker lock(&mutex);
+            TPCANStatus result = defaultResult;
+            if (!script.empty()) { result = script.front(); script.pop_front(); }
+            if (result == PCAN_ERROR_OK) sent.append(*message);
+            return result;
+        }
+        int sentCount() { QMutexLocker lock(&mutex); return sent.size(); }
+        QMutex mutex;
+        std::deque<TPCANStatus> script;
+        TPCANStatus defaultResult = PCAN_ERROR_OK;
+        QList<TPCANMsg> sent;
+        std::atomic<int> calls{0};
+        std::atomic<bool> holdCall{false};
+        QSemaphore writeEntered, heldCall;
+    };
+    static CommFrame canFrame(quint32 id, const QByteArray& data, bool extended = false) {
+        CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setFrameId(id);
+        f.setExtendedFrameFormat(extended); f.setPayload(data); f.setBus(0);
+        return f;
+    }
+    static bool sendStartAndWait(PCANBasicConnection& c, const std::shared_ptr<PcanSendSink>& sink) {
+        if (!c.startSendSession(sink)) return false;
+        if (!QTest::qWaitFor([&] { return !c.captureControlState().startInFlight; },4000)) return false;
+        const auto s = c.captureControlState();
+        return s.startSucceeded && s.active && s.liveInput;
+    }
+    static bool stopAndWait(PCANBasicConnection& c) {
+        if (c.captureControlState().active) (void)c.requestCaptureStop();
+        return QTest::qWaitFor([&] { const auto s=c.captureControlState(); return !s.stopInFlight && !s.active && !s.startInFlight; },6000);
+    }
+    static QByteArray sessionEvents(PCANBasicConnection& c) {
+        QFile f(QDir(c.captureControlState().directory).filePath("events.txt"));
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+    static PcanSendSink::Settings fastRetry(int retries = 3, int backoffMs = 1) {
+        PcanSendSink::Settings s; s.retries = retries; s.backoffMs = backoffMs; return s;
+    }
+
 private slots:
     void initTestCase() {
         BlueV8Test::serializeQtTestMessages();
@@ -688,6 +743,317 @@ private slots:
     }
     // 【Claude Code（Opus 5.5）】Issue #4 plan 2: the same listen-only session and sole reader,
     // with Trace never touched, nothing recorded, a clean release, and capture still usable.
+    // ---- Issue #4 7511654223: manual sending / diagnostics through the active PCAN session ----
+    void sendVehicleReadOnlyPolicy_data() {
+        QTest::addColumn<quint32>("id"); QTest::addColumn<bool>("extended");
+        QTest::addColumn<QByteArray>("data"); QTest::addColumn<bool>("allowed");
+        QTest::newRow("obd-01-functional") << 0x7DFu << false << QByteArray::fromHex("02010C0000000000") << true;
+        QTest::newRow("obd-09-vin") << 0x7E0u << false << QByteArray::fromHex("0209020000000000") << true;
+        QTest::newRow("obd-03-dtc") << 0x7E0u << false << QByteArray::fromHex("0103") << true;
+        QTest::newRow("uds-22-read") << 0x7E0u << false << QByteArray::fromHex("0322F19000000000") << true;
+        QTest::newRow("uds-19-dtc") << 0x7E1u << false << QByteArray::fromHex("031902FF00000000") << true;
+        QTest::newRow("uds-3e-80") << 0x7DFu << false << QByteArray::fromHex("023E80") << true;
+        QTest::newRow("uds-10-01") << 0x7E0u << false << QByteArray::fromHex("021001") << true;
+        QTest::newRow("isotp-flow-control") << 0x7E0u << false << QByteArray::fromHex("3000000000000000") << true;
+        QTest::newRow("29bit-functional") << 0x18DB33F1u << true << QByteArray::fromHex("02010D") << true;
+        QTest::newRow("29bit-physical") << 0x18DA10F1u << true << QByteArray::fromHex("0322F190") << true;
+        QTest::newRow("obd-04-clear") << 0x7DFu << false << QByteArray::fromHex("0104000000000000") << false;
+        QTest::newRow("uds-14-clear") << 0x7E0u << false << QByteArray::fromHex("0414FFFFFF") << false;
+        QTest::newRow("uds-27-security") << 0x7E0u << false << QByteArray::fromHex("022701") << false;
+        QTest::newRow("uds-2e-write") << 0x7E0u << false << QByteArray::fromHex("052EF19001020000") << false;
+        QTest::newRow("uds-31-routine") << 0x7E0u << false << QByteArray::fromHex("043101FF00") << false;
+        QTest::newRow("uds-2f-io") << 0x7E0u << false << QByteArray::fromHex("042F010203") << false;
+        QTest::newRow("uds-28-comm") << 0x7E0u << false << QByteArray::fromHex("03280301") << false;
+        QTest::newRow("uds-11-reset") << 0x7E0u << false << QByteArray::fromHex("021101") << false;
+        QTest::newRow("uds-10-03-extended") << 0x7E0u << false << QByteArray::fromHex("021003") << false;
+        QTest::newRow("uds-3e-bad-sub") << 0x7E0u << false << QByteArray::fromHex("023E01") << false;
+        QTest::newRow("isotp-first-frame") << 0x7E0u << false << QByteArray::fromHex("100A2EF190010203") << false;
+        QTest::newRow("isotp-consecutive") << 0x7E0u << false << QByteArray::fromHex("2104050607080900") << false;
+        QTest::newRow("bad-sf-length") << 0x7E0u << false << QByteArray::fromHex("0822F190") << false;
+        QTest::newRow("raw-id") << 0x123u << false << QByteArray::fromHex("0201") << false;
+        QTest::newRow("response-id") << 0x7E8u << false << QByteArray::fromHex("0241") << false;
+        QTest::newRow("29bit-other-source") << 0x18DA10F2u << true << QByteArray::fromHex("0322F190") << false;
+    }
+    void sendVehicleReadOnlyPolicy() {
+        QFETCH(quint32, id); QFETCH(bool, extended); QFETCH(QByteArray, data); QFETCH(bool, allowed);
+        const CommFrame frame = canFrame(id, data, extended);
+        QCOMPARE(PcanSendSink::vehicleRejection(frame).isEmpty(), allowed);
+        PcanSendSink vehicle(PcanSendSink::Mode::VehicleReadOnly, {});
+        QCOMPARE(vehicle.submit(frame) == PcanSendSink::Submit::Queued, allowed);
+        if (!allowed) { QCOMPARE(vehicle.counters().rejected, quint64(1)); QVERIFY(!vehicle.counters().lastRejection.isEmpty()); }
+        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
+        QCOMPARE(bench.submit(frame), PcanSendSink::Submit::Queued); // the bench sends any valid Classic CAN frame
+    }
+    void sendSettingsRangesAndPersistence() {
+        PcanSendSink::Settings defaults;
+        QCOMPARE(defaults.retries, 3); QCOMPARE(defaults.backoffMs, 10); QCOMPARE(defaults.writeTimeoutMs, 500);
+        QCOMPARE(defaults.queueCapacity, 256); QCOMPARE(defaults.maxFramesPerSecond, 200);
+        PcanSendSink::Settings wild; wild.retries = 99; wild.backoffMs = 0; wild.writeTimeoutMs = 1;
+        wild.queueCapacity = 1000000; wild.maxFramesPerSecond = 0;
+        const auto c = wild.clamped();
+        QCOMPARE(c.retries, 5); QCOMPARE(c.backoffMs, 1); QCOMPARE(c.writeTimeoutMs, 50);
+        QCOMPARE(c.queueCapacity, 4096); QCOMPARE(c.maxFramesPerSecond, 1);
+        QSettings().remove("ActiveSend");
+        QCOMPARE(PcanSendSink::Settings::load().retries, 3);
+        PcanSendSink::Settings custom; custom.retries = 0; custom.backoffMs = 50; custom.writeTimeoutMs = 2000;
+        custom.queueCapacity = 64; custom.maxFramesPerSecond = 20;
+        custom.save();
+        const auto loaded = PcanSendSink::Settings::load();
+        QCOMPARE(loaded.retries, 0); QCOMPARE(loaded.backoffMs, 50); QCOMPARE(loaded.writeTimeoutMs, 2000);
+        QCOMPARE(loaded.queueCapacity, 64); QCOMPARE(loaded.maxFramesPerSecond, 20);
+        QSettings().setValue("ActiveSend/Retries", 42); // hand-edited settings are clamped on load
+        QCOMPARE(PcanSendSink::Settings::load().retries, 5);
+        QSettings().remove("ActiveSend");
+    }
+    void sendQueueAndRateBounds() {
+        PcanSendSink::Settings s; s.queueCapacity = 16; s.maxFramesPerSecond = 2000;
+        PcanSendSink queue(PcanSendSink::Mode::IsolatedBench, s);
+        for (int i = 0; i < 16; ++i) QCOMPARE(queue.submit(canFrame(0x100, QByteArray(1, char(i)))), PcanSendSink::Submit::Queued);
+        QCOMPARE(queue.submit(canFrame(0x100, "x")), PcanSendSink::Submit::QueueFull);
+        QCOMPARE(queue.counters().queueFull, quint64(1));
+        queue.close("stop");
+        QCOMPARE(queue.counters().notSent, quint64(16)); // dropped on close, never sent later
+        QCOMPARE(queue.submit(canFrame(0x100, "x")), PcanSendSink::Submit::Closed);
+
+        PcanSendSink::Settings r; r.maxFramesPerSecond = 5;
+        PcanSendSink rate(PcanSendSink::Mode::IsolatedBench, r);
+        qint64 now = 1000;
+        rate.nowMs = [&] { return now; };
+        for (int i = 0; i < 5; ++i) QCOMPARE(rate.submit(canFrame(0x100, "a")), PcanSendSink::Submit::Queued);
+        QCOMPARE(rate.submit(canFrame(0x100, "a")), PcanSendSink::Submit::RateLimited);
+        now += 200; // one frame's worth at 5 frames/s
+        QCOMPARE(rate.submit(canFrame(0x100, "a")), PcanSendSink::Submit::Queued);
+        QCOMPARE(rate.submit(canFrame(0x100, "a")), PcanSendSink::Submit::RateLimited);
+        QCOMPARE(rate.counters().rateLimited, quint64(2));
+        QCOMPARE(rate.submit(canFrame(0x800, "a")), PcanSendSink::Submit::Rejected); // 11-bit ID out of range
+        QCOMPARE(rate.submit(canFrame(0x100, QByteArray(9, 'a'))), PcanSendSink::Submit::Rejected);
+    }
+    void sendRefusedWithoutSession() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { c.prepareForDestruction(); });
+        QVERIFY(!c.sendFrame(canFrame(0x123, "ab")));
+        QVERIFY(!c.sendFrames({canFrame(0x123, "ab")}));
+        QVERIFY(liveStartAndWait(c)); // passive live input: still no sending
+        QVERIFY(!c.sendFrame(canFrame(0x123, "ab")));
+        QVERIFY(stopAndWait(c));
+        QCOMPARE(api->calls.load(), 0);
+    }
+    void sendThroughActiveSession() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry());
+        QVERIFY(sendStartAndWait(c, sink));
+        QCOMPARE(c.sendSession(), sink);
+        worker(c,[&] { QCOMPARE(api->values[PCAN_LISTEN_ONLY],DWORD(PCAN_PARAMETER_OFF)); });
+        QVERIFY(c.sendFrame(canFrame(0x123, QByteArray::fromHex("0102"))));
+        QVERIFY(c.sendFrames({canFrame(0x18DA10F1, QByteArray::fromHex("0322F190"), true), canFrame(0x7FF, {})}));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(3), 3000);
+        QCOMPARE(api->calls.load(), 3);
+        QCOMPARE(api->sentCount(), 3);
+        { QMutexLocker lock(&api->mutex);
+          QCOMPARE(quint32(api->sent[0].ID), 0x123u); QCOMPARE(int(api->sent[0].LEN), 2);
+          QCOMPARE(int(api->sent[1].MSGTYPE), int(PCAN_MESSAGE_EXTENDED)); QCOMPARE(int(api->sent[2].LEN), 0); }
+        QCOMPARE(sink->counters().lastResult, QStringLiteral("accepted"));
+        QVERIFY(stopAndWait(c));
+        QVERIFY(sink->isClosed());
+        QVERIFY(!c.sendSession());
+        QVERIFY(!c.sendFrame(canFrame(0x123, "ab"))); // after Stop nothing is taken
+        QCOMPARE(api->calls.load(), 3);
+    }
+    void sendRetriesOnlyWhenNotTaken() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        api->script = {PCAN_ERROR_QXMTFULL, PCAN_ERROR_XMTFULL, PCAN_ERROR_OK};
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry(3, 1));
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(c.sendFrame(canFrame(0x321, "z")));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(1), 3000);
+        const auto n = sink->counters();
+        QCOMPARE(api->calls.load(), 3); QCOMPARE(api->sentCount(), 1); // one frame on the bus, never two
+        QCOMPARE(n.acceptedAfterRetry, quint64(1)); QCOMPARE(n.retries, quint64(2)); QCOMPARE(n.failed, quint64(0));
+        QCOMPARE(n.lastResult, QStringLiteral("accepted after 3 attempts"));
+        QVERIFY(c.captureControlState().active); QVERIFY(!c.captureControlState().failed);
+        QVERIFY(stopAndWait(c));
+        const auto records = sink->records();
+        QCOMPARE(records.size(), 1);
+        QCOMPARE(records[0].id, 0x321u); QCOMPARE(records[0].attempts, 3); QCOMPARE(records[0].status, quint32(PCAN_ERROR_OK));
+        QVERIFY(sessionEvents(c).contains("session begin; active Classic CAN send session: isolated non-vehicle bench"));
+        QString error;
+        QVERIFY2(sink->writeReport(c.captureControlState().directory, &error), qPrintable(error));
+        QFile file(QDir(c.captureControlState().directory).filePath("send-session.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto report = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(report.value("mode").toString(), QStringLiteral("isolated-bench"));
+        QCOMPARE(report.value("settings").toObject().value("retries").toInt(), 3);
+        const auto counts = report.value("counters").toObject();
+        QCOMPARE(counts.value("accepted").toInt(), 1); QCOMPARE(counts.value("retries").toInt(), 2);
+        QCOMPARE(counts.value("accepted_after_retry").toInt(), 1);
+        QCOMPARE(report.value("records").toArray().size(), 1);
+    }
+    void sendRetryLimitAndHardErrors_data() {
+        QTest::addColumn<int>("status"); QTest::addColumn<int>("retries"); QTest::addColumn<int>("calls");
+        QTest::newRow("qxmtfull-exhausted") << int(PCAN_ERROR_QXMTFULL) << 3 << 4;
+        QTest::newRow("no-retries") << int(PCAN_ERROR_QXMTFULL) << 0 << 1;
+        QTest::newRow("busoff-not-retried") << int(PCAN_ERROR_BUSOFF) << 3 << 1;
+        QTest::newRow("illhandle-not-retried") << int(PCAN_ERROR_ILLHW) << 3 << 1;
+        QTest::newRow("unknown-status-not-retried") << int(PCAN_ERROR_UNKNOWN) << 3 << 1;
+    }
+    void sendRetryLimitAndHardErrors() {
+        QFETCH(int, status); QFETCH(int, retries); QFETCH(int, calls);
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        api->defaultResult = TPCANStatus(status);
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry(retries, 1));
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(c.sendFrames({canFrame(0x321, "a"), canFrame(0x322, "b")}));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().failed, quint64(1), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().active, 3000); // the fault stops the session
+        QVERIFY(sink->isClosed());
+        QCOMPARE(api->calls.load(), calls); // the second frame is never attempted
+        QCOMPARE(api->sentCount(), 0);
+        QCOMPARE(sink->counters().lastStatus, quint32(status));
+        QVERIFY(sink->counters().notSent >= 1);
+        QVERIFY(!c.sendFrame(canFrame(0x321, "a")));
+        QCOMPARE(api->calls.load(), calls);
+    }
+    void sendUnknownIsNeverResent_data() {
+        QTest::addColumn<int>("late");
+        QTest::newRow("late-accepted") << int(PCAN_ERROR_OK);
+        QTest::newRow("late-not-taken") << int(PCAN_ERROR_QXMTFULL);
+        QTest::newRow("late-error") << int(PCAN_ERROR_BUSOFF);
+    }
+    void sendUnknownIsNeverResent() {
+        QFETCH(int, late);
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        api->holdCall = true; api->defaultResult = TPCANStatus(late);
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { api->heldCall.release(); (void)stopAndWait(c); c.prepareForDestruction(); });
+        PcanSendSink::Settings s = fastRetry(3, 1); s.writeTimeoutMs = 50;
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, s);
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(c.sendFrames({canFrame(0x321, "a"), canFrame(0x322, "b")}));
+        QVERIFY(api->writeEntered.tryAcquire(1, 3000));
+        QTRY_VERIFY_WITH_TIMEOUT(sink->markUnknownIfOverdue(c.captureControlState()) || sink->unknownRecorded(), 3000);
+        QVERIFY(sink->isClosed());
+        QCOMPARE(sink->counters().unknown, quint64(1));
+        QVERIFY(sink->counters().lastResult.startsWith("UNKNOWN"));
+        QVERIFY(!sink->markUnknownIfOverdue(c.captureControlState())); // once only
+        QCOMPARE(sink->submit(canFrame(0x323, "c")), PcanSendSink::Submit::Closed);
+        QVERIFY(c.requestCaptureStop()); // the owner's watchdog stops the session; Stop waits for the call
+        QTest::qWait(100);
+        QVERIFY(c.captureControlState().stopInFlight || c.captureControlState().stopPending);
+        api->heldCall.release(); // the call returns late
+        QVERIFY(stopAndWait(c));
+        const auto n = sink->counters();
+        QCOMPARE(api->calls.load(), 1); // never resent, the queued second frame never written
+        QCOMPARE(api->sentCount(), late == PCAN_ERROR_OK ? 1 : 0);
+        QCOMPARE(n.lateAccepted, quint64(late == PCAN_ERROR_OK ? 1 : 0));
+        QCOMPARE(n.lateFailed, quint64(late == PCAN_ERROR_OK ? 0 : 1));
+        QCOMPARE(n.accepted, quint64(0)); QCOMPARE(n.retries, quint64(0));
+        QVERIFY(n.lastResult.startsWith("UNKNOWN resolved late"));
+        const auto records = sink->records();
+        QCOMPARE(records.size(), 2);
+        QVERIFY(records[0].result.startsWith("UNKNOWN: CAN_Write did not return within 50 ms"));
+        QVERIFY(records[1].result.startsWith("UNKNOWN resolved late"));
+        QCOMPARE(records[1].id, 0x321u); QCOMPARE(records[1].attempts, 1); QCOMPARE(records[1].status, quint32(late));
+    }
+    void sendStopDuringRetryBackoff() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        api->defaultResult = PCAN_ERROR_QXMTFULL;
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry(5, 100));
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(c.sendFrame(canFrame(0x321, "a")));
+        QVERIFY(api->writeEntered.tryAcquire(1, 3000));
+        sink->close("Stop"); // as the session owner does before requesting Stop
+        QVERIFY(stopAndWait(c));
+        const auto n = sink->counters();
+        QVERIFY2(api->calls.load() <= 2, qPrintable(QString::number(api->calls.load()))); // the 100 ms backoff ends at once
+        QCOMPARE(api->sentCount(), 0);
+        QCOMPARE(n.failed, quint64(0)); QCOMPARE(n.accepted, quint64(0)); QCOMPARE(n.notSent, quint64(1));
+        QVERIFY(!c.captureControlState().failed);
+    }
+    void sendVehicleModeRefusesWriteServices() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(!c.sendFrame(canFrame(0x7E0, QByteArray::fromHex("0204000000000000"))));
+        QVERIFY(!c.sendFrame(canFrame(0x123, QByteArray::fromHex("01"))));
+        QVERIFY(c.sendFrame(canFrame(0x7DF, QByteArray::fromHex("02010C0000000000"))));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(1), 3000);
+        QCOMPARE(sink->counters().rejected, quint64(2));
+        QCOMPARE(api->calls.load(), 1);
+        const auto records = sink->records();
+        QCOMPARE(records.size(), 2);
+        QVERIFY(records[0].result.startsWith("refused: service 0x04 is not a read-only service"));
+        QCOMPARE(records[1].id, 0x123u); QVERIFY(records[1].result.contains("not a diagnostic request ID"));
+        QVERIFY(sessionEvents(c).contains("authorized vehicle diagnostics, read-only requests only"));
+        { QMutexLocker lock(&api->mutex); QCOMPARE(quint32(api->sent[0].ID), 0x7DFu); }
+    }
+
+    void sendSessionWindowModesAndUnknownStop() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        auto* c = new PCANBasicConnection("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto* manager = CANConManager::getInstance(); manager->add(c);
+        auto finish=qScopeGuard([&] {
+            api->heldCall.release(); (void)stopAndWait(*c);
+            manager->remove(c); if (c->prepareForDestruction()) delete c;
+            QSettings().remove("ActiveSend");
+        });
+        SendSessionWindow window;
+        auto* start = window.findChild<QPushButton*>("startButton");
+        auto* stop = window.findChild<QPushButton*>("stopButton");
+        auto* vehicle = window.findChild<QRadioButton*>("modeVehicle");
+        auto* bench = window.findChild<QRadioButton*>("modeBench");
+        QVERIFY(start && stop && vehicle && bench);
+        QVERIFY(window.findChild<QRadioButton*>("modePassive")->isChecked()); // passive is the default
+        QVERIFY(!start->isEnabled());
+        QCOMPARE(SendSessionWindow::sendConnection(), static_cast<CANConnection*>(c));
+        vehicle->setChecked(true);
+        window.findChild<QCheckBox*>("confirmAuthorized")->setChecked(true);
+        window.findChild<QCheckBox*>("confirmStationary")->setChecked(true);
+        QVERIFY(!start->isEnabled()); // every condition, not most of them
+        window.findChild<QCheckBox*>("confirmRisk")->setChecked(true);
+        QVERIFY(start->isEnabled());
+        window.findChild<QSpinBox*>("writeTimeoutMs")->setValue(50);
+        window.findChild<QSpinBox*>("retries")->setValue(2);
+        start->click();
+        QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().active && !c->captureControlState().startInFlight, 4000);
+        QVERIFY(window.running()); QVERIFY(!start->isEnabled()); QVERIFY(stop->isEnabled());
+        QVERIFY(!bench->isEnabled()); // the mode is fixed while sending
+        QCOMPARE(window.session()->mode(), PcanSendSink::Mode::VehicleReadOnly);
+        QCOMPARE(PcanSendSink::Settings::load().writeTimeoutMs, 50); // saved at Start
+        QVERIFY(!c->sendFrame(canFrame(0x7E0, QByteArray::fromHex("0414FFFFFF")))); // clear DTCs: refused
+        api->holdCall = true;
+        QVERIFY(c->sendFrame(canFrame(0x7DF, QByteArray::fromHex("02010C"))));
+        QVERIFY(api->writeEntered.tryAcquire(1, 3000));
+        // The window's watchdog marks UNKNOWN and requests Stop by itself.
+        QTRY_VERIFY_WITH_TIMEOUT(window.session()->unknownRecorded(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().stopInFlight || c->captureControlState().stopPending, 3000);
+        QVERIFY(!c->sendFrame(canFrame(0x7DF, QByteArray::fromHex("02010D"))));
+        api->heldCall.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!window.running(), 6000);
+        QCOMPARE(api->calls.load(), 1);
+        QFile report(QDir(c->captureControlState().directory).filePath("send-session.json"));
+        QVERIFY(report.open(QIODevice::ReadOnly));
+        const auto json = QJsonDocument::fromJson(report.readAll()).object();
+        QCOMPARE(json.value("mode").toString(), QStringLiteral("vehicle-diagnostics-read-only"));
+        const auto counts = json.value("counters").toObject();
+        QCOMPARE(counts.value("unknown").toInt(), 1); QCOMPARE(counts.value("late_accepted").toInt(), 1);
+        QCOMPARE(counts.value("refused").toInt(), 1);
+        QVERIFY(window.findChild<QLabel*>("statusLabel")->text().contains("UNKNOWN"));
+        QVERIFY(!start->isEnabled()); // a new session needs every condition confirmed again
+        QVERIFY(!window.findChild<QCheckBox*>("confirmAuthorized")->isChecked());
+        QVERIFY(vehicle->isEnabled());
+        QCOMPARE(c->captureControlState().active, false);
+    }
     void liveInputSession() {
         QTemporaryDir dir; auto api = std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,4);

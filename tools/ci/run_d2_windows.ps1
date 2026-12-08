@@ -330,7 +330,16 @@ try {
         'healthSummaryStorageUnknownNotPartial','traceStorageLongPathProbe(drive)',
         'liveInputSession','liveInputSessionFault(busoff-read)','liveInputSessionFault(busoff-status)',
         'liveInputSessionFault(read-error)','liveInputRefusesTraceAlreadyOn',
-        'liveInputSinkIndependentOfDisplay') '^bluev8_d2_fake$'
+        'liveInputSinkIndependentOfDisplay',
+        'sendVehicleReadOnlyPolicy(obd-01-functional)','sendVehicleReadOnlyPolicy(uds-22-read)',
+        'sendVehicleReadOnlyPolicy(isotp-flow-control)','sendVehicleReadOnlyPolicy(obd-04-clear)',
+        'sendVehicleReadOnlyPolicy(uds-14-clear)','sendVehicleReadOnlyPolicy(uds-27-security)',
+        'sendVehicleReadOnlyPolicy(uds-2e-write)','sendVehicleReadOnlyPolicy(uds-31-routine)','sendVehicleReadOnlyPolicy(raw-id)',
+        'sendSettingsRangesAndPersistence','sendQueueAndRateBounds','sendRefusedWithoutSession','sendThroughActiveSession',
+        'sendRetriesOnlyWhenNotTaken','sendRetryLimitAndHardErrors(qxmtfull-exhausted)','sendRetryLimitAndHardErrors(no-retries)',
+        'sendRetryLimitAndHardErrors(busoff-not-retried)','sendRetryLimitAndHardErrors(unknown-status-not-retried)',
+        'sendUnknownIsNeverResent(late-accepted)','sendUnknownIsNeverResent(late-not-taken)','sendUnknownIsNeverResent(late-error)',
+        'sendStopDuringRetryBackoff','sendVehicleModeRefusesWriteServices','sendSessionWindowModesAndUnknownStop') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
         Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
