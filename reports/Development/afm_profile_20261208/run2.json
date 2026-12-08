@@ -1,0 +1,397 @@
+{
+    "clock": {
+        "steadyClockNs": 23.796749,
+        "threadCpuClockNs": 669.301351
+    },
+    "environment": {
+        "compiler": "GCC 13.3",
+        "cpuCores": 2,
+        "frames": 200000,
+        "kernel": "linux 7.0.0-1018-aws",
+        "product": "Ubuntu 24.04.5 LTS",
+        "qt": "6.8.3",
+        "rate": 8000,
+        "seconds": 10
+    },
+    "live.interest": {
+        "catchUpMs": 2.096226,
+        "cpuMs": {
+            "gui": 17.343734,
+            "process": 773.653227,
+            "reader": 176.240333,
+            "worker": 577.846831
+        },
+        "cpuShareOfOneCore": {
+            "process": 0.0772952018146617,
+            "reader": 0.017608059569456408,
+            "worker": 0.05773230933619269
+        },
+        "cpuUsPerFrame": {
+            "process": 9.664021322840547,
+            "reader": 2.201490637686591,
+            "worker": 7.218122927987009
+        },
+        "dropped": 0,
+        "health": "Received 80055; reader progress 2 ms ago / done 2 ms ago; Trace not used (AFM live input) checked -1 ms ago; read errors 0 (0x00000000); OVERRUN 0 / QOVERRUN 0; last error 0x00000000 @-1ms; display dropped 76056; integrity UNKNOWN",
+        "injected": 80055,
+        "latencyBoundsMs": [
+            1,
+            2,
+            5,
+            10,
+            20,
+            50,
+            100,
+            200,
+            500,
+            1000
+        ],
+        "latencyCounts": [
+            80036,
+            19,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+        ],
+        "live": 80055,
+        "maxBacklog": 23,
+        "maxLatencyMs": 1.097,
+        "offerNsMean": 461.03290237961403,
+        "offerUsMax": 393.804,
+        "outputs": 93,
+        "processed": 80055,
+        "rate": 8000,
+        "seconds": 10,
+        "sessionFailed": false,
+        "tickGaps": 0,
+        "ticks": 1000,
+        "unprocessed": 0,
+        "wallMs": 10009.071829
+    },
+    "live.output": {
+        "catchUpMs": 6.5e-05,
+        "cpuMs": {
+            "gui": 16.195643,
+            "process": 975.92313,
+            "reader": 168.538408,
+            "worker": 788.916105
+        },
+        "cpuShareOfOneCore": {
+            "process": 0.09756079428784749,
+            "reader": 0.01684839763198287,
+            "worker": 0.0788661314239728
+        },
+        "cpuUsPerFrame": {
+            "process": 12.195228116213682,
+            "reader": 2.106071952514839,
+            "worker": 9.858370571696344
+        },
+        "dropped": 0,
+        "health": "Received 80025; reader progress 0 ms ago / done 0 ms ago; Trace not used (AFM live input) checked -1 ms ago; read errors 0 (0x00000000); OVERRUN 0 / QOVERRUN 0; last error 0x00000000 @-1ms; display dropped 76026; integrity UNKNOWN",
+        "injected": 80025,
+        "latencyBoundsMs": [
+            1,
+            2,
+            5,
+            10,
+            20,
+            50,
+            100,
+            200,
+            500,
+            1000
+        ],
+        "latencyCounts": [
+            79935,
+            89,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+        ],
+        "live": 80025,
+        "maxBacklog": 33,
+        "maxLatencyMs": 2.674,
+        "offerNsMean": 623.5401062168072,
+        "offerUsMax": 2628.406,
+        "outputs": 80025,
+        "processed": 80025,
+        "rate": 8000,
+        "seconds": 10,
+        "sessionFailed": false,
+        "tickGaps": 0,
+        "ticks": 1000,
+        "unprocessed": 0,
+        "wallMs": 10003.230674
+    },
+    "maxRssMB": 62.05859375,
+    "notify": {
+        "postToRunUs": {
+            "max": 1150.058,
+            "mean": 13.3053307,
+            "n": 20000,
+            "p50": 13.135,
+            "p99": 21.616
+        },
+        "postUs": {
+            "max": 93.569,
+            "mean": 3.7552597500000005,
+            "n": 20000,
+            "p50": 3.869,
+            "p99": 5.205
+        },
+        "what": "QMetaObject::invokeMethod(lambda, Qt::QueuedConnection) to an idle QThread, as AfmSimWorker::wake"
+    },
+    "prefilter": {
+        "filtered": 185000,
+        "ids": 3,
+        "kept": 15000,
+        "nsPerFrame": 4.510822
+    },
+    "replay": {
+        "empty+tick.full": {
+            "beginMs": 1.231478,
+            "fault": "",
+            "frames": 200000,
+            "framesPerCpuSecond": 215194.60206032346,
+            "outputs": 0,
+            "processed": 200000,
+            "ticks": 2499,
+            "wallMs": 924.917718,
+            "workerCpuMs": 924.529135,
+            "workerCpuUsPerInputFrame": [
+                4.622645675,
+                4.64695671,
+                4.704506265
+            ]
+        },
+        "empty.full": {
+            "beginMs": 1.234244,
+            "fault": "",
+            "frames": 200000,
+            "framesPerCpuSecond": 218766.71541780827,
+            "outputs": 0,
+            "processed": 200000,
+            "ticks": 0,
+            "wallMs": 930.410913,
+            "workerCpuMs": 929.080152,
+            "workerCpuUsPerInputFrame": [
+                4.52896139,
+                4.57107928,
+                4.64540076
+            ]
+        },
+        "interest.full": {
+            "beginMs": 1.337342,
+            "fault": "",
+            "frames": 200000,
+            "framesPerCpuSecond": 214486.08243459,
+            "outputs": 234,
+            "processed": 200000,
+            "ticks": 2499,
+            "wallMs": 943.946349,
+            "workerCpuMs": 943.725927,
+            "workerCpuUsPerInputFrame": [
+                4.6581771750000005,
+                4.66230717,
+                4.718629634999999
+            ]
+        },
+        "interest.interestOnly": {
+            "beginMs": 1.305515,
+            "fault": "",
+            "frames": 15000,
+            "framesPerCpuSecond": 186685.36806009745,
+            "outputs": 234,
+            "processed": 15000,
+            "ticks": 2499,
+            "wallMs": 81.081407,
+            "workerCpuMs": 81.224812,
+            "workerCpuUsPerInputFrame": [
+                5.317825399999999,
+                5.3566062,
+                5.414987466666667
+            ]
+        },
+        "output.full": {
+            "beginMs": 1.269436,
+            "fault": "",
+            "frames": 200000,
+            "framesPerCpuSecond": 139600.4174811909,
+            "outputs": 200000,
+            "processed": 200000,
+            "ticks": 2499,
+            "wallMs": 1433.041426,
+            "workerCpuMs": 1432.660472,
+            "workerCpuUsPerInputFrame": [
+                7.109263005,
+                7.16330236,
+                7.163699450000001
+            ]
+        }
+    },
+    "segments": {
+        "empty": {
+            "arrayUs": {
+                "max": 109.113,
+                "mean": 0.9921715050000001,
+                "n": 200000,
+                "p50": 0.877,
+                "p99": 3.078
+            },
+            "callUs": {
+                "max": 41.474000000000004,
+                "mean": 0.349485225,
+                "n": 200000,
+                "p50": 0.325,
+                "p99": 0.627
+            },
+            "collectUs": {
+                "max": 724.474,
+                "mean": 1.7207406650000001,
+                "n": 200000,
+                "p50": 1.1500000000000001,
+                "p99": 5.1690000000000005
+            },
+            "objectUs": {
+                "max": 630.302,
+                "mean": 1.218861035,
+                "n": 200000,
+                "p50": 0.965,
+                "p99": 3.596
+            }
+        },
+        "empty.outputs": 0,
+        "empty.wholeUsPerFrame": 4.277630739999999,
+        "frames": 200000,
+        "interest": {
+            "arrayUs": {
+                "max": 112.633,
+                "mean": 0.98263637,
+                "n": 200000,
+                "p50": 0.874,
+                "p99": 3.012
+            },
+            "callUs": {
+                "max": 60.615,
+                "mean": 0.4803482,
+                "n": 200000,
+                "p50": 0.431,
+                "p99": 0.867
+            },
+            "collectUs": {
+                "max": 791.344,
+                "mean": 1.7503602100000002,
+                "n": 200000,
+                "p50": 1.153,
+                "p99": 4.871
+            },
+            "objectUs": {
+                "max": 598.8770000000001,
+                "mean": 1.18021434,
+                "n": 200000,
+                "p50": 0.966,
+                "p99": 3.508
+            }
+        },
+        "interest.outputs": 234,
+        "interest.wholeUsPerFrame": 4.379928415,
+        "output": {
+            "arrayUs": {
+                "max": 289.606,
+                "mean": 1.03123865,
+                "n": 200000,
+                "p50": 0.876,
+                "p99": 3.2880000000000003
+            },
+            "callUs": {
+                "max": 93.685,
+                "mean": 2.03134452,
+                "n": 200000,
+                "p50": 1.749,
+                "p99": 5.827
+            },
+            "collectUs": {
+                "max": 1325.5040000000001,
+                "mean": 2.3782259100000003,
+                "n": 200000,
+                "p50": 1.6360000000000001,
+                "p99": 7.788
+            },
+            "objectUs": {
+                "max": 1186.567,
+                "mean": 1.3511278,
+                "n": 200000,
+                "p50": 0.984,
+                "p99": 3.737
+            }
+        },
+        "output.outputs": 200000,
+        "output.wholeUsPerFrame": 6.79227265,
+        "probeNsPerReading": 23
+    },
+    "send": {
+        "burst": {
+            "deviceCpuMs": 2.440055,
+            "deviceCpuUsPerFrame": 1.2200274999999998,
+            "drainMs": 2.604816,
+            "frames": 2000,
+            "framesPerSecond": 767808.5515445237,
+            "queueMs": 2.151727,
+            "submitToWriteUs": {
+                "max": 1003.403,
+                "mean": 583.2242120000001,
+                "n": 2000,
+                "p50": 602.242,
+                "p99": 990.689
+            }
+        },
+        "counters": {
+            "accepted": 7000,
+            "failed": 0,
+            "queueFull": 0,
+            "queued": 7000,
+            "rateLimited": 0,
+            "submitted": 7000
+        },
+        "fakeWriteCalls": 7000,
+        "paced": {
+            "deviceCpuMs": 74.00912,
+            "deviceCpuUsPerFrame": 14.801824,
+            "frames": 5000,
+            "guiCpuMs": 123.472546,
+            "rate": 1000,
+            "submitToWriteUs": {
+                "max": 1640.7150000000001,
+                "mean": 23.4324184,
+                "n": 5000,
+                "p50": 19.255,
+                "p99": 55.935
+            },
+            "wallMs": 5001.047259
+        },
+        "refused": 0,
+        "settings": {
+            "maxFramesPerSecond": 2000,
+            "queueCapacity": 4096
+        },
+        "submitUs": {
+            "max": 53.231,
+            "mean": 3.266092857142857,
+            "n": 7000,
+            "p50": 3.749,
+            "p99": 9.394
+        }
+    }
+}
