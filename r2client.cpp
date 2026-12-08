@@ -1,5 +1,6 @@
 // BlueV8 issue #2; Claude Code. See r2client.h.
 #include "r2client.h"
+#include <QHostAddress>
 #include <QCryptographicHash>
 #include <QMessageAuthenticationCode>
 #include <QRegularExpression>
@@ -45,9 +46,14 @@ void Settings::save() const
 
 QString Settings::validate() const
 {
+    // Issue #4 7522363555 item 3: the remote is HTTPS only. Plain HTTP is accepted only for an
+    // endpoint on this computer (loopback: the in-process fake S3 of the tests), never across a
+    // network. Redirects are not followed (ManualRedirectPolicy below), so nothing is downgraded.
     const QUrl url(endpoint, QUrl::StrictMode);
-    if (!url.isValid() || url.host().isEmpty() || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http")))
-        return QStringLiteral("endpoint must be an https:// URL");
+    const bool loopback = url.host() == QLatin1String("localhost") || QHostAddress(url.host()).isLoopback();
+    if (!url.isValid() || url.host().isEmpty()
+        || !(url.scheme() == QLatin1String("https") || (url.scheme() == QLatin1String("http") && loopback)))
+        return QStringLiteral("endpoint must be an https:// URL (http:// only for a loopback test endpoint)");
     if (!url.path().isEmpty() && url.path() != QLatin1String("/"))
         return QStringLiteral("endpoint must not contain a path; put the bucket name in Bucket");
     static const QRegularExpression bucketName(QStringLiteral("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"));

@@ -135,8 +135,36 @@ a write failure stops the record, counts what was lost and leaves no final line.
 the window, summarized under `diagnostics` in `send-session.json`, and fail the session check. A
 record without a final line (power loss, process killed) is kept as it is and reported as UNKNOWN.
 
-Vehicle identification is not recorded: the payload of an OBD-II VIN reply (49 02) and of the UDS
-identifiers F190 (VIN) and F18C (ECU serial number) is replaced by `REDACTED` and its length.
+Which answers are recorded (issue #4 7522133770): a handler records its own requests and the
+answers it can tie to them. An answer is `"attribution":"matched"` (with `request_ticket`) when bus,
+ID pair (0x7DF to 0x7E8-0x7EF, 0x7E0-0x7E7 to +8, 29-bit 0x18DB/0x18DA with source and target
+swapped), service (positive +0x40 or 7F with the service) and time (5 s after the request or the
+last "response pending") all fit; a physical request takes one final answer, a functional one
+answers until its time ends. `"uncertain"` is an answer whose service and time fit but whose ID pair
+is not a standard one: it is recorded without a ticket and its payload redacted. Anything else (other
+service, another ECU, after the answer or the time, a request of an earlier record) is not in this
+record; it stays in the raw capture. OBD-II and UDS parsed results follow the same rule. Matched is
+"consistent with this request", not proof: an outside tester asking the same thing of the same
+address at the same time cannot be told apart.
+
+Vehicle identification (issue #4 7516969432, 7522363555 item 2): the payload is replaced by
+`REDACTED`, the reason and its length when it is an OBD-II VIN or engine serial number reply (49 02,
+49 0D), a UDS read answer or write request naming DID F190 (VIN), F18C (ECU serial number) or F198
+anywhere (a read of several DIDs too), a KWP VIN answer (5A 90), any answer to a request that asked
+for one of these (also when the answer is truncated), and any answer not matched to a request.
+Negative answers (7F, service, code) carry no data and are kept. These are the forms recognized;
+the record does not promise that nothing else in it can identify a vehicle.
+
+Acceptance (issue #4 7522133770 item 2): the "Diagnostics record" row passes only when the record is
+closed and complete and `send-session.json` shows that no received frame (`receive_dropped`) and no
+send result (`results_dropped`) was lost on the way to the handlers. Each loss is named apart from
+entries that did not fit the record's queue and entries lost when writing failed; any of them fails
+the row, and a report without those counters leaves it INCOMPLETE (UNKNOWN).
+
+Closing (issue #4 7522133770 item 3): closing the window or the record waits at most 2 s for the
+writer. A writer stuck in the disk is not killed: it keeps the record and ends the file when the disk
+returns. Until then the file has no final line (UNKNOWN), and the summary written in between says
+it is not finalized.
 
 When the record is closed the acceptance panel checks the ended session by itself (Trace was never
 on, so no TRC file is expected), and `send-session.json` and `diagnostics.jsonl` are hashed by

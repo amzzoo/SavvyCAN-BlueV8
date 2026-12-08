@@ -21,6 +21,9 @@ $qtPath = (Resolve-Path $QtRoot).Path
 $env:PATH = (Join-Path $qtPath 'bin') + [IO.Path]::PathSeparator + $env:PATH
 $env:QT_PLUGIN_PATH = Join-Path $qtPath 'plugins'
 $env:QT_QPA_PLATFORM = 'offscreen'
+# Pass the private channel credential only to the P1 AFM test.
+$afmChannelToken = $env:AFM_CHANNEL_TOKEN
+Remove-Item Env:AFM_CHANNEL_TOKEN -ErrorAction SilentlyContinue
 $sdkPath = Join-Path $repoRoot 'build/pcan-sdk'
 $sdkInclude = Join-Path $sdkPath 'Include'
 $dllPath = Join-Path $sdkPath 'x64/PCANBasic.dll'
@@ -340,16 +343,17 @@ try {
         'sendRetryLimitAndHardErrors(busoff-not-retried)','sendRetryLimitAndHardErrors(unknown-status-not-retried)',
         'sendUnknownIsNeverResent(late-accepted)','sendUnknownIsNeverResent(late-not-taken)','sendUnknownIsNeverResent(late-error)',
         'sendStopDuringRetryBackoff','sendVehicleModeRefusesWriteServices','sendSessionWindowModesAndUnknownStop',
-        'sendDiagnosticAnswersBypassDisplay','sendDeliveryIsBounded','sendTicketsCarryFinalState',
+        'sendDiagnosticAnswersBypassDisplay','sendDeliveryIsBounded','sendTicketsCarryFinalState','sendDequeuedTicketSettledOnce',
         'obd2ReplyTimeoutStartsWhenDriverTakesRequest','obd2RequestAnswerLoopThroughSession',
-        'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession') '^bluev8_d2_fake$'
+        'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession',
+        'diagnosticsAnswerAttribution','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
         Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
             'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
             'completionAnswerLostAndUploadLost','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
             'downloadCheckAndAbandon','missingCredentialsAndChangedFile','settingsDialogSaveTestClear',
-            'uploadDialogUploadVerifyCancelDiscard','uploadPausesForCaptureOneAtATime','uploadThreadRetiresAndConnectionTestIsAdmitted','sameSizeChangeIsNeverUploaded') '^bluev8_d2_r2$' 'r2-qt' }
+            'uploadDialogUploadVerifyCancelDiscard','uploadPausesForCaptureOneAtATime','uploadThreadRetiresAndConnectionTestIsAdmitted','sameSizeChangeIsNeverUploaded','redirectIsNotFollowed') '^bluev8_d2_r2$' 'r2-qt' }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
     if ($Stage -in @('All','TestP1')) {
         $p1Cases = if ($Focused) { @('logging','isolation','afm','afm_isolation') }
@@ -376,7 +380,7 @@ try {
                 'signalEmptyUndoPreservesDirty','multipleCSVFailuresAcknowledgement(no-new-failure)',
                 'multipleCSVFailuresAcknowledgement(new-C-during-confirmation)',
                 'multipleCSVFailuresAcknowledgement(same-file-during-confirmation)') } elseif ($case -eq 'afm') { @(
-                'ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
+                'upstreamToolsKept','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
                 'replayVectors(filter-example.test.json)','replayVectors(threshold-example.test.json)','replayVectors(threshold-example-stale.test.json)',
                 'onFrameFilterRulesAndBoundaries','onFrameFilterReplayKeepsTicksAndCounts','onFrameFilterShadowLiveInput',
                 'offlineReplayRecordsAndCounts','repeatedStartStop',
@@ -397,11 +401,16 @@ try {
                 'pcanActiveBench(stop-during-write)','pcanActiveBench(write-timeout)','pcanActiveBench(disconnect)',
                 'pcanActiveBench(release-unknown)') } elseif ($case -eq 'ui') { @(
                 'senderGetsCopiesNotTheLiveList') } else { @() }
-            # Only the afm case downloads the published package from the public update channel (issue #4).
-            if ($case -eq 'afm') { $env:BLUEV8_AFM_LIVE_CHANNEL = '1' } else { Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue }
-            Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
+            try {
+                if ($case -eq 'afm') {
+                    $env:BLUEV8_AFM_LIVE_CHANNEL = '1'
+                    $env:AFM_CHANNEL_TOKEN = $afmChannelToken
+                }
+                Invoke-QtTest "p1-$case" $p1Path $required "^bluev8_p1_${case}$" "$case-qt"
+            } finally {
+                Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL, Env:AFM_CHANNEL_TOKEN -ErrorAction SilentlyContinue
+            }
         }
-        Remove-Item Env:BLUEV8_AFM_LIVE_CHANNEL -ErrorAction SilentlyContinue
     }
     # Issue #7: the opt-in real Cloudflare R2 test of the product upload code. Never part of All or of
     # a normal CI run; the workflow gives this step (and only this step) the maintainer's R2 secrets as

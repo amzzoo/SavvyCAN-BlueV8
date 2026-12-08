@@ -110,9 +110,8 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     layout->addLayout(buttons);
     auto* tools = new QHBoxLayout;
     mFrameSender = new QPushButton(tr("Frame Sender…"), this);
-    mObd2 = new QPushButton(tr("OBD-II…"), this);
     mUds = new QPushButton(tr("UDS Scanner…"), this);
-    for (auto* b : {mFrameSender, mObd2, mUds}) tools->addWidget(b);
+    for (auto* b : {mFrameSender, mUds}) tools->addWidget(b);
     layout->addLayout(tools);
     mStatus = new QLabel(this);
     mStatus->setObjectName(QStringLiteral("statusLabel"));
@@ -129,7 +128,6 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     connect(mStart, &QPushButton::clicked, this, &SendSessionWindow::start);
     connect(mStop, &QPushButton::clicked, this, &SendSessionWindow::stop);
     connect(mFrameSender, &QPushButton::clicked, this, &SendSessionWindow::openFrameSender);
-    connect(mObd2, &QPushButton::clicked, this, &SendSessionWindow::openObd2);
     connect(mUds, &QPushButton::clicked, this, &SendSessionWindow::openUdsScanner);
     mTimer = new QTimer(this);
     mTimer->setInterval(50); // the UNKNOWN watchdog; the rest is refreshed every 5th tick
@@ -335,7 +333,6 @@ void SendSessionWindow::refresh()
         w->setEnabled(!active);
     // The Frame Sender sends raw frames: a vehicle session refuses them, so it is offered on the bench only.
     mFrameSender->setEnabled(active && mSink->mode() == PcanSendSink::Mode::IsolatedBench);
-    mObd2->setEnabled(active);
     mUds->setEnabled(active);
     QString text;
     if (mSink) {

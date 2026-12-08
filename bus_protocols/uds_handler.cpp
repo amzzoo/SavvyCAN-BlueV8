@@ -248,11 +248,15 @@ void UDS_HANDLER::gotISOTPFrame(const ISOTP_MESSAGE &msg)
     bool result;
     udsMsg = tryISOtoUDS(msg, &result);
 
-    if (result && requestSent && udsMsg.isReceived() && DiagnosticNotes::active())
+    //Issue #4 7522133770: only answers the ISO-TP handler tied (or may tie) to this handler's
+    //request are recorded; the request ticket only when it was tied to it
+    const bool matched = msg.attribution == ISOTP_MESSAGE::Attribution::Matched;
+    if (result && msg.attribution != ISOTP_MESSAGE::Attribution::Unrelated && udsMsg.isReceived() && DiagnosticNotes::active())
     {
         //the parsed answer; its raw bytes are the "isotp" response entry just before this one
         QJsonObject o{{"bus", int(udsMsg.getBus())}, {"id", DiagnosticNotes::hexId(udsMsg.frameId())},
-                      {"negative", udsMsg.isErrorReply}, {"bytes", int(udsMsg.payload().size())}};
+                      {"negative", udsMsg.isErrorReply}, {"bytes", int(udsMsg.payload().size())},
+                      {"attribution", matched ? QStringLiteral("matched") : QStringLiteral("uncertain")}};
         int answered = -1; //the request service this answers
         if (udsMsg.isErrorReply)
         {
@@ -270,7 +274,7 @@ void UDS_HANDLER::gotISOTPFrame(const ISOTP_MESSAGE &msg)
         {
             o.insert("service", DiagnosticNotes::hexByte(quint8(answered)));
             o.insert("service_name", getServiceShortDesc(answered));
-            if (answered == lastService) o.insert("request_ticket", qint64(lastTicket));
+            if (matched) o.insert("request_ticket", qint64(msg.requestTicket));
         }
         DiagnosticNotes::note(QStringLiteral("uds"), QStringLiteral("result"), o);
     }
@@ -344,9 +348,6 @@ SendTicket UDS_HANDLER::sendUDSFrame(const UDS_MESSAGE &msg)
 
     qDebug() << "UDS service" << getServiceShortDesc(msg.service) << "on bus" << msg.getBus() << ":"
              << transmitStateName(ticket.state) << ticket.detail;
-    if (ticket.state != TransmitState::Refused) requestSent = true;
-    lastService = msg.service;
-    lastTicket = ticket.id;
     return recorded(ticket);
 }
 
