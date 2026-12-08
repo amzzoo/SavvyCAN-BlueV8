@@ -83,12 +83,17 @@ QString machineName(quint16 machine)
 QStringList candidatePaths(const QString& applicationDir, const QString& systemDir)
 {
     QStringList paths;
-    if (!applicationDir.isEmpty()) paths << QDir::cleanPath(QDir(applicationDir).filePath(QStringLiteral("PCANBasic.dll")));
-    if (!systemDir.isEmpty()) {
-        const QString system = QDir::cleanPath(QDir(systemDir).filePath(QStringLiteral("PCANBasic.dll")));
-        if (!paths.contains(system, Qt::CaseInsensitive)) paths << system;
+    if (!systemDir.isEmpty()) paths << QDir::cleanPath(QDir(systemDir).filePath(QStringLiteral("PCANBasic.dll")));
+    if (!applicationDir.isEmpty()) {
+        const QString local = QDir::cleanPath(QDir(applicationDir).filePath(QStringLiteral("PCANBasic.dll")));
+        if (!paths.contains(local, Qt::CaseInsensitive)) paths << local;
     }
     return paths;
+}
+
+bool isPeakSigner(const QString& signer)
+{
+    return signer.trimmed().startsWith(QLatin1String("PEAK-System Technik GmbH"), Qt::CaseInsensitive);
 }
 
 Problem classifyLoadError(quint32 windowsError)
@@ -111,11 +116,12 @@ QString problemText(Problem problem)
     case Problem::MissingExports: return QStringLiteral("PCANBasic.dll is missing required functions (wrong or outdated version)");
     case Problem::LoadFailed: return QStringLiteral("PCANBasic.dll could not be loaded");
     case Problem::NotSupported: return QStringLiteral("PCAN-Basic is only available in the Windows x64 build");
+    case Problem::Untrusted: return QStringLiteral("PCANBasic.dll is not a verified PEAK-System file and is not used");
     }
     return {};
 }
 
-DllReport locate(const QStringList& candidates, const Loader& load)
+DllReport locate(const QStringList& candidates, const Loader& load, const Verifier& verify)
 {
     DllReport report;
     bool haveProblem = false;
@@ -139,6 +145,11 @@ DllReport locate(const QStringList& candidates, const Loader& load)
                    machine ? QStringLiteral("%1 DLL, x64 required").arg(machineName(machine)) : error);
             continue;
         }
+        const Trust trust = verify ? verify(path) : Trust{false, {}, QStringLiteral("no signature check")};
+        if (!trust.trusted) {
+            record(Problem::Untrusted, path, QStringLiteral("not used: %1").arg(trust.detail));
+            continue;
+        }
         const LoadAttempt attempt = load(path);
         if (!attempt.loaded) {
             const Problem problem = classifyLoadError(attempt.error);
@@ -150,9 +161,21 @@ DllReport locate(const QStringList& candidates, const Loader& load)
                    attempt.missingExports);
             continue;
         }
-        report.searched << QStringLiteral("%1: x64, loaded, all functions present").arg(QDir::toNativeSeparators(path));
+        // The module Windows mapped must be the file that was checked (not one already loaded
+        // under the same name from elsewhere).
+        if (!attempt.loadedPath.isEmpty() &&
+            QDir::cleanPath(attempt.loadedPath).compare(QDir::cleanPath(path), Qt::CaseInsensitive) != 0) {
+            record(Problem::Untrusted, path, QStringLiteral("the module loaded is %1, not this verified file")
+                                                 .arg(QDir::toNativeSeparators(attempt.loadedPath)));
+            continue;
+        }
+        report.searched << QStringLiteral("%1: x64, signed by %2, loaded, all functions present")
+                               .arg(QDir::toNativeSeparators(path), trust.signer);
         report.problem = Problem::None; report.path = path; report.osError = 0;
         report.missingExports.clear(); report.detail.clear();
+        report.signer = trust.signer;
+        report.loadedPath = attempt.loadedPath.isEmpty() ? QStringLiteral("UNKNOWN") : QDir::toNativeSeparators(attempt.loadedPath);
+        report.fileVersion = attempt.fileVersion.isEmpty() ? QStringLiteral("UNKNOWN") : attempt.fileVersion;
         return report;
     }
     if (!haveProblem) {
@@ -164,7 +187,41 @@ DllReport locate(const QStringList& candidates, const Loader& load)
 }
 
 #ifdef Q_OS_WIN
+} // namespace PcanRuntime
+#include <qt_windows.h>
+#include <softpub.h>
+#include <wincrypt.h>
+#include <wintrust.h>
+#include <winver.h>
+#pragma comment(lib, "version.lib")
+#pragma comment(lib, "wintrust.lib")
+#pragma comment(lib, "crypt32.lib")
+namespace PcanRuntime {
 namespace {
+QString fileVersionOf(const QString& file)
+{
+    const std::wstring path = QDir::toNativeSeparators(file).toStdWString();
+    DWORD ignored = 0;
+    const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &ignored);
+    if (!size) return {};
+    std::vector<char> data(size);
+    VS_FIXEDFILEINFO* info = nullptr;
+    UINT length = 0;
+    if (!GetFileVersionInfoW(path.c_str(), 0, size, data.data()) ||
+        !VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &length) || !info || length < sizeof(*info))
+        return {};
+    return QStringLiteral("%1.%2.%3.%4").arg(HIWORD(info->dwFileVersionMS)).arg(LOWORD(info->dwFileVersionMS))
+        .arg(HIWORD(info->dwFileVersionLS)).arg(LOWORD(info->dwFileVersionLS));
+}
+
+QString moduleFile(HMODULE module)
+{
+    wchar_t path[MAX_PATH * 2] = {};
+    const DWORD n = GetModuleFileNameW(module, path, DWORD(std::size(path)));
+    if (n == 0 || n >= std::size(path)) return {};
+    return QDir::fromNativeSeparators(QString::fromWCharArray(path, int(n)));
+}
+
 LoadAttempt nativeLoad(const QString& path)
 {
     LoadAttempt attempt;
@@ -178,11 +235,54 @@ LoadAttempt nativeLoad(const QString& path)
     SetThreadErrorMode(previous, nullptr);
     if (!module) return attempt;
     attempt.loaded = true;
+    attempt.loadedPath = moduleFile(module); // what Windows actually mapped
+    attempt.fileVersion = fileVersionOf(attempt.loadedPath.isEmpty() ? path : attempt.loadedPath);
     for (const auto& name : requiredExports())
         if (!GetProcAddress(module, name.toLatin1().constData())) attempt.missingExports << name;
     // Kept loaded for the process: the connection's adapter loads the same file and
     // nothing unloads it underneath a running capture.
     return attempt;
+}
+
+// Issue #4 7522363555 item 7: Authenticode, checked offline (no revocation lookup, so a computer
+// without internet still works), and the signer's name must be PEAK-System's.
+Trust nativeVerify(const QString& path)
+{
+    Trust trust;
+    const std::wstring file = QDir::toNativeSeparators(path).toStdWString();
+    WINTRUST_FILE_INFO fileInfo{};
+    fileInfo.cbStruct = sizeof(fileInfo);
+    fileInfo.pcwszFilePath = file.c_str();
+    WINTRUST_DATA data{};
+    data.cbStruct = sizeof(data);
+    data.dwUIChoice = WTD_UI_NONE;
+    data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    data.dwUnionChoice = WTD_CHOICE_FILE;
+    data.pFile = &fileInfo;
+    data.dwStateAction = WTD_STATEACTION_VERIFY;
+    data.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL;
+    GUID action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    const LONG status = WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &data);
+    if (status == ERROR_SUCCESS) {
+        CRYPT_PROVIDER_DATA* provider = WTHelperProvDataFromStateData(data.hWVTStateData);
+        CRYPT_PROVIDER_SGNR* signer = provider ? WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0) : nullptr;
+        if (signer && signer->csCertChain && signer->pasCertChain && signer->pasCertChain[0].pCert) {
+            wchar_t name[256] = {};
+            const DWORD n = CertGetNameStringW(signer->pasCertChain[0].pCert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr,
+                                               name, DWORD(std::size(name)));
+            if (n > 1) trust.signer = QString::fromWCharArray(name);
+        }
+    }
+    data.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &data);
+    if (status != ERROR_SUCCESS) {
+        trust.detail = QStringLiteral("no valid Authenticode signature (WinVerifyTrust 0x%1)").arg(quint32(status), 8, 16, QLatin1Char('0'));
+        return trust;
+    }
+    trust.trusted = isPeakSigner(trust.signer);
+    trust.detail = trust.trusted ? QStringLiteral("signed by %1").arg(trust.signer)
+                                 : QStringLiteral("signed by \"%1\", not PEAK-System").arg(trust.signer.isEmpty() ? QStringLiteral("UNKNOWN") : trust.signer);
+    return trust;
 }
 }
 #endif
@@ -198,7 +298,7 @@ DllReport dll(bool refresh)
     wchar_t system[MAX_PATH] = {};
     const UINT length = GetSystemDirectoryW(system, MAX_PATH);
     const QString systemDir = length && length < MAX_PATH ? QString::fromWCharArray(system, int(length)) : QString();
-    cached = locate(candidatePaths(QCoreApplication::applicationDirPath(), systemDir), nativeLoad);
+    cached = locate(candidatePaths(QCoreApplication::applicationDirPath(), systemDir), nativeLoad, nativeVerify);
     searched = true;
     return cached;
 #else
@@ -222,35 +322,6 @@ QString describe(const DllReport& report)
     return text;
 }
 
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#include <winver.h>
-#pragma comment(lib, "version.lib")
-// Path and file version of the PCANBasic.dll mapped into this process, if any.
-static void loadedDll(QJsonObject* out)
-{
-    out->insert("dll_path", "UNKNOWN");
-    out->insert("dll_file_version", "UNKNOWN");
-    HMODULE module = GetModuleHandleW(L"PCANBasic.dll");
-    if (!module) return;
-    wchar_t path[MAX_PATH * 2] = {};
-    const DWORD n = GetModuleFileNameW(module, path, DWORD(std::size(path)));
-    if (n == 0 || n >= std::size(path)) return;
-    out->insert("dll_path", QDir::toNativeSeparators(QString::fromWCharArray(path, int(n))));
-    DWORD ignored = 0;
-    const DWORD size = GetFileVersionInfoSizeW(path, &ignored);
-    if (!size) return;
-    std::vector<char> data(size);
-    VS_FIXEDFILEINFO* info = nullptr;
-    UINT length = 0;
-    if (GetFileVersionInfoW(path, 0, size, data.data()) &&
-        VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &length) && info && length >= sizeof(*info)) {
-        out->insert("dll_file_version", QStringLiteral("%1.%2.%3.%4")
-            .arg(HIWORD(info->dwFileVersionMS)).arg(LOWORD(info->dwFileVersionMS))
-            .arg(HIWORD(info->dwFileVersionLS)).arg(LOWORD(info->dwFileVersionLS)));
-    }
-}
-#endif
 
 QJsonObject identity(PCANBasicApi* api, quint16 channel)
 {
@@ -275,12 +346,13 @@ QJsonObject identity(PCANBasicApi* api, quint16 channel)
     o.insert("device_guid", text(channel, PCAN_DEVICE_GUID));
     o.insert("device_id", number(channel, PCAN_DEVICE_ID));
     o.insert("controller_number", number(channel, PCAN_CONTROLLER_NUMBER));
-#ifdef Q_OS_WIN
-    loadedDll(&o);
-#else
-    o.insert("dll_path", "UNKNOWN");
-    o.insert("dll_file_version", "UNKNOWN");
-#endif
+    // Issue #4 7522363555 item 7: the library this process verified and loaded (dll()), not a
+    // lookup by module name, which could name another file.
+    const DllReport loaded = dll();
+    const bool verified = loaded.problem == Problem::None;
+    o.insert("dll_path", verified ? loaded.loadedPath : QStringLiteral("UNKNOWN"));
+    o.insert("dll_file_version", verified ? loaded.fileVersion : QStringLiteral("UNKNOWN"));
+    o.insert("dll_signer", verified ? loaded.signer : QStringLiteral("UNKNOWN"));
     o.insert("read_utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
     return o;
 }

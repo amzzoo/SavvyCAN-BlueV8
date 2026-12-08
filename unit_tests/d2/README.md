@@ -44,10 +44,15 @@ cmake --build build/d2 --config Release --parallel 2
 ctest --test-dir build/d2 -C Release --output-on-failure -V
 ```
 
-The application loads all six required native entry points from the absolute
-application-local PCANBasic.dll path using QLibrary. There is no import-library
-link and no Qt PeakCAN plugin dependency for this backend. Supply the separately
-licensed official **x64** DLL beside SavvyCAN.exe. Missing DLL/exports fail closed.
+The application loads all six required native entry points with QLibrary from an
+absolute path: the official **x64** PCANBasic.dll that PEAK's Device Driver Setup
+installs in Windows\System32, else a copy beside SavvyCAN.exe. Issue #4 7522363555
+item 7: a file is loaded only if its Authenticode signature is valid (checked
+offline) and names PEAK-System Technik GmbH, and only if the module Windows maps is
+that very file; the session metadata records the loaded path, file version and
+signer (UNKNOWN when not readable). There is no import-library link and no Qt
+PeakCAN plugin dependency for this backend. Missing, unsigned or mismatched
+DLL/exports fail closed.
 Actual execution results are recorded in the root PROJECT_STATUS.md and D2/B2
 evidence, rather than inferred from these commands. Hardware Trace writes and
 device behavior require separate device validation.

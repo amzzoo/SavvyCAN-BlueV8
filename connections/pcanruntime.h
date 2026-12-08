@@ -11,7 +11,9 @@
 class PCANBasicApi;
 
 namespace PcanRuntime {
-enum class Problem { None, NotFound, WrongArchitecture, DependencyMissing, MissingExports, LoadFailed, NotSupported };
+// Untrusted (issue #4 7522363555 item 7): not signed by PEAK-System, or the module Windows mapped
+// is not the file that was checked. Such a file is never used.
+enum class Problem { None, NotFound, WrongArchitecture, DependencyMissing, MissingExports, LoadFailed, NotSupported, Untrusted };
 
 struct DllReport {
     Problem problem = Problem::NotFound;
@@ -20,6 +22,9 @@ struct DllReport {
     QStringList missingExports;
     quint32 osError = 0;    // Windows error of LoadLibraryExW, 0 if none
     QString detail;
+    // Of the library in use (problem None): who signed it, the path of the module Windows actually
+    // mapped and its file version; "UNKNOWN" when it could not be read.
+    QString signer, loadedPath, fileVersion;
 };
 
 // PEAK Device Driver Setup installs the x64 PCANBasic.dll in Windows\System32 and
@@ -30,17 +35,28 @@ QStringList requiredExports();
 // PE "Machine" field: 0x8664 x64, 0x014c x86, 0xAA64 ARM64; 0 when not a PE image.
 quint16 peMachine(const QString& path, QString* error = nullptr);
 QString machineName(quint16 machine);
-// Search order: an operator-placed copy beside SavvyCAN.exe, then the System32 copy
-// installed by PEAK. Absolute paths only: no PATH or current-directory search.
+// Search order (issue #4 7522363555 item 7): the System32 copy installed by PEAK Device Driver
+// Setup first, then a copy beside SavvyCAN.exe. Absolute paths only: no PATH or current-directory
+// search. Either is used only when it is signed by PEAK-System (Verifier below).
 QStringList candidatePaths(const QString& applicationDir, const QString& systemDir);
 Problem classifyLoadError(quint32 windowsError);
 QString problemText(Problem problem);
 
-struct LoadAttempt { bool loaded = false; quint32 error = 0; QStringList missingExports; };
+struct LoadAttempt {
+    bool loaded = false; quint32 error = 0; QStringList missingExports;
+    QString loadedPath;  // the module Windows mapped (empty: not known)
+    QString fileVersion; // its file version (empty: not known)
+};
 using Loader = std::function<LoadAttempt(const QString& path)>;
-// First candidate that is an x64 image, loads and has every export. With none, the
-// report describes the first existing candidate's problem (or NotFound).
-DllReport locate(const QStringList& candidates, const Loader& load);
+// Checked before a file is loaded: signed, the signature valid, the signer PEAK-System.
+struct Trust { bool trusted = false; QString signer; QString detail; };
+using Verifier = std::function<Trust(const QString& path)>;
+// The signer name PEAK-System's own files carry ("PEAK-System Technik GmbH").
+bool isPeakSigner(const QString& signer);
+// First candidate that is an x64 image, is trusted, loads as that very file and has every
+// export. With none, the report describes the first existing candidate's problem (or NotFound).
+// An untrusted file is never loaded.
+DllReport locate(const QStringList& candidates, const Loader& load, const Verifier& verify);
 
 // Process-wide result on Windows. A failed result is searched again when refresh is
 // true (e.g. after the user installed the driver); a successful one is kept.
