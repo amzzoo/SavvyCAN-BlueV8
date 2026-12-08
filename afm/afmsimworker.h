@@ -29,6 +29,36 @@ struct AfmSimOutput
     QByteArray data;
 };
 
+// Issue #4 7528165437: one isotp/uds call of the logic, for the diagnostics bridge
+// (afmdiagbridge.h). Bus numbers are global, as frame.bus in onFrame.
+struct AfmDiagCommand
+{
+    enum Kind { IsoTpFilter, IsoTpClear, IsoTpPadding, IsoTpSend, UdsFilter, UdsClear, UdsSend };
+    Kind kind = IsoTpSend;
+    quint64 request = 0; // sends: the number the logic got back
+    int bus = 0;
+    quint32 id = 0, mask = 0;
+    int padding = 0, service = 0, subFuncLen = 0;
+    quint32 subFunc = 0;
+    QByteArray data; // isotp: the whole payload; uds: what follows service and sub function
+    bool isSend() const { return kind == IsoTpSend || kind == UdsSend; }
+    QString protocol() const { return kind <= IsoTpSend ? QStringLiteral("isotp") : QStringLiteral("uds"); }
+};
+
+// What the logic is told about its diagnostic requests: a received message (gotISOTPMessage /
+// gotUDSMessage) or a result (onDiagResult: event "send" with a transmit state, or "timeout").
+struct AfmDiagEvent
+{
+    enum Kind { IsoTp, Uds, Result };
+    Kind kind = Result;
+    int bus = 0;
+    quint32 id = 0;
+    int service = 0, subFunc = 0;
+    QByteArray data;
+    quint64 request = 0; // 0: not tied to a request of this run
+    QString attribution, protocol, event, state, detail;
+};
+
 struct AfmSimSummary
 {
     quint64 inputFrames = 0;   // data frames delivered to onFrame
@@ -107,6 +137,22 @@ public:
     // Simulation thread: one live frame given to onFrame latencyUs after it arrived.
     void countLatency(qint64 latencyUs);
 
+    // Issue #4 7528165437: the logic's isotp/uds calls (simulation thread to the GUI's bridge)
+    // and what comes back (bridge to the simulation thread). Both hold up to the output
+    // capacity and take nothing once the run is stopping; an event that does not fit is
+    // counted in diagEventsDropped. pushDiagEvent wakes the simulation thread.
+    bool pushDiagCommand(const AfmDiagCommand &command);
+    QVector<AfmDiagCommand> takeDiagCommands();
+    void pushDiagEvent(const AfmDiagEvent &event);
+    QVector<AfmDiagEvent> takeDiagEvents();
+    bool hasDiagEvents() const;
+    // requests: sends the logic made; refused: of them, refused (by the session, the handler or
+    // because no send session runs); answered: requests that got their answer; timeouts: no
+    // answer in the response window, or replaced by the next request first; overflow: calls
+    // over MaxOutputsPerCall; notSent: sends taken after the run's diagnostics had ended.
+    std::atomic<quint64> diagRequests{0}, diagRefused{0}, diagAnswered{0}, diagTimeouts{0},
+        diagEventsDropped{0}, diagOverflow{0}, diagNotSent{0};
+
     AfmSimSummary snapshot() const;
 
     std::atomic<bool> stopping{false};
@@ -137,6 +183,10 @@ private:
     quint64 mOutputDropped = 0;
     std::atomic<bool> mOutputDisarmed{false};
     std::atomic<bool> mPcanOutputWakePending{false};
+
+    mutable QMutex mDiagMutex;
+    QVector<AfmDiagCommand> mDiagCommands;
+    QVector<AfmDiagEvent> mDiagEvents;
 
     QMutex mEngineMutex;
     QJSEngine *mEngine = nullptr;
@@ -178,8 +228,10 @@ public:
 
     // Simulation thread only (queued from the GUI). live: take live input on the run
     // clock, else replay `replay`. transmit: queue outputs for the chosen bench
-    // transport; otherwise outputs are only counted.
-    void begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit);
+    // transport; otherwise outputs are only counted. diagnostics: isotp/uds calls go to
+    // the diagnostics bridge (a PCAN send session runs); otherwise every send is refused.
+    void begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit,
+               bool diagnostics = false);
     void finish();
 
 signals:
@@ -196,6 +248,9 @@ private:
     // the watchdog. body returns a string to report an exception, undefined otherwise.
     bool guarded(const QString &what, const std::function<QJSValue()> &body);
     QString collect();
+    QString collectDiagnostics(const QJSValue &batch);
+    void refuseLocally(const AfmDiagCommand &command, const QString &why);
+    void dispatchDiagEvents();
     bool fault(const QString &error);
     void notifyOutputs();
     void destroyEngine();
@@ -204,9 +259,9 @@ private:
     const bool mPcanOutput;
     QJSEngine *mEngine = nullptr;
     QTimer *mClock = nullptr; // live: the run clock's tick
-    QJSValue mTake, mCall, mOnFrame, mOnTick, mOnStop;
+    QJSValue mTake, mCall, mDispatch, mOnFrame, mOnTick, mOnStop;
     AfmFrameFilter mFilter; // what reaches onFrame; ALL unless the logic declares onFrameFilter
-    bool mLive = false, mTransmit = false;
+    bool mLive = false, mTransmit = false, mDiagnostics = false;
     QVector<CommFrame> mReplay;
     int mReplayIndex = 0;
     quint64 mDiscarded = 0;

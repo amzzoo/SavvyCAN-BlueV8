@@ -61,6 +61,10 @@ public:
     // was answered or timed out, and after the diagnostics record changed.
     // consume false: only look (an answer thrown away does not end the wait).
     ISOTP_MESSAGE::Attribution attribute(const ISOTP_MESSAGE& msg, quint64* ticket = nullptr, bool consume = true);
+    // Issue #4 7528165437: whether the request with this first-frame ticket is still waiting for
+    // an answer (open, inside its window, same diagnostics record); a request whose window ended
+    // is closed here.
+    bool awaitingAnswer(quint64 ticket);
 
 public slots:
     void updatedFrames(int);
