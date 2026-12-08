@@ -10,58 +10,100 @@ namespace {
 QString nowUtc() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs); }
 }
 
+// Everything the writer uses. Shared with the writer thread, so a writer stuck in the disk keeps
+// it alive after the DiagnosticsLog is gone (issue #4 7522133770 item 3).
+struct DiagnosticsLog::State
+{
+    mutable std::mutex mutex;
+    std::condition_variable wake;
+    std::deque<QJsonObject> queue;
+    quint64 seq = 0, droppedSinceMarker = 0;
+    Counters counters;
+    bool finishing = false;
+    QString reason;
+    QFile file;              // writer thread after open()
+    int linesWritten = 0;    // writer thread
+    std::atomic<bool> finished{false};
+    std::atomic<int> failAfterLinesForTest{-1};
+    std::atomic<bool> holdWriterForTest{false};
+    std::function<void()> writeHookForTest;
+
+    bool writeLine(const QJsonObject& o); // writer thread
+    void run();
+};
+
+DiagnosticsLog::DiagnosticsLog()
+    : mS(std::make_shared<State>()),
+      failAfterLinesForTest(mS->failAfterLinesForTest),
+      holdWriterForTest(mS->holdWriterForTest)
+{
+}
+
 DiagnosticsLog::~DiagnosticsLog()
 {
     finish(QStringLiteral("record closed"));
-    holdWriterForTest = false;
-    mWake.notify_all();
-    if (mThread.joinable()) mThread.join();
+    mS->holdWriterForTest = false;
+    mS->wake.notify_all();
+    if (!mThread.joinable()) return;
+    if (waitFinished(CloseWaitMs)) mThread.join(); // done or about to return
+    else mThread.detach(); // stuck in the disk: it owns the state (mS is shared) and ends by itself
 }
+
+void DiagnosticsLog::setWriteHookForTest(std::function<void()> hook)
+{
+    std::lock_guard<std::mutex> lock(mS->mutex);
+    mS->writeHookForTest = std::move(hook);
+}
+
+bool DiagnosticsLog::finished() const { return mS->finished.load(); }
 
 void DiagnosticsLog::add(QJsonObject entry)
 {
     {
-        std::lock_guard<std::mutex> lock(mMutex);
-        if (mFinishing) return;
-        ++mCounters.added;
-        entry.insert(QStringLiteral("seq"), qint64(++mSeq));
-        if (mQueue.size() >= size_t(MaxQueued)) { ++mCounters.dropped; ++mDroppedSinceMarker; return; }
-        mQueue.push_back(std::move(entry));
+        std::lock_guard<std::mutex> lock(mS->mutex);
+        if (mS->finishing) return;
+        ++mS->counters.added;
+        entry.insert(QStringLiteral("seq"), qint64(++mS->seq));
+        if (mS->queue.size() >= size_t(MaxQueued)) { ++mS->counters.dropped; ++mS->droppedSinceMarker; return; }
+        mS->queue.push_back(std::move(entry));
     }
-    mWake.notify_one();
+    mS->wake.notify_one();
 }
 
 bool DiagnosticsLog::open(const QString& folder, const QString& mode, QString* error)
 {
     {
-        std::lock_guard<std::mutex> lock(mMutex);
-        if (mCounters.opened || mFinishing) { if (error) *error = QStringLiteral("record already opened or ended"); return false; }
+        std::lock_guard<std::mutex> lock(mS->mutex);
+        if (mS->counters.opened || mS->finishing) { if (error) *error = QStringLiteral("record already opened or ended"); return false; }
     }
-    mFile.setFileName(QDir(folder).filePath(fileName()));
-    if (!mFile.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-        const QString why = QStringLiteral("cannot create %1: %2").arg(fileName(), mFile.errorString());
-        std::lock_guard<std::mutex> lock(mMutex);
-        mCounters.error = why; mCounters.writeFailed = true;
+    QFile& file = mS->file;
+    file.setFileName(QDir(folder).filePath(fileName()));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        const QString why = QStringLiteral("cannot create %1: %2").arg(fileName(), file.errorString());
+        std::lock_guard<std::mutex> lock(mS->mutex);
+        mS->counters.error = why; mS->counters.writeFailed = true;
         if (error) *error = why;
         return false;
     }
     const QJsonObject header{{"type", "header"}, {"schema", 1}, {"tool", "BlueV8 diagnostics record (issue #4)"},
         {"opened_utc", nowUtc()}, {"session_folder", QFileInfo(QDir::cleanPath(folder)).fileName()}, {"mode", mode},
         {"queue_capacity", MaxQueued},
-        {"privacy", "vehicle identification (OBD-II VIN reply 49 02, UDS DID F190 VIN and F18C ECU serial number) is not "
-                    "recorded: payload REDACTED, length kept"},
+        {"privacy", "recognized vehicle identification (OBD-II 49 02 / 49 0D, UDS DID F190 / F18C / F198 anywhere in a read "
+                    "answer or write, KWP 5A 90, answers to requests for them) and every answer not matched to a request of "
+                    "this session: payload REDACTED, length kept; not a promise that nothing else identifies a vehicle"},
+        {"attribution", "answers are recorded as matched (with request_ticket) or uncertain; unrelated answers are only in the raw capture"},
         {"note", "one JSON object per line; entries in seq order; a gap in seq is an entry dropped (queue full); "
                  "the last line is type final once the session ended; send counters are in send-session.json"}};
-    if (!writeLine(header)) {
-        std::lock_guard<std::mutex> lock(mMutex);
-        mCounters.writeFailed = true;
-        if (mCounters.error.isEmpty()) mCounters.error = QStringLiteral("header not written: ") + mFile.errorString();
-        if (error) *error = mCounters.error;
-        mFile.close();
+    if (!mS->writeLine(header)) {
+        std::lock_guard<std::mutex> lock(mS->mutex);
+        mS->counters.writeFailed = true;
+        if (mS->counters.error.isEmpty()) mS->counters.error = QStringLiteral("header not written: ") + file.errorString();
+        if (error) *error = mS->counters.error;
+        file.close();
         return false;
     }
-    { std::lock_guard<std::mutex> lock(mMutex); mCounters.opened = true; }
-    mThread = std::thread([this] { run(); });
+    { std::lock_guard<std::mutex> lock(mS->mutex); mS->counters.opened = true; }
+    mThread = std::thread([state = mS] { state->run(); });
     return true;
 }
 
@@ -69,58 +111,63 @@ void DiagnosticsLog::finish(const QString& reason)
 {
     bool opened;
     {
-        std::lock_guard<std::mutex> lock(mMutex);
-        if (mFinishing) return;
-        mFinishing = true;
-        mReason = reason;
-        opened = mCounters.opened;
-        if (!opened) { mCounters.finished = true; mFinished = true; }
+        std::lock_guard<std::mutex> lock(mS->mutex);
+        if (mS->finishing) return;
+        mS->finishing = true;
+        mS->reason = reason;
+        opened = mS->counters.opened;
+        if (!opened) { mS->counters.finished = true; mS->finished = true; }
     }
-    mWake.notify_all();
+    mS->wake.notify_all();
 }
 
-bool DiagnosticsLog::writeLine(const QJsonObject& o)
+bool DiagnosticsLog::State::writeLine(const QJsonObject& o)
 {
-    if (failAfterLinesForTest >= 0 && mLinesWritten >= failAfterLinesForTest) return false;
+    if (linesWritten > 0) {
+        std::function<void()> hook;
+        { std::lock_guard<std::mutex> lock(mutex); hook = writeHookForTest; }
+        if (hook) hook();
+    }
+    if (failAfterLinesForTest >= 0 && linesWritten >= failAfterLinesForTest) return false;
     const QByteArray line = QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n';
-    if (mFile.write(line) != line.size() || !mFile.flush()) return false;
-    ++mLinesWritten;
+    if (file.write(line) != line.size() || !file.flush()) return false;
+    ++linesWritten;
     return true;
 }
 
-void DiagnosticsLog::run()
+void DiagnosticsLog::State::run()
 {
-    std::unique_lock<std::mutex> lock(mMutex);
+    std::unique_lock<std::mutex> lock(mutex);
     for (;;) {
-        mWake.wait(lock, [this] { return !mQueue.empty() || mDroppedSinceMarker || mFinishing; });
-        if (holdWriterForTest && !mFinishing) { lock.unlock(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); lock.lock(); continue; }
+        wake.wait(lock, [this] { return !queue.empty() || droppedSinceMarker || finishing; });
+        if (holdWriterForTest && !finishing) { lock.unlock(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); lock.lock(); continue; }
         std::deque<QJsonObject> batch;
-        batch.swap(mQueue);
-        const quint64 dropped = mDroppedSinceMarker;
-        mDroppedSinceMarker = 0;
-        const bool finishing = mFinishing;
-        const bool failed = mCounters.writeFailed;
+        batch.swap(queue);
+        const quint64 dropped = droppedSinceMarker;
+        droppedSinceMarker = 0;
+        const bool finishing = this->finishing;
+        const bool failed = counters.writeFailed;
         lock.unlock();
         quint64 written = 0, lost = 0;
         bool ok = !failed;
         QString why;
         for (const auto& e : batch) {
             if (ok && writeLine(e)) { ++written; continue; }
-            if (ok) { ok = false; why = QStringLiteral("write failed: ") + mFile.errorString(); }
+            if (ok) { ok = false; why = QStringLiteral("write failed: ") + file.errorString(); }
             ++lost;
         }
         if (ok && dropped && !writeLine(QJsonObject{{"type", "overflow"}, {"utc", nowUtc()}, {"dropped", qint64(dropped)},
                                                      {"detail", "queue full: entries dropped, see the gap in seq"}})) {
-            ok = false; why = QStringLiteral("write failed: ") + mFile.errorString();
+            ok = false; why = QStringLiteral("write failed: ") + file.errorString();
         }
         lock.lock();
-        mCounters.written += written;
-        mCounters.lost += lost;
-        if (!ok && !failed) { mCounters.writeFailed = true; if (mCounters.error.isEmpty()) mCounters.error = why; }
-        if (finishing && mQueue.empty() && !mDroppedSinceMarker) break;
+        counters.written += written;
+        counters.lost += lost;
+        if (!ok && !failed) { counters.writeFailed = true; if (counters.error.isEmpty()) counters.error = why; }
+        if (finishing && queue.empty() && !droppedSinceMarker) break;
     }
-    const Counters c = mCounters;
-    const QString reason = mReason;
+    const Counters c = counters;
+    const QString reason = this->reason;
     lock.unlock();
     const bool complete = !c.writeFailed && c.dropped == 0 && c.lost == 0;
     const QJsonObject fin{{"type", "final"}, {"utc", nowUtc()}, {"reason", reason},
@@ -128,28 +175,28 @@ void DiagnosticsLog::run()
         {"dropped_queue_full", qint64(c.dropped)}, {"lost_write_failed", qint64(c.lost)},
         {"write_failed", c.writeFailed}, {"error", c.error}, {"complete", complete}};
     const bool finalOk = !c.writeFailed && writeLine(fin);
-    mFile.close();
+    file.close();
     lock.lock();
-    if (!finalOk && !mCounters.writeFailed) {
-        mCounters.writeFailed = true;
-        mCounters.error = QStringLiteral("final line not written");
+    if (!finalOk && !counters.writeFailed) {
+        counters.writeFailed = true;
+        counters.error = QStringLiteral("final line not written");
     }
-    mCounters.finished = true;
-    mFinished = true;
+    counters.finished = true;
+    finished = true;
 }
 
 bool DiagnosticsLog::waitFinished(int milliseconds) const
 {
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
-    while (!mFinished.load() && std::chrono::steady_clock::now() < until)
+    while (!mS->finished.load() && std::chrono::steady_clock::now() < until)
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    return mFinished.load();
+    return mS->finished.load();
 }
 
 DiagnosticsLog::Counters DiagnosticsLog::counters() const
 {
-    std::lock_guard<std::mutex> lock(mMutex);
-    return mCounters;
+    std::lock_guard<std::mutex> lock(mS->mutex);
+    return mS->counters;
 }
 
 QJsonObject DiagnosticsLog::summary() const

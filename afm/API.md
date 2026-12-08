@@ -202,7 +202,7 @@ verdict 不会把输入写成可靠：
    python tools/afm_logic_sign.py verify --package afm-logic.json --key-id bluev8-afm-1 --public 4484475e2aae8235a1c4252f77dfb166ba20442e37414d93fb1a9cb224d2a6f3
    ```
    私钥只放在维护者机器的 `%USERPROFILE%\.bluev8-keys\`（仅当前 Windows 用户可读），不进任何仓库，也不在输出中显示。
-4. 把 `afm-logic.json` 放到更新渠道。默认渠道是公开仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`，匿名下载。也可以在 SavvyCAN 设置（QSettings）中改用其他渠道：
+4. 把 `afm-logic.json` 放到更新渠道。默认渠道位于私有仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`。SavvyCAN 设置（QSettings）支持以下配置：
    - `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath`；
    - 私有渠道另设 `AFM/UpdateUseGitHubSignIn=true`，使用已登录的 GitHub。
 
@@ -217,9 +217,9 @@ verdict 不会把输入写成可靠：
 
 ### 一键更新的自动验证
 
-`bluev8_p1_afm` 的 `liveChannelUpdate` 用程序自己的默认设置走完整流程：
+`bluev8_p1_afm` 的 `liveChannelUpdate` 使用程序的更新流程：
 
-1. 从公开渠道匿名下载；
+1. 用 `AFM_CHANNEL_TOKEN` 从私有渠道下载。GitHub Actions 将仓库 Secret 仅传给 TestP1 步骤中的 AFM 测试。凭据需有 `amzzoo/savvycan-cap` 的 Contents 只读权限。
 2. 用内置公钥验签，安装；
 3. 按“重新启动程序”的方式再次加载并验签；
 4. 用对应示例的合成输入运行，结果与示例的 `.test.json` 一致。

@@ -50,6 +50,17 @@ public:
     void removeFilter(int pBusId, uint32_t ID, uint32_t mask);
     void clearAllFilters();
     void setPadByte(char newpad);
+    // Issue #4 7522133770: how long after a request (or after an ECU's "response pending") an
+    // answer is still tied to it. 5000 ms, the UDS P2* limit.
+    void setResponseWindow(int ms) { responseWindowMs = ms; }
+    // Whether a received message answers the request this handler is waiting for. Physical
+    // requests (0x7E0-0x7E7, 0x18DAttss) wait for one final answer, functional ones (0x7DF,
+    // 0x18DBttss) for answers until the window ends; a new request replaces the old one.
+    // Matched: bus, ID pair, service and time all fit. Uncertain: service and time fit but the ID
+    // pair is not one whose answer ID is known. Unrelated: anything else, also after the request
+    // was answered or timed out, and after the diagnostics record changed.
+    // consume false: only look (an answer thrown away does not end the wait).
+    ISOTP_MESSAGE::Attribution attribute(const ISOTP_MESSAGE& msg, quint64* ticket = nullptr, bool consume = true);
 
 public slots:
     void updatedFrames(int);
@@ -111,8 +122,19 @@ private:
     void deliver(const ISOTP_MESSAGE& msg);
     QSet<quint64> flowTickets; // flow-control frames: recorded, never passed on through sendResult
     int noteHandler = 0;
-    bool requestSent = false;
-    quint64 requestTicket = 0;
+    quint64 requestTicket = 0; // the request being transmitted (its consecutive frames)
+    struct Pending {
+        bool open = false;
+        quint64 ticket = 0;
+        int bus = 0;
+        quint32 id = 0;
+        QByteArray request;
+        qint64 deadline = 0;
+        quint64 session = 0;
+    } pending;
+    int responseWindowMs = 5000;
+    void notePartialDiscarded(const ISOTP_MESSAGE& msg);
+    static qint64 steadyMs();
     GetNoOfBusesCallback getNoOfBusesCallback;
 
     PendingConnection<ISOTP_HANDLER> pendingConnection;

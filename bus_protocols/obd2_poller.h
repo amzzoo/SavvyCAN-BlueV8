@@ -144,8 +144,9 @@ private:
     void gotISOTPMessage(const ISOTP_MESSAGE &msg);
     void gotSendResult(const SendTicket &result);
     void notSent(const QString &why);
-    void handleMode01(quint32 ecuReplyId, const QByteArray &payload);
-    void handleNegative(quint32 ecuReplyId, const QByteArray &payload, qint64 now);
+    // tied: the answer belongs to the outstanding request, so its values go to the diagnostics record
+    void handleMode01(quint32 ecuReplyId, const QByteArray &payload, bool tied);
+    void handleNegative(quint32 ecuReplyId, const QByteArray &payload, qint64 now, bool attributed);
     bool replyMatchesOutstanding(quint32 ecuReplyId, const QByteArray &payload) const;
     bool sendRequest(const Request &req, qint64 now);
     void finishOutstanding();

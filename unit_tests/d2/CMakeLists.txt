@@ -30,6 +30,7 @@ set(D2_PRODUCTION_SOURCES
     # Issue #4 audit 7514603428: ISO-TP and OBD-II over the send session (request/answer loop).
     "${ROOT}/bus_protocols/isotp_handler.cpp" "${ROOT}/bus_protocols/isotp_handler.h"
     "${ROOT}/bus_protocols/obd2_poller.cpp" "${ROOT}/bus_protocols/obd2_poller.h"
+    "${ROOT}/bus_protocols/uds_handler.cpp" "${ROOT}/bus_protocols/uds_handler.h" # issue #4 7522133770: answer attribution
     "${ROOT}/bus_protocols/obd2_pids.cpp" "${ROOT}/bus_protocols/obd2_pids.h"
     "${ROOT}/canfilter.cpp" "${ROOT}/canfilter.h"
     "${ROOT}/sendsessionwindow.cpp" "${ROOT}/sendsessionwindow.h"

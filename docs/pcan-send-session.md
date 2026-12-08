@@ -61,10 +61,40 @@ Saved in the application settings (`ActiveSend/…`), used from the next Start, 
 | Retry wait | 10 | ms | 1–100 | wait before each retry (Stop ends the wait at once) |
 | CAN_Write timeout | 500 | ms | 50–5000 | a call running longer is UNKNOWN |
 | Queue | 256 | frames | 16–4096 | frames waiting for the device worker; more are refused |
-| Rate limit | 200 | frames/s | 1–2000 | admission rate with a 1 s burst; more are refused |
+| Rate limit | 200 | frames/s | 1–2000 | rate of admission and of `CAN_Write` calls, with a 1 s burst; more are refused (vehicle session: at most 50/s, 10 at once, below) |
 
 Always on and not configurable: stop on any driver error, the UNKNOWN stop, the bounded queue and
 the rate limit.
+
+### Vehicle rate limit (issue #4 7522363555 item 5)
+
+A vehicle diagnostics session admits at most **50 frames a second and at most 10 at once**, whatever
+the rate setting says (a lower setting lowers it further). The isolated bench keeps the setting with a
+1 s burst; passive capture sends nothing and is not affected. The limit in force is shown in the
+window and written to `send-session.json` (`effective_frames_per_second`, `effective_burst`).
+
+The limit holds where frames reach the driver, not only where they are admitted (issue #10). Frames
+admitted while the device worker was busy (a long `CAN_Write`, a large receive batch) wait in the
+queue and go to the driver at the same rate and burst, never as one backlog burst; no allowance
+builds up while a `CAN_Write` call runs. Each time a queued frame waits for its turn it is counted
+(`write_waits`); Stop and UNKNOWN still drop a waiting frame as not sent.
+
+Why these numbers:
+
+- **What read-only diagnostics need.** The OBD-II poller keeps one request outstanding and sends at
+  most 20 requests a second by default (`Obd2Poller::DEFAULT_MAX_REQUEST_RATE`); each request is one
+  frame, plus one flow-control frame when the answer spans several frames: at most about 40 frames a
+  second. 50 leaves room for a script or the UDS Scanner beside it, nothing more.
+- **What vehicles take.** Many vehicles answer diagnostics only through a gateway that passes about
+  10–30 answers a second in all (`docs/obd2-roadmap.md`, Risks); asking faster only adds load and
+  timeouts, and some ECUs log a fault or slow down when polled hard.
+- **Bus load.** 50 Classic CAN frames of at most 8 bytes (about 135 bits each with stuffing) are about
+  6.8 kbit/s, under 1.5 % of a 500 kbit/s bus. A burst of 10 occupies the bus for under 3 ms.
+- **Requests that span frames.** Read-only requests are short; 10 frames at once carry a first frame
+  and 9 consecutive frames (up to 69 bytes), more than any read-only request needs.
+
+These are engineering bounds from the sources above, not a manufacturer specification; a slower
+vehicle or gateway is handled by the reply timeouts, never by sending faster.
 
 ## CAN_Write results
 
@@ -86,7 +116,8 @@ not done — see issue #4.)
 
 `send-session.json` in the session folder, written about once a second while sending and at the
 end: mode, settings, counters (submitted, queued, refused, queue full, rate limited, accepted,
-accepted after retry, retries, failed, not sent, UNKNOWN, late accepted, late failed), last status
+accepted after retry, retries, failed, not sent, UNKNOWN, late accepted, late failed; the file also has
+write waits), last status
 and result, and up to 1000 records per session of every refused, retried, failed, not-sent or UNKNOWN frame
 (UTC, ID, data, attempts, status, result). `events.txt` names the session mode at its start. The
 window shows the same counters.
@@ -111,8 +142,36 @@ a write failure stops the record, counts what was lost and leaves no final line.
 the window, summarized under `diagnostics` in `send-session.json`, and fail the session check. A
 record without a final line (power loss, process killed) is kept as it is and reported as UNKNOWN.
 
-Vehicle identification is not recorded: the payload of an OBD-II VIN reply (49 02) and of the UDS
-identifiers F190 (VIN) and F18C (ECU serial number) is replaced by `REDACTED` and its length.
+Which answers are recorded (issue #4 7522133770): a handler records its own requests and the
+answers it can tie to them. An answer is `"attribution":"matched"` (with `request_ticket`) when bus,
+ID pair (0x7DF to 0x7E8-0x7EF, 0x7E0-0x7E7 to +8, 29-bit 0x18DB/0x18DA with source and target
+swapped), service (positive +0x40 or 7F with the service) and time (5 s after the request or the
+last "response pending") all fit; a physical request takes one final answer, a functional one
+answers until its time ends. `"uncertain"` is an answer whose service and time fit but whose ID pair
+is not a standard one: it is recorded without a ticket and its payload redacted. Anything else (other
+service, another ECU, after the answer or the time, a request of an earlier record) is not in this
+record; it stays in the raw capture. OBD-II and UDS parsed results follow the same rule. Matched is
+"consistent with this request", not proof: an outside tester asking the same thing of the same
+address at the same time cannot be told apart.
+
+Vehicle identification (issue #4 7516969432, 7522363555 item 2): the payload is replaced by
+`REDACTED`, the reason and its length when it is an OBD-II VIN or engine serial number reply (49 02,
+49 0D), a UDS read answer or write request naming DID F190 (VIN), F18C (ECU serial number) or F198
+anywhere (a read of several DIDs too), a KWP VIN answer (5A 90), any answer to a request that asked
+for one of these (also when the answer is truncated), and any answer not matched to a request.
+Negative answers (7F, service, code) carry no data and are kept. These are the forms recognized;
+the record does not promise that nothing else in it can identify a vehicle.
+
+Acceptance (issue #4 7522133770 item 2): the "Diagnostics record" row passes only when the record is
+closed and complete and `send-session.json` shows that no received frame (`receive_dropped`) and no
+send result (`results_dropped`) was lost on the way to the handlers. Each loss is named apart from
+entries that did not fit the record's queue and entries lost when writing failed; any of them fails
+the row, and a report without those counters leaves it INCOMPLETE (UNKNOWN).
+
+Closing (issue #4 7522133770 item 3): closing the window or the record waits at most 2 s for the
+writer. A writer stuck in the disk is not killed: it keeps the record and ends the file when the disk
+returns. Until then the file has no final line (UNKNOWN), and the summary written in between says
+it is not finalized.
 
 When the record is closed the acceptance panel checks the ended session by itself (Trace was never
 on, so no TRC file is expected), and `send-session.json` and `diagnostics.jsonl` are hashed by
@@ -164,7 +223,8 @@ operator actions; nothing is uploaded by itself.
 ## Verified, and not
 
 Verified in software with the Fake PCAN API (D2 `bluev8_d2_fake`, Windows CI): read-only policy
-table, settings ranges and persistence, queue and rate bounds, no sending without a session or in
+table, settings ranges and persistence, queue and rate bounds (admission, and the driver calls after a
+backlog, issue #10), no sending without a session or in
 passive live input, sending through the session, retry only on transmit-full with exactly one
 frame on the bus, retry limit and no retry on other errors, UNKNOWN never resent with late
 accepted / not taken / error, Stop during the retry wait, vehicle mode refusing write services,

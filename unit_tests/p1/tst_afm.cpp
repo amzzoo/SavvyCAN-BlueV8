@@ -34,6 +34,7 @@
 #include "ui_mainwindow.h"
 #include "afm/afmlogic.h"
 #include "afm/afmsimpanel.h"
+#include "github/githubsettings.h"
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
 #include "connections/serialbusconnection.h"
@@ -436,6 +437,15 @@ private slots:
         if (qtTestMessageHandler) qInstallMessageHandler(qtTestMessageHandler);
     }
 
+    // Issue #4 7523539011: SavvyCAN's own tools stay, though BlueV8's daily view does not use
+    // them; only BlueV8's send-session OBD-II button was removed (7522385094).
+    void upstreamToolsKept()
+    {
+        QStringList texts;
+        for (auto *action : window->findChildren<QAction *>()) texts << action->text().remove('&');
+        for (const char *tool : {"OBD-II Poller", "UDS Scanner", "ISO-TP Decoder", "Custom", "Playback", "Fuzzing"})
+            QVERIFY2(texts.contains(QLatin1String(tool)), tool);
+    }
     void ed25519Rfc8032Vectors()
     {
         // RFC 8032 section 7.1 TEST 1 and TEST 2; tools/afm_logic_sign.py selftest uses the same.
@@ -604,15 +614,24 @@ private slots:
         QVERIFY(!edited.startButton->isEnabled());
     }
 
-    // The real one-click update: the program's own default configuration downloads the
-    // published package from the public channel anonymously, verifies it with the key built
-    // into this program, installs it, verifies it again on load and runs it. The published
+    // The real one-click update: the program downloads the published package from the
+    // private channel with a read-only credential, verifies it with the key built into this
+    // program, installs it, verifies it again on load and runs it. The published
     // logic must be a reviewed example in afm/examples and must give that example's expected
     // result. Needs the network: runs only with BLUEV8_AFM_LIVE_CHANNEL=1 (the Windows CI).
     void liveChannelUpdate()
     {
         if (qgetenv("BLUEV8_AFM_LIVE_CHANNEL") != "1")
             QSKIP("needs the network: set BLUEV8_AFM_LIVE_CHANNEL=1");
+        const QString token = qEnvironmentVariable("AFM_CHANNEL_TOKEN").trimmed();
+        QVERIFY2(!token.isEmpty(), "live AFM channel test needs AFM_CHANNEL_TOKEN");
+        QSettings settings; // uses the test's temporary settings directory
+        settings.setValue(QStringLiteral("AFM/UpdateUseGitHubSignIn"), true);
+        GitHubSettings::setToken(token, false);
+        const auto clearCredentials = qScopeGuard([&settings] {
+            GitHubSettings::clearToken();
+            settings.remove(QStringLiteral("AFM/UpdateUseGitHubSignIn"));
+        });
         const QList<AfmTrustedKey> keys = AfmLogic::builtInKeys();
         QCOMPARE(keys.size(), 1);
         QCOMPARE(keys.first().publicKey.size(), 32);
@@ -2630,7 +2649,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(loadFrames >= quint64(Rate) * LoadMs / 1000);
         QElapsedTimer catchUp;
         catchUp.start();
-        QTRY_VERIFY_WITH_TIMEOUT(processed(*panel) >= loadFrames, 30000);
+        // inputFrames counts a frame before its onFrame runs: wait for that last call's output
+        // too, or the last frame's output can still be on its way (CI 48125002796: 40039/40040).
+        QTRY_VERIFY_WITH_TIMEOUT(processed(*panel) >= loadFrames && panel->mShared->snapshot().outputs >= loadFrames, 30000);
         const qint64 catchUpMs = catchUp.elapsed();
         const AfmSimSummary atLoadEnd = panel->mShared->snapshot();
         QCOMPARE(atLoadEnd.inputFrames, loadFrames); // every frame of the load, once
