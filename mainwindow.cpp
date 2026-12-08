@@ -314,14 +314,14 @@ MainWindow::MainWindow(QWidget *parent) :
         BlueV8Load::Capture load;
         static QString savedRoot; static qint64 savedRootAt = -1; // QSettings read at most every 2 s
         if (savedRootAt < 0 || BlueV8Load::nowMs() - savedRootAt > 2000) { savedRoot = CaptureLocation::root(); savedRootAt = BlueV8Load::nowMs(); }
-        QString loadFolder = readinessPanel->sessionRoot().isEmpty() ? savedRoot : readinessPanel->sessionRoot();
+        QString activeFolder; // the running session's own folder, when there is one
         if (auto* connection = captureConnection(count)) {
             const auto info = connection->captureControlState();
             observed = info; haveConnection = true;
             checkSession = !info.liveInput; // a Trace-off live session has no TRC to accept
             captureBusy = captureBusy || info.active || info.startInFlight || info.stopInFlight ||
                           info.stopPending || info.releaseUnknown;
-            if (info.active && !info.directory.isEmpty()) loadFolder = info.directory;
+            if (info.active && !info.directory.isEmpty()) activeFolder = info.directory;
             load.valid = info.rxOverruns >= 0;
             load.overruns = info.rxOverruns; load.queueOverruns = info.rxQueueOverruns;
             load.queueDepth = info.queueDepth; load.queueCapacity = info.queueCapacity;
@@ -337,6 +337,13 @@ MainWindow::MainWindow(QWidget *parent) :
                     captureBusy = true; break;
                 }
             }
+        // Issue #2 audit 7510993006: the pre-Start check fixes the session's root (readiness sessionRoot)
+        // and keeps it after Stop. Only while something is live (check, Start, capture, Stop, release
+        // UNKNOWN) is the disk that fixed target; idle, it is the root configured now, so a root
+        // changed after Stop is watched at once (the bar's folder epoch makes old disk values UNKNOWN).
+        const QString fixedRoot = readinessPanel->sessionRoot();
+        const QString loadFolder = !activeFolder.isEmpty() ? activeFolder
+                                   : (captureBusy && !fixedRoot.isEmpty()) ? fixedRoot : savedRoot;
         systemLoadBar->setCaptureFolder(loadFolder);
         systemLoadBar->setCapture(load);
         acceptancePanel->setLiveBusy(captureBusy); // file checks and ZIPs stop for any live session

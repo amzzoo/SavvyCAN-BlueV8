@@ -68,6 +68,7 @@ public:
     explicit SystemLoadBar(QWidget* parent = nullptr, int intervalMs = 2000);
     ~SystemLoadBar() override;
     void setCaptureFolder(const QString& folder);
+    QString captureFolder() const { return mFolder; }
     void setCapture(const BlueV8Load::Capture& capture) { mCapture = capture; }
     void setMonitoring(bool on); // saved; off stops the sampler thread entirely
     bool monitoring() const;            // switched on (a sampler runs, or starts once the old one ends)
