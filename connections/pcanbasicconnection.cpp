@@ -363,7 +363,11 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
                                        std::shared_ptr<LiveInputSink> captureSink)
 {
     const bool liveInput = bool(sink);
-    if (liveInput) captureSink.reset(); // a Trace-off live session has its own sink
+    if (liveInput) captureSink.reset(); // a live session has its own sink
+    // Maintainer 2026-12-08 (Windows session): a send session (active diagnostics) records TRC
+    // as a capture does, under this scenario name; piStarted() enables Trace for it.
+    const auto send = std::atomic_load(&mSendSink);
+    const bool sendSession = activeSink && send && activeSink.get() == send.get();
     quint64 request = 0;
     bool previousLive = false, previousJs = false;
     {
@@ -377,9 +381,9 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
         request = ++mStartRequest;
         previousLive = mLiveInput.exchange(liveInput);
         previousJs = mCaptureJs.exchange(bool(captureSink));
-        if (!liveInput) {
+        if (!liveInput || sendSession) {
             QMutexLocker metadata(&mCaptureMetadataMutex);
-            mCaptureScenario = scenario;
+            mCaptureScenario = sendSession ? QStringLiteral("SendSession") : scenario;
         }
     }
 
@@ -389,10 +393,7 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
     auto* manager = CANConManager::getInstance();
     const bool switchProtocol = QThread::currentThread() == manager->thread();
     const bool previousBySession = switchProtocol && manager->protocolFramesBySession(this);
-    if (switchProtocol) {
-        const auto send = std::atomic_load(&mSendSink);
-        manager->setProtocolFramesBySession(this, activeSink && send && activeSink.get() == send.get());
-    }
+    if (switchProtocol) manager->setProtocolFramesBySession(this, sendSession);
 
     const bool accepted = QMetaObject::invokeMethod(this, [this, request, sink, activeSink, captureSink] {
         if (mStartRequest.load() == request && !mRetired && !mStopInFlight &&
@@ -686,7 +687,7 @@ QString PCANBasicConnection::healthSummary(const std::shared_ptr<PcanHealth::Sta
     const auto traceStatus = h.traceStatus.load(); const auto traceActive = h.traceActive.load();
     const bool traceStable = !(traceSeq & 1) && traceSeq == h.traceSequence.load();
     const auto age = checked < 0 ? -1 : qMax<qint64>(0, now-checked);
-    const QString trace = mLiveInput.load() ? QStringLiteral("not used (AFM live input)") :
+    const QString trace = mLiveInput.load() && mTraceClosure.load() == TraceClosure::NotStarted ? QStringLiteral("not used (AFM live input)") :
         !traceStable || age < 0 || age > 1500 ? QStringLiteral("UNKNOWN/stale") :
         traceStatus != PCAN_ERROR_OK ? QStringLiteral("UNKNOWN/error") :
         traceActive ? QStringLiteral("ON") : QStringLiteral("OFF");
@@ -846,15 +847,21 @@ void PCANBasicConnection::piStarted()
     // Only the queued live-input Start sets this; every other start() is a capture.
     const bool live = bool(mStartLiveSink);
     const bool active = bool(mStartActiveSink);
-    mLiveSession = live; mLiveInput = live;
+    // Maintainer 2026-12-08 (Windows session, "主动诊断期间仍不记录 TRC ... 立即修改"): a send
+    // session (Send Frames > PCAN Send and Diagnostics Session) enables and verifies Trace and
+    // records TRC as a capture does. Only the AFM live input (listen-only or isolated bench
+    // active) runs without Trace.
+    const auto send = std::atomic_load(&mSendSink);
+    const bool traced = !live || (active && send && mStartActiveSink.get() == send.get());
+    mLiveSession = !traced; mLiveInput = live;
     // Issue #4 7521941631: a capture may hand its frames to a passive JS sink too; Trace is
     // still enabled and verified as for every capture.
     const bool js = !live && bool(mStartCaptureSink);
     mLiveSink = live ? mStartLiveSink : mStartCaptureSink;
     mActiveSink = mStartActiveSink;
-    // A live session never enables Trace: NotStarted ("not enabled") is its true state,
+    // An AFM live session never enables Trace: NotStarted ("not enabled") is its true state,
     // and stays a confirmed-safe closure for every existing check.
-    if (live) mTraceClosure = TraceClosure::NotStarted;
+    if (!traced) mTraceClosure = TraceClosure::NotStarted;
     mDiagnostics.reset();
     std::atomic_store(&mHealth, std::make_shared<PcanHealth::State>());
     mRuntimeLogging = false; mDiagnosticsComplete = false;
@@ -890,9 +897,9 @@ void PCANBasicConnection::piStarted()
         {"clock_domains", PcanHealth::clockDomains()},
         {"trial_id", live || trialId.isEmpty() ? QStringLiteral("UNKNOWN") : trialId},
         {"video_name", live || videoName.isEmpty() ? QStringLiteral("UNKNOWN") : videoName}};
-    if (live) {
-        metadata.insert("mode", active ? mActiveSink->sessionMode()
-                                       : QStringLiteral("passive Classic CAN live input for the AFM simulation (issue #4)"));
+    if (live) metadata.insert("mode", active ? mActiveSink->sessionMode()
+                                             : QStringLiteral("passive Classic CAN live input for the AFM simulation (issue #4)"));
+    if (!traced) {
         metadata.insert("trace", "not used: Trace never enabled; no TRC file is recorded");
         metadata.insert("coverage", "live input only: frames read from session start to the first accepted Stop request "
                                     "go to the display queue and the AFM simulation; nothing is recorded; completeness=UNKNOWN");
@@ -927,7 +934,7 @@ void PCANBasicConnection::piStarted()
     if (!mEvents.open(QIODevice::WriteOnly | QIODevice::NewOnly | QIODevice::Text)) {
         mFailure = true; mHealth->captureFailure = true; mDiagnostics->markEnded("startup_failure"); mDiagnostics->requestStop(); emit error("Cannot open PCAN events.txt: " + mEvents.errorString()); return;
     }
-    if (!event(QString(active ? "session begin; " + mActiveSink->sessionMode() + "; Trace not used"
+    if (!event(QString(active ? "session begin; " + mActiveSink->sessionMode() + (traced ? "; Trace 1.1 100us" : "; Trace not used")
                               : live ? "session begin; passive Classic CAN live input (AFM simulation); Trace not used"
                                      : js ? "session begin; passive Classic CAN; Trace 1.1 100us; passive JS input attached"
                                           : "session begin; passive Classic CAN; Trace 1.1 100us") +
@@ -968,7 +975,7 @@ void PCANBasicConnection::piStarted()
         !setChecked(PCAN_ALLOW_RTR_FRAMES,PCAN_PARAMETER_ON,"RTR frames") ||
         !setChecked(PCAN_ALLOW_ERROR_FRAMES,PCAN_PARAMETER_ON,"error frames") ||
         !setChecked(PCAN_ALLOW_STATUS_FRAMES,PCAN_PARAMETER_ON,"status frames")) return;
-    if (!live && !configureTraceFiles()) return;
+    if (traced && !configureTraceFiles()) return;
 #ifdef Q_OS_WIN
     mReceiveEvent = CreateEventW(nullptr,FALSE,FALSE,nullptr);
     if (!mReceiveEvent) { fail("CreateEvent failed Windows=" + QString::number(GetLastError()),PCAN_ERROR_OK); return; }
@@ -982,7 +989,7 @@ void PCANBasicConnection::piStarted()
         mNotifier->setEnabled(true);
     }
 #endif
-    if (live) {
+    if (!traced) {
         // Trace is never enabled here. Confirm the channel has it OFF, so nothing is recorded
         // behind this session. Anything else is UNKNOWN: release then turns it OFF and verifies.
         DWORD trace = PCAN_PARAMETER_ON;
@@ -1007,7 +1014,7 @@ void PCANBasicConnection::piStarted()
     mReading = true;
     mHealth->readerActive = true;
     const QString bitrate = QString::number(mBusData[0].mBus.getSpeed());
-    if (!event(live ? "Live input active; Trace not used, nothing recorded; bitrate=" + bitrate +
+    if (!event(!traced ? "Live input active; Trace not used, nothing recorded; bitrate=" + bitrate +
                       "; API times are Windows boot microseconds"
                     : "Trace active; bitrate=" + bitrate +
                       "; segmented=100MB; initial pre-Trace interval not covered; API times are Windows boot microseconds")) { release(); return; }

@@ -35,7 +35,7 @@ public:
     // Issue #4 audit: any live work the capture state does not show yet (AFM starting or running,
     // the pre-Start check). While set, file checks and ZIPs are canceled and none may start.
     void setLiveBusy(bool busy);
-    // Issue #4 7516969432: a send session (Trace off) has ended and written its records
+    // Issue #4 7516969432: a send session (TRC recorded since 2026-12-08) has ended and written its records
     // (send-session.json, diagnostics.jsonl). Its folder is checked once at the next observe()
     // that finds the capture ended, so it can be packed like a Trace session.
     void sessionRecorded(const QString& folder);

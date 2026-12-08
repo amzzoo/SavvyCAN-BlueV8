@@ -370,7 +370,7 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
     const QJsonObject s = readSessionJson(folder, report.sessionJsonRead);
     const QJsonObject fin = s.value("final_state").toObject();
     const QJsonObject health = lastHealthSample(folder);
-    // Issue #4 7516969432: a session that never enabled Trace (AFM live input, send session)
+    // Issue #4 7516969432: a session that never enabled Trace (AFM live input; a send session records TRC)
     // says so in session.json; it has no TRC file and none is expected.
     const bool traceNotUsed = s.value("trace").toString().startsWith(QStringLiteral("not used"));
     report.sessionId = s.value("session_id").toString(QFileInfo(folder).fileName());

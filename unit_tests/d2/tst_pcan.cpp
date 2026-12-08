@@ -1816,13 +1816,24 @@ private slots:
         QVERIFY2(window.findChild<QLabel*>("statusLabel")->text().contains("Diagnostics record: diagnostics.jsonl"),
                  qPrintable(window.findChild<QLabel*>("statusLabel")->text()));
 
-        // The ended Trace-off session is checked once, with its records, and can be packed.
+        // Maintainer 2026-12-08: the send session records TRC as a capture does (Trace enabled,
+        // verified, closed and named), so the session is checked with its TRC and its records.
+        QFile sessionJson(QDir(folder).filePath("session.json"));
+        QVERIFY(sessionJson.open(QIODevice::ReadOnly));
+        const QJsonObject meta = QJsonDocument::fromJson(sessionJson.readAll()).object();
+        sessionJson.close();
+        QVERIFY2(meta.value("trace").toString().startsWith("PEAK segmented TRC 1.1"), qPrintable(meta.value("trace").toString()));
+        QCOMPARE(meta.value("capture_scenario").toString(), QStringLiteral("SendSession"));
+        worker(*c, [&] { QVERIFY(!c->mTrace); });
+        QCOMPARE(c->captureControlState().traceClosure, CANConnection::TraceClosure::ConfirmedOff);
+        QVERIFY(!QDir(folder).entryList({"*.trc"}, QDir::Files).isEmpty());
+        // The ended session is checked once, with its TRC and records, and can be packed.
         QTRY_VERIFY_WITH_TIMEOUT((panel.observe(c->captureControlState(), false), checked.count() == 1), 8000);
         QCOMPARE(checked.at(0).at(0).toString(), folder);
         const auto r = panel.report();
         QVERIFY(row(r, "TRC volumes") && row(r, "Trace closed") && row(r, "Send session record") && row(r, "Diagnostics record"));
-        QCOMPARE(row(r, "TRC volumes")->mark, Acceptance::Mark::Info);
-        QVERIFY(row(r, "Trace closed")->mark == Acceptance::Mark::Info || row(r, "Trace closed")->mark == Acceptance::Mark::Pass);
+        QVERIFY2(row(r, "TRC volumes")->mark == Acceptance::Mark::Pass, qPrintable(row(r, "TRC volumes")->detail));
+        QCOMPARE(row(r, "Trace closed")->mark, Acceptance::Mark::Pass);
         QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Pass);
         QVERIFY2(row(r, "Diagnostics record")->mark == Acceptance::Mark::Pass, qPrintable(row(r, "Diagnostics record")->detail));
         QStringList failed; // a send session that ended normally has nothing to fail on
