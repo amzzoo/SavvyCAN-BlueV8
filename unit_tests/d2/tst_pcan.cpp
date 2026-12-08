@@ -19,6 +19,8 @@
 #include "framefileio.h"
 #include "connections/canconnectionmodel.h"
 #include "connections/canconmanager.h"
+#include "bus_protocols/isotp_handler.h"
+#include "bus_protocols/obd2_poller.h"
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSettings>
@@ -319,9 +321,13 @@ class PcanTest : public QObject
             QMutexLocker lock(&mutex);
             TPCANStatus result = defaultResult;
             if (!script.empty()) { result = script.front(); script.pop_front(); }
-            if (result == PCAN_ERROR_OK) sent.append(*message);
+            if (result == PCAN_ERROR_OK) {
+                sent.append(*message);
+                if (onSent) onSent(*message); // device thread, as the reads
+            }
             return result;
         }
+        std::function<void(const TPCANMsg&)> onSent;
         int sentCount() { QMutexLocker lock(&mutex); return sent.size(); }
         QMutex mutex;
         std::deque<TPCANStatus> script;
@@ -349,6 +355,18 @@ class PcanTest : public QObject
     static QByteArray sessionEvents(PCANBasicConnection& c) {
         QFile f(QDir(c.captureControlState().directory).filePath("events.txt"));
         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+    // The fake ECU: when requestId is written, replyId answers on the next read.
+    static void answerOn(WriteApi& api, quint32 requestId, quint32 replyId, const QByteArray& reply) {
+        api.onSent = [&api, requestId, replyId, reply](const TPCANMsg& m) {
+            if (m.ID != requestId) return;
+            FakeApi::Record r; r.msg.ID = replyId; r.msg.LEN = BYTE(reply.size());
+            std::copy(reply.cbegin(), reply.cend(), r.msg.DATA); r.stamp = {1234, 1, 567};
+            api.records.push_back(r);
+#ifdef Q_OS_WIN
+            if (api.receiveEvent) SetEvent(api.receiveEvent);
+#endif
+        };
     }
     static PcanSendSink::Settings fastRetry(int retries = 3, int backoffMs = 1) {
         PcanSendSink::Settings s; s.retries = retries; s.backoffMs = backoffMs; return s;
@@ -960,6 +978,188 @@ private slots:
         QVERIFY(records[0].result.startsWith("UNKNOWN: CAN_Write did not return within 50 ms"));
         QVERIFY(records[1].result.startsWith("UNKNOWN resolved late"));
         QCOMPARE(records[1].id, 0x321u); QCOMPARE(records[1].attempts, 1); QCOMPARE(records[1].status, quint32(late));
+    }
+    // ---- Issue #4 audit 7514603428: diagnostic answers and send results ----
+    void sendDiagnosticAnswersBypassDisplay() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        answerOn(*api, 0x7E0, 0x7E8, QByteArray::fromHex("04410C1AF8555555"));
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto* manager = CANConManager::getInstance();
+        manager->add(&c);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); manager->remove(&c); c.prepareForDestruction(); });
+        int display = 0, protocol = 0;
+        QList<SendTicket> results;
+        auto answers = [](const QVector<CommFrame>& frames) { int n = 0; for (const auto& f : frames) n += f.frameId() == 0x7E8; return n; };
+        QObject ctx;
+        connect(manager, &CANConManager::framesReceived, &ctx, [&](CANConnection*, QVector<CommFrame>& f) { display += answers(f); });
+        connect(manager, &CANConManager::protocolFramesReceived, &ctx, [&](CANConnection*, const QVector<CommFrame>& f) { protocol += answers(f); });
+        connect(manager, &CANConManager::frameTransmitResult, &ctx, [&](const SendTicket& r) { results.append(r); });
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(manager->protocolFramesBySession(&c));
+        c.suspend(true); // display paused: the answer still reaches the diagnostic handlers
+        const SendTicket t = manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("02010C5555555555")));
+        QCOMPARE(t.state, TransmitState::Queued); QVERIFY(t.id != 0);
+        QTRY_COMPARE_WITH_TIMEOUT(protocol, 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 1, 3000);
+        QCOMPARE(results[0].id, t.id); QCOMPARE(results[0].state, TransmitState::Accepted);
+        QTest::qWait(200);
+        QCOMPARE(display, 0);
+        QVERIFY(c.captureControlState().displayDropped >= 1);
+        c.suspend(false); // display on: each answer still reaches the handlers once, not twice
+        QCOMPARE(manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("02010D5555555555"))).state, TransmitState::Queued);
+        QTRY_COMPARE_WITH_TIMEOUT(protocol, 2, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(display, 1, 3000);
+        QVERIFY(stopAndWait(c));
+        QTest::qWait(200);
+        QCOMPARE(protocol, 2); QCOMPARE(display, 1); // also nothing given again after Stop
+        QCOMPARE(sink->counters().receiveDropped, quint64(0));
+        QVERIFY(sink->counters().received >= 2);
+    }
+    void sendDeliveryIsBounded() {
+        PcanSendSink sink(PcanSendSink::Mode::IsolatedBench, fastRetry());
+        int wakes = 0;
+        sink.setDeliveryWake([&] { ++wakes; });
+        for (int i = 0; i < PcanSendSink::MaxReceived + 5; ++i) sink.offer(canFrame(0x7E8, "ab")); // the GUI is not taking them
+        QCOMPARE(wakes, 1); // one wake until the owner takes the delivery
+        const auto n = sink.counters();
+        QCOMPARE(n.received, quint64(PcanSendSink::MaxReceived + 5));
+        QCOMPARE(n.receiveDropped, quint64(5));
+        QVERIFY(!sink.records().isEmpty() && sink.records().constLast().result.startsWith("receive delivery full"));
+        QCOMPARE(sink.takeDelivery().frames.size(), PcanSendSink::MaxReceived);
+        sink.offer(canFrame(0x7E8, "cd"));
+        QCOMPARE(wakes, 2);
+        QCOMPARE(sink.takeDelivery().frames.size(), 1);
+        QCOMPARE(sink.report().value("counters").toObject().value("receive_dropped").toInt(), 5);
+    }
+    void sendTicketsCarryFinalState() {
+        auto* manager = CANConManager::getInstance();
+        QMap<quint64, QList<TransmitState>> results;
+        QObject ctx;
+        connect(manager, &CANConManager::frameTransmitResult, &ctx, [&](const SendTicket& r) { results[r.id].append(r.state); });
+        {   // refused without a session, refused by the vehicle policy, then a driver failure
+            QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+            PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+            manager->add(&c);
+            auto finish=qScopeGuard([&] { (void)stopAndWait(c); manager->remove(&c); c.prepareForDestruction(); });
+            SendTicket t = manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("02010C")));
+            QCOMPARE(t.state, TransmitState::Refused); QCOMPARE(t.id, quint64(0)); QVERIFY(t.detail.contains("send session"));
+            auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
+            QVERIFY(sendStartAndWait(c, sink));
+            t = manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("032E010255555555")));
+            QCOMPARE(t.state, TransmitState::Refused); QVERIFY(t.detail.startsWith("refused:"));
+            { QMutexLocker lock(&api->mutex); api->script = {PCAN_ERROR_BUSOFF}; }
+            t = manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("02010C5555555555")));
+            QCOMPARE(t.state, TransmitState::Queued);
+            QTRY_VERIFY_WITH_TIMEOUT(results.contains(t.id), 3000);
+            QCOMPARE(results[t.id], QList<TransmitState>{TransmitState::Failed});
+            QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().active, 4000); // a driver error ends the session
+            QCOMPARE(manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("02010C"))).state, TransmitState::Refused);
+            QCOMPARE(api->calls.load(), 1);
+        }
+        {   // UNKNOWN, then the late result of the same call; the frame queued behind it is not sent
+            QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+            api->holdCall = true;
+            PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+            manager->add(&c);
+            auto finish=qScopeGuard([&] { api->heldCall.release(); (void)stopAndWait(c); manager->remove(&c); c.prepareForDestruction(); });
+            PcanSendSink::Settings s = fastRetry(3, 1); s.writeTimeoutMs = 50;
+            auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, s);
+            QVERIFY(sendStartAndWait(c, sink));
+            const SendTicket held = manager->submitFrame(canFrame(0x321, "a"));
+            const SendTicket behind = manager->submitFrame(canFrame(0x322, "b"));
+            QCOMPARE(held.state, TransmitState::Queued); QCOMPARE(behind.state, TransmitState::Queued);
+            QVERIFY(api->writeEntered.tryAcquire(1, 3000));
+            QTRY_VERIFY_WITH_TIMEOUT(sink->markUnknownIfOverdue(c.captureControlState()) || sink->unknownRecorded(), 3000);
+            QTRY_VERIFY_WITH_TIMEOUT(results.contains(held.id) && results.contains(behind.id), 3000);
+            QCOMPARE(results[held.id], QList<TransmitState>{TransmitState::Unknown});
+            QCOMPARE(results[behind.id], QList<TransmitState>{TransmitState::NotSent});
+            QVERIFY(c.requestCaptureStop());
+            api->heldCall.release(); // the call returns late
+            QVERIFY(stopAndWait(c));
+            QTRY_COMPARE_WITH_TIMEOUT(results[held.id].size(), 2, 3000);
+            QCOMPARE(results[held.id], (QList<TransmitState>{TransmitState::Unknown, TransmitState::LateAccepted}));
+            QCOMPARE(api->calls.load(), 1); // never resent; the queued one never written
+        }
+    }
+    void obd2ReplyTimeoutStartsWhenDriverTakesRequest() {
+        QVector<CommFrame> model;
+        quint64 nextId = 0; int sends = 0; TransmitState next = TransmitState::Queued;
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame&) {
+                                ++sends; SendTicket t; t.state = next;
+                                if (next == TransmitState::Queued) t.id = ++nextId; else t.detail = "test refusal";
+                                return t; }),
+                            [] { return 1; }, [](ISOTP_HANDLER*) { return QMetaObject::Connection(); }, 0);
+        qint64 now = 0;
+        Obd2Poller poller(&isotp, [&] { return now; });
+        poller.setReplyTimeout(50); poller.setSendTimeout(1000);
+        QStringList notSent; int timedOut = 0;
+        QObject ctx;
+        connect(&poller, &Obd2Poller::requestNotSent, &ctx, [&](quint32, const QByteArray&, const QString& why) { notSent << why; });
+        connect(&poller, &Obd2Poller::requestTimedOut, &ctx, [&] { ++timedOut; });
+        auto result = [&](quint64 id, TransmitState state) { SendTicket r; r.id = id; r.state = state; r.detail = "test"; isotp.transmitResult(r); };
+        // Queued: waiting in the send queue or for the driver is not the ECU's reply time.
+        QVERIFY(poller.request(0x7E8, QByteArray::fromHex("010C")));
+        QCOMPARE(sends, 1);
+        now = 500; poller.service();
+        QCOMPARE(timedOut, 0); QVERIFY(notSent.isEmpty());
+        result(1, TransmitState::Accepted); // the driver took it at 500 ms: the reply time starts
+        now = 540; poller.service(); QCOMPARE(timedOut, 0);
+        now = 551; poller.service(); QCOMPARE(timedOut, 1); QVERIFY(notSent.isEmpty());
+        // No driver result within the send timeout: UNKNOWN, not resent.
+        QVERIFY(poller.request(0x7E8, QByteArray::fromHex("010D")));
+        QCOMPARE(sends, 2);
+        now += 1001; poller.service();
+        QCOMPARE(notSent.size(), 1); QVERIFY(notSent[0].contains("no driver result"));
+        // Driver failure: the request ends, never resent.
+        now += 100; QVERIFY(poller.request(0x7E8, QByteArray::fromHex("010E")));
+        QCOMPARE(sends, 3);
+        result(99, TransmitState::Failed); // another ticket: ignored
+        QCOMPARE(notSent.size(), 1);
+        result(3, TransmitState::Failed);
+        QCOMPARE(notSent.size(), 2); QVERIFY(notSent[1].startsWith("failed"));
+        // Refused: reported at once, nothing sent.
+        next = TransmitState::Refused;
+        now += 100; QVERIFY(poller.request(0x7E8, QByteArray::fromHex("010F")));
+        QCOMPARE(notSent.size(), 3); QVERIFY(notSent[2].contains("test refusal"));
+        QCOMPARE(sends, 4);
+        now += 2000; poller.service();
+        QCOMPARE(sends, 4); QCOMPARE(poller.stats().notSent, 3); QCOMPARE(poller.stats().timeouts, 1);
+    }
+    void obd2RequestAnswerLoopThroughSession() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        answerOn(*api, 0x7E0, 0x7E8, QByteArray::fromHex("04410C1AF8555555"));
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto* manager = CANConManager::getInstance();
+        manager->add(&c);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); manager->remove(&c); c.prepareForDestruction(); });
+        QVector<CommFrame> model;
+        // As HandlerFactory::createISOTPHandler, without the main window.
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([](const CommFrame& f) { return CANConManager::getInstance()->submitFrame(f); }),
+                            [] { return CANConManager::getInstance()->getNumBuses(); },
+                            [](ISOTP_HANDLER* h) {
+                                return QObject::connect(CANConManager::getInstance(), &CANConManager::protocolFramesReceived, h,
+                                                        [h](CANConnection*, const QVector<CommFrame>& f) { h->rapidFrames(f); });
+                            }, 0);
+        connect(manager, &CANConManager::frameTransmitResult, &isotp, &ISOTP_HANDLER::transmitResult);
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
+        QVERIFY(sendStartAndWait(c, sink));
+        c.suspend(true); // display paused for the whole exchange
+        Obd2Poller poller(&isotp);
+        poller.setReplyTimeout(500);
+        QList<quint8> updated; int timedOut = 0, notSent = 0;
+        QObject ctx;
+        connect(&poller, &Obd2Poller::pidUpdated, &ctx, [&](quint32 ecu, quint8 pid) { if (ecu == 0x7E8) updated << pid; });
+        connect(&poller, &Obd2Poller::requestTimedOut, &ctx, [&] { ++timedOut; });
+        connect(&poller, &Obd2Poller::requestNotSent, &ctx, [&] { ++notSent; });
+        QVERIFY(poller.request(0x7E8, QByteArray::fromHex("010C")));
+        QTRY_COMPARE_WITH_TIMEOUT(updated.size(), 1, 3000);
+        QCOMPARE(updated[0], quint8(0x0C));
+        QCOMPARE(timedOut, 0); QCOMPARE(notSent, 0);
+        QCOMPARE(poller.stats().replies, 1);
+        QCOMPARE(sink->counters().accepted, quint64(1));
+        { QMutexLocker lock(&api->mutex); QCOMPARE(api->sent.size(), 1); QCOMPARE(quint32(api->sent[0].ID), 0x7E0u);
+          QCOMPARE(QByteArray(reinterpret_cast<const char*>(api->sent[0].DATA), 3), QByteArray::fromHex("02010C")); }
     }
     void sendStopDuringRetryBackoff() {
         QTemporaryDir dir; auto api = std::make_shared<WriteApi>();

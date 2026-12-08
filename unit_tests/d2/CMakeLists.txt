@@ -24,7 +24,12 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp"
 add_executable(bluev8_d2_fake tst_pcan.cpp
     "${ROOT}/connections/pcandiagnostics.cpp" "${ROOT}/connections/pcandiagnostics.h"
     "${ROOT}/connections/pcanbasicconnection.cpp" "${ROOT}/connections/pcanbasicconnection.h"
-    "${ROOT}/connections/pcansendsink.cpp" "${ROOT}/connections/pcansendsink.h"
+    "${ROOT}/connections/pcansendsink.cpp" "${ROOT}/connections/pcansendsink.h" "${ROOT}/connections/sendticket.h"
+    # Issue #4 audit 7514603428: ISO-TP and OBD-II over the send session (request/answer loop).
+    "${ROOT}/bus_protocols/isotp_handler.cpp" "${ROOT}/bus_protocols/isotp_handler.h"
+    "${ROOT}/bus_protocols/obd2_poller.cpp" "${ROOT}/bus_protocols/obd2_poller.h"
+    "${ROOT}/bus_protocols/obd2_pids.cpp" "${ROOT}/bus_protocols/obd2_pids.h"
+    "${ROOT}/canfilter.cpp" "${ROOT}/canfilter.h"
     "${ROOT}/sendsessionwindow.cpp" "${ROOT}/sendsessionwindow.h"
     "${ROOT}/connections/canconnection.cpp" "${ROOT}/connections/canconnection.h"
     "${ROOT}/connections/canconmanager.cpp" "${ROOT}/connections/canconmanager.h"
