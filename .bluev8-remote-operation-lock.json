@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-r2-secrets-disk-bug-20261208T082951Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -12,5 +12,8 @@
     "Issue #2 disk root bug"
   ],
   "acquired_at_utc": "2026-12-08T08:29:51Z",
-  "previous_lock_id": "chatgpt-r2-followup-20261207T162942Z"
+  "previous_lock_id": "chatgpt-r2-followup-20261207T162942Z",
+  "released_at_utc": "2026-12-08T08:31:10.461Z",
+  "target_head_at_release": "6c1d4bb93d473823d111b67fee4933ac6b8b336e",
+  "release_reason": "Issue #7 and #2 comments posted and verified; no product edits."
 }
