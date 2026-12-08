@@ -152,6 +152,11 @@ jobs:
         with:
           python-version: '3.14'
 
+      # Seconds, before the long MSVC build: GCC accepts a directive inside a macro argument,
+      # MSVC fails with C2121 (CI 48027718709, 48088863667).
+      - name: Check no preprocessor directive inside a macro argument
+        run: python tools/ci/check_macro_directives.py
+
       - name: Prepare Qt Libraries
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:

@@ -166,3 +166,9 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
 
 - **还挡不住的：** 监看被强杀、机器重启或 job 被收回时，它留不下那一行；这时待办档是空的，就没有东西叫醒会话。现在靠「每轮结束前查一次」和维护者固定 job。要根治得有一个不靠会话的常驻收集器（Temple 路线图第 3 阶段）或系统计划任务；启用计划任务要维护者先批准（`AGENTS.md`）。
 - **改脚本以后：** 跑 `bash scripts/watch/selftest.sh`（用假的 `gh`，不联网，约 20 秒）；加 `--live` 再做一次真实查询。CI 不跑它。
+
+### C++ 宏参数里的预处理指令（`tools/ci/check_macro_directives.py`）
+
+- **挡什么：** `QVERIFY(...)`、`QTRY_COMPARE(...)` 这类宏的参数里出现 `#ifdef` 等指令。GCC 不报错，MSVC 报 C2121，要等 Windows CI 编译 5 分钟才发现；2026-12-08 已出过两次（CI 48027718709、48088863667）。
+- **怎么改：** 把带 `#ifdef` 的代码放进宏之前定义的具名 lambda，宏里只调用它（见 `unit_tests/p1/tst_afm.cpp` 的 `wakeReader`）。
+- **用法：** `python3 tools/ci/check_macro_directives.py [文件…]`，不给文件就查全部受 git 追踪的 C/C++ 文件；有问题印出 `文件:行` 并以 1 退出。D2 Windows CI 在编译前先跑它，本机改测试后提交前也跑一下。

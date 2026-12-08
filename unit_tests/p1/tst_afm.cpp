@@ -2240,6 +2240,13 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(panel->isBusy());
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight, 4000);
         QVERIFY2(capture.captureControlState().active, qPrintable(capture.captureControlState().health));
+        // Kept out of the QVERIFY argument below: a preprocessor directive inside a macro
+        // argument is undefined behaviour (MSVC C2121, CI 48088863667).
+        auto wakeReader = [&] {
+#ifdef Q_OS_WIN
+            if (api->receiveEvent) SetEvent(api->receiveEvent);
+#endif
+        };
         QVERIFY(worker([&] {
             api->data(6); // 0x321, 2 bytes: filtered
             for (int i = 0; i < 4; ++i) {
@@ -2251,9 +2258,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                 r.stamp = {1234, 2, 0};
                 api->records.push_back(r);
             }
-#ifdef Q_OS_WIN
-            if (api->receiveEvent) SetEvent(api->receiveEvent);
-#endif
+            wakeReader();
         }));
         QTRY_COMPARE(processed(*panel) + panel->mShared->filtered.load(), quint64(10));
         panel->stopButton->click();

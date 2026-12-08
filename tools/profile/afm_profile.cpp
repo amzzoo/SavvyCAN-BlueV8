@@ -482,7 +482,8 @@ void profileLive(const QString &name, const QString &script, int rate, int secon
     const quint64 total = injected;
     QElapsedTimer catchUp;
     catchUp.start();
-    while (shared->inputFrames.load() < total && catchUp.elapsed() < 30000 && !capture.captureControlState().failed) { QCoreApplication::processEvents(); QThread::msleep(2); }
+    // Filtered frames are consumed too: without them a filtered stage never catches up.
+    while (shared->inputFrames.load() + shared->filtered.load() < total && catchUp.elapsed() < 30000 && !capture.captureControlState().failed) { QCoreApplication::processEvents(); QThread::msleep(2); }
     const double catchUpMs = double(catchUp.nsecsElapsed()) / 1e6, wallMs = double(wall.nsecsElapsed()) / 1e6;
     const qint64 cpuReader = cpuOn(&capture) - cpuReader0, cpuWorker = cpuOn(worker) - cpuWorker0;
     const qint64 cpuGui = threadCpuNs() - cpuGui0, cpuProc = processCpuNs() - cpuProc0;
@@ -501,11 +502,12 @@ void profileLive(const QString &name, const QString &script, int rate, int secon
     for (quint64 c : s.latency) buckets << qint64(c);
     QJsonArray bounds;
     for (int b : AfmSimShared::LatencyBoundsMs) bounds << b;
-    const double frames = double(std::max<quint64>(1, s.inputFrames));
+    // Per arrived frame (injected), so stages with and without the prefilter compare directly.
+    const double frames = double(std::max<quint64>(1, total));
     report("live." + name, {
         {"rate", rate}, {"seconds", seconds}, {"wallMs", wallMs}, {"sessionFailed", failed}, {"health", health}, {"catchUpMs", catchUpMs},
         {"injected", qint64(total)}, {"live", qint64(s.liveFrames)}, {"processed", qint64(s.inputFrames)},
-        {"dropped", qint64(s.inputDropped)}, {"unprocessed", qint64(s.unprocessed)}, {"outputs", qint64(s.outputs)},
+        {"filtered", qint64(s.filtered)}, {"dropped", qint64(s.inputDropped)}, {"unprocessed", qint64(s.unprocessed)}, {"outputs", qint64(s.outputs)},
         {"ticks", qint64(s.ticks)}, {"tickGaps", qint64(s.tickGaps)}, {"maxBacklog", qint64(s.maxBacklog)},
         {"maxLatencyMs", double(s.maxLatencyUs) / 1000.0}, {"latencyBoundsMs", bounds}, {"latencyCounts", buckets},
         {"offerNsMean", double(sink->totalNs.load()) / double(std::max<quint64>(1, sink->count.load()))},
