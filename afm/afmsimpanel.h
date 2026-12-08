@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 
+class AfmDiagBridge;
 class PcanSendSink;
 class QCheckBox;
 class QComboBox;
@@ -133,6 +134,8 @@ private:
     void framesReceived(CANConnection *connection, QVector<CommFrame> &frames);
     void sessionFramesReceived(CANConnection *connection, const QVector<CommFrame> &frames);
     void sendOutputs();
+    // SendSession mode: the run may still write to its send session.
+    bool sessionWritable() const;
     void faulted(const QString &error);
     void finished(const AfmSimSummary &summary);
     void closeRun(AfmSimSummary summary);
@@ -193,6 +196,8 @@ private:
     std::shared_ptr<PcanSendSink> mSessionSink;
     int mSessionBusBase = 0;    // global bus number of its bus 0
     QString mSessionRefusal;    // the session's last reason for refusing an output
+    AfmDiagBridge *mDiagBridge = nullptr; // the logic's isotp/uds calls on that session (7528165437)
+    void endDiagnostics();
 };
 
 #endif // AFMSIMPANEL_H

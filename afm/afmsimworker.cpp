@@ -1,5 +1,7 @@
 #include "afm/afmsimworker.h"
+#include "connections/sendticket.h"
 
+#include <QHash>
 #include <QJSEngine>
 #include <QMutexLocker>
 #include <QScopeGuard>
@@ -7,15 +9,52 @@
 #include <chrono>
 
 namespace {
-// Runs once in each new engine before the logic. Defines the frozen global `sim` and
-// returns { take, call }: take() hands over what the logic produced since the last take;
-// call(fn, arg) runs a handler and returns a description of any exception it threw.
+// Runs once in each new engine before the logic. Defines the frozen globals `sim`, `isotp`
+// and `uds` and returns { take, call, dispatch }: take() hands over what the logic produced
+// since the last take; call(fn, arg) runs a handler and returns a description of any exception
+// it threw; dispatch(e) gives the logic one diagnostic message or result the same way.
 const char Bootstrap[] = R"JS(
 (function (global, maxPerCall) {
     "use strict";
     var S = String, isInteger = Number.isInteger, freeze = Object.freeze;
     var out = [], flags = [], notes = [], overflow = 0;
+    // Issue #4 7528165437: isotp/uds calls, in call order; they share the per-call budget with sim.output.
+    var diag = [], diagOverflow = 0, nextRequest = 1, isotpRx = null, udsRx = null;
     function integer(v, lo, hi) { return typeof v === "number" && isInteger(v) && v >= lo && v <= hi; }
+    function full() { return out.length + diag.length >= maxPerCall; }
+    function check(ok, where, what) { if (!ok) throw new RangeError(where + ": " + what); }
+    function bytesOf(where, data, length) {
+        if (length === 0 && (data === undefined || data === null)) return [];
+        check(data !== null && typeof data === "object" && integer(data.length, length, 0xFFFFFFFF),
+              where, "data must be an array of at least length bytes");
+        var bytes = [];
+        for (var i = 0; i < length; i++) {
+            check(integer(data[i], 0, 255), where, "each byte must be an integer 0..255");
+            bytes[i] = data[i];
+        }
+        return bytes;
+    }
+    function queue(command) {
+        if (full()) { diagOverflow++; return false; }
+        diag[diag.length] = command;
+        return true;
+    }
+    function filter(kind, id, mask, bus) {
+        check(integer(id, 0, 0x1FFFFFFF), kind, "id must be an integer 0..0x1FFFFFFF");
+        check(integer(mask, 0, 0x1FFFFFFF), kind, "mask must be an integer 0..0x1FFFFFFF");
+        check(integer(bus, 0, 65535), kind, "bus must be an integer 0..65535");
+        return queue({ kind: kind, id: id, mask: mask, bus: bus });
+    }
+    function send(command) {
+        command.request = nextRequest;
+        if (!queue(command)) return false;
+        return nextRequest++;
+    }
+    function callback(where, fn) {
+        if (fn !== null && fn !== undefined && typeof fn !== "function")
+            throw new TypeError(where + ": expects a function or null");
+        return fn || null;
+    }
     function output(id, data, extended) {
         if (!integer(id, 0, 0x1FFFFFFF))
             throw new RangeError("sim.output: id must be an integer 0..0x1FFFFFFF");
@@ -26,7 +65,7 @@ const char Bootstrap[] = R"JS(
             if (!integer(data[i], 0, 255)) throw new RangeError("sim.output: each byte must be an integer 0..255");
             bytes[i] = data[i];
         }
-        if (out.length >= maxPerCall) { overflow++; return false; }
+        if (full()) { overflow++; return false; }
         out[out.length] = [id, extended === true || id > 0x7FF, bytes];
         return true;
     }
@@ -44,14 +83,66 @@ const char Bootstrap[] = R"JS(
             flagInsufficient: function (reason) { if (flags.length < 20) flags[flags.length] = text(reason); },
             note: function (message) { if (notes.length < 50) notes[notes.length] = text(message); }
         }) });
+    // The SavvyCAN script interface (scriptcontainer.cpp) on the C++ ISO-TP and UDS handlers.
+    // A send returns its request number (results come by onDiagResult), or false over the budget.
+    Object.defineProperty(global, "isotp", { writable: false, enumerable: false, configurable: false,
+        value: freeze({
+            setFilter: function (id, mask, bus) { return filter("isotp.setFilter", id, mask, bus); },
+            clearFilters: function () { return queue({ kind: "isotp.clearFilters" }); },
+            setPaddingByte: function (value) {
+                check(integer(value, 0, 255), "isotp.setPaddingByte", "the byte must be an integer 0..255");
+                return queue({ kind: "isotp.setPaddingByte", padding: value });
+            },
+            setRxCallback: function (fn) { isotpRx = callback("isotp.setRxCallback", fn); },
+            sendISOTP: function (bus, id, length, data) {
+                var where = "isotp.sendISOTP";
+                check(integer(bus, 0, 65535), where, "bus must be an integer 0..65535");
+                check(integer(id, 0, 0x1FFFFFFF), where, "id must be an integer 0..0x1FFFFFFF");
+                check(integer(length, 1, 4095), where, "length must be an integer 1..4095");
+                return send({ kind: "isotp.send", bus: bus, id: id, data: bytesOf(where, data, length) });
+            }
+        }) });
+    Object.defineProperty(global, "uds", { writable: false, enumerable: false, configurable: false,
+        value: freeze({
+            setFilter: function (id, mask, bus) { return filter("uds.setFilter", id, mask, bus); },
+            clearFilters: function () { return queue({ kind: "uds.clearFilters" }); },
+            setRxCallback: function (fn) { udsRx = callback("uds.setRxCallback", fn); },
+            sendUDS: function (bus, id, service, subFuncLength, subFunc, length, data) {
+                var where = "uds.sendUDS";
+                check(integer(bus, 0, 65535), where, "bus must be an integer 0..65535");
+                check(integer(id, 0, 0x1FFFFFFF), where, "id must be an integer 0..0x1FFFFFFF");
+                check(integer(service, 0, 255), where, "service must be an integer 0..255");
+                check(integer(subFuncLength, 0, 4), where, "the sub function length must be an integer 0..4");
+                check(integer(subFunc, 0, 0xFFFFFFFF), where, "subFunc must be an integer 0..0xFFFFFFFF");
+                check(integer(length, 0, 4095), where, "length must be an integer 0..4095");
+                return send({ kind: "uds.send", bus: bus, id: id, service: service, subFuncLen: subFuncLength,
+                              subFunc: subFunc, data: bytesOf(where, data, length) });
+            }
+        }) });
     return freeze({
         take: function () {
-            var batch = { out: out, flags: flags, notes: notes, overflow: overflow };
-            out = []; flags = []; notes = []; overflow = 0;
+            var batch = { out: out, flags: flags, notes: notes, overflow: overflow, diag: diag, diagOverflow: diagOverflow };
+            out = []; flags = []; notes = []; overflow = 0; diag = []; diagOverflow = 0;
             return batch;
         },
         call: function (fn, arg) {
             try { fn(arg); return undefined; } catch (e) { return describe(e) || "uncaught exception"; }
+        },
+        dispatch: function (e) {
+            try {
+                var fn;
+                if (e.kind === "isotp") {
+                    fn = isotpRx || global.gotISOTPMessage;
+                    if (typeof fn === "function") fn(e.bus, e.id, e.data.length, e.data, e.info);
+                } else if (e.kind === "uds") {
+                    fn = udsRx || global.gotUDSMessage;
+                    if (typeof fn === "function") fn(e.bus, e.id, e.service, e.subFunc, e.data.length, e.data, e.info);
+                } else {
+                    fn = global.onDiagResult;
+                    if (typeof fn === "function") fn(e.result);
+                }
+                return undefined;
+            } catch (x) { return describe(x) || "uncaught exception"; }
         }
     });
 })
@@ -145,6 +236,51 @@ QVector<AfmSimOutput> AfmSimShared::takeOutputs()
     QVector<AfmSimOutput> outputs;
     outputs.swap(mOutput);
     return outputs;
+}
+
+bool AfmSimShared::pushDiagCommand(const AfmDiagCommand &command)
+{
+    QMutexLocker lock(&mDiagMutex);
+    if (stopping || mDiagCommands.size() >= mOutputCapacity) return false;
+    mDiagCommands.append(command);
+    return true;
+}
+
+QVector<AfmDiagCommand> AfmSimShared::takeDiagCommands()
+{
+    QMutexLocker lock(&mDiagMutex);
+    QVector<AfmDiagCommand> commands;
+    commands.swap(mDiagCommands);
+    return commands;
+}
+
+void AfmSimShared::pushDiagEvent(const AfmDiagEvent &event)
+{
+    if (event.kind == AfmDiagEvent::Result && event.event == QLatin1String("send")
+        && event.state == transmitStateName(TransmitState::Refused))
+        ++diagRefused;
+    {
+        QMutexLocker lock(&mDiagMutex);
+        if (stopping) return;
+        if (mDiagEvents.size() >= mOutputCapacity) { ++diagEventsDropped; return; }
+        mDiagEvents.append(event);
+    }
+    QMutexLocker lock(&mInputMutex);
+    if (mWaker) mWaker();
+}
+
+QVector<AfmDiagEvent> AfmSimShared::takeDiagEvents()
+{
+    QMutexLocker lock(&mDiagMutex);
+    QVector<AfmDiagEvent> events;
+    events.swap(mDiagEvents);
+    return events;
+}
+
+bool AfmSimShared::hasDiagEvents() const
+{
+    QMutexLocker lock(&mDiagMutex);
+    return !mDiagEvents.isEmpty();
 }
 
 void AfmSimShared::flushOutputs(const std::function<CANConnection::LiveWriteResult(const CommFrame&)>& write)
@@ -250,10 +386,12 @@ void AfmSimWorker::wake()
         QMetaObject::invokeMethod(this, [this] { process(); }, Qt::QueuedConnection);
 }
 
-void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit)
+void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit,
+                         bool diagnostics)
 {
     mLive = live;
     mTransmit = transmit;
+    mDiagnostics = diagnostics;
     mEngine = new QJSEngine; // no extensions: no console, timers, translation or Qt objects
     {
         QMutexLocker lock(&mShared->mEngineMutex);
@@ -264,7 +402,8 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay
                                  .call({mEngine->globalObject(), MaxOutputsPerCall});
     mTake = runtime.property(QStringLiteral("take"));
     mCall = runtime.property(QStringLiteral("call"));
-    if (!mTake.isCallable() || !mCall.isCallable()) {
+    mDispatch = runtime.property(QStringLiteral("dispatch"));
+    if (!mTake.isCallable() || !mCall.isCallable() || !mDispatch.isCallable()) {
         fault(QStringLiteral("internal: the simulation runtime did not start"));
         return;
     }
@@ -329,8 +468,9 @@ void AfmSimWorker::process()
             mReplay = {};
             mReplayIndex = 0;
         }
+        dispatchDiagEvents();
         notifyOutputs();
-        if (!mFaulted && !mShared->stopping && mReplayIndex < mReplay.size()) wake();
+        if (!mFaulted && !mShared->stopping && (mReplayIndex < mReplay.size() || mShared->hasDiagEvents())) wake();
         return;
     }
     const std::deque<AfmSimShared::Input> batch = mShared->take(ChunkFrames);
@@ -346,8 +486,9 @@ void AfmSimWorker::process()
     const qint64 now = mShared->runUs();
     const bool more = mShared->hasInput();
     if (!mFaulted && !mShared->stopping && !more) runTicks(now);
+    dispatchDiagEvents();
     notifyOutputs();
-    if (!mFaulted && !mShared->stopping && more) wake();
+    if (!mFaulted && !mShared->stopping && (more || mShared->hasDiagEvents())) wake();
 }
 
 bool AfmSimWorker::deliver(const CommFrame &frame, qint64 arrivalUs)
@@ -458,6 +599,8 @@ QString AfmSimWorker::collect()
         if (mTransmit && mShared->pushOutput(output)) mOutputsQueued = true;
     }
     mShared->outputOverflow += batch.property(QStringLiteral("overflow")).toUInt();
+    const QString diagError = collectDiagnostics(batch);
+    if (!diagError.isEmpty()) return diagError;
     const QJSValue flags = batch.property(QStringLiteral("flags"));
     const QJSValue notes = batch.property(QStringLiteral("notes"));
     const quint32 flagCount = qMin(flags.property(QStringLiteral("length")).toUInt(), quint32(AfmSimShared::MaxInsufficient));
@@ -470,6 +613,111 @@ QString AfmSimWorker::collect()
             appendBounded(mShared->mNotes, notes.property(i).toString(), AfmSimShared::MaxNotes, false);
     }
     return {};
+}
+
+// Issue #4 7528165437: the isotp/uds calls of one logic call, in order. With a PCAN send
+// session they go to the diagnostics bridge (GUI); without one every send is refused here.
+QString AfmSimWorker::collectDiagnostics(const QJSValue &batch)
+{
+    const QJSValue diag = batch.property(QStringLiteral("diag"));
+    const quint32 count = diag.property(QStringLiteral("length")).toUInt();
+    if (count > quint32(MaxOutputsPerCall)) return QStringLiteral("too many diagnostic calls");
+    static const QHash<QString, AfmDiagCommand::Kind> kinds{
+        {QStringLiteral("isotp.setFilter"), AfmDiagCommand::IsoTpFilter},
+        {QStringLiteral("isotp.clearFilters"), AfmDiagCommand::IsoTpClear},
+        {QStringLiteral("isotp.setPaddingByte"), AfmDiagCommand::IsoTpPadding},
+        {QStringLiteral("isotp.send"), AfmDiagCommand::IsoTpSend},
+        {QStringLiteral("uds.setFilter"), AfmDiagCommand::UdsFilter},
+        {QStringLiteral("uds.clearFilters"), AfmDiagCommand::UdsClear},
+        {QStringLiteral("uds.send"), AfmDiagCommand::UdsSend}};
+    const auto number = [](const QJSValue &v) { return v.isNumber() ? v.toNumber() : 0.0; };
+    for (quint32 i = 0; i < count; ++i) {
+        const QJSValue item = diag.property(i);
+        const auto kind = kinds.constFind(item.property(QStringLiteral("kind")).toString());
+        if (kind == kinds.constEnd()) return QStringLiteral("invalid diagnostic call");
+        AfmDiagCommand command;
+        command.kind = *kind;
+        // The runtime checked every value; these are its own copies, out of the logic's reach.
+        command.request = quint64(number(item.property(QStringLiteral("request"))));
+        command.bus = int(number(item.property(QStringLiteral("bus"))));
+        command.id = quint32(number(item.property(QStringLiteral("id"))));
+        command.mask = quint32(number(item.property(QStringLiteral("mask"))));
+        command.padding = int(number(item.property(QStringLiteral("padding"))));
+        command.service = int(number(item.property(QStringLiteral("service"))));
+        command.subFuncLen = int(number(item.property(QStringLiteral("subFuncLen"))));
+        command.subFunc = quint32(number(item.property(QStringLiteral("subFunc"))));
+        const QJSValue bytes = item.property(QStringLiteral("data"));
+        const quint32 length = bytes.isArray() ? bytes.property(QStringLiteral("length")).toUInt() : 0;
+        if (length > 4095) return QStringLiteral("invalid diagnostic call");
+        command.data.reserve(int(length));
+        for (quint32 j = 0; j < length; ++j) command.data.append(char(bytes.property(j).toInt()));
+        if (command.isSend()) ++mShared->diagRequests;
+        if (!mDiagnostics) {
+            if (command.isSend())
+                refuseLocally(command, QStringLiteral("no PCAN send session (isotp/uds run only on "
+                                                      "Send Frames > PCAN Send and Diagnostics Session)"));
+        } else if (mShared->pushDiagCommand(command)) {
+            mOutputsQueued = true;
+        } else if (command.isSend()) {
+            refuseLocally(command, mShared->stopping ? QStringLiteral("the run is stopping")
+                                                     : QStringLiteral("the diagnostic command queue is full"));
+        }
+    }
+    mShared->diagOverflow += batch.property(QStringLiteral("diagOverflow")).toUInt();
+    return {};
+}
+
+void AfmSimWorker::refuseLocally(const AfmDiagCommand &command, const QString &why)
+{
+    AfmDiagEvent event;
+    event.request = command.request;
+    event.protocol = command.protocol();
+    event.event = QStringLiteral("send");
+    event.state = transmitStateName(TransmitState::Refused);
+    event.detail = why;
+    mShared->pushDiagEvent(event);
+}
+
+// Gives the logic the diagnostic messages and results that have arrived, each in its own call.
+void AfmSimWorker::dispatchDiagEvents()
+{
+    if (mFaulted || mShared->stopping || !mEngine) return;
+    const QVector<AfmDiagEvent> events = mShared->takeDiagEvents();
+    for (const AfmDiagEvent &e : events) {
+        if (mFaulted || mShared->stopping) return;
+        const QString what = e.kind == AfmDiagEvent::IsoTp ? QStringLiteral("gotISOTPMessage")
+                           : e.kind == AfmDiagEvent::Uds   ? QStringLiteral("gotUDSMessage")
+                                                           : QStringLiteral("onDiagResult");
+        const bool ok = guarded(what, [&] {
+            QJSValue object = mEngine->newObject();
+            if (e.kind == AfmDiagEvent::Result) {
+                QJSValue result = mEngine->newObject();
+                result.setProperty(QStringLiteral("request"), double(e.request));
+                result.setProperty(QStringLiteral("protocol"), e.protocol);
+                result.setProperty(QStringLiteral("event"), e.event);
+                if (e.event == QLatin1String("send")) result.setProperty(QStringLiteral("state"), e.state);
+                result.setProperty(QStringLiteral("detail"), e.detail);
+                object.setProperty(QStringLiteral("kind"), QStringLiteral("result"));
+                object.setProperty(QStringLiteral("result"), result);
+            } else {
+                QJSValue data = mEngine->newArray(uint(e.data.size()));
+                for (int i = 0; i < e.data.size(); ++i) data.setProperty(quint32(i), int(quint8(e.data.at(i))));
+                QJSValue info = mEngine->newObject();
+                info.setProperty(QStringLiteral("request"), double(e.request));
+                info.setProperty(QStringLiteral("attribution"), e.attribution);
+                object.setProperty(QStringLiteral("kind"), e.kind == AfmDiagEvent::IsoTp ? QStringLiteral("isotp")
+                                                                                         : QStringLiteral("uds"));
+                object.setProperty(QStringLiteral("bus"), e.bus);
+                object.setProperty(QStringLiteral("id"), uint(e.id));
+                object.setProperty(QStringLiteral("service"), e.service);
+                object.setProperty(QStringLiteral("subFunc"), e.subFunc);
+                object.setProperty(QStringLiteral("data"), data);
+                object.setProperty(QStringLiteral("info"), info);
+            }
+            return mDispatch.call({object});
+        });
+        if (!ok) return;
+    }
 }
 
 bool AfmSimWorker::fault(const QString &error)
@@ -514,7 +762,7 @@ void AfmSimWorker::destroyEngine()
     if (mClock) mClock->stop();
     mShared->setWaker({}); // nothing may wake a worker that is going away
     if (!mEngine) return;
-    mTake = mCall = mOnFrame = mOnTick = mOnStop = QJSValue();
+    mTake = mCall = mDispatch = mOnFrame = mOnTick = mOnStop = QJSValue();
     {
         QMutexLocker lock(&mShared->mEngineMutex);
         mShared->mEngine = nullptr;

@@ -188,6 +188,16 @@ ISOTP_MESSAGE::Attribution ISOTP_HANDLER::attribute(const ISOTP_MESSAGE &msg, qu
     return A::Matched;
 }
 
+bool ISOTP_HANDLER::awaitingAnswer(quint64 ticket)
+{
+    if (!pending.open || pending.ticket != ticket) return false;
+    if (steadyMs() > pending.deadline || pending.session != DiagnosticNotes::session()) {
+        pending.open = false;
+        return false;
+    }
+    return true;
+}
+
 void ISOTP_HANDLER::deliver(const ISOTP_MESSAGE &received)
 {
     ISOTP_MESSAGE msg = received;
