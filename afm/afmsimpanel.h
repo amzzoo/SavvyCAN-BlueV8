@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 
+class PcanSendSink;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -36,11 +37,19 @@ class QThread;
 // confirmed ended and its device released. Capture waits until that run has ended.
 // The hardware default is Shadow. Virtualcan and explicitly armed PCAN bench modes
 // consume a bounded output queue. Records summarize each run without storing frames.
+//
+// Active vehicle diagnostics by the logic (maintainer 2026-12-08): with a PCAN send session
+// running (Send Frames > PCAN Send and Diagnostics Session), a live Start runs the logic on
+// that session (SendSession mode): its input is the frames the session receives, and every
+// sim.output goes to the session like a Frame Sender frame. The session's own rules decide
+// what is sent (an authorized vehicle session: read-only diagnostic requests only, its rate
+// limit, UNKNOWN closes it and nothing is resent). Its Stop, fault or UNKNOWN ends the run;
+// the run's Stop leaves the session open.
 class AfmSimPanel : public QGroupBox
 {
     Q_OBJECT
 public:
-    enum class Mode { BenchOffline, BenchVirtual, Shadow, BenchPcanActive };
+    enum class Mode { BenchOffline, BenchVirtual, Shadow, BenchPcanActive, SendSession };
     using Fetch = std::function<void(std::function<void(const QByteArray &data, const QString &error)>)>;
 
     struct Config
@@ -70,6 +79,8 @@ public:
     // Why a run may not start now (or, with owned, may not go on); empty when it may.
     // owned: this run's own live-input session, judged by liveInputProblem() instead.
     static QString startBlocker(const QList<CANConnection *> &connections, const CANConnection *owned = nullptr);
+    // The connection whose send session is running (open, not stopping), or null.
+    static CANConnection *runningSendSession(const QList<CANConnection *> &connections);
 
     explicit AfmSimPanel(Config config, QWidget *parent = nullptr);
     ~AfmSimPanel() override;
@@ -120,6 +131,7 @@ private:
     enum class Release { Confirmed, Superseded, Removed, Pending, Unknown };
 
     void framesReceived(CANConnection *connection, QVector<CommFrame> &frames);
+    void sessionFramesReceived(CANConnection *connection, const QVector<CommFrame> &frames);
     void sendOutputs();
     void faulted(const QString &error);
     void finished(const AfmSimSummary &summary);
@@ -176,6 +188,11 @@ private:
     QString mRunLogicVersion, mRunLogicSha256;
     qint64 mLiveRetryMs = -1;         // last Stop retry for a release that stayed UNKNOWN
     CANConnection::CaptureControlState mLiveAtStop; // counters when the run stopped taking input
+    // SendSession mode: the send session this run uses (not this panel's to start or stop).
+    QPointer<CANConnection> mSessionConnection;
+    std::shared_ptr<PcanSendSink> mSessionSink;
+    int mSessionBusBase = 0;    // global bus number of its bus 0
+    QString mSessionRefusal;    // the session's last reason for refusing an output
 };
 
 #endif // AFMSIMPANEL_H
