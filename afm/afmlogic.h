@@ -27,12 +27,10 @@ namespace AfmLogic {
 inline constexpr char Format[] = "bluev8-afm-logic/1";
 inline constexpr qint64 MaxPackageBytes = 512 * 1024;
 inline constexpr qint64 MaxScriptBytes = 256 * 1024;
-// Issue #4 7524658816: a logic download that transfers nothing for this long ends with an
-// error (QNetworkRequest transfer timeout), so a stalled channel never holds an update open.
-inline constexpr int FetchTimeoutMs = 30000;
-// Issue #4 7525872004: and one not finished after this long ends with an error even while
-// bytes still trickle in, so an older request never stays open behind a retry.
-inline constexpr int FetchDeadlineMs = 60000;
+// Issue #4 7524658816 / 7525872004: a logic download that transfers nothing for a while, or is
+// not finished after a longer while, ends with an error, so a stalled channel never holds an
+// update open and an older request never stays open behind a retry. The limits are
+// AfmRunSettings::downloadIdleS and downloadDeadlineS (adjustable, issue #4 7526447639).
 
 // Default download location for the AFM logic: a reviewed, signed package in the private
 // savvycan-cap repository (issue #4 7523944624), fetched at program start and by "Update AFM

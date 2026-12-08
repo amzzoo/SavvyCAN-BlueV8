@@ -29,9 +29,10 @@ class AfmDiagBridge : public QObject
 {
     Q_OBJECT
 public:
-    // busBase, buses: the session's global bus numbers. allowed: whether the run may send now.
+    // busBase, buses: the session's global bus numbers. responseWindowMs: the ISO-TP response
+    // window (DiagnosticSettings, issue #4 7526447639). allowed: whether the run may send now.
     AfmDiagBridge(std::shared_ptr<AfmSimShared> shared, CANConnection *session, int busBase, int buses,
-                  std::function<bool()> allowed, QObject *parent = nullptr);
+                  int responseWindowMs, std::function<bool()> allowed, QObject *parent = nullptr);
     ~AfmDiagBridge() override;
 
     void run(const QVector<AfmDiagCommand> &commands);

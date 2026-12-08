@@ -26,6 +26,8 @@
 #include "bus_protocols/isotp_handler.h"
 #include "bus_protocols/obd2_poller.h"
 #include "bus_protocols/uds_handler.h"
+#include "bus_protocols/diagnosticsettings.h"
+#include "afm/afmrunsettings.h"
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSettings>
@@ -850,6 +852,82 @@ private slots:
         QCOMPARE(PcanSendSink::Settings::load().vehicleBurst, 1);
         QSettings().remove("ActiveSend");
     }
+    // Issue #4 7526447639: the diagnostic timing settings ("Advanced send settings", Diagnostics).
+    // The defaults are the values fixed before; values out of range are clamped on save and load
+    // (no upper end above an existing bound); the OBD-II Poller and its ISO-TP handler use the saved
+    // ones (DiagnosticSettings::applyTo, as the OBD-II window does at each Start).
+    void diagnosticSettingsRangesAndUse() {
+        QSettings().remove("Diagnostics");
+        auto restore = qScopeGuard([] { QSettings().remove("Diagnostics"); });
+        const DiagnosticSettings d;
+        QCOMPARE(d.isotpResponseWindowMs, 5000); QCOMPARE(d.obdReplyTimeoutMs, 50); QCOMPARE(d.obdPendingTimeoutMs, 5000);
+        QCOMPARE(d.obdSendTimeoutMs, 1000); QCOMPARE(d.udsSendTimeoutMs, 5000);
+        DiagnosticSettings low; low.isotpResponseWindowMs = 0; low.obdReplyTimeoutMs = 1; low.obdPendingTimeoutMs = -1;
+        low.obdSendTimeoutMs = 49; low.udsSendTimeoutMs = 0;
+        const auto l = low.clamped();
+        QCOMPARE(l.isotpResponseWindowMs, 50); QCOMPARE(l.obdReplyTimeoutMs, 50); QCOMPARE(l.obdPendingTimeoutMs, 50);
+        QCOMPARE(l.obdSendTimeoutMs, 50); QCOMPARE(l.udsSendTimeoutMs, 50);
+        DiagnosticSettings high; high.isotpResponseWindowMs = 60000; high.obdReplyTimeoutMs = 5001; high.obdPendingTimeoutMs = 99999;
+        high.obdSendTimeoutMs = 10000; high.udsSendTimeoutMs = 1 << 30;
+        const auto h = high.clamped();
+        QCOMPARE(h.isotpResponseWindowMs, 5000); QCOMPARE(h.obdReplyTimeoutMs, 5000); QCOMPARE(h.obdPendingTimeoutMs, 5000);
+        QCOMPARE(h.obdSendTimeoutMs, 5000); QCOMPARE(h.udsSendTimeoutMs, 5000);
+        QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 50); // nothing saved: the defaults
+        QCOMPARE(DiagnosticSettings::load().isotpResponseWindowMs, 5000);
+        DiagnosticSettings custom; custom.isotpResponseWindowMs = 1000; custom.obdReplyTimeoutMs = 300;
+        custom.obdPendingTimeoutMs = 800; custom.obdSendTimeoutMs = 2000; custom.udsSendTimeoutMs = 3000;
+        custom.save();
+        const auto loaded = DiagnosticSettings::load();
+        QCOMPARE(loaded.isotpResponseWindowMs, 1000); QCOMPARE(loaded.obdReplyTimeoutMs, 300);
+        QCOMPARE(loaded.obdPendingTimeoutMs, 800); QCOMPARE(loaded.obdSendTimeoutMs, 2000); QCOMPARE(loaded.udsSendTimeoutMs, 3000);
+        QSettings().setValue("Diagnostics/Obd2ReplyTimeoutMs", 20000); // hand-edited settings are clamped on load
+        QSettings().setValue("Diagnostics/UdsScanDriverResultMs", 1);
+        QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 5000);
+        QCOMPARE(DiagnosticSettings::load().udsSendTimeoutMs, 50);
+        custom.save();
+
+        QVector<CommFrame> model;
+        quint64 nextId = 0;
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame&) {
+                                SendTicket t; t.state = TransmitState::Queued; t.id = ++nextId; return t; }),
+                            [] { return 1; }, [](ISOTP_HANDLER*) { return QMetaObject::Connection(); }, 0);
+        qint64 now = 0;
+        Obd2Poller poller(&isotp, [&] { return now; });
+        DiagnosticSettings::load().applyTo(poller);
+        int timedOut = 0; QStringList notSent;
+        QObject ctx;
+        connect(&poller, &Obd2Poller::requestTimedOut, &ctx, [&] { ++timedOut; });
+        connect(&poller, &Obd2Poller::requestNotSent, &ctx, [&](quint32, const QByteArray&, const QString& why) { notSent << why; });
+        const auto accepted = [&](quint64 id) { SendTicket r; r.id = id; r.state = TransmitState::Accepted; r.detail = "test"; isotp.transmitResult(r); };
+        const auto answer = [&](const char* hex) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(0); f.setFrameId(0x7E8); f.setReceived(true);
+            QByteArray p = QByteArray::fromHex(hex); p.prepend(char(p.size())); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            isotp.rapidFrames({f});
+        };
+        // P2: 300 ms from the driver taking the request, not the default 50 ms.
+        QVERIFY(poller.request(0x7E8, QByteArray::fromHex("010C")));
+        accepted(nextId);
+        now = 299; poller.service(); QCOMPARE(timedOut, 0);
+        now = 301; poller.service(); QCOMPARE(timedOut, 1);
+        // P2*: 800 ms after "response pending", not the default 5000 ms.
+        now += 100; QVERIFY(poller.request(0x7E8, QByteArray::fromHex("010D")));
+        accepted(nextId);
+        answer("7F0178");
+        const qint64 pendingAt = now;
+        now = pendingAt + 799; poller.service(); QCOMPARE(timedOut, 1);
+        now = pendingAt + 801; poller.service(); QCOMPARE(timedOut, 2);
+        // Driver-result wait: 2000 ms, not the default 1000 ms.
+        now += 100; QVERIFY(poller.request(0x7E8, QByteArray::fromHex("010E")));
+        const quint64 unanswered = nextId;
+        now += 1500; poller.service(); QVERIFY(notSent.isEmpty());
+        now += 501; poller.service();
+        QCOMPARE(notSent.size(), 1); QVERIFY2(notSent[0].contains("within 2000 ms"), qPrintable(notSent[0]));
+        // ISO-TP response window: an answer is tied to the request for 1000 ms (real time), not 5000 ms.
+        QVERIFY(isotp.awaitingAnswer(unanswered));
+        QTest::qWait(1100);
+        QVERIFY(!isotp.awaitingAnswer(unanswered));
+    }
     // Issue #4 7522363555 item 4: a frame taken from the queue whose write returned before the
     // driver was called (Stop came in between, or the session failed) is settled exactly once,
     // as not sent; a write that settled it itself (writeFinished) is not settled again.
@@ -1428,6 +1506,65 @@ private slots:
         { QMutexLocker lock(&api->mutex); QCOMPARE(quint32(api->sent[0].ID), 0x7DFu); }
     }
 
+    // Issue #4 7526447639: the run settings in "Advanced send settings" (AFM logic, Diagnostics):
+    // each shows its default with the range the settings clamp to, and says both in its tooltip;
+    // a change is saved at once (the Starts are in other windows), a new window shows it, and
+    // Restore defaults resets these and the send-session settings.
+    void sendSessionWindowRunSettings() {
+        const auto clearSaved = [] {
+            QSettings q;
+            q.remove("Diagnostics");
+            q.remove("ActiveSend");
+            for (const char* key : {"AFM/CallLimitMs", "AFM/ThreadEndMs", "AFM/InputQueue", "AFM/OutputQueue",
+                                    "AFM/DownloadIdleTimeoutS", "AFM/DownloadDeadlineS"})
+                q.remove(QLatin1String(key));
+        };
+        clearSaved();
+        auto restore = qScopeGuard(clearSaved);
+        using A = AfmRunSettings; using G = DiagnosticSettings;
+        const struct { const char* name; int value, min, max; } expected[] = {
+            {"afmCallLimitMs", 250, A::MinCallLimitMs, A::MaxCallLimitMs}, {"afmThreadEndMs", 5000, A::MinThreadEndMs, A::MaxThreadEndMs},
+            {"afmInputQueue", 100000, A::MinInputQueue, A::MaxInputQueue}, {"afmOutputQueue", 4096, A::MinOutputQueue, A::MaxOutputQueue},
+            {"afmDownloadIdleS", 30, A::MinDownloadIdleS, A::MaxDownloadIdleS},
+            {"afmDownloadDeadlineS", 60, A::MinDownloadDeadlineS, A::MaxDownloadDeadlineS},
+            {"isotpResponseWindowMs", 5000, G::MinMs, G::MaxMs}, {"obdReplyTimeoutMs", 50, G::MinMs, G::MaxMs},
+            {"obdPendingTimeoutMs", 5000, G::MinMs, G::MaxMs}, {"obdSendTimeoutMs", 1000, G::MinMs, G::MaxMs},
+            {"udsSendTimeoutMs", 5000, G::MinMs, G::MaxMs}};
+        QCOMPARE(A::MaxCallLimitMs, 250); QCOMPARE(A::MaxThreadEndMs, 5000); QCOMPARE(A::MaxInputQueue, 100000);
+        QCOMPARE(A::MaxOutputQueue, 4096); QCOMPARE(A::MaxDownloadIdleS, 30); QCOMPARE(A::MaxDownloadDeadlineS, 60);
+        QCOMPARE(G::MaxMs, 5000);
+        {
+            SendSessionWindow window;
+            for (const auto& e : expected) {
+                auto* box = window.findChild<QSpinBox*>(e.name);
+                QVERIFY2(box, e.name);
+                QCOMPARE(box->value(), e.value);
+                QCOMPARE(box->minimum(), e.min); QCOMPARE(box->maximum(), e.max);
+                QVERIFY2(e.min <= e.value && e.value <= e.max, e.name);
+                QVERIFY2(box->toolTip().contains(QStringLiteral("Default %1").arg(e.value)), e.name);
+                QVERIFY2(box->toolTip().contains(QStringLiteral("range %1-%2").arg(e.min).arg(e.max)), e.name);
+            }
+            window.findChild<QSpinBox*>("obdReplyTimeoutMs")->setValue(300);
+            window.findChild<QSpinBox*>("afmOutputQueue")->setValue(16);
+            QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 300); // saved at once
+            QCOMPARE(AfmRunSettings::load().outputQueue, 16);
+            QCOMPARE(DiagnosticSettings::load().udsSendTimeoutMs, 5000); // the others keep their defaults
+            QCOMPARE(AfmRunSettings::load().callLimitMs, 250);
+        }
+        {
+            SendSessionWindow window;
+            QCOMPARE(window.findChild<QSpinBox*>("obdReplyTimeoutMs")->value(), 300);
+            QCOMPARE(window.findChild<QSpinBox*>("afmOutputQueue")->value(), 16);
+            window.findChild<QSpinBox*>("writeTimeoutMs")->setValue(50);
+            auto* defaults = window.findChild<QPushButton*>("restoreDefaults");
+            QVERIFY(defaults);
+            defaults->click();
+            for (const auto& e : expected) QCOMPARE(window.findChild<QSpinBox*>(e.name)->value(), e.value);
+            QCOMPARE(window.findChild<QSpinBox*>("writeTimeoutMs")->value(), 500);
+            QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 50);
+            QCOMPARE(AfmRunSettings::load().outputQueue, 4096);
+        }
+    }
     void sendSessionWindowModesAndUnknownStop() {
         QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
         auto* c = new PCANBasicConnection("PCAN_USBBUS1",500000,dir.path(),api,16);

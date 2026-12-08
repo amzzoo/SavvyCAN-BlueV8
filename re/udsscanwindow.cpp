@@ -5,6 +5,7 @@
 #include "bus_protocols/handler_factory.h"
 #include "bus_protocols/uds_handler.h"
 #include "bus_protocols/diagnosticnotes.h"
+#include "bus_protocols/diagnosticsettings.h"
 #include "utility.h"
 #include <QJsonObject>
 #include "helpwindow.h"
@@ -57,7 +58,7 @@ UDSScanWindow::UDSScanWindow(const QVector<CommFrame> *frames, QWidget *parent) 
     //the reply wait (waitTimer) starts when the driver takes the request; until then this applies
     sendDeadline = new QTimer(this);
     sendDeadline->setSingleShot(true);
-    sendDeadline->setInterval(5000);
+    sendDeadline->setInterval(DiagnosticSettings().udsSendTimeoutMs); //set again from the saved settings at each scan
     connect(sendDeadline, &QTimer::timeout, this, [this]() {
         pendingTicket = 0;
         notSent(tr("no driver result within %1 ms; outcome UNKNOWN, not resent").arg(sendDeadline->interval()), true);
@@ -608,6 +609,11 @@ void UDSScanWindow::startScan()
     udsHandler->setReception(true);
     udsHandler->setProcessAllIDs(true);
     udsHandler->setFlowCtrl(true);
+    //Issue #4 7526447639: the driver-result wait and the ISO-TP response window saved in the PCAN
+    //Send and Diagnostics Session window, from this scan on
+    const DiagnosticSettings diagnostics = DiagnosticSettings::load();
+    sendDeadline->setInterval(diagnostics.udsSendTimeoutMs);
+    udsHandler->setResponseWindow(diagnostics.isotpResponseWindowMs);
 
     waitTimer->setInterval(ui->spinDelay->value());
 

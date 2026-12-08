@@ -2,6 +2,7 @@
 #define AFMSIMPANEL_H
 
 #include "afm/afmlogic.h"
+#include "afm/afmrunsettings.h"
 #include "afm/afmsimworker.h"
 
 #include "connections/canconnection.h"
@@ -63,10 +64,11 @@ public:
         std::shared_ptr<AfmLogicStore> store;
         bool updateOnStart = false; // download once when the program starts (defaultConfig: on)
         std::function<QVector<CommFrame>()> offlineFrames; // the loaded frame list, replayed at Start
-        int inputCapacity = 100000;
-        int outputCapacity = 4096; // queued outputs for the selected bench transport
-        int callLimitMs = 250;  // longer JavaScript calls are interrupted
-        int threadEndMs = 5000; // longer and the thread is reported stuck (retried, never dropped)
+        // The call limit, thread-end wait and input/output queues of a run (AfmRunSettings; its
+        // download limits are the fetch's). Issue #4 7526447639: with loadRun set (defaultConfig:
+        // the saved settings) each Start replaces them with what it returns.
+        AfmRunSettings run;
+        std::function<AfmRunSettings()> loadRun;
         int pcanWriteTimeoutMs = 2000; // close output admission and report the pending SDK result as UNKNOWN
         // Issue #4 7522801141: the run controls (input, bench, with-capture option, Start/Stop,
         // mode) are for development and bench tests only; the daily view is the logic status,

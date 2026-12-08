@@ -39,7 +39,10 @@ public:
     // Widgets are reachable by objectName for tests: modePassive, modeBench, modeVehicle,
     // confirmBench, confirmAuthorized, confirmStationary, confirmRisk, startButton, stopButton,
     // retries, backoffMs, writeTimeoutMs, queueCapacity, maxFramesPerSecond,
-    // vehicleFramesPerSecond, vehicleBurst, statusLabel.
+    // vehicleFramesPerSecond, vehicleBurst, statusLabel; issue #4 7526447639: afmCallLimitMs,
+    // afmThreadEndMs, afmInputQueue, afmOutputQueue, afmDownloadIdleS, afmDownloadDeadlineS,
+    // isotpResponseWindowMs, obdReplyTimeoutMs, obdPendingTimeoutMs, obdSendTimeoutMs,
+    // udsSendTimeoutMs, restoreDefaults.
 
 signals:
     void openFrameSender();
@@ -57,6 +60,7 @@ private:
     void refresh();
     void loadSettings();
     void restoreDefaults();
+    void saveRunSettings(); // AFM and diagnostics: saved as they change, used at their next Start
     void saveReport();
     void endRecord(const QString& reason);
 
@@ -64,6 +68,9 @@ private:
     QCheckBox *mConfirmBench = nullptr, *mConfirmAuthorized = nullptr, *mConfirmStationary = nullptr, *mConfirmRisk = nullptr;
     QSpinBox *mRetries = nullptr, *mBackoff = nullptr, *mTimeout = nullptr, *mQueue = nullptr, *mRate = nullptr;
     QSpinBox *mVehicleRate = nullptr, *mVehicleBurst = nullptr;
+    QSpinBox *mAfmCallLimit = nullptr, *mAfmThreadEnd = nullptr, *mAfmInputQueue = nullptr, *mAfmOutputQueue = nullptr;
+    QSpinBox *mAfmDownloadIdle = nullptr, *mAfmDownloadDeadline = nullptr;
+    QSpinBox *mIsoTpWindow = nullptr, *mObdReply = nullptr, *mObdPending = nullptr, *mObdSend = nullptr, *mUdsSend = nullptr;
     QPushButton *mStart = nullptr, *mStop = nullptr, *mFrameSender = nullptr, *mUds = nullptr;
     QLabel *mConnection = nullptr, *mStatus = nullptr, *mRisk = nullptr;
     QTimer* mTimer = nullptr;

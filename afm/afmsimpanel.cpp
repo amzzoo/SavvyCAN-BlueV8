@@ -1,5 +1,6 @@
 #include "afm/afmsimpanel.h"
 #include "afm/afmdiagbridge.h"
+#include "bus_protocols/diagnosticsettings.h"
 
 #include "connections/canconmanager.h"
 #include "connections/pcansendsink.h"
@@ -114,12 +115,15 @@ AfmSimPanel::Config AfmSimPanel::defaultConfig(std::function<QVector<CommFrame>(
     static const std::shared_ptr<AfmLogicStore> processStore = std::make_shared<AfmLogicStore>(config.keys);
     config.store = processStore;
     config.developerControls = settings.value(QStringLiteral("AFM/DeveloperControls"), false).toBool();
+    config.loadRun = &AfmRunSettings::load; // issue #4 7526447639: the saved settings, read at each Start
     config.fetch = [owner, repo, ref, path](std::function<void(const QByteArray &, const QString &)> done) {
         auto *client = new GitHubClient;
         const QString apiUrl = GitHubSettings::apiUrl();
         client->setApiUrl(apiUrl);
-        client->setTimeout(AfmLogic::FetchTimeoutMs); // 7524658816: a stalled download ends with an error
-        client->setDeadline(AfmLogic::FetchDeadlineMs); // 7525872004: and so does one that never finishes
+        // Issue #4 7526447639: the saved download limits, read at each download.
+        const AfmRunSettings limits = AfmRunSettings::load();
+        client->setTimeout(limits.downloadIdleS * 1000); // 7524658816: a stalled download ends with an error
+        client->setDeadline(limits.downloadDeadlineS * 1000); // 7525872004: and so does one that never finishes
         const QString token = BuiltInCredentials::gitHubToken(GitHubSettings::token(), apiUrl, owner, repo);
         if (!token.isEmpty()) client->setToken(token);
         client->download(owner, repo, ref, path, [client, done](const QByteArray &data, const QString &error) {
@@ -407,7 +411,11 @@ void AfmSimPanel::startSending()
     const Mode mode = active ? Mode::BenchPcanActive : session ? Mode::SendSession : modeFor(connections);
     // Replay takes the loaded frames as they are now; live takes none of them.
     const QVector<CommFrame> replay = !live && mConfig.offlineFrames ? mConfig.offlineFrames() : QVector<CommFrame>();
-    auto shared = std::make_shared<AfmSimShared>(mConfig.inputCapacity, mConfig.outputCapacity);
+    // Issue #4 7526447639: the run settings and the ISO-TP response window saved in the PCAN Send
+    // and Diagnostics Session window apply from this Start; the start record names them.
+    if (mConfig.loadRun) mConfig.run = mConfig.loadRun();
+    const int responseWindowMs = DiagnosticSettings::load().isotpResponseWindowMs;
+    auto shared = std::make_shared<AfmSimShared>(mConfig.run.inputQueue, mConfig.run.outputQueue);
     CANConnection *pcan = nullptr; // startBlocker allows at most one capture backend
     QString captureDirectory;
     int busBase = 0, pcanBusBase = 0;
@@ -470,10 +478,16 @@ void AfmSimPanel::startSending()
                        {QStringLiteral("pcanLiveInput"), pcanMode},
                        {QStringLiteral("lastCaptureDirectory"), captureDirectory}};
     if (pcan) record.insert(QStringLiteral("pcanStartRequest"), qint64(liveRequest));
+    QJsonObject runSettings{{QStringLiteral("callLimitMs"), mConfig.run.callLimitMs},
+                            {QStringLiteral("threadEndMs"), mConfig.run.threadEndMs},
+                            {QStringLiteral("inputQueue"), mConfig.run.inputQueue},
+                            {QStringLiteral("outputQueue"), mConfig.run.outputQueue}};
     if (session) {
         record.insert(QStringLiteral("sendSessionMode"), PcanSendSink::modeName(sessionSink->mode()));
         record.insert(QStringLiteral("pcanPort"), session->getPort());
+        runSettings.insert(QStringLiteral("isotpResponseWindowMs"), responseWindowMs);
     }
+    record.insert(QStringLiteral("settings"), runSettings);
     mLiveSource = pcan;
     mLiveStartRequest = liveRequest;
     mCaptureOwned = mStartingWithCapture && pcan;
@@ -532,7 +546,7 @@ void AfmSimPanel::startSending()
     });
     const bool diagnostics = mode == Mode::SendSession;
     if (diagnostics)
-        mDiagBridge = new AfmDiagBridge(mShared, session, pcanBusBase, session->getNumBuses(),
+        mDiagBridge = new AfmDiagBridge(mShared, session, pcanBusBase, session->getNumBuses(), responseWindowMs,
                                         [this] { return sessionWritable(); }, this);
     mThread->start();
     const QString script = logic.script;
@@ -833,7 +847,7 @@ void AfmSimPanel::settle()
 {
     if (mThread) {
         if (!mThread->wait(0ul)) { // also covers cleanup after QThread::finished
-            if (AfmSimShared::nowMs() - mThreadQuitRequestedMs >= mConfig.threadEndMs)
+            if (AfmSimShared::nowMs() - mThreadQuitRequestedMs >= mConfig.run.threadEndMs)
                 mState = State::ThreadStuck;
             const QString wait = mState == State::ThreadStuck
                 ? tr("\nThe simulation thread has not ended yet; Start stays disabled until it does")
@@ -1040,7 +1054,7 @@ void AfmSimPanel::watch()
                 mFault += tr("; timeout record not written (%1)").arg(error);
         }
     }
-    if (mState == State::Running || mState == State::Stopping) mShared->interruptIfOverdue(mConfig.callLimitMs);
+    if (mState == State::Running || mState == State::Stopping) mShared->interruptIfOverdue(mConfig.run.callLimitMs);
     // The interrupt ends JavaScript. It does not reach inside one long built-in operation, and
     // nothing reaches a thread blocked elsewhere. Stop is normally answered within the call in
     // flight plus onStop, each held to the call limit; past that and the usual allowance for
@@ -1048,7 +1062,7 @@ void AfmSimPanel::watch()
     // returned stops the run as a fault, and a Stop that is not answered closes the run with
     // the counts as they stand. The thread is kept and watched (ThreadStuck), and whatever it
     // reports later is ignored. `ended` set: the answer is already queued for this thread.
-    const qint64 allowanceMs = 2 * qint64(qMax(0, mConfig.callLimitMs)) + qMax(0, mConfig.threadEndMs);
+    const qint64 allowanceMs = 2 * qint64(qMax(0, mConfig.run.callLimitMs)) + qMax(0, mConfig.run.threadEndMs);
     const bool callHung = (mState == State::Running || mState == State::Stopping) && mShared->callRunningMs() > allowanceMs;
     if (mState == State::Running && callHung) {
         mFault = tr("a logic call did not return after it was interrupted");

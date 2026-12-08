@@ -112,6 +112,11 @@ void Obd2Poller::setMaxRequestRate(int perSecond)
     maxRequestRate = qBound(1, perSecond, 1000);
 }
 
+void Obd2Poller::setResponseWindow(int ms)
+{
+    isotp->setResponseWindow(ms);
+}
+
 void Obd2Poller::setPollList(const QList<PollItem> &items)
 {
     pollList = items;

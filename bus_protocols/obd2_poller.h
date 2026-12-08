@@ -84,6 +84,8 @@ public:
     void setPendingTimeout(int ms);
     void setSendTimeout(int ms);
     void setMaxRequestRate(int perSecond);
+    //Issue #4 7526447639: the ISO-TP handler's response window (ISOTP_HANDLER::setResponseWindow)
+    void setResponseWindow(int ms);
     void setPollList(const QList<PollItem> &items);
 
     const QList<Ecu> &ecus() const { return ecuList; }
