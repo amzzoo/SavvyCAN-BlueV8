@@ -2714,6 +2714,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             var n = 0;
             function onStart() { isotp.setFilter(0x7E8, 0x7FF, 0); uds.setFilter(0x7E8, 0x7FF, 0); }
             function onFrame(f) {
+                if (f.id !== 0x321) return; // the test's trigger frames; the 0x7E8 answers reach onFrame too
                 n++;
                 var r;
                 if (n === 1) r = uds.sendUDS(0, 0x7E0, 0x22, 2, 0xF190, 0);

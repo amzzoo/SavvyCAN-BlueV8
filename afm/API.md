@@ -160,7 +160,7 @@ var onFrameFilter = {
 - `info = {request, attribution}`：`attribution` 为 `"matched"`（总线、ID 对、服务和时间都对得上本次运行的请求，`request` 是它的请求号）、`"uncertain"`（服务和时间对得上，但 ID 对不是已知的诊断地址对，`request` 为 0）或 `"unrelated"`（`request` 为 0）。
 - `onDiagResult(r)`：
   - 发送结果 `r = {request, protocol: "isotp"|"uds", event: "send", state, detail}`。`state` 为 `"queued"`（已进会话队列）、`"accepted"`（驱动接受）、`"refused"`（会话、处理器拒绝，或没有发送会话）、`"failed"`、`"not sent"`、`"UNKNOWN"`、`"late accepted"`、`"late failed"`。每个请求先来一次（通常 `queued` 或 `refused`），`queued` 的随后再来最终状态。多帧请求的状态是首帧的；之后有连续帧被会话拒绝时再来一次 `refused`，`detail` 以 "ISO-TP transfer aborted" 开头，剩下的帧不发。
-  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（5000 ms，ECU 回 `7F xx 78` 时顺延）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。
+  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（5000 ms，ECU 回 `7F xx 78` 时顺延）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。回答帧本身（如 0x7E8 的首帧、连续帧）也会进 `onFrame`：在 `onFrame` 里发请求的逻辑要先认清触发帧，否则多帧回答收到一半就发了下一个请求，前一个请求按超时结束、回答记为 unrelated。
 - 回调里抛异常和其他回调一样：本次运行 FAULT 并停止。Stop 之后不再调用任何诊断回调，晚到的回答不处理、不发 FC。
 
 ### 记录
