@@ -1,5 +1,6 @@
 #include "handler_factory.h"
 #include "isotp_handler.h"
+#include "diagnosticsettings.h"
 #include "connections/canconmanager.h"
 #include "mainwindow.h"
 
@@ -21,6 +22,9 @@ ISOTP_HANDLER* HandlerFactory::createISOTPHandler()
                     });
             }, 0);
     QObject::connect(CANConManager::getInstance(), &CANConManager::frameTransmitResult, handler, &ISOTP_HANDLER::transmitResult);
+    // Issue #4 7526447639: the saved response window, for the window opened now; the OBD-II Poller
+    // and the UDS Scanner set it again at each Start.
+    handler->setResponseWindow(DiagnosticSettings::load().isotpResponseWindowMs);
     return handler;
 }
 

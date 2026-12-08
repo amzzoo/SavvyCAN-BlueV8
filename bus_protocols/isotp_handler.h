@@ -51,7 +51,9 @@ public:
     void clearAllFilters();
     void setPadByte(char newpad);
     // Issue #4 7522133770: how long after a request (or after an ECU's "response pending") an
-    // answer is still tied to it. 5000 ms, the UDS P2* limit.
+    // answer is still tied to it. 5000 ms, the UDS P2* limit; issue #4 7526447639: adjustable
+    // (DiagnosticSettings), never above it.
+    static constexpr int DefaultResponseWindowMs = 5000;
     void setResponseWindow(int ms) { responseWindowMs = ms; }
     // Whether a received message answers the request this handler is waiting for. Physical
     // requests (0x7E0-0x7E7, 0x18DAttss) wait for one final answer, functional ones (0x7DF,
@@ -136,7 +138,7 @@ private:
         qint64 deadline = 0;
         quint64 session = 0;
     } pending;
-    int responseWindowMs = 5000;
+    int responseWindowMs = DefaultResponseWindowMs;
     void notePartialDiscarded(const ISOTP_MESSAGE& msg);
     static qint64 steadyMs();
     GetNoOfBusesCallback getNoOfBusesCallback;

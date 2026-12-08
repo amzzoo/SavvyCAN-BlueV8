@@ -23,7 +23,7 @@ bool ends(TransmitState state)
 } // namespace
 
 AfmDiagBridge::AfmDiagBridge(std::shared_ptr<AfmSimShared> shared, CANConnection *session, int busBase, int buses,
-                             std::function<bool()> allowed, QObject *parent)
+                             int responseWindowMs, std::function<bool()> allowed, QObject *parent)
     : QObject(parent), mShared(std::move(shared)), mSession(session), mBusBase(busBase), mBuses(buses), mAllowed(std::move(allowed))
 {
     CANConnection *const sessionConnection = session;
@@ -45,6 +45,7 @@ AfmDiagBridge::AfmDiagBridge(std::shared_ptr<AfmSimShared> shared, CANConnection
     mIso->setFlowCtrl(true);
     mIso->setReception(true);
     // The ISO-TP handler's response window decides when a request is no longer answered.
+    mIso->setResponseWindow(responseWindowMs);
     mTimer.setInterval(50);
     connect(&mTimer, &QTimer::timeout, this, &AfmDiagBridge::checkTimeout);
     mTimer.start();

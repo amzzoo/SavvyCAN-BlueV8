@@ -146,6 +146,7 @@ SOURCES += main.cpp\
 
 HEADERS  += mainwindow.h \
     afm/afmlogic.h \
+    afm/afmrunsettings.h \
     afm/afmsimpanel.h \
     afm/afmframefilter.h \
     afm/afmsimworker.h \
@@ -266,6 +267,7 @@ HEADERS  += mainwindow.h \
     signalviewerwindow.h \
     bus_protocols/isotp_handler.h \
     bus_protocols/diagnosticnotes.h \
+    bus_protocols/diagnosticsettings.h \
     bus_protocols/j1939_handler.h \
     bus_protocols/obd2_pids.h \
     bus_protocols/obd2_poller.h \

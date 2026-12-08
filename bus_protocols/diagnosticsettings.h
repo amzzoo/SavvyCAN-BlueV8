@@ -1,0 +1,70 @@
+#ifndef DIAGNOSTICSETTINGS_H
+#define DIAGNOSTICSETTINGS_H
+
+#include "bus_protocols/isotp_handler.h"
+#include "bus_protocols/obd2_poller.h"
+
+#include <QSettings>
+#include <algorithm>
+
+// Issue #4 7526447639: the diagnostic waits the operator can change, in the PCAN Send and
+// Diagnostics Session window ("Advanced send settings"). Saved in QSettings group
+// "Diagnostics", loaded clamped. Used from the next Start: the OBD-II Poller's Discover, Start
+// polling and Read VIN, the UDS Scanner's scan, an AFM run on a send session; ISO-TP handlers
+// created later start with the response window. The defaults are the values used before they
+// were adjustable. Every range is 50..5000 ms: 50 ms is the OBD-II P2 (ISO 15765-4) and the
+// shortest CAN_Write timeout, 5000 ms the UDS P2* limit, the longest CAN_Write timeout and the
+// longest ISO-TP response window; no upper end goes past it.
+struct DiagnosticSettings
+{
+    int isotpResponseWindowMs = ISOTP_HANDLER::DefaultResponseWindowMs;   // an answer is tied to its request this long
+    int obdReplyTimeoutMs = Obd2Poller::DEFAULT_REPLY_TIMEOUT_MS;         // OBD-II Poller P2
+    int obdPendingTimeoutMs = Obd2Poller::DEFAULT_PENDING_TIMEOUT_MS;     // OBD-II Poller P2* (after "response pending")
+    int obdSendTimeoutMs = Obd2Poller::DEFAULT_SEND_TIMEOUT_MS;           // OBD-II Poller: wait for the driver result
+    int udsSendTimeoutMs = 5000;                                          // UDS Scanner: wait for the driver result
+    static constexpr int MinMs = 50, MaxMs = 5000;
+
+    DiagnosticSettings clamped() const
+    {
+        DiagnosticSettings s = *this;
+        for (int *ms : {&s.isotpResponseWindowMs, &s.obdReplyTimeoutMs, &s.obdPendingTimeoutMs, &s.obdSendTimeoutMs,
+                        &s.udsSendTimeoutMs})
+            *ms = std::clamp(*ms, MinMs, MaxMs);
+        return s;
+    }
+
+    static DiagnosticSettings load() // QSettings, clamped
+    {
+        QSettings q;
+        const DiagnosticSettings d;
+        DiagnosticSettings s;
+        s.isotpResponseWindowMs = q.value("Diagnostics/IsoTpResponseWindowMs", d.isotpResponseWindowMs).toInt();
+        s.obdReplyTimeoutMs = q.value("Diagnostics/Obd2ReplyTimeoutMs", d.obdReplyTimeoutMs).toInt();
+        s.obdPendingTimeoutMs = q.value("Diagnostics/Obd2PendingTimeoutMs", d.obdPendingTimeoutMs).toInt();
+        s.obdSendTimeoutMs = q.value("Diagnostics/Obd2DriverResultMs", d.obdSendTimeoutMs).toInt();
+        s.udsSendTimeoutMs = q.value("Diagnostics/UdsScanDriverResultMs", d.udsSendTimeoutMs).toInt();
+        return s.clamped();
+    }
+
+    void save() const
+    {
+        const DiagnosticSettings s = clamped();
+        QSettings q;
+        q.setValue("Diagnostics/IsoTpResponseWindowMs", s.isotpResponseWindowMs);
+        q.setValue("Diagnostics/Obd2ReplyTimeoutMs", s.obdReplyTimeoutMs);
+        q.setValue("Diagnostics/Obd2PendingTimeoutMs", s.obdPendingTimeoutMs);
+        q.setValue("Diagnostics/Obd2DriverResultMs", s.obdSendTimeoutMs);
+        q.setValue("Diagnostics/UdsScanDriverResultMs", s.udsSendTimeoutMs);
+    }
+
+    // The OBD-II Poller's waits (its request rate stays the OBD-II window's own setting).
+    void applyTo(Obd2Poller &poller) const
+    {
+        poller.setReplyTimeout(obdReplyTimeoutMs);
+        poller.setPendingTimeout(obdPendingTimeoutMs);
+        poller.setSendTimeout(obdSendTimeoutMs);
+        poller.setResponseWindow(isotpResponseWindowMs);
+    }
+};
+
+#endif // DIAGNOSTICSETTINGS_H
