@@ -36,6 +36,7 @@ public:
         FaultKind kind = FaultKind::None;
         int status = 500;
         QByteArray code = "InternalError";
+        QByteArray location; // sent as Location (a redirect)
     };
     struct Object {
         QByteArray data, etag, contentType;
@@ -194,7 +195,10 @@ private:
         }
         const Fault f = fault ? fault(r) : Fault{};
         switch (f.kind) {
-        case FaultKind::Status: reply(s, f.status, xmlError(f.code), {}, head); return;
+        case FaultKind::Status:
+            reply(s, f.status, xmlError(f.code), f.location.isEmpty() ? QList<QPair<QByteArray, QByteArray>>()
+                                                                      : QList<QPair<QByteArray, QByteArray>>{{"Location", f.location}}, head);
+            return;
         case FaultKind::Drop: s->abort(); return;
         case FaultKind::Stall: return; // never answer; the client's transfer timeout fires
         default: break;
