@@ -1,18 +1,15 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "RELEASED",
-  "lock_id": "chatgpt-diagnostic-integrity-audit-20261208T153857Z",
+  "status": "ACTIVE",
+  "lock_id": "chatgpt-windows-cross-audit-20261208T154637Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
   "target_branch": "main",
   "target_head_at_acquisition": "23d0615412b329b035cb7cc9a31f3eb74d3db677",
   "scope": [
-    "Issue #4 diagnostic evidence integrity and shutdown audit"
+    "Issue #4 Windows audit cross-review and security hardening recommendations"
   ],
-  "acquired_at_utc": "2026-12-08T15:38:57Z",
-  "previous_lock_id": "chatgpt-diagnostic-files-input-filter-20261208T122849Z",
-  "released_at_utc": "2026-12-08T15:40:07.034Z",
-  "target_head_at_release": "23d0615412b329b035cb7cc9a31f3eb74d3db677",
-  "release_reason": "Issue #4 audit comment 7522133770 posted and verified; no product edits."
+  "acquired_at_utc": "2026-12-08T15:46:37Z",
+  "previous_lock_id": "chatgpt-diagnostic-integrity-audit-20261208T153857Z"
 }
