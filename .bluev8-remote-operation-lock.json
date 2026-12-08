@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-diagnostic-integrity-audit-20261208T153857Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Issue #4 diagnostic evidence integrity and shutdown audit"
   ],
   "acquired_at_utc": "2026-12-08T15:38:57Z",
-  "previous_lock_id": "chatgpt-diagnostic-files-input-filter-20261208T122849Z"
+  "previous_lock_id": "chatgpt-diagnostic-files-input-filter-20261208T122849Z",
+  "released_at_utc": "2026-12-08T15:40:07.034Z",
+  "target_head_at_release": "23d0615412b329b035cb7cc9a31f3eb74d3db677",
+  "release_reason": "Issue #4 audit comment 7522133770 posted and verified; no product edits."
 }
