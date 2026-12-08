@@ -166,6 +166,8 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     }
     if (info.jsInput && info.active && !info.stopInFlight)
         status += QObject::tr("; logic running on this capture (passive JS; Trace records every frame)");
+    else if (info.active && !info.liveInput && !info.stopInFlight)
+        status += QObject::tr("; capture only, no logic running (none verified installed, or switched off)");
     if (info.stopInFlight) {
         status = QObject::tr("Stopping #%1 / %2 ms; %3 %4 ms; device release %5 / diagnostics %6 / naming %7")
             .arg(info.stopRequest).arg(info.stopAgeMs)

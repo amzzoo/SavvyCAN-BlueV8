@@ -54,6 +54,10 @@ public:
         int callLimitMs = 250;  // longer JavaScript calls are interrupted
         int threadEndMs = 5000; // longer and the thread is reported stuck (retried, never dropped)
         int pcanWriteTimeoutMs = 2000; // close output admission and report the pending SDK result as UNKNOWN
+        // Issue #4 7522801141: the run controls (input, bench, with-capture option, Start/Stop,
+        // mode) are for development and bench tests only; the daily view is the logic status,
+        // Update Logic and the main window's capture. Setting AFM/DeveloperControls shows them.
+        bool developerControls = false;
     };
     enum class Input { Live, Replay }; // inputBox index
     // Application data folder, built-in keys and the public update channel.
@@ -151,6 +155,9 @@ private:
     bool mCaptureOwned = false;       // this run's input is the main window's capture (Trace ON)
     bool mStartingWithCapture = false; // inside startWithCapture()
     std::shared_ptr<CANConnection::LiveInputSink> mCaptureSink; // handed out by startWithCapture()
+    // The logic this run loaded: an update during a capture applies to the next capture, and
+    // the run's records keep naming the logic that actually ran.
+    QString mRunLogicVersion, mRunLogicSha256;
     qint64 mLiveRetryMs = -1;         // last Stop retry for a release that stayed UNKNOWN
     CANConnection::CaptureControlState mLiveAtStop; // counters when the run stopped taking input
 };

@@ -2002,6 +2002,71 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(!capture.capture.active);
     }
 
+    // 【Claude Code（Opus 5.5）】Issue #4 7522801141: the daily view is the logic status, Update
+    // Logic and the main window's capture; the run controls are hidden (AFM/DeveloperControls
+    // shows them, protections unchanged). An update during a capture applies to the next
+    // capture, and the running capture's records keep naming the logic that ran.
+    void dailyViewAndUpdateDuringCapture()
+    {
+        auto *original = window->afmPanel;
+        auto *manager = CANConManager::getInstance();
+        FakeConnection capture(QStringLiteral("capture"), CANCon::NONE);
+        capture.capture.supported = true;
+        manager->add(&capture);
+        auto cleanup = qScopeGuard([&] { manager->remove(&capture); });
+        auto panel = panelWith(EchoScript, frames(3), Input::Live);
+        for (QWidget *hidden : std::initializer_list<QWidget *>{panel->modeLabel, panel->inputBox, panel->activeBenchBox,
+                                                                panel->withCaptureBox, panel->startButton, panel->stopButton})
+            QVERIFY2(hidden->isHidden(), qPrintable(hidden->metaObject()->className()));
+        for (QWidget *shown : std::initializer_list<QWidget *>{panel->versionLabel, panel->updateButton, panel->statusLabel})
+            QVERIFY(!shown->isHidden());
+        window->afmPanel = panel.get();
+        auto restore = qScopeGuard([&] { window->afmPanel = original; });
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(capture.jsCaptureStarts, 1);
+        QVERIFY(panel->runsWithCapture());
+
+        QTRY_VERIFY(panel->updateButton->isEnabled()); // allowed during a capture
+        nextPackage = package(QStringLiteral("1.1.0"), EchoScript);
+        nextError.clear();
+        panel->updateButton->click();
+        QTRY_VERIFY(panel->versionLabel->text().contains(QStringLiteral("v1.1.0")));
+        QVERIFY(panel->runsWithCapture()); // the capture's run goes on with the logic it loaded
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // capture Stop
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("1.0.0"));
+
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // the next capture runs 1.1.0
+        QTRY_COMPARE(capture.jsCaptureStarts, 2);
+        QJsonObject start;
+        for (const QJsonObject &r : records(*panel))
+            if (r["event"].toString() == QStringLiteral("start")) start = r;
+        QCOMPARE(start["logicVersion"].toString(), QStringLiteral("1.1.0"));
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_VERIFY(!panel->isBusy());
+        QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("1.1.0"));
+
+        // Without a verified logic the capture runs alone and says so.
+        auto none = std::make_unique<AfmSimPanel>(config({}));
+        window->afmPanel = none.get();
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(capture.captureStarts, 3);
+        QCOMPARE(capture.jsCaptureStarts, 2);
+        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("capture only, no logic running")));
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        window->afmPanel = panel.get();
+
+        // The development and bench entry shows the run controls again.
+        auto dev = panelWith(EchoScript, {}, Input::Live, [](AfmSimPanel::Config &c) { c.developerControls = true; });
+        for (QWidget *w : std::initializer_list<QWidget *>{dev->modeLabel, dev->inputBox, dev->withCaptureBox,
+                                                           dev->startButton, dev->stopButton})
+            QVERIFY(!w->isHidden());
+    }
+
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
     void pcanActiveBench_data()
     {
