@@ -42,7 +42,6 @@ public:
 
 signals:
     void openFrameSender();
-    void openObd2();
     void openUdsScanner();
     // The session has ended and its records in this folder are final: send-session.json and,
     // when the folder was known in time, diagnostics.jsonl with its final line.
@@ -63,7 +62,7 @@ private:
     QRadioButton *mPassive = nullptr, *mBench = nullptr, *mVehicle = nullptr;
     QCheckBox *mConfirmBench = nullptr, *mConfirmAuthorized = nullptr, *mConfirmStationary = nullptr, *mConfirmRisk = nullptr;
     QSpinBox *mRetries = nullptr, *mBackoff = nullptr, *mTimeout = nullptr, *mQueue = nullptr, *mRate = nullptr;
-    QPushButton *mStart = nullptr, *mStop = nullptr, *mFrameSender = nullptr, *mObd2 = nullptr, *mUds = nullptr;
+    QPushButton *mStart = nullptr, *mStop = nullptr, *mFrameSender = nullptr, *mUds = nullptr;
     QLabel *mConnection = nullptr, *mStatus = nullptr, *mRisk = nullptr;
     QTimer* mTimer = nullptr;
     QPointer<CANConnection> mConnectionUsed;

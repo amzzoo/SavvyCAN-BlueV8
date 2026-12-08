@@ -485,6 +485,15 @@ private slots:
         QCOMPARE(AfmSimPanel::configuredSigningKeys().size(), builtIn.size());
     }
 
+    // Issue #4 7523539011: SavvyCAN's own tools stay, though BlueV8's daily view does not use
+    // them; only BlueV8's send-session OBD-II button was removed (7522385094).
+    void upstreamToolsKept()
+    {
+        QStringList texts;
+        for (auto *action : window->findChildren<QAction *>()) texts << action->text().remove('&');
+        for (const char *tool : {"OBD-II Poller", "UDS Scanner", "ISO-TP Decoder", "Custom", "Playback", "Fuzzing"})
+            QVERIFY2(texts.contains(QLatin1String(tool)), tool);
+    }
     void ed25519Rfc8032Vectors()
     {
         // RFC 8032 section 7.1 TEST 1 and TEST 2; tools/afm_logic_sign.py selftest uses the same.
@@ -2291,6 +2300,94 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QVERIFY(!w->isHidden());
     }
 
+    // Issue #4 7525872004: the AFM logic question at Start Capture is modal, and the connection
+    // window's Remove or Reset can finish while it is open. Then nothing starts, neither the
+    // device that was chosen nor the one shown now; a JS run prepared for it ends as not
+    // started, and the capture status says why. Start again works.
+    void captureDeviceChangedDuringQuestion()
+    {
+        auto *original = window->afmPanel;
+        auto *manager = CANConManager::getInstance();
+        FakeConnection capture(QStringLiteral("capture"), CANCon::NONE);
+        FakeConnection other(QStringLiteral("capture-b"), CANCon::NONE);
+        capture.capture.supported = true;
+        other.capture.supported = true;
+        manager->add(&capture);
+        std::function<void()> duringQuestion;
+        QStringList asked;
+        std::unique_ptr<AfmSimPanel> none, panel; // outlive the guard that puts the original back
+        const auto previous = AfmSimPanel::answerForTest;
+        AfmSimPanel::answerForTest = [&](const QString &question) {
+            asked << question;
+            if (duringQuestion) duringQuestion();
+            return true;
+        };
+        const auto restore = qScopeGuard([&] {
+            AfmSimPanel::answerForTest = previous;
+            holdFetch = false;
+            heldFetches.clear();
+            window->afmPanel = original;
+            manager->remove(&capture);
+            manager->remove(&other);
+        });
+        const auto status = [&] { return window->ui->lblTraceCaptureStatus->text(); };
+        const auto starts = [&] { return capture.captureStarts + capture.jsCaptureStarts + other.captureStarts + other.jsCaptureStarts; };
+        window->ui->cbCaptureScenario->setCurrentIndex(0);
+
+        // No verified logic: the question is whether to capture only. While it is open the
+        // connection is removed and another one added.
+        none = std::make_unique<AfmSimPanel>(config({}));
+        window->afmPanel = none.get();
+        duringQuestion = [&] { manager->remove(&capture); manager->add(&other); };
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(asked.size(), 1);
+        QVERIFY2(asked.last().contains("No verified AFM logic"), qPrintable(asked.last()));
+        QTRY_VERIFY2(status().contains(QStringLiteral("Not started: the capture connection changed")), qPrintable(status()));
+        QCOMPARE(starts(), 0);
+        QVERIFY(!none->isBusy());
+        duringQuestion = nullptr;
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Start again: the device shown now
+        QTRY_COMPARE(other.captureStarts, 1);
+        QCOMPARE(starts(), 1);
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Stop
+        QVERIFY(!other.capture.active);
+        manager->remove(&other);
+        manager->add(&capture);
+
+        // A verified logic with a newer one still downloading: the question names the current
+        // version. While it is open the chosen device is left with its release UNKNOWN (a Reset
+        // that has not finished): the JS run prepared for it ends as not started.
+        panel = panelWith(EchoScript, frames(3), Input::Live); // v1.0.0
+        window->afmPanel = panel.get();
+        holdFetch = true;
+        panel->updateLogic();
+        QCOMPARE(heldFetches.size(), 1);
+        duringQuestion = [&] { capture.capture.releaseUnknown = true; };
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(asked.size(), 3);
+        QVERIFY2(asked.last().contains("not finished") && asked.last().contains("v1.0.0"), qPrintable(asked.last()));
+        QTRY_VERIFY(!panel->isBusy());
+        QTRY_VERIFY2(status().contains(QStringLiteral("Not started: the capture connection changed")), qPrintable(status()));
+        QCOMPARE(starts(), 1); // only the Start above
+        QCOMPARE(capture.captureStops, 0);
+        QVERIFY2(lastStop(*panel)["fault"].toString().contains("did not start"), qPrintable(lastStop(*panel)["fault"].toString()));
+        QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("1.0.0"));
+
+        // The device released: Start again runs the logic on it.
+        duringQuestion = nullptr;
+        capture.capture.releaseUnknown = false;
+        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        QTRY_COMPARE(capture.jsCaptureStarts, 1);
+        QVERIFY(panel->runsWithCapture());
+        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Stop
+        QTRY_VERIFY(!panel->isBusy());
+        QVERIFY(!capture.capture.active);
+    }
+
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
     void pcanActiveBench_data()
     {
@@ -2708,94 +2805,6 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         panel->captureStartRequested(0); // no capture in this test: the JS run ends
         QTRY_VERIFY(!panel->isBusy());
         QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("1.0.0"));
-    }
-
-    // Issue #4 7525872004: the AFM logic question at Start Capture is modal, and the connection
-    // window's Remove or Reset can finish while it is open. Then nothing starts, neither the
-    // device that was chosen nor the one shown now; a JS run prepared for it ends as not
-    // started, and the capture status says why. Start again works.
-    void captureDeviceChangedDuringQuestion()
-    {
-        auto *original = window->afmPanel;
-        auto *manager = CANConManager::getInstance();
-        FakeConnection capture(QStringLiteral("capture"), CANCon::NONE);
-        FakeConnection other(QStringLiteral("capture-b"), CANCon::NONE);
-        capture.capture.supported = true;
-        other.capture.supported = true;
-        manager->add(&capture);
-        std::function<void()> duringQuestion;
-        QStringList asked;
-        std::unique_ptr<AfmSimPanel> none, panel; // outlive the guard that puts the original back
-        const auto previous = AfmSimPanel::answerForTest;
-        AfmSimPanel::answerForTest = [&](const QString &question) {
-            asked << question;
-            if (duringQuestion) duringQuestion();
-            return true;
-        };
-        const auto restore = qScopeGuard([&] {
-            AfmSimPanel::answerForTest = previous;
-            holdFetch = false;
-            heldFetches.clear();
-            window->afmPanel = original;
-            manager->remove(&capture);
-            manager->remove(&other);
-        });
-        const auto status = [&] { return window->ui->lblTraceCaptureStatus->text(); };
-        const auto starts = [&] { return capture.captureStarts + capture.jsCaptureStarts + other.captureStarts + other.jsCaptureStarts; };
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
-
-        // No verified logic: the question is whether to capture only. While it is open the
-        // connection is removed and another one added.
-        none = std::make_unique<AfmSimPanel>(config({}));
-        window->afmPanel = none.get();
-        duringQuestion = [&] { manager->remove(&capture); manager->add(&other); };
-        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
-        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
-        QTRY_COMPARE(asked.size(), 1);
-        QVERIFY2(asked.last().contains("No verified AFM logic"), qPrintable(asked.last()));
-        QTRY_VERIFY2(status().contains(QStringLiteral("Not started: the capture connection changed")), qPrintable(status()));
-        QCOMPARE(starts(), 0);
-        QVERIFY(!none->isBusy());
-        duringQuestion = nullptr;
-        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
-        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Start again: the device shown now
-        QTRY_COMPARE(other.captureStarts, 1);
-        QCOMPARE(starts(), 1);
-        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Stop
-        QVERIFY(!other.capture.active);
-        manager->remove(&other);
-        manager->add(&capture);
-
-        // A verified logic with a newer one still downloading: the question names the current
-        // version. While it is open the chosen device is left with its release UNKNOWN (a Reset
-        // that has not finished): the JS run prepared for it ends as not started.
-        panel = panelWith(EchoScript, frames(3), Input::Live); // v1.0.0
-        window->afmPanel = panel.get();
-        holdFetch = true;
-        panel->updateLogic();
-        QCOMPARE(heldFetches.size(), 1);
-        duringQuestion = [&] { capture.capture.releaseUnknown = true; };
-        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
-        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
-        QTRY_COMPARE(asked.size(), 3);
-        QVERIFY2(asked.last().contains("not finished") && asked.last().contains("v1.0.0"), qPrintable(asked.last()));
-        QTRY_VERIFY(!panel->isBusy());
-        QTRY_VERIFY2(status().contains(QStringLiteral("Not started: the capture connection changed")), qPrintable(status()));
-        QCOMPARE(starts(), 1); // only the Start above
-        QCOMPARE(capture.captureStops, 0);
-        QVERIFY2(lastStop(*panel)["fault"].toString().contains("did not start"), qPrintable(lastStop(*panel)["fault"].toString()));
-        QCOMPARE(lastStop(*panel)["logicVersion"].toString(), QStringLiteral("1.0.0"));
-
-        // The device released: Start again runs the logic on it.
-        duringQuestion = nullptr;
-        capture.capture.releaseUnknown = false;
-        QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
-        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
-        QTRY_COMPARE(capture.jsCaptureStarts, 1);
-        QVERIFY(panel->runsWithCapture());
-        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // Stop
-        QTRY_VERIFY(!panel->isBusy());
-        QVERIFY(!capture.capture.active);
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 7521941631: capture and JS in one session through the

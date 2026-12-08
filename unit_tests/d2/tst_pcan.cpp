@@ -1285,6 +1285,12 @@ private slots:
         auto* vehicle = window.findChild<QRadioButton*>("modeVehicle");
         auto* bench = window.findChild<QRadioButton*>("modeBench");
         QVERIFY(start && stop && vehicle && bench);
+        // Issue #4 7522385094 / 7523539011: this (BlueV8) window has no OBD-II button; daily
+        // diagnostics go through JS. SavvyCAN's own OBD-II Poller (Send Frames menu) is kept.
+        QStringList tools;
+        for (auto* b : window.findChildren<QPushButton*>()) tools << b->text();
+        QVERIFY2(!tools.join(' ').contains("OBD-II"), qPrintable(tools.join(", ")));
+        QVERIFY(tools.contains(QString::fromUtf8("UDS Scanner…")));
         QVERIFY(window.findChild<QRadioButton*>("modePassive")->isChecked()); // passive is the default
         QVERIFY(!start->isEnabled());
         QCOMPARE(SendSessionWindow::sendConnection(), static_cast<CANConnection*>(c));
