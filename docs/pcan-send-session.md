@@ -53,7 +53,8 @@ reset (`11`), non-default sessions, and any engine or emission control. Unreview
 is not part of this batch.
 
 The existing windows send through it: **Frame Sender** (bench only; a vehicle session refuses
-raw frames), **OBD-II**, **UDS Scanner** (buttons in the session window).
+raw frames), **OBD-II**, **UDS Scanner** (SavvyCAN's own menus; the daily sending is done by the
+signed AFM logic, so the session window has no shortcuts to them, issue #4 7533210212).
 
 ### The AFM logic package on the session (maintainer 2026-12-08)
 
@@ -72,10 +73,13 @@ timeouts to `onDiagResult`; see `afm/API.md`). The existing ISO-TP and UDS handl
 and flow control, every frame goes to the session under the same rules, and the requests and
 answers are in this session's diagnostics record.
 
-## Advanced settings
+## Send settings
 
-Saved in the application settings (`ActiveSend/…`), used from the next Start, shown in
-`send-session.json`.
+Set in **File > BlueV8 Settings…**, *Send and diagnostics* (issue #4 7533130257; *Send settings
+(BlueV8 Settings)…* in this window opens that page). A field left empty keeps the value in use
+(shown in grey with its default and range); Save checks every typed value first and saves nothing
+if one is not a whole number in its range (never cut to fit; an empty field is never 0). Saved in
+the application settings (`ActiveSend/…`), used from the next Start, shown in `send-session.json`.
 
 | Setting | Default | Unit | Range | Meaning |
 |---|---|---|---|---|
@@ -87,9 +91,9 @@ Saved in the application settings (`ActiveSend/…`), used from the next Start, 
 | Vehicle rate limit | 50 | frames/s | 1–50 | vehicle read-only session only: rate of admission and of `CAN_Write` calls; more are refused (below) |
 | Vehicle burst | 10 | frames | 1–10 | vehicle read-only session only: most frames sent at once (below) |
 
-The same group also holds the settings of runs started elsewhere (issue #4 7526447639). They are
-saved as soon as they change and used from the next Start of that run; their upper ends are the
-values fixed before, so none can loosen a protection. *Restore defaults* resets them too. An AFM
+The same page also holds the settings of runs started elsewhere (issue #4 7526447639). They are
+used from the next Start of that run; their upper ends are the values fixed before, so none can
+loosen a protection. *Restore defaults* puts all the defaults in the fields, used after Save. An AFM
 run names the values it used in the `settings` field of its start record (`afm/API.md`).
 
 | Setting | Key | Default | Unit | Range | Meaning |

@@ -202,7 +202,7 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
    （id 用 `gh api repos/amzzoo/SavvyCAN-BlueV8/actions/runs/<run>/artifacts` 查），算 SHA256。
 2. `gh release create installer-<main 前 7 位> BlueV8-Setup-x64.exe --target <main 全 40 位 SHA> --title "BlueV8 Windows installer (main <前 7 位>)" --notes-file <说明>`。
    说明写：源码提交（和 CI 测过的分支提交树相同）、CI 链接、SHA256、带默认凭据（手动在 File → GitHub Account...、
-   File → R2 Upload Settings… 设的优先）、没有代码签名时 Windows 提示怎么过、要先装 PEAK 驱动。
+   File → BlueV8 Settings… 设的 R2 key 优先）、没有代码签名时 Windows 提示怎么过、要先装 PEAK 驱动。
 3. 不登录验证：不带 token 用 `curl -sSL -o x.exe https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-<前 7 位>/BlueV8-Setup-x64.exe`
    下载，比对 SHA256；`releases/latest/download/BlueV8-Setup-x64.exe` 应指向最新这份。
 

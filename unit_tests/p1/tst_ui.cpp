@@ -13,6 +13,14 @@
 #include "frameplaybackwindow.h"
 #include "canframemodel.h"
 #include "../qtest_serialized_messages.h"
+#include "bluev8settingsdialog.h"
+#include "r2dialogs.h"
+#include "afm/afmrunsettings.h"
+#include "bus_protocols/diagnosticsettings.h"
+#include "connections/pcansendsink.h"
+#include <QLineEdit>
+#include <QPushButton>
+#include <QTabWidget>
 
 class TestP1UI : public QObject
 {
@@ -292,6 +300,137 @@ private slots:
         QTRY_VERIFY(observed);
         owner.reset(); // finalization must join the live timer before owned data dies
         disconnect(connection);
+    }
+    // Issue #4 7533130257: File > BlueV8 Settings. An empty field keeps what is saved (no value
+    // saved: the default stays in use, nothing is written); a typed value is checked first and a
+    // refused one saves nothing (never cut to fit, an empty field never read as 0); 0 is a value
+    // where the range allows it; values saved by older builds are shown and kept; Restore defaults
+    // puts the defaults in the fields for Save; the R2 key is replaced only by a complete pair.
+    void bluev8SettingsWindow() {
+        const auto clearSaved = [] {
+            QSettings q;
+            q.remove("ActiveSend"); q.remove("Diagnostics"); q.remove("R2");
+            for (const char* key : {"AFM/CallLimitMs", "AFM/ThreadEndMs", "AFM/InputQueue", "AFM/OutputQueue",
+                                    "AFM/DownloadIdleTimeoutS", "AFM/DownloadDeadlineS"})
+                q.remove(QLatin1String(key));
+        };
+        clearSaved();
+        auto restore = qScopeGuard(clearSaved);
+        using S = PcanSendSink::Settings; using A = AfmRunSettings; using G = DiagnosticSettings;
+        const S s; const A a; const G g;
+        const struct { const char* name; const char* key; int def, min, max; } fields[] = {
+            {"retries", "ActiveSend/Retries", s.retries, S::MinRetries, S::MaxRetries},
+            {"backoffMs", "ActiveSend/BackoffMs", s.backoffMs, S::MinBackoffMs, S::MaxBackoffMs},
+            {"writeTimeoutMs", "ActiveSend/WriteTimeoutMs", s.writeTimeoutMs, S::MinWriteTimeoutMs, S::MaxWriteTimeoutMs},
+            {"queueCapacity", "ActiveSend/QueueCapacity", s.queueCapacity, S::MinQueue, S::MaxQueue},
+            {"maxFramesPerSecond", "ActiveSend/MaxFramesPerSecond", s.maxFramesPerSecond, S::MinRate, S::MaxRate},
+            {"vehicleFramesPerSecond", "ActiveSend/VehicleFramesPerSecond", s.vehicleFramesPerSecond, S::MinVehicleRate, S::MaxVehicleRate},
+            {"vehicleBurst", "ActiveSend/VehicleBurst", s.vehicleBurst, S::MinVehicleBurst, S::MaxVehicleBurst},
+            {"afmCallLimitMs", "AFM/CallLimitMs", a.callLimitMs, A::MinCallLimitMs, A::MaxCallLimitMs},
+            {"afmThreadEndMs", "AFM/ThreadEndMs", a.threadEndMs, A::MinThreadEndMs, A::MaxThreadEndMs},
+            {"afmInputQueue", "AFM/InputQueue", a.inputQueue, A::MinInputQueue, A::MaxInputQueue},
+            {"afmOutputQueue", "AFM/OutputQueue", a.outputQueue, A::MinOutputQueue, A::MaxOutputQueue},
+            {"afmDownloadIdleS", "AFM/DownloadIdleTimeoutS", a.downloadIdleS, A::MinDownloadIdleS, A::MaxDownloadIdleS},
+            {"afmDownloadDeadlineS", "AFM/DownloadDeadlineS", a.downloadDeadlineS, A::MinDownloadDeadlineS, A::MaxDownloadDeadlineS},
+            {"isotpResponseWindowMs", "Diagnostics/IsoTpResponseWindowMs", g.isotpResponseWindowMs, G::MinMs, G::MaxMs},
+            {"obdReplyTimeoutMs", "Diagnostics/Obd2ReplyTimeoutMs", g.obdReplyTimeoutMs, G::MinMs, G::MaxMs},
+            {"obdPendingTimeoutMs", "Diagnostics/Obd2PendingTimeoutMs", g.obdPendingTimeoutMs, G::MinMs, G::MaxMs},
+            {"obdSendTimeoutMs", "Diagnostics/Obd2DriverResultMs", g.obdSendTimeoutMs, G::MinMs, G::MaxMs},
+            {"udsSendTimeoutMs", "Diagnostics/UdsScanDriverResultMs", g.udsSendTimeoutMs, G::MinMs, G::MaxMs}};
+        // The defaults and ranges are the ones before (issue #4 7526447639, 7530183624).
+        QCOMPARE(s.retries, 3); QCOMPARE(s.writeTimeoutMs, 500); QCOMPARE(s.vehicleFramesPerSecond, 50);
+        QCOMPARE(S::MaxVehicleBurst, 10); QCOMPARE(A::MaxCallLimitMs, 250); QCOMPARE(G::MaxMs, 5000);
+
+        QSettings().setValue("ActiveSend/VehicleFramesPerSecond", 30); // saved by an older build
+        BlueV8SettingsDialog dialog(BlueV8SettingsDialog::Page::Send);
+        QCOMPARE(dialog.findChild<QTabWidget*>("settingsPages")->currentIndex(), 2);
+        auto edit = [&dialog](const char* name) { return dialog.findChild<QLineEdit*>(QLatin1String(name)); };
+        for (const auto& f : fields) {
+            QLineEdit* e = edit(f.name);
+            QVERIFY2(e, f.name);
+            QVERIFY2(e->text().isEmpty(), f.name);
+            const QString range = QStringLiteral("default %1, %2-%3)").arg(f.def).arg(f.min).arg(f.max);
+            QVERIFY2(e->placeholderText().endsWith(range), qPrintable(e->placeholderText()));
+            QVERIFY2(e->toolTip().contains(QStringLiteral("Default %1").arg(f.def)), f.name);
+            if (QLatin1String(f.name) != QLatin1String("vehicleFramesPerSecond"))
+                QVERIFY2(e->placeholderText().startsWith(QString::number(f.def)), qPrintable(e->placeholderText()));
+        }
+        QVERIFY(edit("vehicleFramesPerSecond")->placeholderText().startsWith("30 frames/s"));
+
+        // Nothing typed: Save writes no parameter; the defaults (and the older 30) stay in use.
+        QVERIFY(dialog.saveAll());
+        for (const auto& f : fields)
+            if (QLatin1String(f.name) != QLatin1String("vehicleFramesPerSecond")) QVERIFY2(!QSettings().contains(f.key), f.key);
+        QCOMPARE(S::load().vehicleFramesPerSecond, 30);
+        QVERIFY(!QSettings().contains("R2/Endpoint") && !QSettings().contains("R2/Bucket")); // built-in R2 values stay in use
+
+        // 0 is a value (Retries 0-5); only the typed keys change.
+        edit("retries")->setText("0");
+        edit("afmOutputQueue")->setText(" 16 ");
+        QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
+        QCOMPARE(S::load().retries, 0);
+        QCOMPARE(A::load().outputQueue, 16);
+        QVERIFY(!QSettings().contains("ActiveSend/BackoffMs"));
+        QCOMPARE(S::load().vehicleFramesPerSecond, 30);
+        QVERIFY(edit("retries")->text().isEmpty());
+        QVERIFY(edit("retries")->placeholderText().startsWith("0 "));
+
+        // Empty keeps: the 0 is not lost by a later Save.
+        QVERIFY(dialog.saveAll());
+        QCOMPARE(S::load().retries, 0);
+
+        // A refused value saves nothing, also of the fields typed with it.
+        for (const char* bad : {"11", "0", "-1", "abc", "1.5", "5000000000"}) {
+            edit("retries")->setText("2");
+            edit("vehicleBurst")->setText(QLatin1String(bad));
+            QVERIFY2(!dialog.saveAll(), bad);
+            QVERIFY2(dialog.statusText().contains("Nothing saved") && dialog.statusText().contains("Vehicle burst")
+                         && dialog.statusText().contains("from 1 to 10"), qPrintable(dialog.statusText()));
+            QCOMPARE(S::load().retries, 0);
+            QVERIFY(!QSettings().contains("ActiveSend/VehicleBurst"));
+            QCOMPARE(edit("vehicleBurst")->text(), QLatin1String(bad)); // left for the operator to correct
+        }
+        edit("retries")->clear(); edit("vehicleBurst")->clear();
+
+        // Restore defaults fills the fields; Save uses them.
+        dialog.findChild<QPushButton*>("restoreDefaults")->click();
+        for (const auto& f : fields) QCOMPARE(edit(f.name)->text(), QString::number(f.def));
+        QCOMPARE(S::load().retries, 0); // not before Save
+        QVERIFY(dialog.saveAll());
+        QCOMPARE(S::load().retries, s.retries);
+        QCOMPARE(S::load().vehicleFramesPerSecond, s.vehicleFramesPerSecond);
+        QCOMPARE(A::load().outputQueue, a.outputQueue);
+        QCOMPARE(G::load().obdReplyTimeoutMs, g.obdReplyTimeoutMs);
+
+        // R2, in the same window: the key only as a complete pair, and then nothing else is saved
+        // either; the R2 fields show the value in use and only typed ones are written; the parts' own
+        // Save and Close are hidden.
+        R2SettingsDialog* r2 = dialog.r2Settings();
+        QVERIFY(r2 && r2->isAncestorOf(r2->findChild<QLineEdit*>("r2KeyId")) && dialog.isAncestorOf(r2));
+        QVERIFY(r2->findChild<QPushButton*>("r2Save")->isHidden());
+        QVERIFY(r2->findChild<QPushButton*>("r2SettingsClose")->isHidden());
+        QVERIFY(!r2->isWindow());
+        QCOMPARE(r2->findChild<QLineEdit*>("r2Secret")->echoMode(), QLineEdit::Password);
+        const R2::Settings savedR2 = R2::Settings::load();
+        edit("retries")->setText("4");
+        r2->findChild<QLineEdit*>("r2KeyId")->setText("only-the-id");
+        QVERIFY(!dialog.saveAll());
+        QVERIFY2(dialog.statusText().contains("both"), qPrintable(dialog.statusText()));
+        QCOMPARE(S::load().retries, s.retries);
+        QCOMPARE(dialog.findChild<QTabWidget*>("settingsPages")->currentIndex(), 0);
+        r2->findChild<QLineEdit*>("r2KeyId")->clear();
+        QCOMPARE(r2->findChild<QLineEdit*>("r2Bucket")->placeholderText(), savedR2.bucket);
+        QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
+        QCOMPARE(R2::Settings::load().bucket, savedR2.bucket);
+        QVERIFY(!QSettings().contains("R2/Bucket"));
+        QCOMPARE(S::load().retries, 4);
+        r2->findChild<QLineEdit*>("r2Bucket")->setText(" bluev8-settings-test ");
+        QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
+        QCOMPARE(R2::Settings::load().bucket, QStringLiteral("bluev8-settings-test"));
+        QCOMPARE(R2::Settings::load().endpoint, savedR2.endpoint);
+        QVERIFY(!QSettings().contains("R2/Endpoint"));
+        QVERIFY(r2->findChild<QLineEdit*>("r2Bucket")->text().isEmpty());
+        QCOMPARE(r2->findChild<QLineEdit*>("r2Bucket")->placeholderText(), QStringLiteral("bluev8-settings-test"));
     }
 };
 

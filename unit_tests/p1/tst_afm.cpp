@@ -1,6 +1,9 @@
 // BlueV8 issue #4: the AFM simulation module (logic package, Update/Start/Stop, Shadow and
 // Bench modes, capture exclusion). Production panel, worker, QJSEngine, manager and
 // MainWindow; only the CAN connections (and, in the isolation build, the PCAN SDK) are fakes.
+#include "bluev8settingsdialog.h"
+#include <QMenu>
+#include <QTabWidget>
 #include <QtTest>
 #include <QApplication>
 #include <QCryptographicHash>
@@ -442,6 +445,29 @@ private slots:
 #endif
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket *>()) socket->close();
         window->show();
+    }
+
+    // Issue #4 7533130257: one entry for BlueV8's own settings, File > BlueV8 Settings...; BlueV8's
+    // older R2 Upload Settings entry is gone, SavvyCAN's Preferences and GitHub Account stay; the
+    // readiness panel's Change... opens the same window on its Capture page.
+    void bluev8SettingsEntries() {
+        QStringList file;
+        for (QAction *action : window->findChild<QMenu *>("menuFile")->actions()) file << action->text();
+        QVERIFY2(file.contains(QString::fromUtf8("BlueV8 Settings…")), qPrintable(file.join(", ")));
+        QVERIFY2(!file.join(' ').contains("R2 Upload Settings"), qPrintable(file.join(", ")));
+        QVERIFY(file.contains("Preferences") && file.contains("GitHub Account..."));
+        QVERIFY(!window->findChild<BlueV8SettingsDialog *>());
+        window->findChild<QAction *>("actionBlueV8Settings")->trigger();
+        auto *shown = window->findChild<BlueV8SettingsDialog *>();
+        QVERIFY(shown && shown->isVisible());
+        auto *pages = shown->findChild<QTabWidget *>("settingsPages");
+        QCOMPARE(pages->currentIndex(), 0);
+        emit window->readinessPanel->captureFolderSettingsRequested();
+        QCOMPARE(window->findChildren<BlueV8SettingsDialog *>().size(), 1); // the same window
+        QCOMPARE(pages->currentIndex(), 1);
+        QVERIFY(shown->findChild<QPushButton *>("changeCaptureFolder")->isEnabled());
+        shown->close();
+        QTRY_VERIFY(!window->findChild<BlueV8SettingsDialog *>());
     }
     void cleanupTestCase()
     {
@@ -2054,8 +2080,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(AfmRunSettings().downloadDeadlineS, 60); // the default; adjustable (afmDownloadSettingsAtNextDownload)
     }
 
-    // Issue #4 7526447639: the AFM run settings (PCAN Send and Diagnostics Session window,
-    // "Advanced send settings"). The defaults are the values fixed before; values out of range are
+    // Issue #4 7526447639: the AFM run settings (File > BlueV8 Settings). The defaults are the values fixed before; values out of range are
     // clamped on save and load (no upper end above the old value); a panel with loadRun reads them
     // at each Start: the run uses them, its start record names them, and a change applies from the
     // next Start.

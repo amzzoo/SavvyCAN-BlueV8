@@ -9,6 +9,7 @@
 #include <QEvent>
 #include <QLineEdit>
 #include "mainwindow.h"
+#include "bluev8settingsdialog.h"
 #include "sendsessionwindow.h"
 #include "ui_mainwindow.h"
 #include "readinesspanel.h"
@@ -283,6 +284,11 @@ MainWindow::MainWindow(QWidget *parent) :
     readinessPanel = new ReadinessPanel(this);
     ui->verticalLayout_2->insertWidget(1, readinessPanel);
     readinessPanel->refresh();
+    // Issue #4 7533130257: the capture folder is changed from File > BlueV8 Settings, Capture, by the
+    // readiness panel's own folder check; its Change... opens that page.
+    BlueV8SettingsDialog::changeCaptureFolder = [this] { readinessPanel->chooseCaptureFolder(); };
+    connect(readinessPanel, &ReadinessPanel::captureFolderSettingsRequested, this,
+            [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Capture); });
     // Issue #2: each stopped session is checked once, in the background, after its files are final.
     acceptancePanel = new AcceptancePanel(this);
     ui->verticalLayout_2->insertWidget(2, acceptancePanel);
@@ -596,20 +602,23 @@ MainWindow::MainWindow(QWidget *parent) :
         // Issue #2: capture upload to the private R2 bucket (r2dialogs.h).
         auto* uploadAction = new QAction(tr("Upload a capture ZIP to R2…"), this);
         uploadAction->setObjectName(QStringLiteral("actionUploadCaptureZip"));
-        auto* r2SettingsAction = new QAction(tr("R2 Upload Settings…"), this);
-        r2SettingsAction->setObjectName(QStringLiteral("actionR2UploadSettings"));
+        // Issue #4 7533130257: the one entry for BlueV8's own settings (R2, capture folder, send and
+        // diagnostic parameters, with SavvyCAN's GitHub account beside R2). SavvyCAN's own entries
+        // (Preferences, GitHub Account) stay as they are.
+        auto* settingsAction = new QAction(tr("BlueV8 Settings…"), this);
+        settingsAction->setObjectName(QStringLiteral("actionBlueV8Settings"));
         ui->menuFile->insertAction(ui->actionGitHub_Account, uploadAction);
-        ui->menuFile->insertAction(ui->actionGitHub_Account, r2SettingsAction);
+        ui->menuFile->insertAction(ui->actionGitHub_Account, settingsAction);
+        connect(settingsAction, &QAction::triggered, this,
+                [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Accounts); });
+        R2UploadDialog::openSettings = [this](QWidget*) {
+            BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Accounts);
+        };
         connect(uploadAction, &QAction::triggered, this, [this] {
             const QString zip = QFileDialog::getOpenFileName(this, tr("Choose a capture ZIP to upload"), CaptureLocation::root(),
                                                              tr("Capture ZIP (*.zip)"));
             if (zip.isEmpty()) return;
             auto* dialog = new R2UploadDialog(zip, QFileInfo(zip).completeBaseName(), this);
-            dialog->setAttribute(Qt::WA_DeleteOnClose);
-            dialog->show();
-        });
-        connect(r2SettingsAction, &QAction::triggered, this, [this] {
-            auto* dialog = new R2SettingsDialog(this);
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             dialog->show();
         });
@@ -623,8 +632,8 @@ MainWindow::MainWindow(QWidget *parent) :
         connect(sendSessionAction, &QAction::triggered, this, [this] {
             if (!sendSessionWindow) {
                 sendSessionWindow = new SendSessionWindow(this);
-                connect(sendSessionWindow, &SendSessionWindow::openFrameSender, this, &MainWindow::showFrameSenderWindow);
-                connect(sendSessionWindow, &SendSessionWindow::openUdsScanner, this, &MainWindow::showUDSScanWindow);
+                connect(sendSessionWindow, &SendSessionWindow::openSettings, this,
+                        [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Send); });
                 // Issue #4 7516969432: a send session has no Trace, but its records are checked and
                 // can be packed like any session once they are final.
                 connect(sendSessionWindow, &SendSessionWindow::sessionRecorded, acceptancePanel, &AcceptancePanel::sessionRecorded);
@@ -851,6 +860,9 @@ MainWindow::MainWindow(QWidget *parent) :
 
 MainWindow::~MainWindow()
 {
+    // The settings hooks call into this window.
+    BlueV8SettingsDialog::changeCaptureFolder = nullptr;
+    R2UploadDialog::openSettings = nullptr;
     // Child removal/destruction can deliver events after the Ui helper is freed.
     removeEventFilter(this);
     ui->listFilters->removeEventFilter(this);

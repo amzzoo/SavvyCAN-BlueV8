@@ -321,7 +321,7 @@ void Uploader::attempt(std::shared_ptr<Call> call)
         }
         if (isCredentialProblem(r)) {
             failWith(Outcome::CredentialsRejected,
-                     tr("R2 rejected the access key (%1). Enter a valid key in R2 Upload Settings; the upload then "
+                     tr("R2 rejected the access key (%1). Enter a valid key in File > BlueV8 Settings; the upload then "
                         "continues where it stopped. Capturing is not affected.").arg(describe(r)));
             return;
         }
@@ -360,11 +360,11 @@ void Uploader::start(const QString& filePath, const QString& sessionId)
     mSessionId = sessionId;
     mTicker->start();
     if (!mCredentials.isComplete()) {
-        failWith(Outcome::CredentialsRejected, tr("No R2 access key is saved. Open R2 Upload Settings and enter it once."));
+        failWith(Outcome::CredentialsRejected, tr("No R2 access key is saved. Open File > BlueV8 Settings and enter it once."));
         return;
     }
     if (const QString bad = mSettings.validate(); !bad.isEmpty()) {
-        failWith(Outcome::Failed, tr("R2 Upload Settings: %1").arg(bad));
+        failWith(Outcome::Failed, tr("R2 settings (File > BlueV8 Settings): %1").arg(bad));
         return;
     }
     mProgress.phase = Phase::Hashing;

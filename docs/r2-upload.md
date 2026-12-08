@@ -4,7 +4,7 @@
 
 1. Cloudflare 控制台 → R2 → Manage R2 API Tokens → Create API token：权限 **Object Read & Write**，**只限 bucket `bluev8-capture`**，有效期按需要尽量短。
 2. 复制页面上的 **Access Key ID** 和 **Secret Access Key**（S3 凭据，不是 Token value）。
-3. 在现场 PC 的 BlueV8 SavvyCAN：**File → R2 Upload Settings…**，Endpoint/Bucket 已预填，填入两项 → **Save** → **Test Connection**（只在 `captures/_connection-test/` 写、读、删一个测试对象）。
+3. 在现场 PC 的 BlueV8 SavvyCAN：**File → BlueV8 Settings…**，*Accounts and keys* 页的 R2 部分（Endpoint/Bucket 框里灰字是现在用的值，空着就保留），填入两项 → **Save** → **Test Connection**（只在 `captures/_connection-test/` 写、读、删一个测试对象）。
 4. 之后自动使用：密钥在 Windows 凭据管理器（本 Windows 用户，目标名 `BlueV8/R2/bluev8-capture@<endpoint host>`），升级/卸载后仍在。更换或撤销：在 Cloudflare 撤销 token，再在同一窗口填新的、Save；本机删除用 **Clear saved key**。
 
 注意：这种 bucket 级凭据的持有人可以读写删除整个 bucket 的对象；客户端自己只写自己的对象、不覆盖、不删除别人的对象，但服务端没有对象级隔离或配额。

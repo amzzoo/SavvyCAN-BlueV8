@@ -1,7 +1,9 @@
 // BlueV8 issue #2; Claude Code. R2 upload windows:
-// - R2SettingsDialog: endpoint/bucket/region/prefix prefilled; the S3 Access Key ID and Secret Access
-//   Key are entered once and kept in the Windows Credential Manager. Test Connection, Save,
-//   Clear saved key. The secret is masked and never shown again after saving.
+// - R2SettingsDialog: endpoint/bucket/region/prefix prefilled (a field left empty keeps the saved
+//   value); the S3 Access Key ID and Secret Access Key are entered once, as a pair, and kept in the
+//   Windows Credential Manager. Test Connection, Save, Clear saved key. The secret is masked and
+//   never shown again after saving. Shown in File > BlueV8 Settings (bluev8settingsdialog.h),
+//   whose Save calls saveAll().
 // - R2UploadDialog: uploads one session ZIP after the operator presses Upload, with total progress,
 //   bytes, speed, time left, status, Cancel/resume, Verify by download and Discard unfinished
 //   upload. The upload runs on its own thread (r2upload.h).
@@ -72,6 +74,8 @@ public:
     static int retiringThreads();
     static void retireThreadForTest(QThread* thread); // test seam: let go of a thread as a closing window does
     bool pausedForCapture() const { return mPausedForCapture; }
+    // "R2 Settings…" opens File > BlueV8 Settings; set by the application.
+    static std::function<void(QWidget* parent)> openSettings;
     // Only finished session ZIPs are uploaded; set by the application (SessionZip::isFinalZip).
     static std::function<bool(const QString& zipPath, QString* why)> finalZipCheck;
     void verifyByDownload();
