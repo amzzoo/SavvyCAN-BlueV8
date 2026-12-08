@@ -190,3 +190,20 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
 `fork-build.yml` 里所有 Action 都钉在核实过的完整提交 SHA 上（注释写原来的标签）；升级 Action 时用
 `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` 查到提交 SHA（标签对象再解一层）后再改。
 上游的 `build.yml` 只在 `QT6WIP` 分支推送时跑，本仓库不用，保持上游原样。
+
+## 安装包发到公开 Releases（#4 7529183726）
+
+测试电脑不登录 GitHub，下载不了 Actions artifact。所以 main 上 CI 测过的**普通**安装包（没有内置凭据）
+再发一份到公开 Releases，用现成的，不重新编译：
+
+1. 取 CI 的安装包：`BlueV8-Setup-x64.exe` 这个 artifact 上传时 `archive: false`，`gh run download` 会失败；
+   用 `gh api repos/amzzoo/SavvyCAN-BlueV8/actions/artifacts/<id>/zip > BlueV8-Setup-x64.exe`
+   （id 用 `gh api repos/amzzoo/SavvyCAN-BlueV8/actions/runs/<run>/artifacts` 查），算 SHA256。
+2. `gh release create installer-<main 前 7 位> BlueV8-Setup-x64.exe --target <main 全 40 位 SHA> --title "BlueV8 Windows installer (main <前 7 位>)" --notes-file <说明>`。
+   说明写：源码提交（和 CI 测过的分支提交树相同）、CI 链接、SHA256、凭据要手动配
+   （File → GitHub Account...、File → R2 Upload Settings…）、没有代码签名时 Windows 提示怎么过、要先装 PEAK 驱动。
+3. 不登录验证：不带 token 用 `curl -sSL -o x.exe https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-<前 7 位>/BlueV8-Setup-x64.exe`
+   下载，比对 SHA256；`releases/latest/download/BlueV8-Setup-x64.exe` 应指向最新这份。
+
+内置真实凭据的安装包**不发公开 Releases**，也不进公开 CI 的 artifact：只在私有仓库 `amzzoo/savvycan-cap`
+的 workflow `bluev8-private-installer.yml` 里构建，安装包只留在那边的私有 artifact（#12）。
