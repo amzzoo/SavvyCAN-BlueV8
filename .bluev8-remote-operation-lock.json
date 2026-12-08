@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "amzzoo/SavvyCAN-BlueV8",
-  "status": "ACTIVE",
+  "status": "RELEASED",
   "lock_id": "chatgpt-rate-settings-20261208T202532Z",
   "owner": "ChatGPT (browser)",
   "owner_session_id": "UNKNOWN",
@@ -11,5 +11,8 @@
     "Submit maintainer instruction resolving hardcoded rate settings conflict"
   ],
   "acquired_at_utc": "2026-12-08T20:25:32Z",
-  "previous_lock_id": "chatgpt-public-release-20261208T194833Z"
+  "previous_lock_id": "chatgpt-public-release-20261208T194833Z",
+  "released_at_utc": "2026-12-08T20:26:39.206Z",
+  "target_head_at_release": "1780e489bf8584a59dd9bb9ffa30b90955e4ff7c",
+  "release_reason": "Rate settings requirement comment 7530183624 verified; no product edits."
 }
