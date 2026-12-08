@@ -314,7 +314,7 @@ try {
         'guiLifecycleBlocked(reset-uninit)','guiLifecycleBlocked(destructor-read)','guiLifecycleSlowDiagnostics',
         'guiBlockedReaderBackpressure(1s)','guiBlockedReaderBackpressure(5s)',
         'traceStorageBarrier(Stop)','traceStorageBarrier(fatal-drain)','traceStorageFinalMetadata(normal)',
-        'traceStorageFinalMetadata(query-failure)','traceStorageStopDuringQuery','traceStorageSlowQueryCooldown',
+        'traceStorageFinalMetadata(query-failure)','traceStorageStopDuringQuery','traceStorageSlowQueryCooldown','storageContextForErrorRecord','captureFailureRecordsStorageContext',
         'traceStorageEmptyVolumeDoesNotProveGrowth','traceStorageLockedVolumeIsQueryFailure',
         'traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal','failedStartDoesNotReportPreviousSession',

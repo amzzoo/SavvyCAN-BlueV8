@@ -1,5 +1,6 @@
 #include "pcandiagnostics.h"
 #include "../systemloadstate.h"
+#include "../systemreadiness.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QTimeZone>
@@ -308,6 +309,20 @@ qint64 PcanDiagnostics::storageNow() const
 #endif
     return PcanHealth::nowMs();
 }
+QString PcanHealth::storageContext(const State& s, qint64 now)
+{
+    const qint64 checked = s.storageChecked.load();
+    if (checked < 0) return QStringLiteral("disk space not measured yet");
+    const qint64 age = qMax<qint64>(0, now - checked);
+    const qint64 available = s.storageBytesAvailable.load();
+    const QString value = s.storageSpaceState.load() == 3 || available < 0 ? QStringLiteral("disk space query failed")
+        : QStringLiteral("disk free %1 MiB%2").arg(available / (1024 * 1024))
+              .arg(available < Readiness::criticalSpaceBytes ? QStringLiteral(" (below 256 MiB, low)")
+                   : available < Readiness::lowSpaceBytes ? QStringLiteral(" (below 1 GiB, may be insufficient)") : QString());
+    return QStringLiteral("%1, observed %2 ms ago%3").arg(value).arg(age)
+        .arg(age > storageStaleMs ? QStringLiteral(" (STALE)") : QString());
+}
+QString PcanDiagnostics::storageContext() const { return PcanHealth::storageContext(*mState, storageNow()); }
 bool PcanDiagnostics::storageDue(qint64 now) const
 {
     return mLastStorageRun < 0 || now - mLastStorageRun >= 10000;
