@@ -1,0 +1,2 @@
+# Shell scripts here are copied to a fixed place and run by bash on Windows and Linux.
+*.sh text eol=lf
