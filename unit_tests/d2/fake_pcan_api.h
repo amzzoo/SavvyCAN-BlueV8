@@ -24,6 +24,8 @@ public:
     std::function<void(TPCANParameter)> getHook;
     bool traceStaysOn=false;
     bool traceOutputEnabled=true, traceFileCreated=false;
+    // What the modelled driver writes into its Trace file (not a TRC encoding unless a test sets one).
+    QByteArray traceContent="fake PCAN Trace bytes";
     bool continuousData=false;
     std::map<TPCANParameter,QByteArray> texts; // issue #2 identity strings (API/channel version, names)
     QList<TPCANParameter> sets;
@@ -103,7 +105,7 @@ public:
             values[PCAN_TRACE_STATUS]==PCAN_PARAMETER_ON && !location.isEmpty()) {
             QFile trace(QDir(location).filePath("PCAN_USBBUS1.trc"));
             if (trace.open(QIODevice::WriteOnly|QIODevice::Truncate))
-                traceFileCreated=trace.write("fake PCAN Trace bytes")>0 && trace.flush();
+                traceFileCreated=trace.write(traceContent)>0 && trace.flush();
         }
         return r.result;
     }

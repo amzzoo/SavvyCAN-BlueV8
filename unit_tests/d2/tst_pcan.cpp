@@ -1719,6 +1719,8 @@ private slots:
     void diagnosticsRecordedBySendSession() {
         QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
         answerOn(*api, 0x7E0, 0x7E8, QByteArray::fromHex("04410C1AF8555555"));
+        // The send session records TRC: the modelled driver writes a valid TRC 1.1 file, as PEAK does.
+        api->traceContent = trcHeader() + trcRecord(1, 0.1, "Rx         07E8  8  04 41 0C 1A F8 55 55 55");
         auto* c = new PCANBasicConnection("PCAN_USBBUS1",500000,dir.path(),api,16);
         auto* manager = CANConManager::getInstance(); manager->add(c);
         auto finish=qScopeGuard([&] {
