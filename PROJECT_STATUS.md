@@ -1,6 +1,16 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#4 7521941631（统一采集与被动 JS 实时会话）已合并 main（2026-12-08）
+
+- 更新：2026-12-08（UTC），Claude Code（Opus 5.5），本机 Linux AWS，job 45fcd466。授权：#4 留言 7521941631（维护者需求转达，API 作者 amzzoo/OWNER）；做法 7521977279。
+- 本批（分支 `codex/d2-windows-claude-issue4-unified-20261208` 头 cda8c16，普通 merge 3abcc37 进 main）：
+  - 连接层 `startCaptureWithLiveInput(scenario, sink)`：照常走采集流程（Trace 1.1 开、命名、Stop、验收都不变），每帧同时交给被动 JS 的 sink，读取线程还是同一个。`liveInput`（Trace-off 会话）的含义不变；`CaptureControlState.jsInput`；session.json 多一个 `js_input` 字段；events.txt 开头那行注明接了 JS。
+  - AFM 面板「Run the logic (passive, nothing sent) with Trace Capture」，装了逻辑时默认勾上。主窗口的 Trace Capture 通过 `startWithCapture()` 取 sink，用 `captureStartRequested()` 绑定这次采集。JS 结束或出错只停 JS 自己的输入，采集继续；采集 Stop 时 JS 正常结束（会调 onStop）。勾了台架主动发送时不能走这条路（A/B/A2 被动基线）。JS 跟着采集跑时，帧列表照常刷新。
+  - onFrameFilter 只在 JS 那一侧起作用，TRC 照旧全量。
+- 验证：Windows CI [Run 48098464133](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48098464133)（cda8c16）通过。本机 Linux：D2 Fake 全量 288 过 / 7 跳过，P1 `bluev8_p1_afm` 79 过 / 1 跳过，`bluev8_p1_afm_isolation` 90 过 / 2 跳过。新用例 D2 `captureWithJsInput`、P1 `mainWindowCaptureWithJs`、`captureWithJsPcanSession`，都已进 CI 必需清单。原有的 `mainWindowCaptureExclusion`、`pcanCaptureAndSimulationExclusive` 改成取消勾选，走纯采集。
+- 未做（不宣称）：真实 PCAN 上并行运行没验收过。7522801141（日常界面只留采集操作，独立模拟和模式选择收进开发测试入口）接着做。
+
 ## 当前 Checkpoint：#4 批次 7516969432 第 2 项（onFrame 输入预筛选）已合并 main（2026-12-08）
 
 - 更新：2026-12-08（UTC），Claude Code（Opus 5.5），本机 Linux AWS，job 45fcd466。授权：维护者 2026-12-08 在会话里「另外cc额度没有了 你接手开发」；批次内容是 #4 留言 7516969432。
