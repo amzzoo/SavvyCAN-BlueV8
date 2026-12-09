@@ -189,7 +189,7 @@ void LeftStatsPanel::updatePcan(const CANConnection::CaptureControlState* state,
         showPcan(true);
         return;
     }
-    if (nowMs - mRefreshMs < RefreshMs) return;
+    if (nowMs - mRefreshMs < mRefreshInterval) return;
     const double span = double(nowMs - mRefreshMs);
     for (auto& m : mMetrics) {
         if (m.latest < 0) continue;
