@@ -26,6 +26,7 @@ PcanSendSink::Settings PcanSendSink::Settings::clamped() const
     s.maxFramesPerSecond = std::clamp(s.maxFramesPerSecond, MinRate, MaxRate);
     s.recordQueue = std::clamp(s.recordQueue, MinRecordQueue, MaxRecordQueue);
     s.deliveryBuffer = std::clamp(s.deliveryBuffer, MinDeliveryBuffer, MaxDeliveryBuffer);
+    s.ackErrorStop = std::clamp(s.ackErrorStop, MinAckErrorStop, MaxAckErrorStop);
     return s;
 }
 
@@ -42,6 +43,7 @@ PcanSendSink::Settings PcanSendSink::Settings::load()
     s.stopOnUnknown = q.value("ActiveSend/StopOnUnknown", d.stopOnUnknown).toBool();
     s.recordQueue = q.value("ActiveSend/RecordQueue", d.recordQueue).toInt();
     s.deliveryBuffer = q.value("ActiveSend/DeliveryBuffer", d.deliveryBuffer).toInt();
+    s.ackErrorStop = q.value("ActiveSend/AckErrorStop", d.ackErrorStop).toInt();
     return s.clamped();
 }
 
@@ -57,6 +59,7 @@ void PcanSendSink::Settings::save() const
     q.setValue("ActiveSend/StopOnUnknown", s.stopOnUnknown);
     q.setValue("ActiveSend/RecordQueue", s.recordQueue);
     q.setValue("ActiveSend/DeliveryBuffer", s.deliveryBuffer);
+    q.setValue("ActiveSend/AckErrorStop", s.ackErrorStop);
 }
 
 PcanSendSink::PcanSendSink(Mode mode, const Settings& settings, int recordCloseWaitMs)
@@ -105,7 +108,7 @@ void PcanSendSink::setDeliveryWake(std::function<void()> wake)
         QMutexLocker lock(&mMutex);
         mDeliveryWake = std::move(wake);
         mDeliveryPending = false;
-        if (!mReceived.isEmpty() || !mResults.isEmpty()) now = deliveryWake();
+        if (!mReceived.isEmpty() || !mResults.isEmpty() || !mConfirmations.isEmpty()) now = deliveryWake();
     }
     if (now) now();
 }
@@ -135,6 +138,7 @@ PcanSendSink::Delivery PcanSendSink::takeDelivery()
     Delivery delivery;
     delivery.frames.swap(mReceived);
     delivery.results.swap(mResults);
+    delivery.confirmations.swap(mConfirmations);
     mDeliveryPending = false;
     return delivery;
 }
@@ -327,7 +331,7 @@ void PcanSendSink::flushOutputs(const std::function<CANConnection::LiveWriteResu
 
 CANConnection::LiveWritePolicy PcanSendSink::writePolicy() const
 {
-    return {mSettings.retries, mSettings.backoffMs, mSettings.writeTimeoutMs};
+    return {mSettings.retries, mSettings.backoffMs, mSettings.writeTimeoutMs, mSettings.ackErrorStop};
 }
 
 void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::LiveWriteOutcome& outcome)
@@ -348,6 +352,7 @@ void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::Li
         // names it. Either way: record its late result, resend nothing.
         if (outcome.result == R::Accepted) {
             ++mCounters.lateAccepted;
+            awaitEcho(ticket, frame);
             mCounters.lastResult = QStringLiteral("UNKNOWN resolved late: driver accepted the frame after %1 ms; not resent")
                                        .arg(outcome.longestCallMs);
         } else {
@@ -368,6 +373,7 @@ void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::Li
                                                     : QStringLiteral("accepted");
         if (outcome.attempts > 1) addRecord(&frame, outcome.attempts, outcome.lastStatus, mCounters.lastResult);
         wake = pushResult(ticket, CANConnection::TransmitState::Accepted, mCounters.lastResult);
+        awaitEcho(ticket, frame);
         break;
     case R::Failed:
         ++mCounters.failed;
@@ -387,6 +393,51 @@ void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::Li
                           QStringLiteral("not sent: sending closed after %1 attempt(s), none taken by the driver").arg(outcome.attempts));
         break;
     }
+}
+
+void PcanSendSink::awaitEcho(quint64 ticket, const CommFrame& frame)
+{
+    if (int(mUnconfirmed.size()) >= MaxUnconfirmed) { // no echo for this long: never one, keep the bound
+        mUnconfirmed.pop_front();
+        ++mCounters.echoMissing;
+    }
+    mUnconfirmed.push_back({ticket, quint32(frame.frameId()), frame.hasExtendedFrameFormat(), frame.payload()});
+}
+
+bool PcanSendSink::echoed(const CommFrame& echo)
+{
+    std::function<void()> wake;
+    auto deliver = qScopeGuard([&] { if (wake) wake(); }); // after the lock below is released
+    QMutexLocker lock(&mMutex);
+    const int look = std::min(int(mUnconfirmed.size()), int(EchoSearch));
+    for (int i = 0; i < look; ++i) {
+        const Unconfirmed& sent = mUnconfirmed[size_t(i)];
+        if (sent.id != quint32(echo.frameId()) || sent.extended != echo.hasExtendedFrameFormat() || sent.data != echo.payload())
+            continue;
+        const quint64 ticket = sent.ticket;
+        mCounters.echoMissing += quint64(i); // the driver echoes in sending order: these were passed
+        mUnconfirmed.erase(mUnconfirmed.begin(), mUnconfirmed.begin() + i + 1);
+        ++mCounters.confirmed;
+        if (ticket) {
+            if (mConfirmations.size() >= mSettings.deliveryBuffer) ++mCounters.confirmationsDropped;
+            else {
+                mConfirmations.append({ticket, echo.timeStamp().microSeconds()});
+                wake = deliveryWake();
+            }
+        }
+        return true;
+    }
+    ++mCounters.echoUnmatched;
+    return false;
+}
+
+void PcanSendSink::stopSending(const QString& why)
+{
+    {
+        QMutexLocker lock(&mMutex);
+        addRecord(nullptr, 0, 0, why);
+    }
+    close(why);
 }
 
 QString PcanSendSink::modeName(Mode mode)
@@ -424,10 +475,11 @@ QJsonObject PcanSendSink::header() const
                                  {"write_timeout_ms", mSettings.writeTimeoutMs}, {"queue_capacity", mSettings.queueCapacity},
                                  {"max_frames_per_second", mSettings.maxFramesPerSecond},
                                  {"stop_on_unknown", mSettings.stopOnUnknown}, {"record_queue", mSettings.recordQueue},
-                                 {"delivery_buffer", mSettings.deliveryBuffer},
+                                 {"delivery_buffer", mSettings.deliveryBuffer}, {"ack_error_stop", mSettings.ackErrorStop},
                                  {"effective_frames_per_second", effectiveRate()}, {"effective_burst", effectiveBurst()}}},
         {"rate_rule", "the effective rate and burst bound both admission and the CAN_Write calls: a frame admitted while the device worker was busy waits in the queue for its turn (counted as write_waits) and is not sent with the backlog at once"},
         {"retry_rule", "only PCAN_ERROR_QXMTFULL / PCAN_ERROR_XMTFULL (driver did not take the frame); a call that does not return is UNKNOWN and never resent"},
+        {"confirm_rule", "an accepted frame is confirmed sent on the bus when the driver's echo of it comes back (PCAN_ALLOW_ECHO_FRAMES); ack_error_stop transmit ACK errors in a row without an echo between them close sending and stop the session (issue #17)"},
         {"receive_rule", "every received frame of the session goes to the diagnostic windows through this session, not the display queue (display pause or overflow does not drop it); overflow of the bounded delivery is counted as receive_dropped"},
         {"note", "one JSON object per line: this header, a record line for each noteworthy frame result (refused, retried, failed, not sent, UNKNOWN) in seq order (a gap in seq is a record dropped because the queue was full; an overflow line says how many), and once the session ended a final line with the send counters and the diagnostics.jsonl summary"},
     };
@@ -445,7 +497,11 @@ QJsonObject PcanSendSink::summary() const
                                  {"failed", qint64(c.failed)}, {"not_sent", qint64(c.notSent)}, {"unknown", qint64(c.unknown)},
                                  {"late_accepted", qint64(c.lateAccepted)}, {"late_failed", qint64(c.lateFailed)},
                                  {"received", qint64(c.received)}, {"receive_dropped", qint64(c.receiveDropped)},
-                                 {"results_dropped", qint64(c.resultsDropped)}, {"write_waits", qint64(c.writeWaits)}}},
+                                 {"results_dropped", qint64(c.resultsDropped)}, {"write_waits", qint64(c.writeWaits)},
+                                 // Issue #17: echo confirmation (sent on the bus)
+                                 {"confirmed", qint64(c.confirmed)}, {"echo_missing", qint64(c.echoMissing)},
+                                 {"echo_unmatched", qint64(c.echoUnmatched)},
+                                 {"confirmations_dropped", qint64(c.confirmationsDropped)}}},
         {"last_status", QStringLiteral("0x%1").arg(c.lastStatus, 0, 16)},
         {"last_result", c.lastResult},
         {"closed", mClosed.load()},

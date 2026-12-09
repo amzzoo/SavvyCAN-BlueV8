@@ -1,9 +1,12 @@
 #include "afm/afmdiagbridge.h"
 
+#include "bus_protocols/diagnosticnotes.h"
 #include "bus_protocols/diagnosticsettings.h"
 #include "bus_protocols/isotp_handler.h"
 #include "bus_protocols/uds_handler.h"
 #include "connections/canconmanager.h"
+
+#include <algorithm>
 
 namespace {
 QString attributionName(ISOTP_MESSAGE::Attribution attribution)
@@ -16,6 +19,11 @@ QString attributionName(ISOTP_MESSAGE::Attribution attribution)
     return QStringLiteral("unrelated");
 }
 
+qint64 pcanUs(const CommFrame::TimeStamp &t)
+{
+    return qint64(t.seconds()) * 1000000 + t.microSeconds();
+}
+
 bool ends(TransmitState state)
 {
     return state == TransmitState::Refused || state == TransmitState::Failed || state == TransmitState::NotSent
@@ -24,8 +32,9 @@ bool ends(TransmitState state)
 } // namespace
 
 AfmDiagBridge::AfmDiagBridge(std::shared_ptr<AfmSimShared> shared, CANConnection *session, int busBase, int buses,
-                             int responseWindowMs, std::function<bool()> allowed, QObject *parent)
-    : QObject(parent), mShared(std::move(shared)), mSession(session), mBusBase(busBase), mBuses(buses), mAllowed(std::move(allowed))
+                             int responseWindowMs, std::function<bool()> allowed, QObject *parent, int requestAttempts)
+    : QObject(parent), mShared(std::move(shared)), mSession(session), mCounting(session), mBusBase(busBase), mBuses(buses),
+      mAttempts(std::max(1, requestAttempts)), mResponseWindowMs(responseWindowMs), mAllowed(std::move(allowed))
 {
     CANConnection *const sessionConnection = session;
     mIso = new ISOTP_HANDLER(mNoFrames,
@@ -39,6 +48,7 @@ AfmDiagBridge::AfmDiagBridge(std::shared_ptr<AfmSimShared> shared, CANConnection
                                     });
         }, 0);
     connect(CANConManager::getInstance(), &CANConManager::frameTransmitResult, mIso, &ISOTP_HANDLER::transmitResult);
+    connect(CANConManager::getInstance(), &CANConManager::frameConfirmed, this, &AfmDiagBridge::confirmed);
     mUds = new UDS_HANDLER(mIso, [] { return CANConManager::getInstance()->getNumBuses(); }, {});
     connect(mIso, &ISOTP_HANDLER::sendResult, this, &AfmDiagBridge::sendResult);
     connect(mIso, &ISOTP_HANDLER::newISOMessage, this, &AfmDiagBridge::isoMessage);
@@ -110,6 +120,11 @@ void AfmDiagBridge::send(const AfmDiagCommand &command)
         result(mCurrent.request, mCurrent.protocol, QStringLiteral("timeout"), {},
                QStringLiteral("replaced by request %1 before an answer").arg(command.request));
     }
+    transmit(command, 1);
+}
+
+void AfmDiagBridge::transmit(const AfmDiagCommand &command, int attempt)
+{
     mCurrent = {};
     SendTicket ticket;
     if (command.kind == AfmDiagCommand::IsoTpSend) {
@@ -126,8 +141,38 @@ void AfmDiagBridge::send(const AfmDiagCommand &command)
         ticket = mUds->sendUDSFrame(message);
     }
     mCurrent = {command.request, command.protocol(), ticket.id, !ends(ticket.state), false};
-    if (ticket.pending() && ticket.id) mTickets.insert(ticket.id, {command.request, command.protocol()});
-    result(command.request, command.protocol(), QStringLiteral("send"), transmitStateName(ticket.state), ticket.detail);
+    mCurrent.attempt = attempt;
+    mCurrent.command = command;
+    if (ticket.pending() && ticket.id) mTickets.insert(ticket.id, {command.request, command.protocol(), attempt});
+    result(command.request, command.protocol(), QStringLiteral("send"), transmitStateName(ticket.state),
+           attemptText(attempt, ticket.detail));
+}
+
+QString AfmDiagBridge::attemptText(int attempt, const QString &detail) const
+{
+    if (attempt <= 1) return detail;
+    return QStringLiteral("attempt %1 of %2 (sent again: no answer to the previous one)%3")
+        .arg(attempt).arg(mAttempts).arg(detail.isEmpty() ? QString() : QStringLiteral(": ") + detail);
+}
+
+// Issue #17: the driver's echo of the current request's first frame: it is on the bus.
+void AfmDiagBridge::confirmed(quint64 ticket, qint64 pcanUs)
+{
+    if (!ticket || ticket != mCurrent.ticket || mCurrent.confirmed) return;
+    mCurrent.confirmed = true;
+    mCurrent.sentUs = pcanUs;
+    note(QStringLiteral("sent"), QJsonObject{{"sent_pcan_us", pcanUs}});
+}
+
+// diagnostics.jsonl: the current request's number, attempt and ticket with fields.
+void AfmDiagBridge::note(const QString &event, QJsonObject fields) const
+{
+    fields.insert("request", qint64(mCurrent.request));
+    fields.insert("protocol", mCurrent.protocol);
+    fields.insert("attempt", mCurrent.attempt);
+    fields.insert("attempts", mAttempts);
+    fields.insert("ticket", qint64(mCurrent.ticket));
+    DiagnosticNotes::note(QStringLiteral("send_logic"), event, std::move(fields));
 }
 
 void AfmDiagBridge::sendResult(const SendTicket &ticket)
@@ -142,7 +187,8 @@ void AfmDiagBridge::sendResult(const SendTicket &ticket)
     if (it == mTickets.constEnd()) return; // a consecutive frame: the request's state is its first frame's
     const Issued issued = *it;
     if (ticket.state != TransmitState::Unknown) mTickets.remove(ticket.id); // UNKNOWN may be followed by a late result
-    result(issued.request, issued.protocol, QStringLiteral("send"), transmitStateName(ticket.state), ticket.detail);
+    result(issued.request, issued.protocol, QStringLiteral("send"), transmitStateName(ticket.state),
+           attemptText(issued.attempt, ticket.detail));
     if (ends(ticket.state) && mCurrent.request == issued.request) mCurrent.open = false;
 }
 
@@ -157,6 +203,15 @@ void AfmDiagBridge::isoMessage(const ISOTP_MESSAGE &message)
         if (!responsePending && !mCurrent.answered) {
             mCurrent.answered = true;
             ++mShared->diagAnswered;
+            // Issue #17: a diagnostic response; its time (the answer's first frame) and how long after the send.
+            if (mCounting) mCounting->countDiagnosticOutcome(true);
+            const qint64 replyUs = pcanUs(message.timeStamp());
+            QJsonObject o{{"reply_pcan_us", replyUs}, {"confirmed", mCurrent.confirmed}};
+            if (mCurrent.confirmed) {
+                o.insert("sent_pcan_us", mCurrent.sentUs);
+                o.insert("response_ms", double(replyUs - mCurrent.sentUs) / 1000.0);
+            }
+            note(QStringLiteral("response"), o);
         }
     }
     if (matches(mIsoFilters, message)) {
@@ -196,9 +251,28 @@ void AfmDiagBridge::checkTimeout()
     if (!mCurrent.open || mIso->awaitingAnswer(mCurrent.ticket)) return;
     mCurrent.open = false;
     if (mCurrent.answered) return;
+    if (!mCurrent.confirmed) { // not known to be on the bus (no echo): not a diagnostic timeout, not resent
+        ++mShared->diagTimeouts;
+        result(mCurrent.request, mCurrent.protocol, QStringLiteral("timeout"), {},
+               QStringLiteral("no answer within the response window; no echo: not confirmed sent on the bus, not sent again"));
+        return;
+    }
+    // Issue #17: confirmed sent, no answer in time: a diagnostic timeout; sent again at once while
+    // attempts are left and the session takes it.
+    if (mCounting) mCounting->countDiagnosticOutcome(false);
+    const bool again = mCurrent.attempt < mAttempts && mAllowed && mAllowed();
+    note(QStringLiteral("timeout"), QJsonObject{{"sent_pcan_us", mCurrent.sentUs}, {"window_ms", mResponseWindowMs},
+                                                {"sent_again", again}});
+    if (again) {
+        ++mShared->diagResent;
+        const AfmDiagCommand command = mCurrent.command;
+        transmit(command, mCurrent.attempt + 1);
+        return;
+    }
     ++mShared->diagTimeouts;
     result(mCurrent.request, mCurrent.protocol, QStringLiteral("timeout"), {},
-           QStringLiteral("no answer within the response window"));
+           QStringLiteral("no answer within the response window (attempt %1 of %2, confirmed sent on the bus)")
+               .arg(mCurrent.attempt).arg(mAttempts));
 }
 
 void AfmDiagBridge::result(quint64 request, const QString &protocol, const QString &event, const QString &state,

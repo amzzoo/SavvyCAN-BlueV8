@@ -22,6 +22,15 @@ struct SendTicket
     bool pending() const { return state == TransmitState::Queued; }
 };
 
+// Issue #17: the driver's echo of an accepted frame came back (PCAN_ALLOW_ECHO_FRAMES): the frame
+// with ticket id was sent on the bus at pcanUs (PCAN-Basic timestamp, microseconds, the clock of
+// the received frames). Arrives through CANConManager::frameConfirmed, after the ticket's Accepted.
+struct SendConfirmation
+{
+    quint64 id = 0;
+    qint64 pcanUs = -1;
+};
+
 inline QString transmitStateName(TransmitState state)
 {
     switch (state) {

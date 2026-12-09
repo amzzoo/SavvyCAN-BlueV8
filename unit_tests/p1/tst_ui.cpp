@@ -483,6 +483,7 @@ private slots:
             // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
             {"sendRecordQueue", "ActiveSend/RecordQueue", s.recordQueue, S::MinRecordQueue, S::MaxRecordQueue}, // 7536403933
             {"deliveryBuffer", "ActiveSend/DeliveryBuffer", s.deliveryBuffer, S::MinDeliveryBuffer, S::MaxDeliveryBuffer},
+            {"ackErrorStop", "ActiveSend/AckErrorStop", s.ackErrorStop, S::MinAckErrorStop, S::MaxAckErrorStop}, // issue #17
             {"afmMaxNotes", "AFM/MaxNotes", a.maxNotes, A::MinNotes, A::MaxNotes},
             {"afmMaxInsufficient", "AFM/MaxInsufficient", a.maxInsufficient, A::MinInsufficient, A::MaxInsufficient},
             {"afmMaxPackageKiB", "AFM/MaxPackageKiB", a.maxPackageKiB, A::MinPackageKiB, A::MaxPackageKiB},
@@ -509,6 +510,7 @@ private slots:
             {"afmDownloadIdleS", "AFM/DownloadIdleTimeoutS", a.downloadIdleS, A::MinDownloadIdleS, A::MaxDownloadIdleS},
             {"afmDownloadDeadlineS", "AFM/DownloadDeadlineS", a.downloadDeadlineS, A::MinDownloadDeadlineS, A::MaxDownloadDeadlineS},
             {"isotpResponseWindowMs", "Diagnostics/IsoTpResponseWindowMs", g.isotpResponseWindowMs, G::MinMs, G::MaxMs},
+            {"diagAttempts", "Diagnostics/RequestAttempts", g.requestAttempts, G::MinAttempts, G::MaxAttempts}, // issue #17
             {"obdReplyTimeoutMs", "Diagnostics/Obd2ReplyTimeoutMs", g.obdReplyTimeoutMs, G::MinMs, G::MaxMs},
             {"obdPendingTimeoutMs", "Diagnostics/Obd2PendingTimeoutMs", g.obdPendingTimeoutMs, G::MinMs, G::MaxMs},
             {"obdSendTimeoutMs", "Diagnostics/Obd2DriverResultMs", g.obdSendTimeoutMs, G::MinMs, G::MaxMs},
@@ -550,6 +552,9 @@ private slots:
         QCOMPARE(V::MinLiveRows, 1); QCOMPARE(V::MaxLiveRows, NoMax);
         QCOMPARE(V::MinStatisticsRefreshMs, 250); QCOMPARE(V::MaxStatisticsRefreshMs, 60000);
         QCOMPARE(V::MinFrameRefreshMs, 50); QCOMPARE(V::MaxFrameRefreshMs, 60000);
+        // Issue #17: the ACK error stop threshold 100 (1-10000), diagnostic attempts 3 (1-10).
+        QCOMPARE(s.ackErrorStop, 100); QCOMPARE(S::MinAckErrorStop, 1); QCOMPARE(S::MaxAckErrorStop, 10000);
+        QCOMPARE(g.requestAttempts, 3); QCOMPARE(G::MinAttempts, 1); QCOMPARE(G::MaxAttempts, 10);
 
         QSettings().setValue("ActiveSend/MaxFramesPerSecond", 30); // saved by an older build
         BlueV8SettingsDialog dialog(BlueV8SettingsDialog::Page::Send);
@@ -566,7 +571,8 @@ private slots:
             static const QStringList boundedNames{"maxFramesPerSecond", "recordCloseWaitMs", "queueCapacity",
                                                   "deliveryBuffer", "afmMaxNotes", "afmMaxInsufficient", "afmInputQueue",
                                                   "afmOutputQueue", "displayQueue", "readsPerBatch", "traceSegmentMb",
-                                                  "maximumFrames", "statisticsRefreshMs", "frameRefreshMs"};
+                                                  "maximumFrames", "statisticsRefreshMs", "frameRefreshMs",
+                                                  "ackErrorStop", "diagAttempts"};
             QCOMPARE(bounded, boundedNames.contains(QLatin1String(f.name)));
             const QString range = bounded ? QStringLiteral("default %1, %2-%3)").arg(f.def).arg(f.min).arg(f.max)
                                           : QStringLiteral("default %1, at least %2)").arg(f.def).arg(f.min);
@@ -713,7 +719,9 @@ private slots:
             {"traceSegmentMb", "TRC file size", 100, 1},
             // Issue #15 item 7
             {"maximumFrames", "Maximum Frames", 1000000000, 1}, {"statisticsRefreshMs", "UI Statistics Refresh", 60000, 1},
-            {"frameRefreshMs", "UI Frame Refresh", 60000, 1}};
+            {"frameRefreshMs", "UI Frame Refresh", 60000, 1},
+            // Issue #17
+            {"ackErrorStop", "ACK error stop threshold", 10000, 2}, {"diagAttempts", "Diagnostic attempts", 10, 2}};
         for (const auto& cap : caps) {
             edit(cap.name)->setText(QString::number(qint64(cap.max) + 1));
             QVERIFY2(!dialog.saveAll(), cap.name);

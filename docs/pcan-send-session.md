@@ -99,6 +99,7 @@ close wait is 5000 ms by default, the AFM package and script limit 32 MiB.
 | Stop sending after UNKNOWN | checked | on/off | — | checked: an UNKNOWN closes sending and stops the session; unchecked: it is recorded and counted and the session goes on (never resent either way) |
 | send-session.jsonl queue | 10000 | entries | ≥ 16 | refused, retried, failed, not-sent and UNKNOWN frame records waiting to be appended to `send-session.jsonl`; when the disk does not keep up and it is full, more are dropped and counted, and the file is incomplete (replaces *Send records kept*, issue #4 7536403933) |
 | Diagnostic delivery buffer | 8192 | frames | 16–1000000 | received frames and send results waiting for the ISO-TP / UDS / OBD-II handlers; more are counted as `receive_dropped` |
+| ACK error stop threshold | 100 | errors | 1–10000 | transmit ACK errors in a row, with no echo of a sent frame between them, that close sending and stop the session (*ACK error stop* below; issue #17; next send session) |
 
 The same page also holds the settings of runs started elsewhere (issue #4 7526447639), used from
 the next Start of that run; upper limits only where the table gives one. *Restore defaults* puts all the defaults in the
@@ -114,6 +115,7 @@ record (`afm/API.md`).
 | AFM download idle timeout | `AFM/DownloadIdleTimeoutS` | 30 | s | ≥ 1 | a logic download receiving nothing this long fails (next download) |
 | AFM download deadline | `AFM/DownloadDeadlineS` | 60 | s | ≥ 1 | a logic download not finished after this long fails (next download) |
 | ISO-TP response window | `Diagnostics/IsoTpResponseWindowMs` | 5000 | ms | ≥ 50 | how long an answer is tied to its request, from the driver taking it (or its call going UNKNOWN), again after "response pending" (next OBD-II Poller or UDS Scanner Start, next AFM run; other windows when opened) |
+| Diagnostic attempts | `Diagnostics/RequestAttempts` | 3 | attempts | 1–10 | Send Logic `isotp` / `uds`: a request confirmed sent on the bus and not answered within the ISO-TP response window is sent again at once, up to this many times in all, the first included (*Send confirmation* below; issue #17; next AFM run) |
 | OBD-II P2 | `Diagnostics/Obd2ReplyTimeoutMs` | 50 | ms | ≥ 50 | OBD-II Poller: answer wait before a timeout (next Discover, Start polling or Read VIN) |
 | OBD-II P2* | `Diagnostics/Obd2PendingTimeoutMs` | 5000 | ms | ≥ 50 | OBD-II Poller: wait after "response pending" (same) |
 | OBD-II driver result wait | `Diagnostics/Obd2DriverResultMs` | 1000 | ms | ≥ 50 | OBD-II Poller: no driver result in time: not sent, UNKNOWN, never resent (same) |
@@ -139,7 +141,8 @@ The OBD-II Poller's request rate stays in its own window (*Rate*, SavvyCAN's own
 
 Always on: stop on any driver error. A `CAN_Write` call that did not return (UNKNOWN) is never
 resent; whether it also stops the session is the *Stop sending after UNKNOWN* setting (default on,
-issue #4 7535146172 part 2).
+issue #4 7535146172 part 2). A send session always has the driver's echo of sent frames on, and
+*ACK error stop threshold* transmit ACK errors in a row always stop it (issue #17).
 
 ### Send rate limit (issue #4 7535146172)
 
@@ -150,6 +153,78 @@ driver at the same rate and 1 s burst, never as one backlog burst; no allowance 
 `CAN_Write` call runs. Each time a queued frame waits for its turn it is counted (`write_waits`);
 Stop and UNKNOWN still drop a waiting frame as not sent. The rate in force is written to
 the header line of `send-session.jsonl` (`max_frames_per_second`, `effective_frames_per_second`, `effective_burst`).
+
+### Send confirmation and diagnostic outcomes (issue #17)
+
+A send session turns on `PCAN_ALLOW_ECHO_FRAMES` at Start and reads it back; when it cannot be set,
+Start fails. When the controller has put a frame on the bus, the driver hands a copy of it (an
+echo, with the PCAN time stamp of that moment) to the receive queue. The echo is tied to the oldest
+frame `CAN_Write` accepted with the same ID, format and data and no echo yet; it looks at most 16
+frames ahead, and frames it passes over are counted as `echo_missing`. An echo is not a received
+frame: it is not counted as received, not shown, and not given to the JS logic, the ISO-TP / UDS /
+OBD-II handlers or the frame list. Before issue #17 echoes were off; one arriving would have failed
+the session as an unexpected message, and that still holds for a listen-only capture.
+
+The four counts are shown in the left PCAN statistics box, with a count and f/s for each; the
+existing Clear resets them too. They are also in each `health.jsonl` line, and the frame counts are
+in `send-session.jsonl`:
+
+| Row | `health.jsonl` | Counts |
+|---|---|---|
+| TX Accepted | `tx_accepted` | frames `CAN_Write` accepted (`PCAN_ERROR_OK`) |
+| TX Confirmed | `tx_confirmed` | accepted frames whose echo came back, so they were actually sent on the bus |
+| Diagnostic Response | `diagnostic_responses` | attempts of a Send Logic diagnostic request (`isotp` / `uds`) that got their first matched final answer. "Response pending" (`7F xx 78`) does not count |
+| Diagnostic Timeout | `diagnostic_timeouts` | attempts confirmed sent on the bus (by their echo) with no matched final answer within the *ISO-TP response window* (default 5000 ms, from the driver taking the request, extended after "response pending") |
+
+A capture sends nothing, so it shows 0 for these. A backend without them shows N/A.
+
+**Resending (*Diagnostic attempts*).** The response window is checked every 50 ms. When it ends
+with no answer to a request that was confirmed sent, the same request is sent again at once, up
+to *Diagnostic attempts* in all (default 3, the first included).
+- Every attempt is counted.
+- The logic gets a `send` result for each attempt and its `timeout` only after the last one.
+- An answer to any attempt ends the request.
+- These requests are never resent and are not counted as a Diagnostic Timeout:
+  - a request with no echo, because it was never shown to be on the bus. The logic gets its timeout as before.
+  - a request the logic replaced with its next one before an answer.
+  - any request once the session no longer takes frames (Stop, or sending closed).
+
+Only Send Logic requests are counted and resent. The OBD-II Poller and the UDS Scanner keep their
+own timing; their frames are counted in TX Accepted and TX Confirmed.
+
+**Times in `diagnostics.jsonl`.** These entries have source `send_logic`, plus `request`,
+`protocol`, `attempt`, `attempts` and `ticket`:
+- `sent`: `sent_pcan_us`, the echo of the request's first frame.
+- `response`: `reply_pcan_us` (the answer's first frame) and `confirmed`. With an echo it also has
+  `sent_pcan_us` and `response_ms`.
+- `timeout`: `sent_pcan_us`, `window_ms` and `sent_again`.
+
+PCAN µs is the clock of the TRC files and of the `clock_*` pairs.
+
+### ACK error stop (issue #17)
+
+When no node acknowledges a frame (for example, the bus has no other node or a wire is off), the
+controller resends it by itself. Each time, the driver reports an error frame with direction
+transmit and position the ACK slot (data bytes 0 and 1 = 0 and 25). These are counted as
+`tx_ack_errors` in `health.jsonl`.
+
+Any error frame already closes BlueV8's own sending: the existing rule marks the session failed
+and refuses further `CAN_Write` calls. The capture and the TRC go on. The controller still resends
+the frame it holds, and only releasing the channel (`CAN_Uninitialize`) ends that.
+
+*ACK error stop threshold* transmit ACK errors in a row (default 100) stop the session. An echo
+in between, meaning a frame was acknowledged, starts the count again. When the threshold is
+reached:
+- sending closes, and queued frames are recorded as not sent.
+- `send-session.jsonl` gets a record with the reason.
+- the session is released, which ends the controller's resending. Its Trace ends with it, and the
+  TRC files written so far are kept.
+- `session.json` gets `end_reason: "ack_error_stop"`, the reason as `first_end_evidence.last_failure`,
+  and an `ack_error_stop` object: `consecutive_ack_errors`, `threshold`, `first_pcan_us`,
+  `last_pcan_us`, `ack_errors_total`, `utc`, `cause` and `result`.
+- `events.txt` and the error message name the cause and the result.
+
+ACK errors below the threshold, and error frames received from the bus, do not stop the capture.
 
 ## CAN_Write results
 
@@ -163,9 +238,9 @@ the header line of `send-session.jsonl` (`max_frames_per_second`, `effective_fra
 
 Why UNKNOWN is never resent: a call that has not returned does not prove the frame was not sent
 (the SDK call may still complete), so a resend could put the same request on the bus twice. Only
-a status that proves the driver did not take the frame is retried. (The maintainer asked for
-three resends after a timeout as well; this conflicts with avoiding duplicate requests, so it was
-not done — see issue #4.)
+a status that proves the driver did not take the frame is retried. A diagnostic request whose
+echo shows it was on the bus and that got no answer is a different case: it is sent again, up to
+*Diagnostic attempts* (issue #17, above).
 
 ## Records
 
@@ -174,13 +249,16 @@ rewritten whole about once a second). It is appended by its own writer thread, t
 `diagnostics.jsonl`: only new lines are written, the sending never waits for the disk. One JSON
 object per line:
 
-- the first line is a header: mode, session mode, settings, the rate, retry and receive rules;
+- the first line is a header: mode, session mode, settings (with `ack_error_stop`), the rate,
+  retry and receive rules, and the confirmation rule (`confirm_rule`, issue #17);
 - a `"type":"record"` line for each refused, retried, failed, not-sent or UNKNOWN frame, in `seq`
   order (UTC, ID, data, attempts, status, result); plain first-try acceptances are only counted;
 - the last line is `"type":"final"`, written after `diagnostics.jsonl` is closed: the reason, the
   counters (submitted, queued, refused, queue full, rate limited, accepted, accepted after retry,
   retries, failed, not sent, UNKNOWN, late accepted, late failed, received, receive dropped, results
-  dropped, write waits), last status and result, the summary of `diagnostics.jsonl` (`diagnostics`),
+  dropped, write waits; issue #17: `confirmed`, `echo_missing`, `echo_unmatched` (an echo matching no
+  frame waiting for one), `confirmations_dropped` (the delivery buffer was full)), last status and
+  result, the summary of `diagnostics.jsonl` (`diagnostics`),
   and whether every record was written (`complete`).
 
 Records wait in a queue (*send-session.jsonl queue*, default 10000). When the disk does not keep
@@ -194,7 +272,9 @@ exchange itself. It is written by the session, not by a window: it is complete w
 suspended and with no OBD-II or UDS window open. One JSON object per line:
 
 - the first line is a header (schema, mode, session folder, queue capacity, privacy note);
-- an entry has `seq`, `utc`, `source` (`isotp`, `obd2`, `uds`) and `event`:
+- an entry has `seq`, `utc`, `source` (`isotp`, `obd2`, `uds`, `send_logic`) and `event`:
+  `send_logic/sent`, `send_logic/response`, `send_logic/timeout` (issue #17, *Send confirmation*
+  above),
   `isotp/request` (ID, raw payload, ticket number, state of the first frame), `isotp/transmit` (final
   state of a ticket), `isotp/response` (ID, raw payload, announced and received length),
   `obd2/result` (service, PID, data, decoded values and units, or `parsed: false`), `obd2/negative`,

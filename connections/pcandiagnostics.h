@@ -78,6 +78,15 @@ struct State {
     // as not Classic/passive; CAN_Write calls that returned an error status (writeErrors above
     // counts failed writes of the diagnostic record, not CAN_Write).
     std::atomic<quint64> diagnosticRx{0}, diagnosticTx{0}, echoFrames{0}, invalidFrames{0}, canWriteErrors{0};
+    // Issue #17, send sessions (also in health.jsonl): txAccepted, frames CAN_Write took (any ID);
+    // txConfirmed, those whose echo (PCAN_ALLOW_ECHO_FRAMES) came back, i.e. sent on the bus;
+    // diagResponses / diagTimeouts, diagnostic requests of the Send Logic (isotp/uds) answered /
+    // confirmed sent and not answered within the response window, per attempt (AfmDiagBridge);
+    // txAckErrors, error frames reporting an ACK error of a frame being sent; ackErrorStreak,
+    // those since the last echo (Reader only), which stops the session at the threshold.
+    std::atomic<quint64> txAccepted{0}, txConfirmed{0}, diagResponses{0}, diagTimeouts{0}, txAckErrors{0};
+    std::atomic<quint64> ackErrorStreak{0};
+    std::atomic<qint64> ackErrorStreakFirstUs{-1};
     // Different for each State: tells a new session's counters from the previous session's.
     const quint64 serial = nextSerial();
     std::atomic<qint64> lastReadOK{-1}, lastErrorAt{-1}, maxDrainMs{0};
