@@ -1,12 +1,13 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#15（主界面调整及显示参数）分支 `codex/d2-windows-claude-issue15-batch-20261209`（2026-12-09）
+## 当前 Checkpoint：#15（主界面调整及显示参数）已交付（2026-12-10）
 
 - 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理 mainui / params）。
-- main：`a73c2fc`。最新公开安装包仍是 installer-07e62cd。
-- 进行中：[#15](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/15)（认领 7555086587）：
-  - 1–6：Capture Result；System Load 盘符 `C:\`；上游简易发送表 `tableSimpleSender` 从主界面隐藏（代码保留，Preferences 里对应勾选框隐藏，Send Frames → Frame Sender 不变）；报文表格约 2.3 倍高；Start 绿 / Stop 红、加大；「Start (N)」本次运行成功 Start 次数，从 0 起。
+- main：`2f16001` 合入 #15 七项（分支 `codex/d2-windows-claude-issue15-batch-20261209`，CI 48337505313），发了 installer-2f16001；实机量报文表格只 257 → 360 px（1.4 倍），所以再合 `codex/d2-windows-claude-issue15-height-20261210`（表格 : Capture Result 4 : 1，Capture Result 至少 3 行；Send Logic 一行）。最新安装包和实测高度见 #15 回报。
+- 教训：界面尺寸以本机装好的安装包实测为准（同机前后截图对比）；离屏测试只查结构，它的默认分割和字体与实机不同。
+- 已交付、等维护者看：[#15](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/15)（认领 7555086587）：
+  - 1–6：Capture Result；System Load 盘符 `C:\`；上游简易发送表 `tableSimpleSender` 从主界面隐藏（代码保留，Preferences 里对应勾选框隐藏，Send Frames → Frame Sender 不变）；报文表格约 2 倍高（实测见回报）；Start 绿 / Stop 红、加大；「Start (N)」本次运行成功 Start 次数，从 0 起。
   - 7：BlueV8 Settings → Capture 页「Main window display」：Maximum Frames（上游 `Main/MaximumFrames`，默认 1000 万，下次启动生效）、Live Display Frames（50）、UI Statistics Refresh（1000 ms）、UI Frame Refresh（250 ms，只管表格刷新；`updateTimer`/`framesUpdated` 仍 250 ms）。不碰 TRC、发送、诊断。
 - 本机测试（MSVC Release，合成后）：P1 五组 5/5 过；D2 r2 28 过；d2_fake 297 过 1 败（`diagnosticsRecoverySkipsLinks`，本机无符号链接权限）。
 - 未做（不宣称）：真实 PCAN、台架、实车。
