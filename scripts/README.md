@@ -175,6 +175,12 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
 - **挡什么（二）：** 用 Windows SDK 头文件里的小写宏当名字：`small`（rpcndr.h 里 `#define small char`）、`hyper`、`near`、`far`。MSVC 替换后报的错离原因很远（2026-12-09 测试变量 `small` 报 C2059 `syntax error: '.'`，CI 48195137632）。换个名字。注释和字符串里的不算；上游 SavvyCAN 的 `unit_tests/test_log_notes.cpp` 现在能编译（没引入 Windows 头），按上游原样跳过。
 - **用法：** `python3 tools/ci/check_macro_directives.py [文件…]`，不给文件就查全部受 git 追踪的 C/C++ 文件；有问题印出 `文件:行` 并以 1 退出。D2 Windows CI 在编译前先跑它，本机改测试后提交前也跑一下。
 
+### CI 必过用例还在不在（`tools/ci/check_required_cases.py`）
+
+- **挡什么：** `tools/ci/run_d2_windows.ps1` 列着每个测试程序必须 PASS 的用例。删掉或改名一个测试而清单没改，要等 D2 Windows CI 全部编译、跑完才在「QtTest evidence validation failed」失败（2026-12-09 CI 48197324547：a1f0043 删掉的实车模式测试还在清单里）。这个检查几秒钟。
+- **查到什么：** 清单里带引号的 camelCase 名字必须是 `unit_tests/` 下某个 `void 名字()` 测试函数。数据行不查（很多是运行时生成的），行名错了仍在 CI 证据那一步失败。
+- **用法：** `python3 tools/ci/check_required_cases.py`；D2 Windows CI 在编译前先跑。删、改测试时同一提交里改清单。
+
 ### 本机构建：新加的 Qt Test 用例报 "Function not found"
 
 - **现象：** 新写的测试函数编译进去了，跑的时候 QTest 却报 `Function not found: <名字>`，再构建一次显示 `ninja: no work to do`。
