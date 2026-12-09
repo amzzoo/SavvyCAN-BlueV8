@@ -197,7 +197,7 @@ private:
     bool useHexAndDec;
     bool allowCapture;
     class ReadinessPanel *readinessPanel = nullptr; // issue #2: System Readiness and capture folder
-    class CaptureSessionsPanel *sessionsPanel = nullptr; // issue #4 7538044052: Capture Sessions (check after Stop, Upload, Delete)
+    class CaptureSessionsPanel *sessionsPanel = nullptr; // issue #4 7538044052: Capture Result (issue #15; check after Stop, Upload, Delete)
     class SystemLoadBar *systemLoadBar = nullptr; // issue #2: System Load (CPU, memory, capture disk)
     bool ignoreDBCColors;
     bool CSVAbsTime;

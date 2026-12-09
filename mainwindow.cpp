@@ -81,7 +81,35 @@ struct CaptureUiState {
     // Issue #4 7533294804: the logic Start Capture starts on its send session once that runs.
     QPointer<CANConnection> logicSession;
     AfmLogicPackage sessionLogic;
+    // Issue #15 item 6: successful Starts from the Start button since this program started (shown
+    // on the button). A Start counts once its session has started: startPending is the accepted
+    // Start's request number on startPendingOn until its outcome is known; a refused or failed
+    // Start, or one whose logic did not start on its send session, is not counted.
+    int starts = 0;
+    QPointer<CANConnection> startPendingOn;
+    quint64 startPending = 0;
 };
+// Issue #15 items 5, 6: the Start button is large, green, with the Start count beside the word
+// Start; Stop (and Retry Stop) red; disabled, grey whatever it says.
+enum class CaptureButton { Start, Stop, Other };
+QString startLabel(int starts) { return QObject::tr("Start (%1)").arg(starts); }
+void setCaptureButton(QPushButton* button, const QString& text, CaptureButton kind)
+{
+    button->setText(text);
+    const char* const colors[][3] = {{"#2e7d32", "#388e3c", "#1b5e20"},  // Start: background, hover, pressed
+                                     {"#c62828", "#d32f2f", "#8e0000"},  // Stop
+                                     {"#e0e0e0", "#eeeeee", "#bdbdbd"}}; // other (only shown disabled)
+    const auto* c = colors[int(kind)];
+    const QString style = QStringLiteral(
+        "QPushButton { font: bold 14pt; min-height: 40px; padding: 4px 12px; border-radius: 6px;"
+        " border: 1px solid %3; color: %4; background-color: %1; }"
+        " QPushButton:hover { background-color: %2; }"
+        " QPushButton:pressed { background-color: %3; }"
+        " QPushButton:disabled { color: #8a8a8a; background-color: #dcdcdc; border-color: #b0b0b0; }")
+        .arg(QLatin1String(c[0]), QLatin1String(c[1]), QLatin1String(c[2]),
+             kind == CaptureButton::Other ? QStringLiteral("black") : QStringLiteral("white"));
+    if (button->styleSheet() != style) button->setStyleSheet(style); // the controls refresh every tick
+}
 void bindCaptureErrors(CaptureUiState& state, CANConnection* connection)
 {
     if (state.errorSource == connection && (state.errorLink || !connection)) return;
@@ -105,6 +133,17 @@ CANConnection* captureConnection(int& count)
 }
 void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simulationBusy)
 {
+    // Issue #15 item 6: the accepted Start counts once its session has started (and the logic of a
+    // send session started on it: sessionLogic is cleared only then, or the Start is uncounted).
+    if (state.startPending && !state.sessionLogic.isValid()) {
+        const auto started = state.startPendingOn ? state.startPendingOn->captureControlState()
+                                                  : CANConnection::CaptureControlState{};
+        if (!state.startPendingOn || started.startCompleted >= state.startPending) { // removed: not counted
+            if (state.startPendingOn && started.startCompleted == state.startPending && started.startSucceeded)
+                ++state.starts;
+            state.startPending = 0;
+        }
+    }
     int count = 0; auto* connection = captureConnection(count);
     if (state.owner != connection) { state.owner = connection; state.error.clear(); state.priorDirectory.clear(); }
     bindCaptureErrors(state, connection);
@@ -118,7 +157,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     ui->btnTraceCapture->setEnabled(connection != nullptr);
     if (!connection) {
         ui->leVehicleState->setEnabled(count == 0);
-        ui->btnTraceCapture->setText(QObject::tr("Start"));
+        setCaptureButton(ui->btnTraceCapture, startLabel(state.starts), CaptureButton::Start);
         ui->lblTraceCaptureStatus->setText(count ? QObject::tr("Keep only one PCAN connection") : QObject::tr("Set up a PCAN connection first"));
         ui->lblTraceCaptureDirectory->clear(); return;
     }
@@ -145,9 +184,12 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     ui->leVehicleState->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
     if ((info.active || stopping || starting) && !info.liveInput && ui->leVehicleState->text() != info.scenario)
         ui->leVehicleState->setText(info.scenario);
-    ui->btnTraceCapture->setText(liveOpen && !sendOpen ? QObject::tr("Send Logic Live Input") : starting ? QObject::tr("Starting…") :
-        info.stopInFlight ? QObject::tr("Stopping…") : stopping ? QObject::tr("Retry Stop") :
-        info.active ? QObject::tr("Stop") : QObject::tr("Start"));
+    if (liveOpen && !sendOpen) setCaptureButton(ui->btnTraceCapture, QObject::tr("Send Logic Live Input"), CaptureButton::Other);
+    else if (starting) setCaptureButton(ui->btnTraceCapture, QObject::tr("Starting…"), CaptureButton::Other);
+    else if (info.stopInFlight) setCaptureButton(ui->btnTraceCapture, QObject::tr("Stopping…"), CaptureButton::Other);
+    else if (stopping) setCaptureButton(ui->btnTraceCapture, QObject::tr("Retry Stop"), CaptureButton::Stop);
+    else if (info.active) setCaptureButton(ui->btnTraceCapture, QObject::tr("Stop"), CaptureButton::Stop);
+    else setCaptureButton(ui->btnTraceCapture, startLabel(state.starts), CaptureButton::Start);
     if (liveOpen && !sendOpen) ui->btnTraceCapture->setEnabled(false);
     // A latched non-fatal failure (error frame, bus warning, overrun) does not stop the capture:
     // the headline must say whether Trace is still confirmed ON, so a valid capture is not abandoned.
@@ -302,8 +344,9 @@ MainWindow::MainWindow(QWidget *parent) :
     // Issue #4 7533130257: the capture folder is changed from File > BlueV8 Settings, Capture, by the
     // readiness panel's own folder check (7538044052 removed the separate Capture Folder row).
     BlueV8SettingsDialog::changeCaptureFolder = [this] { readinessPanel->chooseCaptureFolder(); };
-    // Issue #4 7538044052: Capture Status (was Capture Sessions: check after Stop, Upload, Delete); on
-    // the left above Send Logic (7552123787). Issue #2: each stopped session is checked once, in the background.
+    // Issue #4 7538044052: Capture Result (issue #15; was Capture Sessions, then Capture Status: check
+    // after Stop, Upload, Delete); on the left above Send Logic (7552123787). Issue #2: each stopped
+    // session is checked once, in the background.
     sessionsPanel = new CaptureSessionsPanel(this);
     // Issue #2: System Load, its own low-priority sampler thread; at the top (issue #4 7538044052).
     systemLoadBar = new SystemLoadBar(this);
@@ -393,6 +436,7 @@ MainWindow::MainWindow(QWidget *parent) :
                 captureUi->logicSession.clear();
                 QString refused;
                 if (sessionOpen && afmPanel && !afmPanel->startOnSendSession(logic, &refused)) {
+                    captureUi->startPending = 0; // issue #15 item 6: this Start did not succeed
                     captureUi->error = tr("Send session stopped: the logic did not start on it (%1)").arg(refused);
                     sendSessionWindow->stop();
                 }
@@ -489,9 +533,13 @@ MainWindow::MainWindow(QWidget *parent) :
                                              : tr("Not started: the capture connection changed during the AFM logic question; press Start again");
             } else if (!sendSessionWindow->startSession(scenario)) {
                 captureUi->error = tr("Not started: %1").arg(sendSessionWindow->message());
-            } else if (logic.isValid()) {
-                captureUi->logicSession = connection;
-                captureUi->sessionLogic = logic;
+            } else {
+                captureUi->startPendingOn = connection; // issue #15 item 6: counted once it has started
+                captureUi->startPending = connection->captureControlState().startRequest;
+                if (logic.isValid()) {
+                    captureUi->logicSession = connection;
+                    captureUi->sessionLogic = logic;
+                }
             }
             captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
         }
@@ -528,6 +576,10 @@ MainWindow::MainWindow(QWidget *parent) :
         const bool ok = stopping ? connection->requestCaptureStop()
                       : js ? connection->startCaptureWithLiveInput(scenario, js) : connection->startCapture(scenario);
         if (js) afmPanel->captureStartRequested(ok ? connection->captureControlState().startRequest : 0);
+        if (ok && !stopping) { // issue #15 item 6: counted once it has started
+            captureUi->startPendingOn = connection;
+            captureUi->startPending = connection->captureControlState().startRequest;
+        }
         if (!ok) captureUi->error = stopping ? tr("Stop not complete; please retry Stop") : tr("Start failed; check the connection status");
         captureUi->busy = false; refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy());
     };
@@ -546,7 +598,7 @@ MainWindow::MainWindow(QWidget *parent) :
         // Issue #4 7538044052: the right panel, top to bottom: Vehicle State (its dropdowns and box,
         // 7552123787), trial number, video file name, Send Logic, Send frames, PCAN connection and
         // capture status, system readiness, Start/Stop, then SavvyCAN's display controls and filters.
-        // Capture Status (the capture sessions) is on the left (7552123787).
+        // Capture Result (the capture sessions) is on the left (7552123787).
         QWidget* const order[] = {ui->lblVehicleState, vehicleStatePicker,
                                   ui->leVehicleState,
                                   findChild<QLineEdit*>(QStringLiteral("leCaptureTrialId")),
@@ -563,6 +615,17 @@ MainWindow::MainWindow(QWidget *parent) :
         ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), ui->lblContMsg);
         // The frame table's own statistics are not shown (SavvyCAN's counters stay, hidden).
         for (QWidget* w : {ui->label, ui->lbNumFrames, ui->label_6, ui->lbFPS}) w->hide();
+        // Issue #15 items 5, 6: its size and colour from the start (the controls refresh on the tick),
+        // and wide enough for each text refreshCaptureControls gives it in the larger font: the
+        // panel scrolls only vertically, so a longer text would be cut off.
+        int widest = 0;
+        for (const QString& text : {QObject::tr("Send Logic Live Input"), QObject::tr("Starting…"), QObject::tr("Stopping…"),
+                                    QObject::tr("Retry Stop"), QObject::tr("Stop"), startLabel(9999)}) {
+            setCaptureButton(ui->btnTraceCapture, text, CaptureButton::Start);
+            widest = qMax(widest, ui->btnTraceCapture->sizeHint().width());
+        }
+        ui->btnTraceCapture->setMinimumWidth(widest);
+        setCaptureButton(ui->btnTraceCapture, startLabel(captureUi->starts), CaptureButton::Start);
         // Wide enough for every control placed above; it scrolls vertically, never horizontally.
         auto* scroll = findChild<QScrollArea*>(QStringLiteral("rightPanelScroll"));
         scroll->setMinimumWidth(ui->rightPanelWidget->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
@@ -570,7 +633,7 @@ MainWindow::MainWindow(QWidget *parent) :
     {
         // Issue #4 7538044052, left side: the PCAN driver's read counts above the frame table, the
         // Send Logic counters (JS Received, Filtered, Dropped, input filter) below it. Both show
-        // existing counters, read on the GUI tick. 7552123787: Capture Status (the capture sessions:
+        // existing counters, read on the GUI tick. 7552123787: Capture Result (the capture sessions:
         // check, ZIP, upload, delete) between the frame table and Send Logic.
         leftStats = new LeftStatsPanel(this);
         QWidget* pcan = leftStats->pcanBox();
@@ -1419,8 +1482,10 @@ void MainWindow::readUpdateableSettings()
     else
         ui->listFilters->setMaximumWidth(175);
 
-    bool showSendPanel = settings.value("Main/ShowSendPanel", true).toBool();
-    ui->tableSimpleSender->setVisible(showSendPanel);
+    // Issue #15 item 3: SavvyCAN's simple send table below the frame table is not shown, whatever
+    // Main/ShowSendPanel says (its Preferences box is hidden too); the frame table has its height.
+    // Its code stays; with no row edited it has nothing to send. Send Frames > Frame Sender is unchanged.
+    ui->tableSimpleSender->setVisible(false);
 
     updateFilterList();    
 }    

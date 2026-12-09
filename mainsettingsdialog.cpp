@@ -140,6 +140,9 @@ MainSettingsDialog::MainSettingsDialog(QWidget *parent) :
     ui->cbIgnoreDBCColors->setChecked(settings.value("Main/IgnoreDBCColors", false).toBool());
     ui->cbColorsByCanId->setChecked(settings.value("Main/ColorsByCanId", false).toBool());
     ui->cbShowSendPanel->setChecked(settings.value("Main/ShowSendPanel", true).toBool());
+    // BlueV8 issue #15 item 3: the main window never shows the simple send table, so this box would
+    // do nothing; hidden (the setting is still kept as it is).
+    ui->cbShowSendPanel->hide();
 
     ui->cbEqualSniffer->setChecked(settings.value("Main/EqualDataSniff", false).toBool());
 
