@@ -454,7 +454,7 @@ private slots:
         edit("displayQueue")->setText("15");
         QVERIFY(!dialog.saveAll());
         QCOMPARE(pages->currentIndex(), 1);
-        QVERIFY2(dialog.statusText().contains("Display queue") && dialog.statusText().contains("at least 16"),
+        QVERIFY2(dialog.statusText().contains("Display queue") && dialog.statusText().contains("from 16 to 1000000"),
                  qPrintable(dialog.statusText()));
         QVERIFY(!QSettings().contains("Capture/DisplayQueue"));
         edit("displayQueue")->setText("100000");
