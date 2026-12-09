@@ -168,7 +168,7 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     addNumber(send, form, "maxFramesPerSecond", QStringLiteral("ActiveSend/MaxFramesPerSecond"), tr("Send rate limit"),
               S::MinRate, S::MaxRate, d.maxFramesPerSecond, tr("frames/s"),
               tr("Frames admitted and written per second (1 s burst); more are refused. 0 = unlimited (the "
-                 "default), no upper limit (issue #4 7535146172)."),
+                 "default), at most %1 (issue #4 7536403933).").arg(S::MaxRate),
               [] { return S::load().maxFramesPerSecond; });
     addToggle(send, form, "stopOnUnknown", QStringLiteral("ActiveSend/StopOnUnknown"), tr("Stop sending after UNKNOWN"),
               d.stopOnUnknown,
@@ -176,11 +176,13 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
                  "closes sending and stops the session. Unchecked: the session goes on and later frames are sent once "
                  "the call returns. Either way the UNKNOWN frame is never resent and is recorded."),
               [] { return S::load().stopOnUnknown; });
-    addNumber(send, form, "recordLimit", QStringLiteral("ActiveSend/RecordLimit"), tr("Send records kept"),
-              S::MinRecordLimit, S::MaxRecordLimit, d.recordLimit, tr("records"),
-              tr("Noteworthy frame results (refused, retried, failed, not sent, UNKNOWN) kept in send-session.json; "
-                 "later ones are counted. Default %1, at least %2, no upper limit.").arg(d.recordLimit).arg(S::MinRecordLimit),
-              [] { return S::load().recordLimit; });
+    addNumber(send, form, "sendRecordQueue", QStringLiteral("ActiveSend/RecordQueue"), tr("send-session.jsonl queue"),
+              S::MinRecordQueue, S::MaxRecordQueue, d.recordQueue, tr("entries"),
+              tr("Noteworthy frame results (refused, retried, failed, not sent, UNKNOWN) waiting to be appended to "
+                 "send-session.jsonl. When the disk is too slow and the queue is full, more are dropped so the "
+                 "capture keeps the disk; the file says how many and is marked incomplete. Default %1, at least %2, "
+                 "no upper limit. From the next send session (issue #4 7536403933).").arg(d.recordQueue).arg(S::MinRecordQueue),
+              [] { return S::load().recordQueue; });
     addNumber(send, form, "deliveryBuffer", QStringLiteral("ActiveSend/DeliveryBuffer"), tr("Diagnostic delivery buffer"),
               S::MinDeliveryBuffer, S::MaxDeliveryBuffer, d.deliveryBuffer, tr("frames"),
               tr("Received frames and send results waiting for the ISO-TP / UDS handlers and diagnostic windows; more "
@@ -198,6 +200,12 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     left->addLayout(afmForm);
     left->addStretch(1);
     afmForm->addRow(heading(send, tr("Send Logic (next run; downloads: next download)")));
+    addNumber(send, afmForm, "afmTickUs", QStringLiteral("AFM/TickUs"), tr("onTick period"), A::MinTickUs,
+              A::MaxTickUs, a.tickUs, QString(QChar(0x00B5)) + QLatin1Char('s'), // micro sign: the source stays ASCII
+              tr("How often the logic's onTick runs, in microseconds (1000 = 1 ms). Default %1, at least %2 (0.1 ms), "
+                 "no upper limit. The Windows timer is about 1 ms: below 1000 the due ticks run back to back, each "
+                 "with its own time. From the next run (issue #4 7536403933).").arg(a.tickUs).arg(A::MinTickUs),
+              [] { return A::load().tickUs; });
     addNumber(send, afmForm, "afmCallLimitMs", QStringLiteral("AFM/CallLimitMs"), tr("Call limit"), A::MinCallLimitMs,
               A::MaxCallLimitMs, a.callLimitMs, tr("ms"),
               tr("A logic call (onFrame, onTick, onStop, ...) running longer is interrupted and the run stops "
@@ -309,16 +317,18 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
               [] { return G::load().isotpFlowControlMs; });
     addNumber(send, diagForm, "recordQueue", QStringLiteral("Diagnostics/RecordQueue"), tr("diagnostics.jsonl queue"),
               G::MinRecordQueue, std::numeric_limits<int>::max(), g.recordQueue, tr("entries"),
-              tr("diagnostics.jsonl entries waiting for the disk; more are counted as dropped and the record is "
-                 "marked incomplete. Default %1, at least %2, no upper limit. From the next send session.")
+              tr("diagnostics.jsonl entries waiting to be appended. When the disk is too slow and the queue is full, "
+                 "more are dropped so the capture keeps the disk; the file says how many and is marked incomplete. "
+                 "Default %1, at least %2, no upper limit. From the next send session (issue #4 7536403933).")
                   .arg(g.recordQueue).arg(G::MinRecordQueue),
               [] { return G::load().recordQueue; });
     addNumber(send, diagForm, "recordCloseWaitMs", QStringLiteral("Diagnostics/RecordCloseWaitMs"),
-              tr("diagnostics.jsonl close wait"), G::MinCloseWaitMs, std::numeric_limits<int>::max(), g.recordCloseWaitMs,
+              tr("Record close wait"), G::MinCloseWaitMs, G::MaxCloseWaitMs, g.recordCloseWaitMs,
               tr("ms"),
-              tr("At the end of a send session, how long it waits for diagnostics.jsonl to be written; what is not "
-                 "written by then is marked incomplete. Default %1 ms, at least %2 ms, no upper limit. From the next "
-                 "send session.").arg(g.recordCloseWaitMs).arg(G::MinCloseWaitMs),
+              tr("When the window closes during a send session, how long it waits for diagnostics.jsonl and then "
+                 "send-session.jsonl to be written (the program waits meanwhile); what is not written by then is marked "
+                 "incomplete. Default %1 ms, %2 to %3 ms. From the next send session (issue #4 7536403933).")
+                  .arg(g.recordCloseWaitMs).arg(G::MinCloseWaitMs).arg(G::MaxCloseWaitMs),
               [] { return G::load().recordCloseWaitMs; });
 
     auto* defaults = new QPushButton(tr("Restore defaults"), send);

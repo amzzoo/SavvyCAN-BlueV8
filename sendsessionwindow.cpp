@@ -4,7 +4,7 @@
 #include "connections/canconmanager.h"
 #include "connections/canconnection.h"
 #include "bus_protocols/diagnosticsettings.h"
-#include "connections/diagnosticslog.h"
+#include "connections/jsonllog.h"
 #include "connections/pcansendsink.h"
 
 #include <QCheckBox>
@@ -58,18 +58,26 @@ SendSessionWindow::~SendSessionWindow()
     // Closing the window never leaves a session sending unattended.
     if (running()) stop();
     if (mLog && !mRecordFinal) {
-        // The record is closed with the window: what is queued and the final line are written
-        // (the writer is given a moment), then the report gets the record's last summary.
+        // The records are closed with the window: what is queued and the final lines are written
+        // (each writer is given the close wait), diagnostics.jsonl first, so send-session.jsonl
+        // gets its last summary.
         endRecord(QStringLiteral("window closed"));
-        mLog->waitFinished(mLog->closeWaitMs()); // BlueV8 Settings, default 2000 ms (issue #4 7535146172)
-        saveReport();
+        mLog->waitFinished(mLog->closeWaitMs()); // BlueV8 Settings, default 2000 ms, at most 30 s (issue #4 7536403933)
+        finishSendRecord();
+        mSink->record().waitFinished(mLog->closeWaitMs());
     }
 }
 
 void SendSessionWindow::endRecord(const QString& reason)
 {
     DiagnosticNotes::setSink({});
+    mEndReason = reason;
     if (mLog) mLog->finish(reason);
+}
+
+void SendSessionWindow::finishSendRecord()
+{
+    if (mSink) mSink->finishRecord(mEndReason, mLog ? mLog->summary() : QJsonObject()); // once; later calls do nothing
 }
 
 CANConnection* SendSessionWindow::sendConnection(QString* why)
@@ -121,8 +129,9 @@ bool SendSessionWindow::startSession(const QString& scenario)
     if (!readyToStart(&why)) { mMessage = why; refresh(); return false; }
     CANConnection* connection = sendConnection();
     const PcanSendSink::Settings settings = PcanSendSink::Settings::load(); // File > BlueV8 Settings
+    const DiagnosticSettings diagnostics = DiagnosticSettings::load();      // File > BlueV8 Settings
     // Any valid Classic CAN frame the logic sends (no read-only list: 7534909702).
-    auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, settings);
+    auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, settings, diagnostics.recordCloseWaitMs);
     sink->setScenario(scenario);
     if (!connection->startSendSession(sink)) {
         mMessage = tr("Start refused: stop any capture or simulation on this PCAN connection first.");
@@ -136,8 +145,8 @@ bool SendSessionWindow::startSession(const QString& scenario)
     // Issue #4 7516969432: the session's own record of its diagnostic requests and answers.
     // The handlers add to it whether or not a window shows the result; entries wait in its
     // bounded queue until the session folder is known (tick()).
-    const DiagnosticSettings diagnostics = DiagnosticSettings::load(); // File > BlueV8 Settings
-    mLog = std::make_shared<DiagnosticsLog>(diagnostics.recordQueue, diagnostics.recordCloseWaitMs);
+    mLog = std::make_shared<JsonlLog>(DiagnosticsRecord::fileName(), diagnostics.recordQueue, diagnostics.recordCloseWaitMs);
+    mEndReason.clear();
     mRecordFinal = false;
     DiagnosticNotes::setSink([log = mLog](QJsonObject entry) { log->add(std::move(entry)); });
     mMessage = tr("Starting…");
@@ -154,14 +163,6 @@ void SendSessionWindow::stop()
     refresh();
 }
 
-void SendSessionWindow::saveReport()
-{
-    if (!mSink || mSessionDirectory.isEmpty()) return;
-    QString error;
-    if (!mSink->writeReport(mSessionDirectory, &error, mLog ? mLog->summary() : QJsonObject()))
-        mMessage = tr("send-session.json not written: %1").arg(error);
-}
-
 void SendSessionWindow::tick()
 {
     if (mSink && !mSessionEnded) {
@@ -175,14 +176,15 @@ void SendSessionWindow::tick()
                 mSessionDirectory = state.directory;
                 mMessage.clear(); // "Starting…" is over
                 QString error;
-                if (mLog && !mLog->open(mSessionDirectory, PcanSendSink::modeName(mSink->mode()), &error))
-                    mMessage = tr("diagnostics.jsonl not written: %1").arg(error);
+                if (!mSink->openRecord(mSessionDirectory, &error))
+                    mMessage = tr("send-session.jsonl not written: %1").arg(error);
+                if (mLog && !mLog->open(mSessionDirectory, DiagnosticsRecord::header(PcanSendSink::modeName(mSink->mode())), &error))
+                    mMessage += (mMessage.isEmpty() ? QString() : QStringLiteral("\n")) + tr("diagnostics.jsonl not written: %1").arg(error);
             }
             if (mSink->markUnknownIfOverdue(state)) {
                 // UNKNOWN: never resend; stop the session (Stop waits for the call to return).
                 mStopRequested = true;
                 mConnectionUsed->requestCaptureStop();
-                saveReport();
                 refresh();
             }
             if (!state.startInFlight && !state.active && !state.stopInFlight) {
@@ -190,23 +192,22 @@ void SendSessionWindow::tick()
                 mSessionEnded = true;
                 // Stop is complete: no more entries, the writer finishes the record (final line).
                 endRecord(mStopRequested ? QStringLiteral("session ended after Stop") : QStringLiteral("session ended"));
-                saveReport();
                 refresh();
             }
         }
     }
     if (mLog && !mRecordFinal && mSessionEnded && mLog->finished()) {
-        // diagnostics.jsonl is closed: the report gets the record's last summary, and the
-        // folder can be checked and packed (with its TRC files, see AcceptancePanel).
-        mRecordFinal = true;
-        saveReport();
-        if (!mSessionDirectory.isEmpty()) emit sessionRecorded(mSessionDirectory);
-        refresh();
+        // diagnostics.jsonl is closed: send-session.jsonl gets its summary on its final line;
+        // once that is written the folder can be checked and packed (with its TRC files, see
+        // AcceptancePanel).
+        finishSendRecord();
+        if (mSink->record().finished()) {
+            mRecordFinal = true;
+            if (!mSessionDirectory.isEmpty()) emit sessionRecorded(mSessionDirectory);
+            refresh();
+        }
     }
-    if (++mTicks % 5 == 0) {
-        if ((mTicks % 20) == 0 && running()) saveReport(); // about once a second while running
-        refresh();
-    }
+    if (++mTicks % 5 == 0) refresh();
 }
 
 void SendSessionWindow::refresh()
@@ -228,19 +229,22 @@ void SendSessionWindow::refresh()
         text += tr("\nReceived %1 (not delivered: %2)").arg(c.received).arg(c.receiveDropped);
         text += tr("\nAdmission limit: %1 frames/s, at most %2 at once").arg(mSink->effectiveRate()).arg(mSink->effectiveBurst());
         if (!c.lastRejection.isEmpty()) text += tr("\nLast refused: %1").arg(c.lastRejection);
-        if (!mSessionDirectory.isEmpty()) text += tr("\nRecord: %1/send-session.json").arg(mSessionDirectory);
-        if (mLog) {
-            // Shown so a record that is not complete is never mistaken for a complete one.
-            const auto d = mLog->counters();
+        if (!mSessionDirectory.isEmpty()) text += tr("\nRecords in: %1").arg(mSessionDirectory);
+        // Shown so a record that is not complete is never mistaken for a complete one (a full
+        // queue drops entries and says how many: issue #4 7536403933).
+        const auto describe = [this](const QString& title, const JsonlLog& log) {
+            const auto d = log.counters();
             if (d.opened)
-                text += tr("\nDiagnostics record: diagnostics.jsonl, %1 entries written%2%3%4")
-                            .arg(d.written)
-                            .arg(d.dropped ? tr(", %1 NOT recorded (queue full)").arg(d.dropped) : QString(),
-                                 d.writeFailed ? tr(", WRITE FAILED: %1 (%2 lost)").arg(d.error).arg(d.lost) : QString(),
-                                 d.finished ? tr(", closed") : QString());
-            else if (d.writeFailed)
-                text += tr("\nDiagnostics record NOT written: %1").arg(d.error);
-        }
+                return tr("\n%1: %2, %3 entries written%4%5%6")
+                    .arg(title, log.fileName())
+                    .arg(d.written)
+                    .arg(d.dropped ? tr(", %1 NOT recorded (queue full)").arg(d.dropped) : QString(),
+                         d.writeFailed ? tr(", WRITE FAILED: %1 (%2 lost)").arg(d.error).arg(d.lost) : QString(),
+                         d.finished ? tr(", closed") : QString());
+            return d.writeFailed ? tr("\n%1 NOT written: %2").arg(title, d.error) : QString();
+        };
+        text += describe(tr("Send record"), mSink->record());
+        if (mLog) text += describe(tr("Diagnostics record"), *mLog);
     }
     if (!mMessage.isEmpty())
         text = mMessage + (text.isEmpty() ? QString() : QStringLiteral("\n") + text);

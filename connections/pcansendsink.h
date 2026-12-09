@@ -2,7 +2,7 @@
 // Issue #4 7511654223: the one shared transmit path for manual sending and diagnostics on
 // PCAN. It is an ActiveLiveInputSink, so it runs on the existing active PCAN session (its
 // Start/Stop, single-session lock, device worker, CAN_Write and event log); it adds a bounded
-// queue, a rate guard (0 = unlimited) and per-frame write records. The existing
+// queue, a rate guard (0 = unlimited) and per-frame write records (send-session.jsonl). The existing
 // frame sender, ISO-TP, UDS and OBD-II windows reach it through CANConnection::sendFrame.
 #include <QJsonObject>
 #include <QList>
@@ -13,7 +13,9 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <memory>
 #include "canconnection.h"
+#include "jsonllog.h"
 
 class PcanSendSink final : public CANConnection::ActiveLiveInputSink
 {
@@ -32,17 +34,19 @@ public:
         int backoffMs = 10;           // wait before each retry, ms; at least 1
         int writeTimeoutMs = 500;     // a CAN_Write call running longer is UNKNOWN, ms; at least 50
         int queueCapacity = 256;      // frames waiting for the device worker; at least 16, no upper limit
-        int maxFramesPerSecond = 0;   // admission and driver-call rate (1 s burst); 0 = unlimited
+        int maxFramesPerSecond = 0;   // admission and driver-call rate (1 s burst); 0 = unlimited; at most 10000
         // Issue #4 7535146172 part 2: the former fixed values, now settings (defaults unchanged).
         bool stopOnUnknown = true;    // UNKNOWN closes sending and stops the session; off: the frame is
                                       // still never resent, later frames go out once the call returns
-        int recordLimit = 1000;       // noteworthy-frame records kept for send-session.json; later ones counted
+        // Issue #4 7536403933: noteworthy-frame records waiting for the send-session.jsonl writer;
+        // a full queue drops (counted, an "overflow" line), so a slow disk never holds the capture back.
+        int recordQueue = JsonlLog::DefaultQueueCapacity;
         int deliveryBuffer = 8192;    // received frames / send results waiting for the diagnostic windows
         // Issue #4 7535146172: no upper limits (the old ones were the former fixed values).
         static constexpr int NoMax = std::numeric_limits<int>::max();
         static constexpr int MinRetries = 0, MaxRetries = NoMax, MinBackoffMs = 1, MaxBackoffMs = NoMax,
             MinWriteTimeoutMs = 50, MaxWriteTimeoutMs = NoMax, MinQueue = 16, MaxQueue = NoMax,
-            MinRate = 0, MaxRate = NoMax, MinRecordLimit = 0, MaxRecordLimit = NoMax, MinDeliveryBuffer = 16,
+            MinRate = 0, MaxRate = 10000 /* issue #4 7536403933 */, MinRecordQueue = 16, MaxRecordQueue = NoMax, MinDeliveryBuffer = 16,
             MaxDeliveryBuffer = NoMax;
         Settings clamped() const;
         static Settings load();  // QSettings, clamped
@@ -61,21 +65,10 @@ public:
     };
 
     // One noteworthy frame result: refused, retried, failed, not sent or UNKNOWN. Plain first-try
-    // acceptances are only counted. At most Settings::recordLimit are kept; later ones are counted as dropped.
-    struct Record
-    {
-        QString utc;
-        quint32 id = 0;
-        bool extended = false;
-        QByteArray data;
-        int attempts = 0;
-        quint32 status = 0;
-        QString result;
-    };
-    // Per session, cumulative; past it records are only counted (records_dropped). Maintainer
-    // 2026-12-08 (#4 7522881382): 1000, still bounded, no full per-frame writer.
-
-    PcanSendSink(Mode mode, const Settings& settings);
+    // acceptances are only counted. Each is a line of send-session.jsonl, through a queue of
+    // Settings::recordQueue entries: when the disk does not keep up, more are dropped and counted.
+    // recordCloseWaitMs: how long destroying an unfinished record waits for its writer.
+    PcanSendSink(Mode mode, const Settings& settings, int recordCloseWaitMs = JsonlLog::DefaultCloseWaitMs);
     static QString modeName(Mode mode);
 
     Mode mode() const { return mMode; }
@@ -109,14 +102,21 @@ public:
     bool unknownRecorded() const { return mUnknown.load(); }
 
     Counters counters() const;
-    QList<Record> records() const;
-    // Mode, settings, counters and records as JSON; writeReport saves it as send-session.json in
-    // the session folder (GUI thread, at Stop and while running). "diagnostics" (issue #4
-    // 7516969432) is the summary of the session's diagnostics.jsonl: where the requests and
-    // answers are and whether that record is complete; its entries are not repeated here.
-    QJsonObject report() const;
-    bool writeReport(const QString& sessionDirectory, QString* error = nullptr,
-                     const QJsonObject& diagnostics = QJsonObject()) const;
+    // Issue #4 7536403933: send-session.jsonl in the session folder, the session's noteworthy frame
+    // results (refused, retried, failed, not sent, UNKNOWN), appended as they happen by its own
+    // writer thread (JsonlLog; only new lines, never the whole file again): a header (mode,
+    // settings, rules), a "record" line for each, and a final line with summary() and
+    // "diagnostics", the summary of the session's diagnostics.jsonl (issue #4 7516969432: where
+    // the requests and answers are and whether that record is complete). Records made before
+    // openRecord wait in the record's queue.
+    static QString recordFileName() { return QStringLiteral("send-session.jsonl"); }
+    const JsonlLog& record() const { return *mRecord; }
+    JsonlLog& record() { return *mRecord; }
+    QJsonObject header() const;  // mode, settings and rules
+    QJsonObject summary() const; // counters, last status and result, closed
+    bool openRecord(const QString& sessionDirectory, QString* error = nullptr); // GUI thread, once
+    // Any thread, once the session has ended: the final line gets summary() and the diagnostics summary.
+    void finishRecord(const QString& reason, const QJsonObject& diagnostics = QJsonObject());
 
     // Issue #4 audit 7514603428: what the owner's GUI thread hands to the protocol handlers,
     // independent of the display queue (paused or full display never drops it): every frame
@@ -178,8 +178,7 @@ private:
     std::function<void()> mDeliveryWake;
     bool mDeliveryPending = false;
     Counters mCounters;
-    QList<Record> mRecords;
-    quint64 mDroppedRecords = 0;
+    const std::unique_ptr<JsonlLog> mRecord; // send-session.jsonl
     std::function<void(int)> mWake;
     bool mWakePending = false;
     Bucket mAdmission, mWrites; // under mMutex

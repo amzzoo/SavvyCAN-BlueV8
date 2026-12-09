@@ -424,7 +424,7 @@ void AfmSimPanel::startSending()
     }
     const int responseWindowMs = DiagnosticSettings::load().isotpResponseWindowMs;
     auto shared = std::make_shared<AfmSimShared>(mConfig.run.inputQueue, mConfig.run.outputQueue, mConfig.run.maxNotes,
-                                                 mConfig.run.maxInsufficient);
+                                                 mConfig.run.maxInsufficient, mConfig.run.tickUs);
     CANConnection *pcan = nullptr; // startBlocker allows at most one capture backend
     QString captureDirectory;
     int busBase = 0, pcanBusBase = 0;
@@ -490,7 +490,8 @@ void AfmSimPanel::startSending()
     QJsonObject runSettings{{QStringLiteral("callLimitMs"), mConfig.run.callLimitMs},
                             {QStringLiteral("threadEndMs"), mConfig.run.threadEndMs},
                             {QStringLiteral("inputQueue"), mConfig.run.inputQueue},
-                            {QStringLiteral("outputQueue"), mConfig.run.outputQueue}};
+                            {QStringLiteral("outputQueue"), mConfig.run.outputQueue},
+                            {QStringLiteral("tickUs"), mConfig.run.tickUs}}; // the onTick period (#4 7536403933)
     if (session) {
         record.insert(QStringLiteral("sendSessionMode"), PcanSendSink::modeName(sessionSink->mode()));
         record.insert(QStringLiteral("pcanPort"), session->getPort());
@@ -1006,7 +1007,7 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
     }
     if (mMode == Mode::SendSession) {
         output.insert(QStringLiteral("sentMeaning"),
-                      QStringLiteral("queued to the send session; its driver results are in its send-session.json"));
+                      QStringLiteral("queued to the send session; its driver results are in its send-session.jsonl"));
         output.insert(QStringLiteral("sendFailedMeaning"), QStringLiteral("refused by the send session"));
         output.insert(QStringLiteral("lastRefusal"), mSessionRefusal);
         if (mSessionSink) output.insert(QStringLiteral("sendSessionMode"), PcanSendSink::modeName(mSessionSink->mode()));

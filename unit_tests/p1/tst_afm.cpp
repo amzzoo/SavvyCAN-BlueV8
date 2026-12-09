@@ -859,12 +859,48 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(stop["output"]["produced"].toInt(), 10);
         QCOMPARE(stop["output"]["sent"].toInt(), 0);
         QCOMPARE(stop["output"]["notSent"].toInt(), 10);
-        QCOMPARE(stop["ticks"].toInt(), 9);
-        QCOMPARE(stop["notes"].toArray(), QJsonArray({"start", "frames=100 ticks=9 sum=4950"}));
+        QCOMPARE(stop["ticks"].toInt(), 99); // every 1 ms (the default, issue #4 7536403933)
+        QCOMPARE(stop["notes"].toArray(), QJsonArray({"start", "frames=100 ticks=99 sum=4950"}));
         QCOMPARE(stop["fault"].toString(), QString());
         QVERIFY(panel->statusLabel->text().startsWith("Stopped (stopped by the user)"));
         QVERIFY(panel->startButton->isEnabled());
         QVERIFY(!panel->stopButton->isEnabled());
+    }
+
+    // Issue #4 7536403933: the onTick period is the "onTick period" setting (AFM/TickUs): 1 ms by
+    // default (it was a fixed 10 ms), at least 0.1 ms. The same 100 frames (0..99 ms) give 9 ticks
+    // at 10 ms, 99 at 1 ms and 990 at 0.1 ms, each tick with its own time; the start record says
+    // which period the run used.
+    void onTickPeriodIsASetting()
+    {
+        QCOMPARE(AfmRunSettings().tickUs, 1000);
+        AfmRunSettings low; low.tickUs = 99;
+        QCOMPARE(low.clamped().tickUs, 100);
+        QCOMPARE(AfmSimShared(16, 16, 1, 1, 50).tickUs(), qint64(100)); // the engine never ticks faster
+        QCOMPARE(AfmSimShared(16).tickUs(), qint64(1000));
+        const QString script = QStringLiteral(
+            "var ticks = 0, first = -1, last = -1;\n"
+            "function onFrame(f) {}\n"
+            "function onTick(ms) { if (first < 0) first = ms; last = ms; ticks++; }\n"
+            "function onStop() { sim.note('ticks=' + ticks + ' first=' + first + ' last=' + last); }\n");
+        const struct { int tickUs; int ticks; const char *note; } cases[] = {
+            {10000, 9, "ticks=9 first=10 last=90"}, {1000, 99, "ticks=99 first=1 last=99"},
+            {100, 990, "ticks=990 first=0.1 last=99"}};
+        for (const auto &k : cases) {
+            auto panel = panelWith(script, frames(100), Input::Replay, [&](AfmSimPanel::Config &c) { c.run.tickUs = k.tickUs; });
+            panel->startButton->click();
+            QTRY_COMPARE(processed(*panel), quint64(100));
+            panel->stopButton->click();
+            QTRY_VERIFY(!panel->isBusy());
+            const QJsonObject stop = lastStop(*panel);
+            QCOMPARE(stop["ticks"].toInt(), k.ticks);
+            QCOMPARE(stop["notes"].toArray(), QJsonArray({QString::fromLatin1(k.note)}));
+            QCOMPARE(stop["tickGaps"].toInt(), 0);
+            QJsonObject start;
+            for (const QJsonObject &r : records(*panel))
+                if (r.value("event").toString() == QLatin1String("start")) start = r;
+            QCOMPARE(start["settings"].toObject()["tickUs"].toInt(), k.tickUs);
+        }
     }
 
     void repeatedStartStop()
@@ -1474,8 +1510,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
 
     // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: offline replay with an onFrameFilter.
     // Only matching frames reach onFrame; filtered frames still move the frame clock, so onTick
-    // runs exactly as without a filter (every frame from 81 ms on is filtered: the 90 ms tick
-    // is due only through them, and still runs); processed + filtered = loaded frames, nothing counted as dropped or
+    // runs exactly as without a filter (every frame from 81 ms on is filtered: the ticks from 82 ms
+    // on are due only through them, and still run); processed + filtered = loaded frames, nothing counted as dropped or
     // unprocessed; the stop record names the filter. A filter that removes everything is
     // INSUFFICIENT; an invalid filter refuses the logic at load.
     void onFrameFilterReplayKeepsTicksAndCounts()
@@ -1502,22 +1538,22 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                 QCOMPARE(quint64(stop["input"]["filtered"].toInteger()), filteredFrames);
                 QCOMPARE(stop["input"]["dropped"].toInt(), 0);
                 QCOMPARE(stop["input"]["unprocessed"].toInt(), 0);
-                QCOMPARE(stop["ticks"].toInt(), 9);
+                QCOMPARE(stop["ticks"].toInt(), 99); // every 1 ms (the default)
                 QCOMPARE(stop["fault"].toString(), QString());
             }();
             return std::make_pair(stop, panel->statusLabel->text());
         };
         const auto [all, allStatus] = run(QString(), 100, 0);
         QCOMPARE(all["input"]["onFrameFilter"].toString(), QStringLiteral("ALL"));
-        QCOMPARE(all["notes"].toArray(), QJsonArray({"seen=100 wanted=59 ticks=9"}));
+        QCOMPARE(all["notes"].toArray(), QJsonArray({"seen=100 wanted=59 ticks=99"}));
         QVERIFY2(!allStatus.contains("filtered"), qPrintable(allStatus));
         const auto [some, someStatus] = run(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x123', type: 11, dlc: 3}]};\n"), 59, 41);
         QCOMPARE(some["input"]["onFrameFilter"].toString(), QStringLiteral("INCLUDE [id 0x123 & type 11 & dlc 3]"));
-        QCOMPARE(some["notes"].toArray(), QJsonArray({"seen=59 wanted=59 ticks=9"}));
+        QCOMPARE(some["notes"].toArray(), QJsonArray({"seen=59 wanted=59 ticks=99"}));
         QVERIFY(some["input"]["verdict"].toString().startsWith("LOADED FRAMES PROCESSED"));
         QVERIFY2(someStatus.contains("41 frames filtered"), qPrintable(someStatus));
         const auto [none, noneStatus] = run(QStringLiteral("var onFrameFilter = {mode: 'EXCLUDE', rules: [{dlc: '0-8'}]};\n"), 0, 100);
-        QCOMPARE(none["notes"].toArray(), QJsonArray({"seen=0 wanted=0 ticks=9"}));
+        QCOMPARE(none["notes"].toArray(), QJsonArray({"seen=0 wanted=0 ticks=99"}));
         QVERIFY2(none["input"]["verdict"].toString().startsWith("INSUFFICIENT: no input frames passed the logic's onFrameFilter"),
                  qPrintable(none["input"]["verdict"].toString()));
 
@@ -1690,7 +1726,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(stop["output"]["sent"].toInt(), 3);
         QVERIFY2(stop["input"]["maxLatencyMs"].toDouble() >= 500, qPrintable(QString::number(stop["input"]["maxLatencyMs"].toDouble())));
         QCOMPARE(stop["tickGaps"].toInt(), 0);
-        QVERIFY(stop["ticks"].toInt() >= 100); // about 1.8 s of 10 ms ticks
+        QVERIFY(stop["ticks"].toInt() >= 1000); // about 1.8 s of 1 ms ticks (the due ones catch up)
         QCOMPARE(stop["notes"].toArray(), QJsonArray({"final state ACTIVE, last value 3500"}));
     }
 

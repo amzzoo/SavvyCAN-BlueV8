@@ -91,6 +91,9 @@ public:
     // Issue #4 7535146172 part 2: notes / insufficient reasons kept per run are settings
     // (AFM/MaxNotes, AFM/MaxInsufficient); these are their defaults.
     static constexpr int DefaultMaxNotes = 50, DefaultMaxInsufficient = 20;
+    // Issue #4 7536403933: the onTick period, µs (the "onTick period" setting): 1 ms by default,
+    // at least 0.1 ms. It was a fixed 10 ms.
+    static constexpr int DefaultTickUs = 1000, MinTickUs = 100;
     // Live arrival-to-onFrame delay buckets: up to 1 ms, over 1 up to 2 ms, ... and a last
     // bucket for over 1000 ms.
     static constexpr int LatencyBounds = 10;
@@ -103,7 +106,8 @@ public:
 
     // Created at Start: the run clock starts here.
     explicit AfmSimShared(int inputCapacity, int outputCapacity = 4096, int maxNotes = DefaultMaxNotes,
-                          int maxInsufficient = DefaultMaxInsufficient);
+                          int maxInsufficient = DefaultMaxInsufficient, int tickUs = DefaultTickUs);
+    qint64 tickUs() const { return mTickUs; }
     int maxNotes() const { return mMaxNotes; }
     int maxInsufficient() const { return mMaxInsufficient; }
 
@@ -187,6 +191,7 @@ private:
     QVector<AfmSimOutput> mOutput;
     int mOutputCapacity;
     const int mMaxNotes, mMaxInsufficient;
+    const qint64 mTickUs;
     quint64 mOutputDropped = 0;
     std::atomic<bool> mOutputDisarmed{false};
     std::atomic<bool> mPcanOutputWakePending{false};
@@ -215,7 +220,7 @@ private:
 // - replay: the frames given to begin(), in order, on their own timestamps (frame clock:
 //   deterministic, no real-time waits). Nothing live is taken.
 // - live: only frames received for this run (AfmSimShared::offer), on the monotonic run
-//   clock: frame.t is the arrival time and onTick runs every TickUs whether or not frames
+//   clock: frame.t is the arrival time and onTick runs every tick period whether or not frames
 //   arrive, so silence is seen when it happens. Ticks follow the input: the clock passes
 //   the present only once every frame received before it has been delivered, so the logic
 //   never gets a frame older than a tick it has already run (a backlog is worked off on
@@ -227,8 +232,10 @@ public:
     static constexpr int ChunkFrames = 500;
     // Issue #4 7535146172: no per-call cap any more (it was 64); the output queue still counts drops.
     static constexpr int MaxOutputsPerCall = std::numeric_limits<int>::max();
-    static constexpr qint64 TickUs = 10000;         // onTick every 10 ms
-    static constexpr qint64 MaxTickGapUs = 1000000; // larger gaps are skipped, not filled
+    // onTick runs every AfmSimShared::tickUs() of the run's clock. Live, a timer (about 1 ms
+    // precision on Windows) runs the ticks that are due, each with its own time: below 1 ms
+    // several run back to back.
+    static constexpr qint64 MaxTickGapUs = 1000000; // larger gaps (or one period, if longer) are skipped, not filled
 
     explicit AfmSimWorker(std::shared_ptr<AfmSimShared> shared, bool pcanOutput = false);
     ~AfmSimWorker() override;

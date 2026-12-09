@@ -90,7 +90,9 @@ var onFrameFilter = {
 
 ## 定时
 
-`onTick(ms)` 每 10 ms 调用一次，`ms` 与 `frame.t` 使用同一时钟（毫秒）。
+`onTick(ms)` 按设置 *onTick period*（`AFM/TickUs`，单位 µs）调用：默认每 1 ms，最小 0.1 ms（100 µs），没有上限（#4 7536403933；原来写死每 10 ms）。`ms` 与 `frame.t` 使用同一时钟（毫秒），周期小于 1 ms 时 `ms` 带小数。逻辑里不能改这个周期，每个报文的发送周期由逻辑自己按 `ms` 决定。
+
+- Windows 计时器精度约 1 ms：周期小于 1 ms 时，实时输入下到期的 tick 一次连着执行（0.1 ms 时约每 1 ms 执行 10 个），每个 tick 的 `ms` 仍是它自己的时间，不是真正每 0.1 ms 均匀执行。回放按帧时间推进，不受计时器影响。
 
 - **实时输入**：模拟线程上的计时器按单调时钟推进 tick，没有帧到达时 tick 照常进行，所以逻辑能及时发现输入中断。帧按到达顺序处理，到达时间不变。有积压时，tick 只推进到已处理帧的到达时间；积压全部处理完（输入队列为空）后，才推进到当前时间。所以逻辑不会收到早于已执行 tick 的帧，模拟线程一时繁忙也不会被误判为输入中断；积压造成的延迟记入 `maxLatencyMs` 和 `latencyMs`。Stop 后不再有 tick。
 - **回放**：按帧时间推进，只由输入帧推进，没有帧就没有 tick；按最快速度执行，不按真实时长等待。
@@ -237,15 +239,16 @@ Stop 之后，只有以下三件事都确认完成，本次运行才算结束，
 | isotp 等流控（N_Bs） | `Diagnostics/IsoTpFlowControlMs` | 1000 ms | ≥ 50 ms |
 | `sim.note` 保留条数 | `AFM/MaxNotes` | 50 条 | ≥ 0 |
 | `sim.flagInsufficient` 保留条数 | `AFM/MaxInsufficient` | 20 条 | ≥ 0 |
-| 逻辑包最大 | `AFM/MaxPackageKiB` | 512 KiB | ≥ 1 KiB |
-| 脚本最大 | `AFM/MaxScriptKiB` | 256 KiB | ≥ 1 KiB |
+| 逻辑包最大 | `AFM/MaxPackageKiB` | 65536 KiB（64 MiB） | ≥ 1 KiB |
+| 脚本最大 | `AFM/MaxScriptKiB` | 65536 KiB（64 MiB） | ≥ 1 KiB |
+| onTick 周期（onTick period） | `AFM/TickUs` | 1000 µs（1 ms） | ≥ 100 µs |
 | ACTIVE PCAN 台架 CAN_Write 超时 | `AFM/BenchWriteTimeoutMs` | 2000 ms | ≥ 50 ms |
 
-tick 间隔（10 ms）不可调。单次回调不再限制输出帧数（#4 7535146172）。
+tick 周期见上表（#4 7536403933 起可调，原来写死 10 ms）。单次回调不再限制输出帧数（#4 7535146172）。
 
 ## 记录
 
-每次运行在 `<AppData>/afm-sim/sessions.jsonl` 写入一条 start 和一条 stop 记录，每次更新写一条 update 记录，不逐帧写入。start 记录的 `settings` 是这次运行实际用的运行参数：`callLimitMs`、`threadEndMs`、`inputQueue`、`outputQueue`，经 PCAN 发送会话运行时还有 `isotpResponseWindowMs`。stop 记录包含：
+每次运行在 `<AppData>/afm-sim/sessions.jsonl` 写入一条 start 和一条 stop 记录，每次更新写一条 update 记录，不逐帧写入。start 记录的 `settings` 是这次运行实际用的运行参数：`callLimitMs`、`threadEndMs`、`inputQueue`、`outputQueue`、`tickUs`（onTick 周期），经 PCAN 发送会话运行时还有 `isotpResponseWindowMs`。stop 记录包含：
 
 - `input`：`source`（live / replay）、`loadedFrames`、`liveFrames`、`processed`、`onFrameFilter`、`filtered`（被 onFrameFilter 筛掉、未送入 onFrame）、`dropped`（输入队列满而丢弃）、`unprocessed`（Stop 或 FAULT 时尚未处理）、`errorFrames`、`remoteFrames`、`invalidFrames`、`maxBacklog`（输入队列最大积压）、`maxLatencyMs`（实时帧从到达到处理的最大延迟）、`latencyMs`（实时帧延迟分布：`counts[i]` 为延迟大于 `bounds[i-1]`、不超过 `bounds[i]` 毫秒的帧数，最后一项为超过 1000 ms 的帧数；`bounds` 为 1、2、5、10、20、50、100、200、500、1000），以及 verdict；
 - `output`：`produced`、`overflow`（原来单次回调超过 64 帧而拒绝；7535146172 起不再出现）、`queueDropped`、`sent`、`notSent`、`sendFailed`；
@@ -267,10 +270,10 @@ verdict 不会把输入写成可靠：
 ```json
 {"script": "x.js", "version": "1.0.0",
  "input": [[ms, "0x100", [bytes]]],
- "expect": {"outputs": [["0x200", [bytes]]], "insufficient": [], "notes": [], "ticks": 80, "fault": ""}}
+ "expect": {"outputs": [["0x200", [bytes]]], "insufficient": [], "notes": [], "ticks": 800, "fault": ""}}
 ```
 
-测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。`fault` 非空时，只断言 FAULT 包含该文本。示例有三组向量：`threshold-example.test.json`（正常判定）、`threshold-example-stale.test.json`（输入中断、恢复）和 `filter-example.test.json`（onFrameFilter；`expect.filtered` 为被筛掉的帧数，不写为 0）。
+测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。向量按默认 onTick 周期（1 ms）回放，`ticks` 写的是 1 ms 时的 tick 数（#4 7536403933 起；原来按 10 ms）。`fault` 非空时，只断言 FAULT 包含该文本。示例有三组向量：`threshold-example.test.json`（正常判定）、`threshold-example-stale.test.json`（输入中断、恢复）和 `filter-example.test.json`（onFrameFilter；`expect.filtered` 为被筛掉的帧数，不写为 0）。
 
 向量在运行时读取，因此修改 `.js` 或 `.test.json` 后不需要重新编译。
 
