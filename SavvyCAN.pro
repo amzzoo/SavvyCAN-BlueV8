@@ -56,9 +56,10 @@ SOURCES += main.cpp\
     mainwindow.cpp \
     readinesspanel.cpp \
     systemload.cpp \
+    leftstatspanel.cpp \
     sendsessionwindow.cpp \
     bluev8settingsdialog.cpp \
-    acceptancepanel.cpp \
+    capturesessionspanel.cpp \
     sessionacceptance.cpp \
     sessionzip.cpp \
     r2client.cpp \
@@ -155,10 +156,11 @@ HEADERS  += mainwindow.h \
     third_party/monocypher/monocypher-ed25519.h \
     readinesspanel.h \
     systemload.h \
+    leftstatspanel.h \
     sendsessionwindow.h \
     bluev8settingsdialog.h \
     systemloadstate.h \
-    acceptancepanel.h \
+    capturesessionspanel.h \
     sessionacceptance.h \
     sessionzip.h \
     r2client.h \

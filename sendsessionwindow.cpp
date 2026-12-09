@@ -199,7 +199,7 @@ void SendSessionWindow::tick()
     if (mLog && !mRecordFinal && mSessionEnded && mLog->finished()) {
         // diagnostics.jsonl is closed: send-session.jsonl gets its summary on its final line;
         // once that is written the folder can be checked and packed (with its TRC files, see
-        // AcceptancePanel).
+        // CaptureSessionsPanel).
         finishSendRecord();
         if (mSink->record().finished()) {
             mRecordFinal = true;

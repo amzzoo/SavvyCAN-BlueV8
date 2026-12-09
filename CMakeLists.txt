@@ -130,9 +130,10 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     mainwindow.cpp mainwindow.h captureerrorslot.h
     readinesspanel.cpp readinesspanel.h systemreadiness.cpp systemreadiness.h connections/capturelocation.h
     systemload.cpp systemload.h systemloadstate.h
+    leftstatspanel.cpp leftstatspanel.h # issue #4 7538044052: main-window left-side statistics
     sendsessionwindow.cpp sendsessionwindow.h
     bluev8settingsdialog.cpp bluev8settingsdialog.h
-    acceptancepanel.cpp acceptancepanel.h sessionacceptance.cpp sessionacceptance.h
+    capturesessionspanel.cpp capturesessionspanel.h sessionacceptance.cpp sessionacceptance.h
     sessionzip.cpp sessionzip.h third_party/miniz/miniz.c third_party/miniz/miniz.h
     r2client.cpp r2client.h r2upload.cpp r2upload.h r2dialogs.cpp r2dialogs.h
     motorcontrollerconfigwindow.cpp motorcontrollerconfigwindow.h

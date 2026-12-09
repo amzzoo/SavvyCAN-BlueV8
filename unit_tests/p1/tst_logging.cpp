@@ -35,7 +35,7 @@
 #include "afm/afmsimpanel.h"
 #include "systemload.h"
 #include "lognotesdialog.h"
-#include "acceptancepanel.h"
+#include "capturesessionspanel.h"
 #include "r2dialogs.h"
 #include <QUrl>
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
@@ -1161,15 +1161,15 @@ private slots:
         QVERIFY(capture->startCapture("busy-every"));
         QTRY_VERIFY_WITH_TIMEOUT(!capture->captureControlState().startInFlight,4000);
         QVERIFY(capture->captureControlState().active);
-        QTRY_VERIFY(R2UploadDialog::captureBusy()); QVERIFY(window->acceptancePanel->captureBusy());
+        QTRY_VERIFY(R2UploadDialog::captureBusy()); QVERIFY(window->sessionsPanel->captureBusy());
         manager->add(idle); // configured, never started
         QVERIFY(!idle->captureControlState().active);
         QTest::qWait(700); // several 250 ms ticks with two capture connections
-        QVERIFY(R2UploadDialog::captureBusy()); QVERIFY(window->acceptancePanel->captureBusy());
+        QVERIFY(R2UploadDialog::captureBusy()); QVERIFY(window->sessionsPanel->captureBusy());
         capture->stopCapture();
         QTRY_VERIFY_WITH_TIMEOUT(!capture->captureControlState().stopInFlight && !capture->captureControlState().active &&
                                  !capture->captureControlState().stopPending,4000);
-        QTRY_VERIFY_WITH_TIMEOUT(!R2UploadDialog::captureBusy() && !window->acceptancePanel->captureBusy(),2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!R2UploadDialog::captureBusy() && !window->sessionsPanel->captureBusy(),2000);
     }
     // Issue #2 audit 7510993006: capture on root A, Stop, then the root is set to B. System Load must
     // watch B (the root configured now) once idle, not the pre-Start check's A until the next check.

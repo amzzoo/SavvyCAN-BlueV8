@@ -193,6 +193,8 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
 而且这个头已经包含 `origin/main`（不是的话先把 main 合进分支、推送、重跑 CI），才把分支普通合并进 main；
 合并后检查 main 的树和测过的头完全一样，再单独推送 main（不 force）。加 `--dry-run` 只检查不合并。
 这样 main 上的产品代码就是 CI 实际测过的那棵树，不用为合并提交再跑一次 CI。
+同一分支合并进 main 以后还要接着开发、再合并：**推送跑 CI 之前**先 `git merge origin/main`（main 的合并提交要在分支里），
+否则这一轮 CI 白跑，脚本拒绝合并，还得再跑一轮（2026-12-09 #4 7537201658 那批多跑了一轮）。
 
 `fork-build.yml` 里所有 Action 都钉在核实过的完整提交 SHA 上（注释写原来的标签）；升级 Action 时用
 `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` 查到提交 SHA（标签对象再解一层）后再改。

@@ -38,6 +38,11 @@
 #include <memory>
 #include "mainwindow.h"
 #include "readinesspanel.h"
+#include "capturesessionspanel.h"
+#include "systemload.h"
+#include "leftstatspanel.h"
+#include <QPlainTextEdit>
+#include <QToolButton>
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
 #include "connections/pcanruntime.h"
 #endif
@@ -447,7 +452,7 @@ private slots:
 
     // Issue #4 7533130257: one entry for BlueV8's own settings, File > BlueV8 Settings...; BlueV8's
     // older R2 Upload Settings entry is gone, SavvyCAN's Preferences and GitHub Account stay; the
-    // readiness panel's Change... opens the same window on its Capture page.
+    // capture folder is changed on its Capture page (7538044052 removed the readiness folder row).
     // Issue #4 7534491302: the status panels above the frame list get only the height they need; the
     // rest goes to the frame list and the capture controls (Start Capture, AFM, the send mode). In
     // installer-bf32af4, maximized, they shared it, and the send mode was only reached by scrolling.
@@ -473,6 +478,48 @@ private slots:
                                 .arg(window->ui->splitterMain->height()).arg(others)));
     }
 
+    // Issue #4 7538044052: System Load at the top; the right panel in the maintainer's order, top to
+    // bottom; the frame table's own statistics hidden; no separate capture folder row.
+    void mainWindowLayoutOrder() {
+        auto *outer = window->ui->verticalLayout_2;
+        QCOMPARE(outer->count(), 2); // System Load, then the frame list beside the right panel
+        QCOMPARE(outer->itemAt(0)->widget(), static_cast<QWidget *>(window->systemLoadBar));
+        QCOMPARE(outer->itemAt(1)->widget(), static_cast<QWidget *>(window->ui->splitterMain));
+        auto *right = window->ui->verticalLayout;
+        const QList<QWidget *> order = {
+            window->ui->lblCaptureScenario, window->ui->cbCaptureScenario,
+            window->findChild<QLineEdit *>(QStringLiteral("leCaptureTrialId")),
+            window->findChild<QLineEdit *>(QStringLiteral("leCaptureVideoName")),
+            window->afmPanel, window->sendSessionWindow, window->ui->lblTraceCaptureStatus,
+            window->ui->lblTraceCaptureDirectory, window->readinessPanel, window->ui->btnTraceCapture,
+            window->sessionsPanel, window->ui->btnCaptureToggle};
+        int last = -1;
+        for (QWidget *w : order) {
+            QVERIFY(w);
+            const int at = right->indexOf(w);
+            QVERIFY2(at > last, qPrintable(QStringLiteral("%1 at %2, after %3").arg(w->objectName()).arg(at).arg(last)));
+            last = at;
+        }
+        for (int i = 0; i < right->indexOf(window->ui->lblCaptureScenario); ++i) {
+            QWidget *w = right->itemAt(i)->widget();
+            QVERIFY2(!w || w->isHidden(), qPrintable(w->objectName() + QStringLiteral(" shown above the scenario")));
+        }
+        for (QWidget *w : {window->ui->label, window->ui->lbNumFrames, window->ui->label_6, window->ui->lbFPS})
+            QVERIFY2(w->isHidden(), qPrintable(w->objectName()));
+        QVERIFY(!window->findChild<QWidget *>(QStringLiteral("lblCaptureFolder")));
+        // Left: the PCAN read counts above the frame table, the Send Logic counters below it,
+        // refreshed on the GUI tick (the labels start empty).
+        auto *column = window->findChild<QWidget *>(QStringLiteral("leftFramesColumn"));
+        QVERIFY(column && column->layout());
+        QCOMPARE(window->ui->splitterLeft->indexOf(column), 0);
+        QCOMPARE(column->layout()->indexOf(window->leftStats->pcanBox()), 0);
+        QCOMPARE(column->layout()->indexOf(window->ui->canFramesView), 1);
+        QCOMPARE(column->layout()->indexOf(window->leftStats), 2);
+        QTRY_VERIFY(!window->findChild<QLabel *>(QStringLiteral("pcanFramesRead"))->text().isEmpty());
+        QTRY_COMPARE(window->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(),
+                     QString::number(window->afmPanel->logicStats().jsReceived));
+    }
+
     void bluev8SettingsEntries() {
         QStringList file;
         for (QAction *action : window->findChild<QMenu *>("menuFile")->actions()) file << action->text();
@@ -485,7 +532,7 @@ private slots:
         QVERIFY(shown && shown->isVisible());
         auto *pages = shown->findChild<QTabWidget *>("settingsPages");
         QCOMPARE(pages->currentIndex(), 0);
-        emit window->readinessPanel->captureFolderSettingsRequested();
+        BlueV8SettingsDialog::showShared(window, BlueV8SettingsDialog::Page::Capture);
         QCOMPARE(window->findChildren<BlueV8SettingsDialog *>().size(), 1); // the same window
         QCOMPARE(pages->currentIndex(), 1);
         QVERIFY(shown->findChild<QPushButton *>("changeCaptureFolder")->isEnabled());
@@ -1536,6 +1583,163 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(refusedStop["reason"].toString(), QStringLiteral("logic fault"));
         QVERIFY2(refusedStop["fault"].toString().contains("loading the logic: onFrameFilter: must be an object {mode, rules}, not a function"),
                  qPrintable(refusedStop["fault"].toString()));
+    }
+
+    // Issue #4 7538044052: the left side's PCAN numbers: frames read is the connection's count;
+    // frames per second follows the measured time between samples over about the last second,
+    // and a new session that starts its count again at 0 never gives a negative rate.
+    void leftStatsPcanFramesPerSecond()
+    {
+        LeftStatsPanel panel;
+        auto *total = panel.findChild<QLabel *>(QStringLiteral("pcanFramesRead"));
+        auto *rate = panel.findChild<QLabel *>(QStringLiteral("pcanFramesPerSecond"));
+        QVERIFY(total && rate);
+        QCOMPARE(total->text(), QStringLiteral("-")); // no PCAN capture connection
+        QCOMPARE(rate->text(), QStringLiteral("-"));
+        CANConnection::CaptureControlState state;
+        state.supported = true;
+        auto at = [&](qint64 ms, quint64 received) {
+            state.received = received;
+            panel.updatePcan(&state, ms);
+        };
+        at(10000, 0);
+        QCOMPARE(total->text(), QStringLiteral("0"));
+        QCOMPARE(rate->text(), QStringLiteral("0"));
+        at(10500, 500); // 500 frames in 500 ms
+        QCOMPARE(total->text(), QStringLiteral("500"));
+        QCOMPARE(rate->text(), QStringLiteral("1000"));
+        at(10750, 1000); // 1000 frames in 750 ms
+        QCOMPARE(rate->text(), QStringLiteral("1333"));
+        at(11000, 1500);
+        QCOMPARE(rate->text(), QStringLiteral("1500")); // 1500 frames in the last 1000 ms
+        at(11500, 1500); // nothing new: the last second (10500..11500) read 1000
+        QCOMPARE(total->text(), QStringLiteral("1500"));
+        QCOMPARE(rate->text(), QStringLiteral("1000"));
+        at(12600, 1500); // idle for over a second
+        QCOMPARE(rate->text(), QStringLiteral("0"));
+        at(12850, 100); // a new session: 100 frames since the last sample, 250 ms ago
+        QCOMPARE(total->text(), QStringLiteral("100"));
+        QCOMPARE(rate->text(), QStringLiteral("400"));
+        at(13100, 300);
+        QCOMPARE(rate->text(), QStringLiteral("600")); // 300 frames in 500 ms
+        at(13100, 350); // same millisecond: the newer count, measured from the same start
+        QCOMPARE(total->text(), QStringLiteral("350"));
+        QCOMPARE(rate->text(), QStringLiteral("700"));
+        state.supported = false; // not a capture connection: as none
+        panel.updatePcan(&state, 13350);
+        QCOMPARE(total->text(), QStringLiteral("-"));
+        panel.updatePcan(nullptr);
+        QCOMPARE(rate->text(), QStringLiteral("-"));
+        state.supported = true; // back: the rate starts again from this sample
+        at(13600, 400);
+        QCOMPARE(total->text(), QStringLiteral("400"));
+        QCOMPARE(rate->text(), QStringLiteral("0"));
+    }
+
+    // Issue #4 7538044052: Send Logic on the left side: Dropped is red only above 0; Input Filter
+    // Details is collapsed by default and shows the rules read-only.
+    void leftStatsDroppedAndFilterDetails()
+    {
+        LeftStatsPanel panel;
+        panel.show();
+        auto *received = panel.findChild<QLabel *>(QStringLiteral("logicJsReceived"));
+        auto *filtered = panel.findChild<QLabel *>(QStringLiteral("logicFiltered"));
+        auto *dropped = panel.findChild<QLabel *>(QStringLiteral("logicDropped"));
+        auto *toggle = panel.findChild<QToolButton *>(QStringLiteral("inputFilterDetailsToggle"));
+        auto *details = panel.findChild<QPlainTextEdit *>(QStringLiteral("inputFilterDetails"));
+        QVERIFY(received && filtered && dropped && toggle && details);
+        QCOMPARE(toggle->text(), QStringLiteral("Input Filter Details"));
+        QVERIFY(!toggle->isChecked());
+        QVERIFY(details->isHidden()); // collapsed by default
+        QCOMPARE(details->toPlainText(), QStringLiteral("No run yet."));
+        QCOMPARE(dropped->text(), QStringLiteral("0"));
+        QVERIFY(dropped->styleSheet().isEmpty());
+
+        AfmSimPanel::LogicStats stats;
+        stats.hasRun = stats.running = true;
+        stats.jsReceived = 59;
+        stats.filtered = 41;
+        stats.inputFilter = QStringLiteral("INCLUDE [id 0x123 & type 11 & dlc 3]");
+        panel.updateLogic(stats);
+        QCOMPARE(received->text(), QStringLiteral("59"));
+        QCOMPARE(filtered->text(), QStringLiteral("41"));
+        QCOMPARE(dropped->text(), QStringLiteral("0"));
+        QVERIFY(dropped->styleSheet().isEmpty()); // 0 is not red
+        QVERIFY(details->isHidden()); // new numbers do not open it
+        QCOMPARE(details->toPlainText(), QStringLiteral("Current run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
+        stats.dropped = 1;
+        panel.updateLogic(stats);
+        QCOMPARE(dropped->text(), QStringLiteral("1"));
+        dropped->ensurePolished();
+        QCOMPARE(dropped->palette().color(dropped->foregroundRole()), QColor(QStringLiteral("#c62828")));
+        stats.dropped = 0; // a new run starts at 0 again
+        panel.updateLogic(stats);
+        QVERIFY(dropped->styleSheet().isEmpty());
+
+        toggle->click();
+        QVERIFY(details->isVisible());
+        QVERIFY(details->isReadOnly());
+        details->setFocus();
+        QTest::keyClicks(details, QStringLiteral("edit"));
+        QTest::keyClick(details, Qt::Key_Backspace);
+        QTest::keyClick(details, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(details->toPlainText(), QStringLiteral("Current run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
+        stats.running = false;
+        panel.updateLogic(stats);
+        QCOMPARE(details->toPlainText(), QStringLiteral("Last run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
+        stats.inputFilter.clear(); // a run that did not load the logic
+        panel.updateLogic(stats);
+        QCOMPARE(details->toPlainText(), QStringLiteral("The last run did not load the logic."));
+        toggle->click();
+        QVERIFY(details->isHidden());
+    }
+
+    // Issue #4 7538044052: AfmSimPanel::logicStats() reads the run's own counters: none before a
+    // run, live during it, the last run's after Stop (a replay with an onFrameFilter).
+    void leftStatsLogicStatsFromRun()
+    {
+        QVector<CommFrame> input = frames(100); // 0x123, 3 bytes
+        for (int n = 0; n < input.size(); n += 4) input[n].setFrameId(0x456); // 25 frames
+        for (int n = 81; n < input.size(); ++n) input[n].setFrameId(0x456);  // 15 more
+        input[50].setPayload(QByteArray(8, '\x50')); // 0x123 but 8 bytes: filtered by dlc
+        auto panel = panelWith(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x123', type: 11, dlc: 3}]};\n"
+                                              "function onFrame(f) {}\n"), input);
+        LeftStatsPanel left;
+        auto *details = left.findChild<QPlainTextEdit *>(QStringLiteral("inputFilterDetails"));
+        QVERIFY(details);
+        AfmSimPanel::LogicStats stats = panel->logicStats();
+        QVERIFY(!stats.hasRun && !stats.running);
+        QCOMPARE(stats.jsReceived + stats.filtered + stats.dropped, quint64(0));
+        QVERIFY(stats.inputFilter.isEmpty());
+
+        panel->startButton->click();
+        QTRY_COMPARE(panel->logicStats().jsReceived + panel->logicStats().filtered, quint64(100));
+        stats = panel->logicStats();
+        QVERIFY(stats.hasRun && stats.running);
+        QCOMPARE(stats.jsReceived, quint64(59));
+        QCOMPARE(stats.filtered, quint64(41));
+        QCOMPARE(stats.dropped, quint64(0));
+        QCOMPARE(stats.inputFilter, QStringLiteral("INCLUDE [id 0x123 & type 11 & dlc 3]"));
+        left.updateLogic(stats);
+        QCOMPARE(left.findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(), QStringLiteral("59"));
+        QCOMPARE(left.findChild<QLabel *>(QStringLiteral("logicFiltered"))->text(), QStringLiteral("41"));
+        QCOMPARE(details->toPlainText(), QStringLiteral("Current run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
+
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        stats = panel->logicStats();
+        QVERIFY(stats.hasRun && !stats.running);
+        QCOMPARE(stats.jsReceived, quint64(59));
+        QCOMPARE(stats.filtered, quint64(41));
+        QCOMPARE(stats.dropped, quint64(0));
+        // The same numbers as the run's stop record.
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(quint64(stop["input"]["processed"].toInteger()), stats.jsReceived);
+        QCOMPARE(quint64(stop["input"]["filtered"].toInteger()), stats.filtered);
+        QCOMPARE(quint64(stop["input"]["dropped"].toInteger()), stats.dropped);
+        QCOMPARE(stop["input"]["onFrameFilter"].toString(), stats.inputFilter);
+        left.updateLogic(stats);
+        QCOMPARE(details->toPlainText(), QStringLiteral("Last run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: passive live input (a run with Trace

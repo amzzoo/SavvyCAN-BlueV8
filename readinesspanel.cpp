@@ -88,52 +88,15 @@ ReadinessPanel::ReadinessPanel(QWidget* parent) : QWidget(parent)
     statusRow->addWidget(details);
     statusRow->addWidget(mRecheck);
     layout->addLayout(statusRow);
-
-    auto* folderRow = new QHBoxLayout;
-    mFolder = new QLabel(this);
-    mFolder->setObjectName(QStringLiteral("lblCaptureFolder"));
-    mFolder->setTextFormat(Qt::PlainText);
-    mFolder->setWordWrap(true);
-    mFolder->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    auto* open = new QPushButton(tr("Open Capture Folder"), this);
-    open->setObjectName(QStringLiteral("btnOpenCaptureFolder"));
-    auto* copy = new QPushButton(tr("Copy Path"), this);
-    copy->setObjectName(QStringLiteral("btnCopyCaptureFolder"));
-    auto* change = new QPushButton(tr("Change…"), this);
-    change->setObjectName(QStringLiteral("btnChangeCaptureFolder"));
-    mChange = change;
-    mLegacy = new QPushButton(tr("Old Captures"), this);
-    mLegacy->setObjectName(QStringLiteral("btnOpenLegacyCaptures"));
-    mLegacy->setToolTip(tr("Captures made by earlier BlueV8 builds. They are kept where they are."));
-    folderRow->addWidget(mFolder, 1);
-    folderRow->addWidget(open);
-    folderRow->addWidget(copy);
-    folderRow->addWidget(change);
-    folderRow->addWidget(mLegacy);
-    layout->addLayout(folderRow);
+    // Issue #4 7538044052: no separate Capture Folder row; the folder is set in BlueV8 Settings.
 
     connect(details, &QPushButton::clicked, this, &ReadinessPanel::showDetails);
     connect(mRecheck, &QPushButton::clicked, this, [this] { refresh(true); });
-    connect(open, &QPushButton::clicked, this, &ReadinessPanel::openCaptureFolder);
-    connect(copy, &QPushButton::clicked, this, [] {
-        QApplication::clipboard()->setText(QDir::toNativeSeparators(CaptureLocation::root()));
-    });
-    connect(change, &QPushButton::clicked, this, &ReadinessPanel::captureFolderSettingsRequested);
-    connect(mLegacy, &QPushButton::clicked, this, [this] {
-        const QString legacy = CaptureLocation::legacyRoot();
-        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(legacy)))
-            message(tr("Cannot open folder"), tr("Windows could not open the folder. Its full path is:\n%1")
-                    .arg(QDir::toNativeSeparators(legacy)), false);
-    });
 
     mMonitor.setInterval(monitorIntervalMs);
     connect(&mMonitor, &QTimer::timeout, this, &ReadinessPanel::monitorTick);
     mMonitor.start();
-    mLockTimer.setInterval(500);
-    connect(&mLockTimer, &QTimer::timeout, this, &ReadinessPanel::updateFolderLock);
-    mLockTimer.start();
 
-    updateFolder();
     setItems({});
 }
 
@@ -151,7 +114,6 @@ void ReadinessPanel::runInBackground(Work work, Done done)
 void ReadinessPanel::refresh(bool refreshRuntime)
 {
     const QString folder = CaptureLocation::root(); // QSettings on the GUI thread
-    updateFolder();
     ++mPending;
     mRecheck->setEnabled(false);
     mSummary->setText(tr("System readiness: checking…"));
@@ -176,15 +138,6 @@ void ReadinessPanel::setItems(const QList<Item>& items)
     emit itemsChanged();
 }
 
-void ReadinessPanel::updateFolder()
-{
-    const QString root = CaptureLocation::root();
-    mFolder->setText(tr("Capture folder: %1").arg(QDir::toNativeSeparators(root)));
-    mFolder->setToolTip(QDir::toNativeSeparators(root));
-    const QString legacy = CaptureLocation::legacyRoot();
-    mLegacy->setVisible(QFileInfo(legacy).isDir() && QDir(legacy).absolutePath() != QDir(root).absolutePath());
-}
-
 int ReadinessPanel::message(const QString& title, const QString& text, bool question)
 {
     if (messageForTest) return messageForTest(title, text, question);
@@ -193,20 +146,6 @@ int ReadinessPanel::message(const QString& title, const QString& text, bool ques
     QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::Ok, window());
     box.setTextInteractionFlags(Qt::TextSelectableByMouse);
     return box.exec();
-}
-
-void ReadinessPanel::openCaptureFolder()
-{
-    const QString root = CaptureLocation::root();
-    if (!QFileInfo(root).isDir()) {
-        message(tr("No captures yet"),
-                tr("The capture folder does not exist yet. It is created at the first Start:\n%1")
-                    .arg(QDir::toNativeSeparators(root)), false);
-        return;
-    }
-    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(root)))
-        message(tr("Cannot open folder"), tr("Windows could not open the folder. Its full path is:\n%1")
-                .arg(QDir::toNativeSeparators(root)), false);
 }
 
 bool ReadinessPanel::captureBusy()
@@ -223,14 +162,6 @@ bool ReadinessPanel::captureBusy()
 bool ReadinessPanel::captureFolderLocked() const
 {
     return mStartCheckPending || (captureBusyForTest ? captureBusyForTest() : captureBusy());
-}
-
-void ReadinessPanel::updateFolderLock()
-{
-    const bool locked = captureFolderLocked();
-    mChange->setEnabled(!locked);
-    mChange->setToolTip(locked ? tr("Fixed while a capture is checked, running or being finalized; change it after Stop.")
-                               : tr("Choose where new captures are saved."));
 }
 
 void ReadinessPanel::chooseCaptureFolder()
@@ -252,7 +183,6 @@ void ReadinessPanel::chooseCaptureFolder()
         return;
     }
     CaptureLocation::setRoot(QDir::cleanPath(chosen) == CaptureLocation::defaultRoot() ? QString() : chosen);
-    updateFolder();
     refresh(false);
 }
 
@@ -298,7 +228,6 @@ void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<v
     const QString folder = CaptureLocation::root();
     mSessionRoot = folder; // the session is created where it was checked
     mStartCheckPending = true;
-    updateFolderLock();
     bool runtimeLoaded = true;
 #ifdef BLUEV8_NATIVE_PCAN
     if (connection && connection->getType() == CANCon::PCAN_BASIC)
@@ -313,7 +242,7 @@ void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<v
         return gather(folder, true, checks); // a failed runtime search is repeated
     }, [this, done, runtimeLoaded](const QList<Item>& items) {
         // After done(): a Start it triggers is already in flight, so the folder stays fixed.
-        const auto unlock = qScopeGuard([this] { mStartCheckPending = false; updateFolderLock(); });
+        const auto unlock = qScopeGuard([this] { mStartCheckPending = false; });
         --mPending;
         mRecheck->setEnabled(mPending == 0);
         setItems(items);

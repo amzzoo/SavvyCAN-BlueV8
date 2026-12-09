@@ -235,6 +235,20 @@ QString AfmSimPanel::recordPath() const
     return QDir(mConfig.dataDirectory).filePath(QStringLiteral("sessions.jsonl"));
 }
 
+AfmSimPanel::LogicStats AfmSimPanel::logicStats() const
+{
+    LogicStats stats;
+    if (!mShared) return stats; // no run yet; mShared stays the last run's after it ends
+    const AfmSimSummary now = mShared->snapshot();
+    stats.hasRun = true;
+    stats.running = isBusy();
+    stats.jsReceived = now.inputFrames;
+    stats.filtered = now.filtered;
+    stats.dropped = now.inputDropped;
+    stats.inputFilter = now.inputFilter;
+    return stats;
+}
+
 void AfmSimPanel::editSigningKey()
 {
     QSettings settings;
