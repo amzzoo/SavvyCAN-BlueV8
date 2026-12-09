@@ -1014,6 +1014,7 @@ void PCANBasicConnection::piStarted()
                                     "go to the display queue and the AFM simulation; nothing is recorded; completeness=UNKNOWN");
     } else {
         metadata.insert("capture_scenario", scenario);
+        metadata.insert("vehicle_state", scenario); // issue #4 7552123787: the Vehicle State box, the same text
         metadata.insert("trace_filename_prefix", mTracePrefix);
         metadata.insert("trace", "PEAK segmented TRC 1.1; file presence/durability unverified");
         if (js) metadata.insert("js_input", "passive JS (AFM Shadow) also receives every frame read, from the same reader; "

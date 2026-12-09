@@ -20,6 +20,9 @@ struct Item {
 QString levelText(Level level);
 Level worst(const QList<Item>& items);
 const Item* find(const QList<Item>& items, const QString& key);
+// Issue #4 7552123787: no item needs a warning or an action. The main window shows "Ready: Yes" or
+// "Ready: No" (with an alert icon); Details lists the items.
+bool ready(const QList<Item>& items);
 QString summary(const QList<Item>& items);   // one line for the main window
 QString plainText(const QList<Item>& items); // copyable report
 QString html(const QList<Item>& items);
@@ -29,6 +32,8 @@ constexpr qint64 lowSpaceBytes = 1024LL * 1024 * 1024;
 constexpr qint64 criticalSpaceBytes = 256LL * 1024 * 1024;
 constexpr int batteryLowPercent = 30;
 constexpr int batteryCriticalPercent = 15;
+// Issue #4 7552123787: at this charge or more the battery never alerts, also on battery power.
+constexpr int batteryNoAlertPercent = 60;
 
 QString formatBytes(qint64 bytes);
 // availableBytes < 0 means the query failed. extraBytes is reserved on top (e.g. a ZIP).
@@ -47,7 +52,7 @@ struct Power {
     bool charging = false;
 };
 Power queryPower();
-Item powerItem(const Power& power);      // before Start: on battery or < 30% asks to confirm
+Item powerItem(const Power& power);      // before Start: on battery below 60%, or < 30%, asks to confirm
 Level powerAlert(const Power& power);    // during capture: < 30% / < 15% without AC only
 Level spaceAlert(qint64 availableBytes); // during capture
 

@@ -550,8 +550,9 @@ What it is
   portable package once and run SavvyCAN.exe. Captures are saved in the "captures" folder next to
   SavvyCAN.exe; "Change..." in the main window picks another folder (remembered). If this folder is not
   writable (e.g. under C:\Program Files), BlueV8 says so before any capture starts.
-- At start the main window shows "System Readiness": PCAN driver/DLL, adapter, capture folder, free disk
-  space and battery/AC. "Details..." explains each item and what to do.
+- At start the main window shows "Ready: Yes" or "Ready: No" (with an alert icon), the System Readiness
+  check of the PCAN driver/DLL, adapter, capture folder, free disk space and battery/AC (no alert at 60%
+  battery or more). "Details..." explains each item and what to do.
 - Connections are saved as soon as they are added or changed, and restored at the next start (not
   started automatically: press Start to capture).
 - Upgrading: run the newer BlueV8-Setup-x64.exe; settings and captures are kept. Uninstalling (Windows

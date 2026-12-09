@@ -33,6 +33,9 @@ struct Capture {
 };
 QString summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now, const Capture& capture,
                     bool uploadActive);
+// Issue #4 7552123787: the drive letter shown for a disk label ("C: (PhysicalDisk 0)" -> "C"); a volume
+// mounted in a folder shows that folder. health.jsonl keeps the full label.
+QString driveShown(const QString& disk);
 
 class Sampler final : public QThread
 {

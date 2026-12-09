@@ -1,4 +1,5 @@
-// BlueV8 issue #4 7538044052; Claude Code. Capture Sessions: one row per capture session folder
+// BlueV8 issue #4 7538044052; Claude Code. Capture Status (titled Capture Sessions until 7552123787,
+// which also moved it to the left above Send Logic): one row per capture session folder
 // under the capture root, rebuilt from disk (so the list comes back after a restart), with its
 // Check, ZIP and upload state and the error of a failed stage. Upload runs Check -> ZIP -> Upload
 // with the existing modules: the session check (sessionacceptance.h), the verified ZIP via

@@ -13,7 +13,8 @@ Every PCAN capture session folder has a `session.json` (written at Start, comple
 | `app_started_utc` | When this program started (UTC; issue #4 7540360218) | — |
 | `capture_sequence` | This session's number since the program started: 1, 2, ... (the `S01`, `S02` in the folder name); a restarted program counts from 1 again | — |
 | `session_folder_at_start` | The folder's name at Start, `<local yyyyMMdd_HH-mm-ss>_<send\|listen>_S<nn>`. Once nothing writes in it after Stop, the folder is renamed `<local time>_<scenario>_<send\|listen>_S<nn>_<seconds>s` (the ZIP and the R2 object get the same name); a folder left by a crash keeps its name at Start. `session_id` (UTC start and a UUID) is unchanged and names the TRC files | — |
-| `trial_id`, `video_name` | Optional, typed by the operator beside the scenario box before Start. Saved as typed; the video itself is not copied or uploaded | `UNKNOWN` |
+| `capture_scenario`, `vehicle_state` | The Vehicle State box's text at Start (issue #4 7552123787; options checked in its Door, Key, Bus and Engine / Power dropdowns, or typed), the same text in both keys; older sessions have `capture_scenario` only. It is the `<scenario>` in the folder, ZIP and R2 names | Not written for a live session without Trace |
+| `trial_id`, `video_name` | Optional, typed by the operator below the Vehicle State box before Start. Saved as typed; the video itself is not copied or uploaded | `UNKNOWN` |
 | `clock_first_frame`, `clock_last_frame` | `{pcan_us, host_mono_ms}`: a frame's PCAN-Basic receive timestamp and this program's steady clock read right after `CAN_Read` returned | `null` when no frame was received |
 | `clock_domains` | Plain-language meaning of every clock used in the files | — |
 

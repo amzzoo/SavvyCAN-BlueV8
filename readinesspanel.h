@@ -62,6 +62,7 @@ private:
     static bool captureBusy();
 
     QLabel* mSummary = nullptr;
+    QLabel* mAlertIcon = nullptr; // issue #4 7552123787: shown with "Ready: No"
     QPushButton* mRecheck = nullptr;
     QPointer<QDialog> mDetails;
     QTextBrowser* mDetailsText = nullptr;
