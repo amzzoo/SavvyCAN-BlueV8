@@ -29,15 +29,14 @@ public:
     QList<Readiness::Item> items() const { return mItems; }
     bool checking() const { return mPending > 0; }
     bool monitoring() const { return mMonitorBusy; }
-    // Folder/monitor actions, public for the main window and tests.
-    void openCaptureFolder();
+    // Folder/monitor actions, public for the main window and tests. The capture folder is changed
+    // from File > BlueV8 Settings, Capture (issue #4 7538044052 removed the folder row here).
     void chooseCaptureFolder();
     void showDetails();
     void monitorTick();
     // Issue #2 audit: the capture folder is fixed from the pre-Start check until the session
-    // is finalized (Stop done, Trace confirmed closed, files named). Updated every 500 ms.
+    // is finalized (Stop done, Trace confirmed closed, files named).
     bool captureFolderLocked() const;
-    void updateFolderLock();
     // The folder checked by the last checkBeforeStart(); the session is created in it.
     QString sessionRoot() const { return mSessionRoot; }
 
@@ -52,25 +51,18 @@ public:
 
 signals:
     void itemsChanged();
-    // Change... beside the capture folder: File > BlueV8 Settings, Capture (issue #4 7533130257),
-    // which changes it with chooseCaptureFolder().
-    void captureFolderSettingsRequested();
     void monitorAlert(const QString& text);
 
 private:
     template <typename Result, typename Work, typename Done>
     void runInBackground(Work work, Done done);
     void setItems(const QList<Readiness::Item>& items);
-    void updateFolder();
     int message(const QString& title, const QString& text, bool question);
     static CANConnection* activeCapture();
     static bool captureBusy();
 
     QLabel* mSummary = nullptr;
-    QLabel* mFolder = nullptr;
     QPushButton* mRecheck = nullptr;
-    QPushButton* mChange = nullptr;
-    QPushButton* mLegacy = nullptr;
     QPointer<QDialog> mDetails;
     QTextBrowser* mDetailsText = nullptr;
     QList<Readiness::Item> mItems;
@@ -80,7 +72,6 @@ private:
     bool mCaptureActive = false;
     bool mStartCheckPending = false;
     QString mSessionRoot;
-    QTimer mLockTimer;
     Readiness::Level mSpaceAlert = Readiness::Level::Ok;
     Readiness::Level mPowerAlert = Readiness::Level::Ok;
 };

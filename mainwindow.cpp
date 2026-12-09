@@ -259,9 +259,8 @@ MainWindow::MainWindow(QWidget *parent) :
     ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
-    // Health/Stop progress must remain readable at the normal window width.
-    ui->verticalLayout->removeWidget(ui->lblTraceCaptureStatus);
-    ui->verticalLayout_2->insertWidget(0, ui->lblTraceCaptureStatus);
+    // The PCAN connection and capture status wraps (Stop/health text); the right panel scrolls
+    // instead of squeezing it (issue #4 7538044052 put it back in the right panel).
     QSizePolicy captureStatusPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     captureStatusPolicy.setHeightForWidth(true);
     ui->lblTraceCaptureStatus->setSizePolicy(captureStatusPolicy);
@@ -287,21 +286,18 @@ MainWindow::MainWindow(QWidget *parent) :
         }
         new EnabledMirror(ui->cbCaptureScenario, {trial, video});
     }
-    // Issue #2: readiness summary and capture folder; checked at startup without blocking.
+    // Issue #2: readiness summary; checked at startup without blocking. Placed in the right panel below.
     readinessPanel = new ReadinessPanel(this);
-    ui->verticalLayout_2->insertWidget(1, readinessPanel);
     readinessPanel->refresh();
     // Issue #4 7533130257: the capture folder is changed from File > BlueV8 Settings, Capture, by the
-    // readiness panel's own folder check; its Change... opens that page.
+    // readiness panel's own folder check (7538044052 removed the separate Capture Folder row).
     BlueV8SettingsDialog::changeCaptureFolder = [this] { readinessPanel->chooseCaptureFolder(); };
-    connect(readinessPanel, &ReadinessPanel::captureFolderSettingsRequested, this,
-            [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Capture); });
     // Issue #2: each stopped session is checked once, in the background, after its files are final.
     acceptancePanel = new AcceptancePanel(this);
     ui->verticalLayout_2->insertWidget(2, acceptancePanel);
-    // Issue #2: System Load beside the capture controls; its own low-priority sampler thread.
+    // Issue #2: System Load, its own low-priority sampler thread; at the top (issue #4 7538044052).
     systemLoadBar = new SystemLoadBar(this);
-    ui->verticalLayout_2->insertWidget(2, systemLoadBar);
+    ui->verticalLayout_2->insertWidget(0, systemLoadBar);
     // Issue #4 7534491302: the height the status panels above do not need goes to the frame list
     // and the capture controls (Start, AFM, Send frames), not to empty space between panels.
     ui->verticalLayout_2->setStretchFactor(ui->splitterMain, 1);
@@ -316,7 +312,6 @@ MainWindow::MainWindow(QWidget *parent) :
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         QWidget* panel = ui->splitterMain->replaceWidget(ui->splitterMain->indexOf(ui->rightPanelWidget), scroll);
         scroll->setWidget(panel);
-        scroll->setMinimumWidth(panel->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
     }
     // The session link is opened here so a failure is reported with the real path.
     connect(ui->lblTraceCaptureDirectory, &QLabel::linkActivated, this, [this](const QString& link) {
@@ -537,6 +532,30 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), sendSessionWindow);
     connect(sendSessionWindow, &SendSessionWindow::openSettings, this,
             [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Send); });
+    {
+        // Issue #4 7538044052: the right panel, top to bottom: capture scenario, trial number, video
+        // file name, Send Logic, Send frames, PCAN connection and capture status, system readiness,
+        // Start/Stop, capture sessions, then SavvyCAN's display controls and filters.
+        QWidget* const order[] = {ui->lblCaptureScenario, ui->cbCaptureScenario,
+                                  findChild<QLineEdit*>(QStringLiteral("leCaptureTrialId")),
+                                  findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName")),
+                                  afmPanel, sendSessionWindow, ui->lblTraceCaptureStatus,
+                                  ui->lblTraceCaptureDirectory, readinessPanel, ui->btnTraceCapture,
+                                  acceptancePanel};
+        int at = ui->verticalLayout->indexOf(ui->lblCaptureScenario);
+        for (QWidget* w : order) {
+            if (auto* from = layoutHolding(ui->centralWidget, w)) from->removeWidget(w);
+            ui->verticalLayout->insertWidget(at++, w);
+        }
+        // SavvyCAN's logging message goes with its display controls, below.
+        ui->verticalLayout->removeWidget(ui->lblContMsg);
+        ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), ui->lblContMsg);
+        // The frame table's own statistics are not shown (SavvyCAN's counters stay, hidden).
+        for (QWidget* w : {ui->label, ui->lbNumFrames, ui->label_6, ui->lbFPS}) w->hide();
+        // Wide enough for every control placed above; it scrolls vertically, never horizontally.
+        auto* scroll = findChild<QScrollArea*>(QStringLiteral("rightPanelScroll"));
+        scroll->setMinimumWidth(ui->rightPanelWidget->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
+    }
     // Issue #4 7516969432: its records are checked and can be packed like any session once final.
     connect(sendSessionWindow, &SendSessionWindow::sessionRecorded, acceptancePanel, &AcceptancePanel::sessionRecorded);
     // Issue #4 audit: file work and uploads stop before the AFM run opens anything, and come back as

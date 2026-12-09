@@ -5845,7 +5845,10 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
         QVERIFY(shown.isEmpty());
         QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("OK"));
-        QVERIFY(panel.findChild<QLabel*>("lblCaptureFolder")->text().contains(QDir::toNativeSeparators(dir.path())));
+        // Issue #4 7538044052: no separate Capture Folder row (the folder is set in BlueV8 Settings).
+        for (const char* gone : {"lblCaptureFolder", "btnOpenCaptureFolder", "btnCopyCaptureFolder",
+                                 "btnChangeCaptureFolder", "btnOpenLegacyCaptures"})
+            QVERIFY2(!panel.findChild<QWidget*>(gone), gone);
     }
     void preflightMonitorAlertsOnlyOnChange() {
         using Readiness::Level;
@@ -5900,8 +5903,7 @@ private slots:
         panel.messageForTest = [&](const QString& title, const QString&, bool) { shown << title; return 0; };
         bool busy = false;
         panel.captureBusyForTest = [&] { return busy; };
-        auto* change = panel.findChild<QPushButton*>("btnChangeCaptureFolder"); QVERIFY(change);
-        panel.updateFolderLock(); QVERIFY(change->isEnabled()); QVERIFY(!panel.captureFolderLocked());
+        QVERIFY(!panel.captureFolderLocked());
         // While the pre-Start check runs, the folder is fixed.
         std::atomic_bool release{false};
         panel.systemChecksForTest = [&](const QString&) {
@@ -5910,14 +5912,14 @@ private slots:
         };
         int result = -1;
         panel.checkBeforeStart(nullptr, [&](bool go) { result = go; busy = go; }); // go: the Start is now in flight
-        QVERIFY(panel.captureFolderLocked()); QVERIFY(!change->isEnabled());
+        QVERIFY(panel.captureFolderLocked());
         panel.chooseCaptureFolder(); // refused before any dialog opens
         QCOMPARE(shown, QStringList{"Capture folder fixed"});
         QCOMPARE(panel.sessionRoot(), checked);
         release = true;
         QTRY_COMPARE_WITH_TIMEOUT(result, 1, 4000);
         // The Start it triggered keeps the folder fixed until the session is finalized.
-        QVERIFY(panel.captureFolderLocked()); QVERIFY(!change->isEnabled());
+        QVERIFY(panel.captureFolderLocked());
         shown.clear(); panel.chooseCaptureFolder(); QCOMPARE(shown, QStringList{"Capture folder fixed"});
         QCOMPARE(CaptureLocation::root(), checked);
         // The space monitor looks at the running session's folder, not the setting.
@@ -5931,9 +5933,9 @@ private slots:
         panel.captureDirectoryForTest = [] { return QString(); }; // not known yet: the checked folder
         panel.monitorTick(); QTRY_VERIFY_WITH_TIMEOUT(!panel.monitoring(), 4000);
         QCOMPARE(watched, checked);
-        // Finalized: the button comes back within one lock tick.
+        // Finalized: the folder can be changed again.
         busy = false;
-        QTRY_VERIFY_WITH_TIMEOUT(change->isEnabled(), 2000); QVERIFY(!panel.captureFolderLocked());
+        QVERIFY(!panel.captureFolderLocked());
         // The real lock condition: a PCAN session that is running locks, a stopped one does not.
         panel.captureBusyForTest = {};
         auto api = std::make_shared<FakeApi>();

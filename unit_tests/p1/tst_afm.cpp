@@ -38,6 +38,8 @@
 #include <memory>
 #include "mainwindow.h"
 #include "readinesspanel.h"
+#include "acceptancepanel.h"
+#include "systemload.h"
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
 #include "connections/pcanruntime.h"
 #endif
@@ -447,7 +449,7 @@ private slots:
 
     // Issue #4 7533130257: one entry for BlueV8's own settings, File > BlueV8 Settings...; BlueV8's
     // older R2 Upload Settings entry is gone, SavvyCAN's Preferences and GitHub Account stay; the
-    // readiness panel's Change... opens the same window on its Capture page.
+    // capture folder is changed on its Capture page (7538044052 removed the readiness folder row).
     // Issue #4 7534491302: the status panels above the frame list get only the height they need; the
     // rest goes to the frame list and the capture controls (Start Capture, AFM, the send mode). In
     // installer-bf32af4, maximized, they shared it, and the send mode was only reached by scrolling.
@@ -473,6 +475,37 @@ private slots:
                                 .arg(window->ui->splitterMain->height()).arg(others)));
     }
 
+    // Issue #4 7538044052: System Load at the top; the right panel in the maintainer's order, top to
+    // bottom; the frame table's own statistics hidden; no separate capture folder row.
+    void mainWindowLayoutOrder() {
+        auto *outer = window->ui->verticalLayout_2;
+        QCOMPARE(outer->count(), 2); // System Load, then the frame list beside the right panel
+        QCOMPARE(outer->itemAt(0)->widget(), static_cast<QWidget *>(window->systemLoadBar));
+        QCOMPARE(outer->itemAt(1)->widget(), static_cast<QWidget *>(window->ui->splitterMain));
+        auto *right = window->ui->verticalLayout;
+        const QList<QWidget *> order = {
+            window->ui->lblCaptureScenario, window->ui->cbCaptureScenario,
+            window->findChild<QLineEdit *>(QStringLiteral("leCaptureTrialId")),
+            window->findChild<QLineEdit *>(QStringLiteral("leCaptureVideoName")),
+            window->afmPanel, window->sendSessionWindow, window->ui->lblTraceCaptureStatus,
+            window->ui->lblTraceCaptureDirectory, window->readinessPanel, window->ui->btnTraceCapture,
+            window->acceptancePanel, window->ui->btnCaptureToggle};
+        int last = -1;
+        for (QWidget *w : order) {
+            QVERIFY(w);
+            const int at = right->indexOf(w);
+            QVERIFY2(at > last, qPrintable(QStringLiteral("%1 at %2, after %3").arg(w->objectName()).arg(at).arg(last)));
+            last = at;
+        }
+        for (int i = 0; i < right->indexOf(window->ui->lblCaptureScenario); ++i) {
+            QWidget *w = right->itemAt(i)->widget();
+            QVERIFY2(!w || w->isHidden(), qPrintable(w->objectName() + QStringLiteral(" shown above the scenario")));
+        }
+        for (QWidget *w : {window->ui->label, window->ui->lbNumFrames, window->ui->label_6, window->ui->lbFPS})
+            QVERIFY2(w->isHidden(), qPrintable(w->objectName()));
+        QVERIFY(!window->findChild<QWidget *>(QStringLiteral("lblCaptureFolder")));
+    }
+
     void bluev8SettingsEntries() {
         QStringList file;
         for (QAction *action : window->findChild<QMenu *>("menuFile")->actions()) file << action->text();
@@ -485,7 +518,7 @@ private slots:
         QVERIFY(shown && shown->isVisible());
         auto *pages = shown->findChild<QTabWidget *>("settingsPages");
         QCOMPARE(pages->currentIndex(), 0);
-        emit window->readinessPanel->captureFolderSettingsRequested();
+        BlueV8SettingsDialog::showShared(window, BlueV8SettingsDialog::Page::Capture);
         QCOMPARE(window->findChildren<BlueV8SettingsDialog *>().size(), 1); // the same window
         QCOMPARE(pages->currentIndex(), 1);
         QVERIFY(shown->findChild<QPushButton *>("changeCaptureFolder")->isEnabled());
