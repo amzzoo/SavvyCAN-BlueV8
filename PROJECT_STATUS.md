@@ -1,7 +1,19 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#4 7537201658（九项）在分支上；main c6636ae（2026-12-09）
+## 当前 Checkpoint：#4 7538044052（主界面改版）在分支上；main b64e88a（2026-12-09）
+
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理：会话列表、左侧统计；用户 2026-12-09 要求独立任务开子代理）。
+- main：`b64e88a`（7537201658 九项已合并，CI 48214913356）。最新公开安装包：Releases [installer-b64e88a](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-b64e88a)。
+- 进行中：[7538044052](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7538044052)，分支 `codex/d2-windows-claude-issue4-mainui-20261209`：
+  - 顶部 System Load；左侧表格上方 PCAN 读取总数/每秒（`CaptureControlState.received`），下方 Send Logic 统计（JS Received / Filtered / Dropped>0 红 / 只读过滤规则，默认折叠；`AfmSimPanel::logicStats()`）；表格自身统计隐藏（上游控件不删）。
+  - 右侧顺序：场景、Trial、视频名、Send Logic、Send frames、PCAN 状态、准备情况、Start/Stop、Capture Sessions、原显示控制与过滤器；删 readiness 的 Capture Folder 行（文件夹在 BlueV8 Settings 的 Capture 页改）。
+  - Capture Sessions（`capturesessionspanel.*`，替换 AcceptancePanel）：每次采集一行、重启恢复；Upload 自动 Check→ZIP→上传（PASS 按 SHA-256 复核不重查，FAIL/中断重查，ZIP 验证复用或经 `.zip.partial` 重打包，续传只补缺失/不一致分段，远端核验后才标已上传）；Delete 先确认，采集/上传/检查中不可删，不删 R2。
+  - 测试：tst_afm `mainWindowLayoutOrder`、`leftStats*`；tst_pcan `captureStateReceivedCount`、`captureSessions*`（已进 CI 必跑清单）。
+- 经验：复用分支合并 main 后再开发，推送跑 CI 前先 `git merge origin/main`（`scripts/README.md`）；本机可编译测试（MSVC + Qt 6.8.3），测试用 ctest 跑。
+- 未做（不宣称）：真实 PCAN、台架、实车都没验收过。
+
+## Checkpoint：#4 7537201658（九项）已合并 main b64e88a（installer-b64e88a，回报 7538687775）（2026-12-09）
 
 - 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f。
 - main：`c6636ae`（7536403933 已合并，CI 48204584341）。最新公开安装包：Releases [installer-c6636ae](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-c6636ae)。
