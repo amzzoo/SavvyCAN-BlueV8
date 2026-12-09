@@ -14,6 +14,7 @@
 #include "canframemodel.h"
 #include <QApplication>
 #include <QPalette>
+#include <QRegularExpression>
 #include "../qtest_serialized_messages.h"
 #include "bluev8settingsdialog.h"
 #include "r2dialogs.h"
@@ -240,6 +241,103 @@ private slots:
         QCOMPARE(model.takeNewFrameCount(), 120);
         QCOMPARE(model.sendBulkRefresh(), 120);
         QCOMPARE(view.rowCount(), 120);
+    }
+
+    // Issue #15 (7559491139): a Maximum Frames this PC cannot reserve room for does not stop the frame
+    // list (BlueV8 starting): room for the default instead, else none, and the list keeps at most that
+    // many and works as before; a warning says so. Clear and a refresh reserve that room again, never
+    // Maximum Frames. reserveForTest stands for the PC's memory, so nothing large is reserved here.
+    void frameListStartsWhenMaximumCannotBeReserved() {
+        // The reservation itself, for real: a count whose size overflows leaves an empty list without
+        // room (Qt 6.8 does not throw), still usable.
+        QVector<CommFrame> list;
+        QVERIFY(!CommFrameModel::reserveFrames(list, std::numeric_limits<qsizetype>::max() / 4));
+        QCOMPARE(list.capacity(), qsizetype(0));
+        list.append(frame(0x100));
+        QCOMPARE(list.size(), qsizetype(1));
+        list.clear();
+        QVERIFY(CommFrameModel::reserveFrames(list, 1000));
+        QVERIFY(list.capacity() >= 1000);
+        QVERIFY(CommFrameModel::reserveFrames(list, 0));
+
+        const qsizetype defaultMax = DisplaySettings::defaultMaximumFrames();
+        const QVariant before = QSettings().value("Main/MaximumFrames");
+        QList<qsizetype> asked;
+        auto restore = qScopeGuard([&] {
+            CommFrameModel::reserveForTest = nullptr;
+            QSettings q;
+            if (before.isValid()) q.setValue("Main/MaximumFrames", before);
+            else q.remove("Main/MaximumFrames");
+        });
+        const auto warning = [](qsizetype setting, const QString &kept) {
+            return QStringLiteral("WARNING: Maximum Frames (Main/MaximumFrames; BlueV8 Settings, Capture page) is %1, but "
+                                  "this PC could not reserve room for that many frames. The frame list keeps at most %2.")
+                .arg(setting).arg(kept);
+        };
+        QVector<CommFrame> batch;
+        for (int i = 0; i < 250; ++i) batch.append(frame(0x100 + i));
+        const auto works = [&](CommFrameModel &model) {
+            model.setInterpretMode(false);
+            model.addFrames(nullptr, batch.mid(0, 30));
+            model.sendBulkRefresh();
+            QCOMPARE(model.rowCount(), 30);
+            QCOMPARE(model.getListReference()->last().frameId(), batch[29].frameId());
+            model.sendRefresh(); // reserves the filtered list again
+            QCOMPARE(model.rowCount(), 30);
+            model.clearFrames(); // reserves both again
+            QCOMPARE(model.rowCount(), 0);
+            QCOMPARE(model.getListReference()->size(), qsizetype(0));
+        };
+
+        QSettings().setValue("Main/MaximumFrames", 1000000000);
+        // Room for the default only: the default, reserved.
+        CommFrameModel::reserveForTest = [&](qsizetype n) { asked.append(n); return n <= defaultMax; };
+        {
+            QTest::ignoreMessage(QtWarningMsg, qPrintable(warning(1000000000, QStringLiteral("%1 frames (the default), with room reserved").arg(defaultMax))));
+            CommFrameModel model;
+            QCOMPARE(asked, (QList<qsizetype>{1000000000, defaultMax, defaultMax}));
+            QCOMPARE(model.maximumFrames(), defaultMax);
+            asked.clear();
+            works(model);
+            QCOMPARE(asked, (QList<qsizetype>{defaultMax, defaultMax, defaultMax})); // refresh, clear: the default
+        }
+        // No room even for the default: none reserved, at most the default.
+        asked.clear();
+        CommFrameModel::reserveForTest = [&](qsizetype n) { asked.append(n); return false; };
+        {
+            QTest::ignoreMessage(QtWarningMsg, qPrintable(warning(1000000000, QStringLiteral("%1 frames (the default), without room reserved").arg(defaultMax))));
+            CommFrameModel model;
+            QCOMPARE(asked, (QList<qsizetype>{1000000000, defaultMax}));
+            QCOMPARE(model.maximumFrames(), defaultMax);
+            asked.clear();
+            works(model);
+            QVERIFY(asked.isEmpty()); // not tried again
+        }
+        // A Maximum Frames below the default that cannot be reserved: kept, no room reserved, and the
+        // oldest frames still go first.
+        asked.clear();
+        QSettings().setValue("Main/MaximumFrames", 200);
+        {
+            QTest::ignoreMessage(QtWarningMsg, qPrintable(warning(200, QStringLiteral("200 frames, without room reserved"))));
+            CommFrameModel model;
+            QCOMPARE(asked, (QList<qsizetype>{200}));
+            QCOMPARE(model.maximumFrames(), qsizetype(200));
+            works(model);
+            model.addFrames(nullptr, batch);
+            const QVector<CommFrame> &kept = *model.getListReference();
+            QVERIFY(kept.size() <= 200 && kept.size() > 100);
+            QCOMPARE(kept.last().frameId(), batch.last().frameId());
+        }
+        // When it can: Maximum Frames reserved as before, no warning.
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("Maximum Frames|reserve room")));
+        asked.clear();
+        CommFrameModel::reserveForTest = [&](qsizetype n) { asked.append(n); return true; };
+        QSettings().setValue("Main/MaximumFrames", 300000);
+        {
+            CommFrameModel model;
+            QCOMPARE(asked, (QList<qsizetype>{300000, 300000}));
+            QCOMPARE(model.maximumFrames(), qsizetype(300000));
+        }
     }
 
     void frameFormattingCost() {

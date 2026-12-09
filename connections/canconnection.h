@@ -87,7 +87,8 @@ public:
         // statistics (0 before the first session). -1: the driver cannot report it (N/A).
         struct FrameStats {
             quint64 session = 0; // changes when a new session's counters begin (0: none yet)
-            qint64 diagnosticRx = -1, diagnosticTx = -1, remote = -1, error = -1, overload = -1,
+            // Issue #18: diagnostic frames read, requests and answers apart; diagnosticTx, sent.
+            qint64 diagnosticRequestRx = -1, diagnosticResponseRx = -1, diagnosticTx = -1, remote = -1, error = -1, overload = -1,
                    echo = -1, invalid = -1, status = -1, overrun = -1, queueOverrun = -1,
                    readError = -1, writeError = -1;
             // Issue #17 (PCAN send session): driver took / echo confirmed sent; diagnostic requests

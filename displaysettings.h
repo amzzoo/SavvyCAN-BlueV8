@@ -14,12 +14,13 @@
 struct DisplaySettings
 {
     // SavvyCAN's own Main/MaximumFrames ("CAN Frame Pre-allocation Size" in its Preferences, same key
-    // and range): frames the main window's list keeps (the oldest go first) and reserves room for.
+    // and range): frames the main window's list keeps (the oldest go first) and reserves room for;
+    // the default when the PC cannot reserve that many (CommFrameModel, issue #15 7559491139).
     // Read when the main window is made (start BlueV8 again).
     int maximumFrames = defaultMaximumFrames();
     // From the next Save on:
     int liveRows = 50;              // the newest rows the frame table shows while frames come in
-    int statisticsRefreshMs = 1000; // how often the left-side PCAN statistics (count, f/s) change
+    int statisticsRefreshMs = 1000; // how often the left-side PCAN statistics (count, f/s) and Send Logic counters change
     int frameRefreshMs = 250;       // how often the frame table, its frame count and f/s are refreshed
 
     static constexpr int NoMax = std::numeric_limits<int>::max();

@@ -131,9 +131,9 @@ record (`afm/API.md`).
 | Reads per batch (*Capture* page) | `Capture/ReadsPerBatch` | 4096 | reads | 1–65536 | `CAN_Read` calls per batch before Stop and the health checks are served again (same) |
 | TRC file size (*Capture* page) | `Capture/TraceSegmentMb` | 100 | MB | 1–100 | the size of each TRC file; the driver starts the next file at this size (next capture) |
 | Problems listed per TRC volume (*Capture* page) | `Capture/AcceptanceIssuesPerVolume` | 100 | problems | ≥ 0 | listed in the acceptance report; all are counted (next check) |
-| Maximum Frames (*Capture* page) | `Main/MaximumFrames` | 10000000 (32-bit build: 2000000) | frames | 100000–1000000000 | frames the main window's frame list keeps (the oldest go first) and reserves room for at start; SavvyCAN's own setting (its Preferences: *CAN Frame Pre-allocation Size*, same key and range); the TRC files, sending and diagnostics do not read it (next start of BlueV8; issue #15 item 7) |
+| Maximum Frames (*Capture* page) | `Main/MaximumFrames` | 10000000 (32-bit build: 2000000) | frames | 100000–1000000000 | frames the main window's frame list keeps (the oldest go first) and reserves room for at start (when the PC cannot reserve that many, BlueV8 still starts and the list keeps at most the default, with room reserved for it when the PC can; a warning is logged; issue #15 7559491139); SavvyCAN's own setting (its Preferences: *CAN Frame Pre-allocation Size*, same key and range); the TRC files, sending and diagnostics do not read it (next start of BlueV8; issue #15 item 7) |
 | Live Display Frames (*Capture* page) | `Display/LiveRows` | 50 | frames | ≥ 1 | the newest frames the main frame table shows while frames come in; the list keeps every frame (from Save; issue #15 item 7) |
-| UI Statistics Refresh (*Capture* page) | `Display/StatisticsRefreshMs` | 1000 | ms | 250–60000 | how often the left-side PCAN counts and f/s change; they are read every 250 ms (the Send Logic counters change every 250 ms, as before) (from Save; issue #15 item 7) |
+| UI Statistics Refresh (*Capture* page) | `Display/StatisticsRefreshMs` | 1000 | ms | 250–60000 | how often the left-side numbers change: the PCAN counts and f/s, and the Send Logic counters (JS Received, Filtered, Dropped; a run that starts or ends is shown at once; issue #15 7559491139); they are read every 250 ms (from Save; issue #15 item 7) |
 | UI Frame Refresh (*Capture* page) | `Display/FrameRefreshMs` | 250 | ms | 50–60000 | how often the frame table, its frame count and f/s are refreshed; the other windows (Frame Sender, graphs, scripts) still hear of new frames every 250 ms (from Save; issue #15 item 7) |
 | UDS Scanner driver result wait | `Diagnostics/UdsScanDriverResultMs` | 5000 | ms | ≥ 50 | UDS Scanner: no driver result in time: UNKNOWN, never resent (next scan) |
 
@@ -165,8 +165,9 @@ frame: it is not counted as received, not shown, and not given to the JS logic, 
 OBD-II handlers or the frame list. Before issue #17 echoes were off; one arriving would have failed
 the session as an unexpected message, and that still holds for a listen-only capture.
 
-The four counts are shown in the left PCAN statistics box, with a count and f/s for each; the
-existing Clear resets them too. They are also in each `health.jsonl` line, and the frame counts are
+The four counts are shown with a count and f/s for each; the existing Clear resets them too. TX
+Accepted and TX Confirmed are in the PCAN statistics box, Diagnostic Response and Diagnostic
+Timeout in one row under Send Logic, after Diagnostic Tx (issue #18). They are also in each `health.jsonl` line, and the frame counts are
 in `send-session.jsonl`:
 
 | Row | `health.jsonl` | Counts |

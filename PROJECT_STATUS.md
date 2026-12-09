@@ -1,7 +1,21 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#16（Vehicle State 与文件命名、避免重复 CI）已交付（2026-12-10）
+## 当前 Checkpoint：#17（PCAN 发送确认、诊断重发、ACK 错误停发）与 #15 维护者决定已交付（2026-12-10）
+
+- 更新：2026-12-10（UTC 2026-12-09），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理）。
+- main：`7e7843d`。安装包 [installer-7e7843d](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-7e7843d)（SHA-256 `ae3f1b81…`，不登录下载核对过）。
+- 已交付、等维护者看：[#17](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/17)（认领 7560627251，回报 [7562273789](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/17#issuecomment-7562273789)）：main `704712c`（分支 `codex/d2-windows-claude-issue17-pcantx-20261210`，CI 48375171678），installer-704712c。
+  - 发送会话开 `PCAN_ALLOW_ECHO_FRAMES`（开不了 Start 失败）；echo 不算接收、不显示、不给 JS。PCAN 框第三列 TX Accepted / TX Confirmed / Diagnostic Response / Diagnostic Timeout，同时写入 health.jsonl；发送、回复时间和耗时写进 diagnostics.jsonl。
+  - Send Logic 诊断请求确认发出、响应窗口内没回复就立即重发，默认共 3 次（Settings → Diagnostic attempts 1–10）。连续 ACK 错误默认到 100 帧（ACK error stop threshold 1–10000）就关发送、释放通道（只有 `CAN_Uninitialize` 能停住控制器自己的重发），Trace 随之结束；TRC 保留，原因写进 session.json `end_reason: ack_error_stop`。
+  - 接上真 PCAN 才能确认：echo 的行为、ACK error frame 格式（方向 0、位置 25）、释放通道能否停住重发、Trace 是否把 echo 写进 TRC。
+- 已交付、等维护者看：#15 维护者 7559491139「让他决定 这些事情不要问我」（回报 [7562920250](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/15#issuecomment-7562920250)）：main `7e7843d`（CI 48379603176）。
+  - Maximum Frames 预留不了时，按「设置 → 默认 → 不预留」退回，实际上限取能预留的数量，并记警告；设置范围不变。Qt 6.8.3 预留失败不报错，之后写入会崩，现在也防住了。
+  - UI Statistics Refresh 也管 Send Logic 计数。
+  - 规则冲突（实现细节自己定、子代理长期要求）的修改已准备好，还没进规则源，由本机用户运行脚本提交。
+- 本机测试（MSVC Release）：P1 五组 5/5 过；D2 r2 29 过；d2_fake 301 过、1 败（`diagnosticsRecoverySkipsLinks`，本机没有符号链接权限）。
+
+## 上一个 Checkpoint：#16（Vehicle State 与文件命名、避免重复 CI）已交付（2026-12-10）
 
 - 更新：2026-12-10（UTC 2026-12-09），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理 naming / ci）。
 - main：`d66034b`（#16 两部分；第 2 部分先合为 `a52dc33`，CI 48357608103；第 1 部分 CI 48360558989，用新 `merge_tested.sh` 自动复用合并）。安装包 [installer-d66034b](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-d66034b)，回报 [7560590081](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/16#issuecomment-7560590081)。#15 已交（installer-31b44c1，回报 7558288968）。
