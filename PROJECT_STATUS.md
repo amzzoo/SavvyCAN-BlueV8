@@ -1,7 +1,19 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#17（PCAN 发送确认、诊断重发、ACK 错误停发）与 #15 维护者决定已交付（2026-12-10）
+## 当前 Checkpoint：#18（统计分收到 / 发送两块、突然关机的问答）已交付（2026-12-10）
+
+- 更新：2026-12-10（UTC 2026-12-09），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（一个只读调查子代理）。
+- main：`72652d2`（分支 `codex/d2-windows-claude-issue18-diagsplit-20261210` 的 `c41ef26`，CI [48402826028](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48402826028)）。安装包 [installer-72652d2](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-72652d2)（SHA-256 `3c6ad20c…`，不登录下载核对过）；截图分支 `codex/d2-windows-claude-screenshots-20261209` `0614690`。
+- 已交付、等维护者看：[#18](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/18)（回报 [7566138050](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/18#issuecomment-7566138050)）：
+  - 回答：TX Accepted / TX Confirmed 算所有发送（任何 ID、所有发送入口），不只诊断（[7564776321](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/18#issuecomment-7564776321)）。
+  - PCAN 框（收到的）：Diagnostic Rx 按 ID 拆成 Diagnostic（请求：0x7DF、0x7E0–0x7E7、0x18DBxxxx、0x18DAxxxx 除 0x18DAF1xx）和 Diagnostic Response（回应：0x7E8–0x7EF、0x18DAF1xx）。TX Accepted / TX Confirmed 仍在第三列。
+  - Send Logic 下面（我们发的）：新一行 Diagnostic Tx、Diagnostic Response、Diagnostic Timeout，各有数量和 f/s；Clear、UI Statistics Refresh 照旧管它们。
+  - 突然关机 / 被强行结束（[7565406887](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/18#issuecomment-7565406887)）：数据保留，下次打开可手动 Upload，上传中断可 Resume；文件夹和 TRC 不改名、没有结束信息；Windows 关机 / 注销程序没有处理，等于被强行结束。请维护者定 a 关机自动 Stop、b 启动即标出中断会话并补改名、c TRC 尾截断仍允许上传；没定不做。
+- 本机测试（MSVC Release）：P1 五组 5/5 过；D2 r2 29 过；d2_fake 301 过、1 败（`diagnosticsRecoverySkipsLinks`，本机没有符号链接权限）。
+- 未做（不宣称）：真实 PCAN、台架、实车；断电后恢复没有实测。
+
+## 上一个 Checkpoint：#17（PCAN 发送确认、诊断重发、ACK 错误停发）与 #15 维护者决定已交付（2026-12-10）
 
 - 更新：2026-12-10（UTC 2026-12-09），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理）。
 - main：`7e7843d`。安装包 [installer-7e7843d](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-7e7843d)（SHA-256 `ae3f1b81…`，不登录下载核对过）。
@@ -15,7 +27,7 @@
   - 规则冲突（实现细节自己定、子代理长期要求）的修改已准备好，还没进规则源，由本机用户运行脚本提交。
 - 本机测试（MSVC Release）：P1 五组 5/5 过；D2 r2 29 过；d2_fake 301 过、1 败（`diagnosticsRecoverySkipsLinks`，本机没有符号链接权限）。
 
-## 上一个 Checkpoint：#16（Vehicle State 与文件命名、避免重复 CI）已交付（2026-12-10）
+## 更早 Checkpoint：#16（Vehicle State 与文件命名、避免重复 CI）已交付（2026-12-10）
 
 - 更新：2026-12-10（UTC 2026-12-09），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理 naming / ci）。
 - main：`d66034b`（#16 两部分；第 2 部分先合为 `a52dc33`，CI 48357608103；第 1 部分 CI 48360558989，用新 `merge_tested.sh` 自动复用合并）。安装包 [installer-d66034b](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-d66034b)，回报 [7560590081](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/16#issuecomment-7560590081)。#15 已交（installer-31b44c1，回报 7558288968）。
