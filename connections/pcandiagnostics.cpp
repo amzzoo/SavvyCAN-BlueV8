@@ -1,4 +1,5 @@
 #include "pcandiagnostics.h"
+#include "capturenaming.h"
 #include "../systemloadstate.h"
 #include "../systemreadiness.h"
 #include <QCoreApplication>
@@ -210,6 +211,11 @@ void PcanDiagnostics::markEnded(const QString& reason, const QString& utc, qint6
         {"last_error_ms", mState->lastErrorAt.load()}};
     QMutexLocker text(&mState->textMutex);
     mFirstEndEvidence.insert("last_failure", mState->lastFailure);
+}
+void PcanDiagnostics::addMetadata(const QString& key, const QJsonValue& value)
+{
+    QMutexLocker lock(&mMutex);
+    mLateMetadata.insert(key, value);
 }
 bool PcanDiagnostics::stopped() const
 {
@@ -527,8 +533,17 @@ bool PcanDiagnostics::saveMetadata(bool finished)
     { QMutexLocker lock(&mMutex);
       o.insert("stop_requested_ms", mStopRequestedAt);
       o.insert("first_end_evidence", mFirstEndEvidence);
+      for (auto it = mLateMetadata.constBegin(); it != mLateMetadata.constEnd(); ++it) o.insert(it.key(), it.value());
       if (!mEndedUtc.isEmpty()) {
           o.insert("ended_utc", mEndedUtc); o.insert("ended_mono_ms", mEndedMono); o.insert("end_reason", mEndReason);
+          // Issue #16: the capture's end in local time and its duration, Start to the session's first
+          // end on the steady clock: the <seconds>s of the folder name (capturenaming.h).
+          o.insert("capture_ended_local", CaptureNaming::localIso(QDateTime::fromString(mEndedUtc, Qt::ISODateWithMs)));
+          const qint64 started = mMetadata.value("started_mono_ms").toInteger(-1);
+          if (started >= 0 && mEndedMono >= started) {
+              o.insert("capture_duration_ms", mEndedMono - started);
+              o.insert("capture_duration_s", CaptureNaming::durationSeconds(mEndedMono - started));
+          }
       }
     }
     o.insert("trace_final", finalTrace());

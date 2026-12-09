@@ -848,6 +848,19 @@ private slots:
             QCOMPARE(m.captured(2).toInt(),i);
             const qint64 seconds=m.captured(3).toLongLong(); // the session's own duration, within the measured interval
             QVERIFY2(seconds*1000<=ms+500 && seconds*1000>=ms-1500,qPrintable(QString("%1 s, measured %2 ms").arg(seconds).arg(ms)));
+            // Issue #16: session.json has the start and end (local, with the offset), the duration the
+            // name gives, and the JS Logic versions run (none here).
+            QCOMPARE(o["capture_duration_s"].toInteger(),seconds);
+            QCOMPARE(CaptureNaming::durationSeconds(o["capture_duration_ms"].toInteger(-1)),seconds);
+            QCOMPARE(o["capture_duration_ms"].toInteger(),o["ended_mono_ms"].toInteger()-o["started_mono_ms"].toInteger());
+            const QDateTime startedLocal=QDateTime::fromString(o["capture_started_local"].toString(),Qt::ISODateWithMs),
+                            endedLocal=QDateTime::fromString(o["capture_ended_local"].toString(),Qt::ISODateWithMs);
+            QCOMPARE(startedLocal,QDateTime::fromString(o["started_utc"].toString(),Qt::ISODateWithMs));
+            QCOMPARE(endedLocal,QDateTime::fromString(o["ended_utc"].toString(),Qt::ISODateWithMs));
+            QCOMPARE(startedLocal.offsetFromUtc(),startedLocal.toLocalTime().offsetFromUtc());
+            QCOMPARE(startedLocal.toLocalTime().toString("yyyyMMdd_HH-mm-ss"),m.captured(1));
+            QVERIFY(o["js_logic_versions"].isArray()); QVERIFY(o["js_logic_versions"].toArray().isEmpty());
+            QVERIFY(!name.contains("jsv"));
             const QString uuid=o["session_id"].toString().right(36);
             QVERIFY(!QUuid(uuid).isNull()); QVERIFY(!name.contains(uuid)); // the UUID stays inside
             QVERIFY(!QFile::exists(QDir(folder).filePath("active.lock")));
@@ -870,6 +883,95 @@ private slots:
         QVERIFY2(QFileInfo(d.sessionDirectory()).fileName().contains("_Cruise_restart_both_listen_S01_"),qPrintable(d.sessionDirectory()));
         QVERIFY(d.prepareForDestruction());
     }
+    // Issue #16: <time>_<Vehicle State>_jsv<version>_<send|listen>_S<nn>_<seconds>s. The JS part
+    // leaves out only a .0 patch; a session no logic ran in has none, one with two logic versions both.
+    // A name too long shortens only the Vehicle State, at a character boundary (to nothing if need be).
+    void sessionNameParts() {
+        const QDateTime local(QDate(2026,12,9),QTime(11,44,25));
+        QCOMPARE(CaptureNaming::finalName(local,"DoorUnlock KeyRun Idle",{"1.5.0"},true,1,120000),
+                 QString("20261209_11-44-25_DoorUnlock_KeyRun_Idle_jsv1.5_send_S01_120s"));
+        QCOMPARE(CaptureNaming::finalName(local,QStringLiteral("车门解锁 钥匙运行 怠速"),{"1.5.2"},false,2,7400),
+                 QStringLiteral("20261209_11-44-25_车门解锁_钥匙运行_怠速_jsv1.5.2_listen_S02_7s"));
+        QCOMPARE(CaptureNaming::finalName(local,"Idle",{},false,3,499),QString("20261209_11-44-25_Idle_listen_S03_0s"));
+        QCOMPARE(CaptureNaming::finalName(local,"",{"1.5.0"},true,4,1500),QString("20261209_11-44-25_jsv1.5_send_S04_2s"));
+        QCOMPARE(CaptureNaming::finalName(local,"Idle",{"1.5.0","1.6.0","1.5.0"},true,5,1000),
+                 QString("20261209_11-44-25_Idle_jsv1.5+1.6_send_S05_1s"));
+        const QList<QPair<QString,QString>> versions{{"1.5.0","1.5"},{"2.0.0","2.0"},{"1.10.00","1.10"},{"1.5.2","1.5.2"},
+                                                     {"1.5","1.5"},{"1.5.0.0","1.5.0.0"},{"1.5.","1.5."}};
+        for (const auto& v : versions) QCOMPARE(CaptureNaming::logicVersionPart(v.first),v.second);
+        // The sessions list and the old names still read them.
+        for (const char* name : {"20261209_11-44-25_DoorUnlock_KeyRun_Idle_jsv1.5_send_S01_120s",
+                                 "20261209_11-44-25_车门解锁_钥匙运行_怠速_jsv1.5.2_listen_S02_7s-2",
+                                 "20261209_11-44-25_jsv1.5_send_S04_2s", "20261209_11-44-25_Cruise_restart_both_send_S01_120s"})
+            QCOMPARE(CaptureNaming::parseStart(QString::fromUtf8(name)),local);
+
+        // The default limit: 255 less the ZIP's upload record beside the folder. Only the Vehicle
+        // State is cut, never inside a character (here a surrogate pair).
+        const int max=CaptureNaming::kMaxNameUnits-CaptureNaming::kBesideTailUnits;
+        const QString car=QString::fromUtf8("\xF0\x9F\x9A\x97");
+        QString cars; for (int i=0;i<150;++i) cars+=car;
+        const QString cut=CaptureNaming::finalName(local,"ab"+cars,{"1.5.0"},true,1,120000);
+        QCOMPARE(cut,QString("20261209_11-44-25_ab"+cars.left(2*96)+"_jsv1.5_send_S01_120s")); // 195 units left: 2 + 96 pairs
+        QCOMPARE(cut.size(),max-1);
+        const QString chinese=CaptureNaming::finalName(local,QString(300,QChar(0x95E8)),{"1.5.0"},false,2,7000);
+        QCOMPARE(chinese,QString("20261209_11-44-25_"+QString(195,QChar(0x95E8))+"_jsv1.5_listen_S02_7s"));
+        QCOMPARE(chinese.size(),max);
+        QCOMPARE(CaptureNaming::finalName(local,"A B C",{},true,1,0,18+5+1+11),QString("20261209_11-44-25_A_B_C_send_S01_0s"));
+        QCOMPARE(CaptureNaming::finalName(local,"A B C",{},true,1,0,18+2+1+11),QString("20261209_11-44-25_A_send_S01_0s")); // no _ left at the cut
+        // The fixed parts alone too long: no Vehicle State, the rest as it is.
+        QCOMPARE(CaptureNaming::finalName(local,"Idle",{"1.5.0"},true,1,120000,30),QString("20261209_11-44-25_jsv1.5_send_S01_120s"));
+
+        // The limits a folder's name has in a root: 255 less the upload record beside it, and MAX_PATH
+        // for its files (at least the session check's acceptance.json) and its ZIP's upload record.
+        QCOMPARE(CaptureNaming::maxSessionName("C:/x",10,0),qMin(max,259-4-1-21));
+        QCOMPARE(CaptureNaming::maxSessionName("C:/x",10,2),qMin(max,259-4-1-21)-2);
+        const QString deep="C:/"+QString(197,'a');
+        QCOMPARE(CaptureNaming::maxSessionName(deep,10,0),259-200-1-21);
+        QCOMPARE(CaptureNaming::maxSessionName(deep,40,0),259-200-1-41);
+        QCOMPARE(CaptureNaming::traceScenarioRoom("C:/x",QString(100,'n')),259-4-1-100-16-1-41);
+        QCOMPARE(CaptureNaming::traceScenarioRoom(deep,QString(100,'n')),0);
+    }
+    // Issue #16: a session with a Vehicle State far too long for a name. Its folder (and so its ZIP
+    // and R2 object) keeps the time, kind, number and duration and as much of the Vehicle State as the
+    // limits leave: no file in it passes MAX_PATH, no name 255, and its ZIP and upload record fit
+    // beside it. session.json keeps the whole Vehicle State. The TRC names keep the session ID and
+    // what room is left of the Vehicle State after the folder's name.
+    void sessionNameLongVehicleState() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        restartSessionNumbers();
+        auto api=std::make_shared<FakeApi>(); api->continuousData=true; // a TRC file
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        auto finish=qScopeGuard([&] { c.prepareForDestruction(); });
+        const QString state=QStringList(60,QStringLiteral("车门解锁 钥匙运行 怠速")).join(' ');
+        QVERIFY(state.size()>700);
+        QVERIFY(startAndWait(c,state));
+        const QString atStart=c.sessionDirectory();
+        QVERIFY(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_listen_S01$").match(QFileInfo(atStart).fileName()).hasMatch());
+        QTest::qWait(300);
+        QVERIFY(c.stopCapture());
+        const QString folder=QDir(renamed(atStart)).absolutePath(), name=QFileInfo(folder).fileName();
+        QVERIFY(folder!=QDir(atStart).absolutePath()); QVERIFY(QFileInfo(folder).isDir());
+        const auto m=QRegularExpression("^(\\d{8}_\\d{2}-\\d{2}-\\d{2})_(.+)_listen_S01_(\\d+)s$").match(name);
+        QVERIFY2(m.hasMatch(),qPrintable(name));
+        const QString kept=m.captured(2);
+        QVERIFY(CaptureNaming::scenarioPart(state).startsWith(kept)); QVERIFY(!kept.endsWith('_'));
+        QVERIFY2(kept.size()>=20,qPrintable(name));
+        const int limit=CaptureNaming::maxSessionName(QFileInfo(folder).absolutePath(),CaptureNaming::longestName(folder),0);
+        QVERIFY2(name.size()<=limit && name.size()>=limit-1,qPrintable(QString("%1 of %2").arg(name.size()).arg(limit)));
+        const int folderUnits=int(QDir::toNativeSeparators(folder).size());
+        QVERIFY(name.size()+CaptureNaming::kBesideTailUnits<=CaptureNaming::kMaxNameUnits);
+        QVERIFY(folderUnits+CaptureNaming::kBesideTailUnits<=CaptureNaming::kMaxPathUnits); // <name>_99.zip.r2upload.json
+        const QStringList files=QDir(folder).entryList(QDir::Files);
+        for (const QString& file : files) QVERIFY2(folderUnits+1+file.size()<=CaptureNaming::kMaxPathUnits,qPrintable(file));
+        QVERIFY(folderUnits+1+CaptureNaming::kLateRecordUnits<=CaptureNaming::kMaxPathUnits); // acceptance.json, written later
+        const auto o=sessionJson(folder);
+        QCOMPARE(o["capture_scenario"].toString(),state);
+        QCOMPARE(o["vehicle_state"].toString(),state);
+        const QString prefix=o["trace_filename_prefix"].toString(), id=o["session_id"].toString().section('-',0,0)+"_";
+        QVERIFY2(prefix.startsWith(id),qPrintable(prefix));
+        QVERIFY2(state.startsWith(prefix.mid(id.size()).chopped(prefix.size()>id.size() ? 1 : 0)),qPrintable(prefix));
+        QVERIFY2(files.contains(prefix+"PCAN_USBBUS1.trc"),qPrintable(files.join(", ")));
+    }
     void sessionFolderNameTaken() {
         // A name in use (a folder, a ZIP, its .partial or upload record: SessionZip::targetPath
         // numbers ZIPs <name>_N.zip) is never shared; the session gets -2. Nothing there is touched.
@@ -882,7 +984,7 @@ private slots:
         const int number=o["capture_sequence"].toInt();
         QStringList taken;
         for (int s=0;s<=5;++s) { // every name a session of 0 to 5 s would get
-            const QString name=CaptureNaming::finalName(local,"Taken",false,number,s*1000);
+            const QString name=CaptureNaming::finalName(local,"Taken",{},false,number,s*1000);
             taken<<name;
             const QStringList beside{QString(),name+".zip",name+"_2.zip.partial",name+".zip.r2upload.json"};
             if (s%4==0) QVERIFY(QDir(dir.path()).mkdir(name));
@@ -943,6 +1045,9 @@ private slots:
         auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench,fastRetry());
         sink->setScenario("Bench check");
         QVERIFY(sendStartAndWait(c,sink));
+        // Issue #16: the JS Logic run on the session starts after it (AfmSimPanel::startSending); a
+        // version run twice is named once.
+        sink->addLogicVersion("1.5.0"); sink->addLogicVersion("1.5.0");
         const QString atStart=c.sessionDirectory();
         QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_send_S\\d{2,}$").match(QFileInfo(atStart).fileName()).hasMatch(),qPrintable(atStart));
         QVERIFY(stopAndWait(c));
@@ -955,9 +1060,10 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!CaptureNaming::renamePending(atStart),3000);
         const QString folder=CaptureNaming::currentPath(atStart);
         QCOMPARE(c.sessionDirectory(),folder);
-        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_Bench_check_send_S\\d{2,}_\\d+s$").match(QFileInfo(folder).fileName()).hasMatch(),
+        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_Bench_check_jsv1\\.5_send_S\\d{2,}_\\d+s$").match(QFileInfo(folder).fileName()).hasMatch(),
                  qPrintable(folder));
         const auto o=sessionJson(folder);
+        QCOMPARE(o["js_logic_versions"].toArray(),QJsonArray({"1.5.0"}));
         QVERIFY(QFile::exists(QDir(folder).filePath(o["trace_filename_prefix"].toString()+"PCAN_USBBUS1.trc")));
         QString kept;
         {
@@ -979,9 +1085,9 @@ private slots:
         const RootGuard guard(root.path());
         const QDateTime t0(QDate(2026,12,9),QTime(1,0),QTimeZone::UTC);
         const QString old1=makeCheckedSession(root.path(),sessionName(t0));
-        const QString new1=makeCheckedSession(root.path(),CaptureNaming::finalName(t0.addSecs(60).toLocalTime(),"Cruise restart both",true,1,120000));
+        const QString new1=makeCheckedSession(root.path(),CaptureNaming::finalName(t0.addSecs(60).toLocalTime(),"Cruise restart both",{},true,1,120000));
         const QString old2=makeCheckedSession(root.path(),sessionName(t0.addSecs(120)));
-        const QString new2=makeCheckedSession(root.path(),CaptureNaming::copyName(CaptureNaming::finalName(t0.addSecs(180).toLocalTime(),"",false,2,4400),2));
+        const QString new2=makeCheckedSession(root.path(),CaptureNaming::copyName(CaptureNaming::finalName(t0.addSecs(180).toLocalTime(),"",{},false,2,4400),2));
         const QString crashed=makeCheckedSession(root.path(),CaptureNaming::startName(t0.addSecs(240).toLocalTime(),false,3));
         QVERIFY(QDir(root.path()).mkdir("20261209_not-a-session"));
         QCOMPARE(QFileInfo(new1).fileName(),QFileInfo(new1).fileName().left(17)+"_Cruise_restart_both_send_S01_120s");
@@ -2909,6 +3015,7 @@ private slots:
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
         auto finish=qScopeGuard([&] { c.prepareForDestruction(); });
         auto sink = std::make_shared<RecordingSink>();
+        sink->addLogicVersion("1.5.2"); // issue #16: the passive JS logic runs before the capture starts
         QVERIFY(!c.startCaptureWithLiveInput("baseline-A", nullptr)); // a JS capture has a sink
         QVERIFY(!c.startCaptureWithLiveInput("   ", sink));           // and a scenario
         QVERIFY(c.startCaptureWithLiveInput("baseline-A", sink));
@@ -2943,6 +3050,10 @@ private slots:
         QVERIFY(meta.value("trace").toString().startsWith("PEAK segmented TRC 1.1"));
         QVERIFY(meta.value("js_input").toString().contains("never the TRC"));
         QVERIFY(!QDir(renamed(directory)).entryList({"*.trc"},QDir::Files).isEmpty());
+        // Issue #16: its name and session.json give the JS Logic version (1.5.2: no .0 patch to leave out).
+        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_baseline-A_jsv1\\.5\\.2_listen_S\\d{2,}_\\d+s$")
+                     .match(QFileInfo(renamed(directory)).fileName()).hasMatch(), qPrintable(renamed(directory)));
+        QCOMPARE(meta.value("js_logic_versions").toArray(),QJsonArray({"1.5.2"}));
 
         // The next plain capture has no sink and no JS flag.
         QVERIFY(startAndWait(c,"capture-only"));

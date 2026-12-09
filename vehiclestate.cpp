@@ -1,13 +1,11 @@
 // BlueV8 issue #4 7552123787; Claude Code. See vehiclestate.h.
 #include "vehiclestate.h"
 #include <QAction>
-#include <QCursor>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QToolButton>
-#include <QToolTip>
 
 namespace VehicleState {
 const QList<Group>& groups()
@@ -129,17 +127,8 @@ QAction* VehicleStatePicker::action(const QString& option) const
 
 void VehicleStatePicker::choose(QAction* action)
 {
-    const QString text = VehicleState::toggled(mBox->text(), action->data().toString(), action->isChecked());
-    if (text.size() > qMin(VehicleState::maxLength, mBox->maxLength())) {
-        // Never cut the text short: the option stays unchecked and the box as it is.
-        sync();
-        const QString why = tr("%1 not added: Vehicle State takes at most %2 characters. Uncheck an option or "
-                               "shorten the text first.").arg(action->data().toString()).arg(VehicleState::maxLength);
-        QToolTip::showText(QCursor::pos(), why);
-        emit refused(why);
-        return;
-    }
-    mBox->setText(text);
+    // Issue #16: no length limit (the 80-character refusal is gone).
+    mBox->setText(VehicleState::toggled(mBox->text(), action->data().toString(), action->isChecked()));
     sync(); // the same text again emits no textChanged
 }
 
