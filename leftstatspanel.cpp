@@ -171,7 +171,8 @@ LeftStatsPanel::LeftStatsPanel(QWidget* parent) : QWidget(parent)
     layout->addWidget(logic);
 
     updatePcan(nullptr);
-    updateLogic({});
+    showLogicCounts({});
+    showLogicFilter({});
 }
 
 void LeftStatsPanel::updatePcan(const CANConnection::CaptureControlState* state)
@@ -248,12 +249,38 @@ void LeftStatsPanel::showPcan(bool available)
 
 void LeftStatsPanel::updateLogic(const AfmSimPanel::LogicStats& stats)
 {
+    using namespace std::chrono;
+    updateLogic(stats, duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+}
+
+void LeftStatsPanel::updateLogic(const AfmSimPanel::LogicStats& stats, qint64 nowMs)
+{
+    // Issue #15 (7559491139): as the PCAN statistics (updatePcan), on the same UI Statistics Refresh.
+    // The counters only grow during a run and are read whole each time, so a refresh shows every
+    // frame counted until then; a run that starts (from 0) or ends is shown at once, as a PCAN
+    // connection that comes or goes.
+    const bool runChanged = stats.hasRun != mLogicHasRun || stats.running != mLogicRunning;
+    mLogicHasRun = stats.hasRun;
+    mLogicRunning = stats.running;
+    if (mLogicRefreshMs < 0 || runChanged || nowMs - mLogicRefreshMs >= mRefreshInterval) {
+        mLogicRefreshMs = nowMs;
+        showLogicCounts(stats);
+    }
+    showLogicFilter(stats);
+}
+
+void LeftStatsPanel::showLogicCounts(const AfmSimPanel::LogicStats& stats)
+{
     mJsReceived->setText(QString::number(stats.jsReceived));
     mFiltered->setText(QString::number(stats.filtered));
     mDropped->setText(QString::number(stats.dropped));
     // Issue #4 7538044052: Dropped above 0 is shown in red.
     const QString style = stats.dropped > 0 ? QStringLiteral("color: #c62828; font-weight: bold;") : QString();
     if (mDropped->styleSheet() != style) mDropped->setStyleSheet(style);
+}
+
+void LeftStatsPanel::showLogicFilter(const AfmSimPanel::LogicStats& stats)
+{
     QString text;
     if (!stats.hasRun) text = tr("No run yet.");
     else if (stats.inputFilter.isEmpty())

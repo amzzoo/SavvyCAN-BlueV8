@@ -138,8 +138,10 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     addNumber(capture, captureForm, "maximumFrames", QStringLiteral("Main/MaximumFrames"), tr("Maximum Frames"),
               V::MinMaximumFrames, V::MaxMaximumFrames, v.maximumFrames, tr("frames"),
               tr("Frames the main window's frame list keeps; when it is full the oldest go first. Room for this "
-                 "many is reserved when BlueV8 starts. SavvyCAN's Preferences show the same value as \"CAN Frame "
-                 "Pre-allocation Size\". Default %1, %2 to %3. Used when BlueV8 starts (start BlueV8 again).")
+                 "many is reserved when BlueV8 starts; when the PC cannot reserve that much, BlueV8 still starts "
+                 "and keeps at most the default (a warning is logged). SavvyCAN's Preferences show the same value "
+                 "as \"CAN Frame Pre-allocation Size\". Default %1, %2 to %3. Used when BlueV8 starts (start "
+                 "BlueV8 again).")
                   .arg(v.maximumFrames).arg(V::MinMaximumFrames).arg(V::MaxMaximumFrames),
               [] { return V::load().maximumFrames; }, Page::Capture);
     addNumber(capture, captureForm, "liveRows", QStringLiteral("Display/LiveRows"), tr("Live Display Frames"),
@@ -151,9 +153,9 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     addNumber(capture, captureForm, "statisticsRefreshMs", QStringLiteral("Display/StatisticsRefreshMs"),
               tr("UI Statistics Refresh"), V::MinStatisticsRefreshMs, V::MaxStatisticsRefreshMs, v.statisticsRefreshMs,
               tr("ms"),
-              tr("How often the PCAN counts and f/s on the left change. They are read every 250 ms, so not more "
-                 "often (the Send Logic counters below the table change every 250 ms, as before). Default %1 ms, "
-                 "%2 to %3 ms. From Save.")
+              tr("How often the numbers on the left change: the PCAN counts and f/s, and the Send Logic counters "
+                 "below the table (JS Received, Filtered, Dropped; a run that starts or ends is shown at once). "
+                 "They are read every 250 ms, so not more often. Default %1 ms, %2 to %3 ms. From Save.")
                   .arg(v.statisticsRefreshMs).arg(V::MinStatisticsRefreshMs).arg(V::MaxStatisticsRefreshMs),
               [] { return V::load().statisticsRefreshMs; }, Page::Capture);
     addNumber(capture, captureForm, "frameRefreshMs", QStringLiteral("Display/FrameRefreshMs"), tr("UI Frame Refresh"),

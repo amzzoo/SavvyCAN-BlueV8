@@ -8,6 +8,7 @@
 #include <QVector>
 #include <QDebug>
 #include <QMutex>
+#include <functional>
 #include "can_structs.h"
 #include "dbc/dbchandler.h"
 #include "connections/canconnection.h"
@@ -99,6 +100,17 @@ public:
     static constexpr int LiveViewRows = 50;
     bool showsLiveTail() const { return liveFrames && !overwriteDups; }
 
+    // Issue #15 (7559491139): the most frames the list keeps (the oldest go first): Main/MaximumFrames,
+    // or a smaller count when this PC could not reserve room for that many at start (see the constructor).
+    qsizetype maximumFrames() const { return qsizetype(preallocSize); }
+    // Issue #15: reserves room for n frames in an empty list. Returns false, the list left empty without
+    // room, when this PC cannot: QList::reserve throws std::bad_alloc in some builds and in Qt 6.8 leaves
+    // the list without capacity (and would crash copying frames already in the list, hence empty lists only).
+    static bool reserveFrames(QVector<CommFrame> &list, qsizetype n);
+    // Test seam (issue #15): when set, reserveFrames asks it whether room for n frames could be reserved
+    // instead of reserving any.
+    static inline std::function<bool(qsizetype n)> reserveForTest;
+
 public slots:
     void addFrame(const CommFrame&, bool);
     void addFrames(const CANConnection*, const QVector<CommFrame>&);
@@ -115,6 +127,7 @@ private:
     bool any_busfilters_are_configured(void);
     bool any_dirfilters_are_configured(void);
     bool any_lengthfilters_are_configured(void);
+    void reserveAgain(QVector<CommFrame> &list); // after clear(): reserveFrames(list, reserveSize), a warning if it cannot
 
     QVector<CommFrame> frames;
     QVector<CommFrame> filteredFrames;
@@ -139,7 +152,8 @@ private:
     int64_t timeOffset;
     int lastUpdateNumFrames;
     int newFrameCount = 0; // see takeNewFrameCount
-    uint32_t preallocSize;
+    uint32_t preallocSize; // the most frames the list keeps (maximumFrames())
+    qsizetype reserveSize = 0; // issue #15: the room reserved at start: preallocSize, or 0 when none could be
     bool sortDirAsc;
     int bytesPerLine;
     QString m_searchFilter;
