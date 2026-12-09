@@ -45,7 +45,10 @@
 #include "systemreadiness.h"
 #include "readinesspanel.h"
 #include "sessionacceptance.h"
-#include "acceptancepanel.h"
+#include "capturesessionspanel.h"
+#include "fake_s3.h"
+#include <QLockFile>
+#include <QRandomGenerator>
 #include "sessionzip.h"
 #include "third_party/miniz/miniz.h"
 #include "r2dialogs.h"
@@ -230,6 +233,38 @@ static QList<Readiness::Item> pcanItems(Readiness::Level runtime, Readiness::Lev
 {
     return {item("pcan_runtime", runtime), item("pcan_driver", Readiness::Level::Ok), item("pcan_device", device)};
 }
+
+// Issue #4 7538044052: R2 for the Capture Sessions tests. The in-process FakeS3 is the bucket set
+// now; its key is in a store of this test only (never the PC's Credential Manager); small parts.
+struct SessionsR2 {
+    FakeS3 s3;
+    QMap<QString, R2::Credentials> store;
+    R2::CredentialStore::Backend backend;
+    explicit SessionsR2(qint64 part = 64 * 1024) {
+        backend.save = [this](const QString& t, const R2::Credentials& c, QString*) { store.insert(t, c); return true; };
+        backend.load = [this](const QString& t, QString*) -> std::optional<R2::Credentials> {
+            if (!store.contains(t)) return std::nullopt;
+            return store.value(t);
+        };
+        backend.remove = [this](const QString& t, QString*) { store.remove(t); return true; };
+        R2::CredentialStore::setBackendForTest(&backend);
+        s3.settings().save();
+        R2::CredentialStore::save(s3.settings().credentialTarget(), s3.credentials());
+        R2UploadDialog::optionsForTest = [part] {
+            R2::Uploader::Options o;
+            o.partSize = o.singleRequestMax = part;
+            o.parallel = 2; o.backoffBaseMs = 10; o.backoffMaxMs = 40; o.maxAttempts = 4; o.transferTimeoutMs = 5000;
+            return o;
+        };
+        R2UploadDialog::setCaptureBusy(false);
+    }
+    ~SessionsR2() {
+        R2UploadDialog::setCaptureBusy(false);
+        R2UploadDialog::optionsForTest = {};
+        R2::CredentialStore::setBackendForTest(nullptr);
+        QSettings().remove("R2");
+    }
+};
 
 class PcanTest : public QObject
 {
@@ -1936,11 +1971,12 @@ private slots:
                                                         [h](CANConnection*, const QVector<CommFrame>& f) { h->rapidFrames(f); });
                             }, 0);
         connect(manager, &CANConManager::frameTransmitResult, &isotp, &ISOTP_HANDLER::transmitResult);
-        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked);
+        SessionsR2 r2; // issue #4 7538044052: the ZIP is made by Upload
+        CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
         SendSessionWindow window;
         QObject ctx; QStringList recorded;
         connect(&window, &SendSessionWindow::sessionRecorded, &ctx, [&](const QString& f) { recorded << f; });
-        connect(&window, &SendSessionWindow::sessionRecorded, &panel, &AcceptancePanel::sessionRecorded); // as the main window
+        connect(&window, &SendSessionWindow::sessionRecorded, &panel, &CaptureSessionsPanel::sessionRecorded); // as the main window
         QVERIFY(window.startSession(QString())); // Send frames is checked by default (7534909702)
         QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().active && !c->captureControlState().startInFlight, 4000);
         QVERIFY(window.running());
@@ -2038,10 +2074,12 @@ private slots:
         QVERIFY2(failed.isEmpty(), qPrintable(failed.join("; ")));
         panel.observe(c->captureControlState(), false); QTest::qWait(100);
         QCOMPARE(checked.count(), 1); // once per session
-        QSignalSpy packed(&panel, &AcceptancePanel::packed);
-        panel.packZip();
-        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000);
-        QVERIFY2(packed.at(0).at(0).toBool(), qPrintable(panel.zipResult().error));
+        // Issue #4 7538044052: Upload packs it with the check made above (verified by SHA-256, not made again).
+        QSignalSpy uploaded(&panel, &CaptureSessionsPanel::uploadFinished);
+        QVERIFY(panel.upload(folder));
+        QTRY_COMPARE_WITH_TIMEOUT(uploaded.count(), 1, 30000);
+        QVERIFY2(uploaded.at(0).at(1).toBool(), qPrintable(panel.error(folder)));
+        QCOMPARE(checked.count(), 1);
         const auto zip = panel.zipResult();
         QStringList names; for (const auto& e : zip.entries) names << e.name;
         QVERIFY(names.contains("session.json")); QVERIFY(names.contains("acceptance.json"));
@@ -4102,7 +4140,7 @@ private slots:
                 QVERIFY(c.mHealth->lastFailure.contains("actual=<unterminated>"));
         }
     }
-    // ---- Issue #2 session check (sessionacceptance.*, acceptancepanel.*). Synthetic data only.
+    // ---- Issue #2 session check (sessionacceptance.*, capturesessionspanel.*). Synthetic data only.
     static QByteArray trcHeader(const QByteArray& start = "46363.5") {
         return ";$FILEVERSION=1.1\r\n;$STARTTIME=" + start + "\r\n;\r\n;   Message Number\r\n"
                ";---+--   ----+----  --+--  ----+---  +  -+ -- -- -- -- -- -- --\r\n";
@@ -4332,13 +4370,17 @@ private slots:
     }
     void acceptancePanelAfterStop() {
         // End to end with the Fake backend: the panel checks a session once, only after it has fully ended.
+        // Issue #4 7538044052: its row is there from the start; Upload reuses the check and sends the ZIP.
+        SessionsR2 r2;
         QTemporaryDir dir; QVERIFY(dir.isValid()); auto api = std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1", 500000, dir.path(), api);
-        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked);
+        CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
         QVERIFY(startAndWait(c, "panel"));
         panel.observe(c.captureControlState());
         QVERIFY(!panel.checking()); QCOMPARE(checked.count(), 0);
         const QString session = c.sessionDirectory();
+        QVERIFY(panel.sessions().contains(QDir::cleanPath(session))); // listed while it is captured
+        QVERIFY(!panel.uploadButton(session)->isEnabled()); QVERIFY(!panel.deleteButton(session)->isEnabled());
         writeFile(QDir(session).filePath("PCAN_USBBUS1_1.trc"), trcHeader() + trcRecord(1, 0.0));
         QVERIFY(c.stopCapture());
         panel.observe(c.captureControlState());
@@ -4349,22 +4391,20 @@ private slots:
         QVERIFY(panel.report().trace.volumes[0].name.endsWith("PCAN_USBBUS1_1.trc")); // renamed at Stop
         panel.observe(c.captureControlState()); QTest::qWait(100);
         QCOMPARE(checked.count(), 1); // once per session
-        panel.chooseFolderForTest = [&] { return session; };
-        panel.chooseFolder();
-        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 5000);
-        auto* upload = panel.findChild<QPushButton*>("btnSessionUpload");
-        QVERIFY(upload && !upload->isEnabled()); // no verified ZIP yet
-        QSignalSpy packed(&panel, &AcceptancePanel::packed);
-        panel.packZip();
-        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000);
-        QVERIFY2(packed.at(0).at(0).toBool(), qPrintable(panel.zipResult().error));
-        QVERIFY(SessionZip::verify(panel.zipResult().zipPath));
-        // Issue #2 R2: the verified ZIP can be uploaded; opening the window sends nothing by itself.
-        QVERIFY(upload->isEnabled());
+        const QString check = panel.cellText(session, CaptureSessionsPanel::CheckColumn);
+        QVERIFY2(check == "PASS", qPrintable(check));
+        QCOMPARE(panel.cellText(session, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
+        QCOMPARE(panel.cellText(session, CaptureSessionsPanel::ActionColumn), QString("Upload / Delete"));
+        auto* upload = panel.uploadButton(session);
+        QVERIFY(upload && upload->isEnabled());
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
         upload->click();
-        QVERIFY(panel.uploadDialog() && panel.uploadDialog()->isVisible() && !panel.uploadDialog()->running());
-        QVERIFY(!QFile::exists(panel.zipResult().zipPath + ".r2upload.json"));
-        panel.uploadDialog()->close();
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 30000);
+        QVERIFY2(done.at(0).at(1).toBool(), qPrintable(panel.error(session)));
+        QCOMPARE(checked.count(), 1); // the check above was reused
+        QVERIFY(SessionZip::verify(panel.zipResult().zipPath));
+        QCOMPARE(panel.cellText(session, CaptureSessionsPanel::ZipColumn), QString("Done"));
+        QCOMPARE(panel.cellText(session, CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
         QStringList names; for (const auto& e : panel.zipResult().entries) names << e.name;
         QVERIFY(names.contains("acceptance.json")); QVERIFY(names.contains("session.json"));
         QVERIFY(!api->wrongThread.load());
@@ -4554,34 +4594,96 @@ private slots:
         QVERIFY2(SessionZip::isFinalZip(z, &why), qPrintable(why));
         QVERIFY(!SessionZip::verify(z, &why));
     }
-    // The panel: the new report comes before the buttons, a ZIP of another folder is not this
-    // report's ZIP, and a new session is still checked when an earlier ZIP was winding down.
+private:
+    // ---- Issue #4 7538044052: Capture Sessions (capturesessionspanel.*).
+    // The tests list a capture root of their own; the setting is restored afterwards.
+    struct RootGuard {
+        QString before;
+        explicit RootGuard(const QString& root) : before(QSettings().value(CaptureLocation::settingKey()).toString()) {
+            CaptureLocation::setRoot(root);
+        }
+        ~RootGuard() { CaptureLocation::setRoot(before); }
+    };
+    // As PCANBasicConnection names a session folder: UTC start, then a UUID.
+    static QString sessionName(const QDateTime& utc) {
+        return utc.toString("yyyyMMddTHHmmsszzz") + "-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    }
+    static QString when(const QDateTime& utc) { return utc.toLocalTime().toString("MM-dd HH:mm:ss"); }
+    static bool saveCheck(const QString& folder, bool pass = true) {
+        const auto r = Acceptance::checkSession(folder);
+        return Acceptance::save(r) && (r.failures() == 0) == pass;
+    }
+    static QString rowText(const CaptureSessionsPanel& panel, const QString& folder) {
+        QStringList cells;
+        for (auto column : {CaptureSessionsPanel::DateTimeColumn, CaptureSessionsPanel::CheckColumn, CaptureSessionsPanel::ZipColumn,
+                            CaptureSessionsPanel::UploadColumn, CaptureSessionsPanel::ActionColumn})
+            cells << panel.cellText(folder, column);
+        return cells.join(" | ");
+    }
+    static bool uploadAndWait(CaptureSessionsPanel& panel, const QString& folder) {
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+        if (!panel.upload(folder) || !done.wait(30000)) return false;
+        return done.first().at(1).toBool();
+    }
+    // A TRC volume whose ZIP stays large (random data bytes): several upload parts.
+    static QByteArray noisyTrc(int records, quint32 seed) {
+        QRandomGenerator random(seed);
+        QByteArray out = trcHeader();
+        for (int i = 1; i <= records; ++i) {
+            QByteArrayList bytes;
+            for (int k = 0; k < 8; ++k) bytes << QByteArray::number(random.bounded(256), 16).rightJustified(2, '0').toUpper();
+            out += trcRecord(i, i * 0.1, "Rx         0123  8  " + bytes.join(' '));
+        }
+        return out;
+    }
+    static QStringList besideZips(const QString& folder) { // the session's files beside its folder
+        const QString name = QFileInfo(folder).fileName();
+        return QDir(QFileInfo(folder).absolutePath()).entryList({name + "*"}, QDir::Files, QDir::Name);
+    }
+
+private slots:
+    // The panel: each row has its own ZIP (one session's ZIP is not another's), and a new session is
+    // still checked when an earlier ZIP was winding down. Issue #4 7538044052: ZIPs are made by
+    // Upload, so the ZIP stage of an Upload stands in for the former ZIP button.
     void acceptancePanelZipOwnership() {
+        SessionsR2 r2;
         QTemporaryDir root; QVERIFY(root.isValid());
-        const QString a = makeCheckedSession(root.path(), "a"), b = makeCheckedSession(root.path(), "b");
-        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked), packed(&panel, &AcceptancePanel::packed);
-        auto* zip = panel.findChild<QPushButton*>("btnSessionZip"); auto* upload = panel.findChild<QPushButton*>("btnSessionUpload");
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(1, 0), QTimeZone::UTC);
+        const QString a = makeCheckedSession(root.path(), sessionName(t0)), b = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        CaptureSessionsPanel panel;
+        QSignalSpy checked(&panel, &CaptureSessionsPanel::checked), finished(&panel, &CaptureSessionsPanel::uploadFinished);
         QVERIFY(panel.checkFolder(a));
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 5000);
-        QVERIFY(zip->isEnabled()); // enabled with the report it acts on, not one tick later
-        panel.packZip();
-        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000); QVERIFY(packed.at(0).at(0).toBool());
+        QCOMPARE(panel.cellText(a, CaptureSessionsPanel::CheckColumn), QString("PASS")); // with the check, not one tick later
+        QVERIFY(panel.uploadButton(a)->isEnabled());
+        QVERIFY(panel.upload(a));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
+        QVERIFY2(finished.at(0).at(1).toBool(), qPrintable(panel.error(a)));
         QCOMPARE(panel.zipResult().acceptance, QString("current"));
-        QVERIFY(panel.headline().contains("matches the packed files"));
-        QVERIFY(upload->isEnabled());
+        QCOMPARE(checked.count(), 1);
+        QCOMPARE(rowText(panel, a), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QCOMPARE(rowText(panel, b), when(t0.addSecs(60)) + " | Not checked | \u2014 | \u2014 | Upload / Delete"); // a's ZIP is not b's
         QVERIFY(panel.checkFolder(b));
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 5000);
-        QVERIFY(!panel.zipResult().ok); QVERIFY(!upload->isEnabled()); // a's ZIP is not b's
+        QCOMPARE(rowText(panel, b), when(t0.addSecs(60)) + " | PASS | \u2014 | \u2014 | Upload / Delete");
         // A ZIP canceled by a new capture may still be winding down when that capture ends:
         // the new session's automatic check must not be skipped.
-        const QString big = makeZipSession(root.path(), "big");
-        QVERIFY(panel.checkFolder(big)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 3, 10000);
-        panel.packZip(); QVERIFY(panel.packing());
+        const QString big = makeZipSession(root.path(), sessionName(t0.addSecs(120)));
+        panel.refresh(); // a new folder on the disk
+        const auto zipStage = [&] {
+            const QString z = panel.cellText(big, CaptureSessionsPanel::ZipColumn);
+            return z.startsWith("Packing") || z == QString("Verifying\u2026");
+        };
+        QVERIFY(panel.upload(big)); QTRY_VERIFY_WITH_TIMEOUT(zipStage(), 30000);
         CANConnection::CaptureControlState busy; busy.supported = busy.active = true;
         panel.observe(busy);
         CANConnection::CaptureControlState idle; idle.supported = true; idle.directory = a;
         panel.observe(idle);
-        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 2, 10000); QVERIFY(!packed.at(1).at(0).toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 10000); QVERIFY(!finished.at(1).at(1).toBool());
+        QVERIFY2(panel.error(big).contains("capture has priority"), qPrintable(panel.error(big)));
+        QVERIFY(QDir(root.path()).entryList({"*.zip*"}, QDir::Files).filter(QFileInfo(big).fileName()).isEmpty()); // nothing half-made
+        QCOMPARE(checked.count(), 3); // big's own check had finished before its ZIP was canceled
         panel.observe(idle);
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 4, 5000);
         QCOMPARE(checked.at(3).at(0).toString(), a);
@@ -4589,32 +4691,375 @@ private slots:
         // Issue #4 audit 7488364927: live work the capture state does not show yet (an AFM run
         // starting, the pre-Start check) stops a ZIP at once and blocks new file work; a Trace-off
         // live session is never checked as a TRC session, while its busy state still applies.
-        QVERIFY(panel.checkFolder(big)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 5, 10000);
-        panel.packZip(); QVERIFY(panel.packing());
+        QVERIFY(panel.upload(big)); QTRY_VERIFY_WITH_TIMEOUT(zipStage(), 30000);
         panel.setLiveBusy(true);
         QVERIFY(panel.captureBusy());
-        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 3, 10000); QVERIFY(!packed.at(2).at(0).toBool());
-        QTRY_VERIFY_WITH_TIMEOUT(!panel.packing(), 10000);
-        QVERIFY(!panel.checkFolder(b)); panel.packZip(); QVERIFY(!panel.packing());
-        QVERIFY(!zip->isEnabled()); QVERIFY(!upload->isEnabled());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 3, 10000); QVERIFY(!finished.at(2).at(1).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.working(), 10000);
+        QVERIFY(!panel.checkFolder(b)); QVERIFY(!panel.upload(b)); QVERIFY(!panel.working());
+        QVERIFY(!panel.uploadButton(b)->isEnabled()); QVERIFY(!panel.uploadButton(big)->isEnabled());
         CANConnection::CaptureControlState live; live.supported = live.active = live.liveInput = true; live.directory = b;
         panel.setLiveBusy(false);
         panel.observe(live, false);
         QVERIFY(panel.captureBusy()); // the live session itself is busy even though it is not checked
+        QVERIFY(!panel.deleteButton(b)->isEnabled());
         live.active = false;
         panel.observe(live, false); QVERIFY(!panel.captureBusy());
-        QTest::qWait(300); QCOMPARE(checked.count(), 5); // the Trace-off session was not checked
+        QTest::qWait(300); QCOMPARE(checked.count(), 4); // the Trace-off session was not checked
         idle.directory = b;
-        panel.observe(idle); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 6, 5000); // a TRC session still is
+        panel.observe(idle); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 5, 5000); // a TRC session still is
         // Codex 7489070158: the only PCAN connection is removed right after its retirement was seen
         // busy. The main window then observes an empty state (no connection): busy clears at once
-        // and an earlier session can be checked and packed again.
-        panel.observe(busy); QVERIFY(panel.captureBusy()); QVERIFY(!zip->isEnabled());
+        // and an earlier session can be checked and uploaded again.
+        panel.observe(busy); QVERIFY(panel.captureBusy()); QVERIFY(!panel.uploadButton(b)->isEnabled());
         panel.observe(CANConnection::CaptureControlState(), false);
         QVERIFY(!panel.captureBusy());
-        QTest::qWait(100); QCOMPARE(checked.count(), 6); // nothing auto-checked without a connection
-        QVERIFY(panel.checkFolder(a)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 7, 5000);
-        QTRY_VERIFY_WITH_TIMEOUT(zip->isEnabled(), 5000); // file work allowed again
+        QTest::qWait(100); QCOMPARE(checked.count(), 5); // nothing auto-checked without a connection
+        QVERIFY(panel.checkFolder(a)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 6, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(panel.uploadButton(b)->isEnabled(), 5000); // file work allowed again
+    }
+    // Section 3: one row per session, rebuilt from the disk (so also after a restart), oldest first.
+    void captureSessionsRestoreAfterRestart() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(1, 10, 25), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_";
+        const QString uploaded = makeCheckedSession(root.path(), sessionName(t0));
+        const QString interrupted = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        const QString failed = makeCheckedSession(root.path(), sessionName(t0.addSecs(120)));
+        const QString unchecked = makeCheckedSession(root.path(), sessionName(t0.addSecs(180)));
+        QVERIFY(QFile::rename(QDir(failed).filePath(prefix + "PCAN_USBBUS1_2.trc"), QDir(failed).filePath(prefix + "PCAN_USBBUS1_3.trc")));
+        QVERIFY(saveCheck(uploaded)); QVERIFY(saveCheck(interrupted)); QVERIFY(saveCheck(failed, false));
+        const auto zu = SessionZip::pack(uploaded), zi = SessionZip::pack(interrupted);
+        QVERIFY2(zu.ok && zi.ok, qPrintable(zu.error + zi.error));
+        const R2::Settings r2 = R2::Settings::load();
+        R2::UploadState done; done.fileName = QFileInfo(zu.zipPath).fileName(); done.bytes = zu.zipBytes;
+        done.endpoint = r2.endpoint; done.bucket = r2.bucket; done.completeSent = true; done.completedUtc = "2026-12-09T01:20:00Z";
+        QVERIFY(done.save(zu.zipPath));
+        R2::UploadState partial; partial.fileName = QFileInfo(zi.zipPath).fileName(); partial.bytes = 1000;
+        partial.endpoint = r2.endpoint; partial.bucket = r2.bucket; partial.uploadId = "u1";
+        partial.parts.insert(1, {1, "\"e1\"", 320});
+        QVERIFY(partial.save(zi.zipPath));
+        const QString half = QDir(root.path()).filePath(QFileInfo(unchecked).fileName() + ".zip.partial");
+        writeFile(half, "PK\x03\x04 cut off"); // a crash while packing
+        QVERIFY(QDir(root.path()).mkpath("notes")); writeFile(QDir(root.path()).filePath("readme.txt"), "x");
+        QStringList before;
+        {
+            CaptureSessionsPanel panel;
+            QCOMPARE(panel.sessions(), (QStringList{QDir::cleanPath(uploaded), QDir::cleanPath(interrupted), QDir::cleanPath(failed),
+                                                    QDir::cleanPath(unchecked)}));
+            QCOMPARE(rowText(panel, uploaded), when(t0) + " | PASS | Done | Uploaded | Delete");
+            QCOMPARE(rowText(panel, interrupted), when(t0.addSecs(60)) + " | PASS | Done | Interrupted 32% | Resume Upload / Delete");
+            const QString check = panel.cellText(failed, CaptureSessionsPanel::CheckColumn);
+            QVERIFY2(check.startsWith("FAIL\n") && check.contains("Volume sequence"), qPrintable(check)); // the failed item itself
+            QCOMPARE(panel.cellText(failed, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
+            QCOMPARE(panel.cellText(failed, CaptureSessionsPanel::UploadColumn), QString("\u2014"));
+            QCOMPARE(panel.cellText(failed, CaptureSessionsPanel::ActionColumn), QString("Upload / Delete"));
+            QCOMPARE(rowText(panel, unchecked), when(t0.addSecs(180)) + " | Not checked | \u2014 | \u2014 | Upload / Delete"); // .partial is never Done
+            for (const QString& f : panel.sessions()) before << rowText(panel, f);
+        }
+        CaptureSessionsPanel restarted; // BlueV8 started again
+        QStringList after;
+        for (const QString& f : restarted.sessions()) after << rowText(restarted, f);
+        QCOMPARE(after, before);
+    }
+    // Section 4: one click runs Check, ZIP and Upload. A PASS check is reused once its SHA-256 list
+    // matches the files; files changed since are checked again.
+    void captureSessionsUploadChain() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(2, 0), QTimeZone::UTC);
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        QVERIFY(saveCheck(s));
+        const QByteArray savedCheck = contents(QDir(s).filePath("acceptance.json"));
+        CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | \u2014 | \u2014 | Upload / Delete");
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+        panel.uploadButton(s)->click();
+        QCOMPARE(panel.uploadButton(s)->text(), QString("Uploading")); QVERIFY(!panel.uploadButton(s)->isEnabled());
+        QVERIFY(!panel.deleteButton(s)->isEnabled());
+        QVERIFY(done.wait(30000)); QVERIFY2(done.first().at(1).toBool(), qPrintable(panel.error(s)));
+        QCOMPARE(checked.count(), 0); // verified against its SHA-256 list, not checked again
+        QCOMPARE(contents(QDir(s).filePath("acceptance.json")), savedCheck);
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        const QString zip = QDir(root.path()).filePath(QFileInfo(s).fileName() + ".zip");
+        QCOMPARE(panel.zipResult().zipPath, zip); QCOMPARE(panel.zipResult().acceptance, QString("current"));
+        bool ok = false; const auto state = R2::UploadState::load(zip, &ok);
+        QVERIFY(ok && !state.completedUtc.isEmpty());
+        QCOMPARE(r2.s3.objects.value(state.key).data, contents(zip));
+        // Same size, other bytes since the check: the SHA-256 list no longer matches, so it is checked again.
+        const QString t = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        QVERIFY(saveCheck(t));
+        const QString volume = QDir(t).filePath("20261207T130000000_cruise_PCAN_USBBUS1_1.trc");
+        QByteArray bytes = contents(volume);
+        const int at = bytes.lastIndexOf("77"); QVERIFY(at > 0); bytes.replace(at, 2, "78");
+        writeFile(volume, bytes);
+        panel.refresh();
+        QVERIFY2(uploadAndWait(panel, t), qPrintable(panel.error(t)));
+        QCOMPARE(checked.count(), 1); QCOMPARE(checked.at(0).at(0).toString(), t);
+        bool found = false;
+        for (const auto& e : panel.zipResult().entries)
+            if (e.name == QFileInfo(volume).fileName()) found = e.sha256 == sha(volume).toHex();
+        QVERIFY(found); // the ZIP holds the bytes checked now
+        QCOMPARE(rowText(panel, t), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // Section 4: a failed or interrupted check is made again; a FAIL stops the Upload with its error.
+    void captureSessionsRecheckAfterFail() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(3, 0), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_";
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        const QString two = QDir(s).filePath(prefix + "PCAN_USBBUS1_2.trc"), three = QDir(s).filePath(prefix + "PCAN_USBBUS1_3.trc");
+        QVERIFY(QFile::rename(two, three));
+        QVERIFY(saveCheck(s, false));
+        CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
+        QVERIFY(!uploadAndWait(panel, s));
+        QCOMPARE(checked.count(), 1); // checked again, not taken from the saved FAIL
+        const QString check = panel.cellText(s, CaptureSessionsPanel::CheckColumn);
+        QVERIFY2(check.startsWith("FAIL\n") && check.contains("Volume sequence"), qPrintable(check));
+        QVERIFY(panel.error(s).contains("Volume sequence"));
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::UploadColumn), QString("\u2014"));
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ActionColumn), QString("Upload / Delete"));
+        QVERIFY(besideZips(s).isEmpty()); QVERIFY(r2.s3.log.isEmpty()); // stopped before the ZIP
+        QVERIFY(QFile::rename(three, two)); // repaired by the operator
+        QVERIFY(uploadAndWait(panel, s));
+        QCOMPARE(checked.count(), 2);
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QVERIFY(panel.error(s).isEmpty());
+        // An interrupted check (canceled) counts as not checked and is made again.
+        const QString u = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        QVERIFY(saveCheck(u));
+        auto o = QJsonDocument::fromJson(contents(QDir(u).filePath("acceptance.json"))).object();
+        o["canceled"] = true;
+        writeFile(QDir(u).filePath("acceptance.json"), QJsonDocument(o).toJson());
+        panel.refresh();
+        QCOMPARE(panel.cellText(u, CaptureSessionsPanel::CheckColumn), QString("Not checked"));
+        QVERIFY(uploadAndWait(panel, u));
+        QCOMPARE(checked.count(), 3); QCOMPARE(checked.at(2).at(0).toString(), u);
+        QCOMPARE(rowText(panel, u), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // Sections 4 and 5: a .zip.partial left by a crash is never Done and is packed again; a valid ZIP
+    // of the session as it is now is reused; one that no longer matches is replaced. One ZIP per session.
+    void captureSessionsRepackPartial() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(4, 0), QTimeZone::UTC);
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        QVERIFY(saveCheck(s));
+        const QString name = QFileInfo(s).fileName();
+        writeFile(QDir(root.path()).filePath(name + ".zip.partial"), "PK\x03\x04 cut off");
+        CaptureSessionsPanel panel;
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
+        QVERIFY2(uploadAndWait(panel, s), qPrintable(panel.error(s)));
+        QCOMPARE(besideZips(s), (QStringList{name + ".zip", name + ".zip.r2upload.json"}));
+        QVERIFY(SessionZip::verify(QDir(root.path()).filePath(name + ".zip")));
+        // A finished ZIP that verifies and holds the session as it is now: reused as it is.
+        const QString t = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        QVERIFY(saveCheck(t));
+        const auto packed = SessionZip::pack(t); QVERIFY2(packed.ok, qPrintable(packed.error));
+        const QByteArray zipBytes = contents(packed.zipPath);
+        const QDateTime modified = QFileInfo(packed.zipPath).lastModified();
+        panel.refresh();
+        QCOMPARE(panel.cellText(t, CaptureSessionsPanel::ZipColumn), QString("Done"));
+        QVERIFY2(uploadAndWait(panel, t), qPrintable(panel.error(t)));
+        QCOMPARE(contents(packed.zipPath), zipBytes); QCOMPARE(QFileInfo(packed.zipPath).lastModified(), modified);
+        QCOMPARE(besideZips(t), (QStringList{QFileInfo(t).fileName() + ".zip", QFileInfo(t).fileName() + ".zip.r2upload.json"}));
+        // A ZIP made before a record was added, and a broken second one: packed again, one ZIP left.
+        const QString u = makeCheckedSession(root.path(), sessionName(t0.addSecs(120)));
+        QVERIFY(saveCheck(u));
+        const QString uName = QFileInfo(u).fileName();
+        QVERIFY(SessionZip::pack(u).ok);
+        writeFile(QDir(u).filePath("events.txt"), "note added after the ZIP\n");
+        writeFile(QDir(root.path()).filePath(uName + "_2.zip"), "not a ZIP");
+        panel.refresh();
+        QVERIFY2(uploadAndWait(panel, u), qPrintable(panel.error(u)));
+        QCOMPARE(besideZips(u), (QStringList{uName + ".zip", uName + ".zip.r2upload.json"}));
+        QStringList names; for (const auto& e : panel.zipResult().entries) names << e.name;
+        QVERIFY(names.contains("events.txt"));
+        QCOMPARE(rowText(panel, u), when(t0.addSecs(120)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // Section 6: an interrupted upload keeps its ZIP and record; Resume Upload sends only the parts
+    // R2 does not have, and the ZIP is never packed again. A capture pauses it; Stop continues it.
+    void captureSessionsResumeUpload() {
+        const qint64 part = 64 * 1024;
+        SessionsR2 r2(part);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(5, 0), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_";
+        const QString a = makeCheckedSession(root.path(), sessionName(t0)), b = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        for (const QString& f : {a, b}) {
+            writeFile(QDir(f).filePath(prefix + "PCAN_USBBUS1_1.trc"), noisyTrc(40000, f == a ? 1 : 2));
+            QVERIFY(saveCheck(f));
+        }
+        const auto stallFromPart3 = [](const FakeS3::Request& r) {
+            return r.kind == "PART" && r.part >= 3 ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{};
+        };
+        const auto sentParts = [&r2](const QString& key) {
+            QList<int> parts;
+            for (const auto& line : r2.s3.log)
+                if (line.startsWith("PART " + key.toUtf8() + ' ')) parts << line.mid(line.lastIndexOf(' ') + 1).toInt();
+            std::sort(parts.begin(), parts.end());
+            return parts;
+        };
+        const QRegularExpression percent("^\\d+%$");
+        // a: a capture starts while it is uploaded (the main window pauses uploads), then stops.
+        const QString zipA = QDir(root.path()).filePath(QFileInfo(a).fileName() + ".zip");
+        {
+            r2.s3.fault = stallFromPart3;
+            CaptureSessionsPanel panel; QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+            QVERIFY(panel.upload(a));
+            QTRY_VERIFY2_WITH_TIMEOUT(R2::UploadState::load(zipA).parts.size() == 2,
+                                      qPrintable(rowText(panel, a) + " | " + panel.error(a) + " | " + r2.s3.log.join(',')), 30000);
+            QTRY_VERIFY_WITH_TIMEOUT(percent.match(panel.cellText(a, CaptureSessionsPanel::UploadColumn)).hasMatch(), 5000);
+            QCOMPARE(panel.cellText(a, CaptureSessionsPanel::ActionColumn), QString("Uploading / Delete"));
+            R2UploadDialog::setCaptureBusy(true);
+            QTRY_VERIFY_WITH_TIMEOUT(panel.cellText(a, CaptureSessionsPanel::UploadColumn).startsWith("Interrupted "), 10000);
+            QCOMPARE(panel.cellText(a, CaptureSessionsPanel::ActionColumn), QString("Uploading / Delete")); // waits for Stop
+            QCOMPARE(done.count(), 0);
+            const QByteArray zipBytes = contents(zipA);
+            const auto kept = R2::UploadState::load(zipA);
+            r2.s3.fault = {}; r2.s3.log.clear();
+            R2UploadDialog::setCaptureBusy(false);
+            QVERIFY(done.wait(30000)); QVERIFY2(done.first().at(1).toBool(), qPrintable(panel.error(a)));
+            QCOMPARE(r2.s3.count("CREATE"), 0);
+            const int parts = int((zipBytes.size() + part - 1) / part); QVERIFY2(parts >= 5, qPrintable(QString::number(parts)));
+            QList<int> missing; for (int n = 3; n <= parts; ++n) missing << n;
+            QCOMPARE(sentParts(kept.key), missing);
+            QCOMPARE(contents(zipA), zipBytes);
+            QCOMPARE(r2.s3.objects.value(kept.key).data, zipBytes);
+            QCOMPARE(rowText(panel, a), when(t0) + " | PASS | Done | Uploaded | Delete");
+        }
+        // b: BlueV8 is closed while it is uploaded; started again, the row offers Resume Upload.
+        const QString zipB = QDir(root.path()).filePath(QFileInfo(b).fileName() + ".zip");
+        {
+            r2.s3.fault = stallFromPart3;
+            CaptureSessionsPanel panel;
+            QVERIFY(panel.upload(b));
+            QTRY_VERIFY2_WITH_TIMEOUT(R2::UploadState::load(zipB).parts.size() == 2,
+                                      qPrintable(rowText(panel, b) + " | " + panel.error(b) + " | " + r2.s3.log.join(',')), 30000);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(R2UploadDialog::networkBusyReason(nullptr).isEmpty(), 10000);
+        bool ok = false; const auto kept = R2::UploadState::load(zipB, &ok);
+        QVERIFY(ok && !kept.uploadId.isEmpty()); QCOMPARE(kept.parts.keys(), (QList<int>{1, 2}));
+        const QByteArray zipBytes = contents(zipB);
+        r2.s3.fault = {}; r2.s3.log.clear();
+        CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
+        const int shown = int(qMin<qint64>(1000, (kept.parts[1].bytes + kept.parts[2].bytes) * 1000 / kept.bytes)) / 10;
+        QCOMPARE(rowText(panel, b), when(t0.addSecs(60)) + QString(" | PASS | Done | Interrupted %1% | Resume Upload / Delete").arg(shown));
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+        panel.uploadButton(b)->click();
+        QCOMPARE(panel.uploadButton(b)->text(), QString("Uploading"));
+        QVERIFY(done.wait(30000)); QVERIFY2(done.first().at(1).toBool(), qPrintable(panel.error(b)));
+        QCOMPARE(checked.count(), 0);
+        QCOMPARE(contents(zipB), zipBytes); // resumed, never packed again
+        QCOMPARE(besideZips(b), (QStringList{QFileInfo(b).fileName() + ".zip", QFileInfo(b).fileName() + ".zip.r2upload.json"}));
+        QCOMPARE(r2.s3.count("CREATE"), 0); QVERIFY(r2.s3.count("LIST") >= 1);
+        const int parts = int((zipBytes.size() + part - 1) / part);
+        QList<int> missing; for (int n = 3; n <= parts; ++n) missing << n;
+        QCOMPARE(sentParts(kept.key), missing);
+        QCOMPARE(r2.s3.objects.value(kept.key).data, zipBytes);
+        QCOMPARE(rowText(panel, b), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // Section 6: Uploaded only after R2 has confirmed the object (HEAD: size and SHA-256).
+    void captureSessionsUploadedOnlyAfterVerify() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(6, 0), QTimeZone::UTC);
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        QVERIFY(saveCheck(s));
+        // The bytes arrive, but the check of the object afterwards fails.
+        r2.s3.fault = [&s3 = r2.s3](const FakeS3::Request& r) {
+            return r.kind == "HEAD" && s3.objects.contains(r.key) ? FakeS3::Fault{FakeS3::FaultKind::Status, 500} : FakeS3::Fault{};
+        };
+        CaptureSessionsPanel panel;
+        QVERIFY(!uploadAndWait(panel, s));
+        QCOMPARE(r2.s3.objects.size(), 1);
+        const QString zip = QDir(root.path()).filePath(QFileInfo(s).fileName() + ".zip");
+        bool ok = false; const auto state = R2::UploadState::load(zip, &ok);
+        QVERIFY(ok && state.completeSent && state.completedUtc.isEmpty());
+        const QString upload = panel.cellText(s, CaptureSessionsPanel::UploadColumn);
+        QVERIFY2(upload.startsWith("Interrupted 100%\n"), qPrintable(upload)); // not Uploaded, with the reason
+        QVERIFY(!panel.error(s).isEmpty());
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ActionColumn), QString("Resume Upload / Delete"));
+        // The check succeeds now: Uploaded, without sending the ZIP again.
+        r2.s3.fault = {}; r2.s3.log.clear();
+        QVERIFY2(uploadAndWait(panel, s), qPrintable(panel.error(s)));
+        QCOMPARE(r2.s3.count("PUT"), 0); QCOMPARE(r2.s3.count("PART"), 0); QVERIFY(r2.s3.count("HEAD") >= 1);
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QVERIFY(panel.error(s).isEmpty());
+    }
+    // Section 7: Delete asks first; a session being captured or uploaded is not deleted; the folder,
+    // its ZIP(s), .zip.partial and .r2upload.json go, nothing else, and nothing on R2.
+    void captureSessionsDelete() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(7, 0), QTimeZone::UTC);
+        const QString a = makeCheckedSession(root.path(), sessionName(t0)), b = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        const QString c = makeCheckedSession(root.path(), sessionName(t0.addSecs(120))), d = makeCheckedSession(root.path(), sessionName(t0.addSecs(180)));
+        for (const QString& f : {a, b, d}) QVERIFY(saveCheck(f));
+        QVERIFY(SessionZip::pack(b).ok);
+        const QString aName = QFileInfo(a).fileName();
+        writeFile(QDir(root.path()).filePath("notes.txt"), "kept");
+        QStringList asked; bool answer = false;
+        CaptureSessionsPanel::answerForTest = [&](const QString& q) { asked << q; return answer; };
+        const auto resetAnswer = qScopeGuard([] { CaptureSessionsPanel::answerForTest = {}; });
+        CaptureSessionsPanel panel;
+        QVERIFY(uploadAndWait(panel, a));
+        writeFile(QDir(root.path()).filePath(aName + ".zip.partial"), "PK\x03\x04 cut off");
+        writeFile(QDir(root.path()).filePath(aName + "_2.zip"), "older ZIP");
+        QVERIFY(QDir(a).mkpath("extra")); writeFile(QDir(a).filePath("extra/inner.txt"), "x");
+        panel.refresh();
+        QCOMPARE(besideZips(a), (QStringList{aName + ".zip", aName + ".zip.partial", aName + ".zip.r2upload.json", aName + "_2.zip"}));
+        QCOMPARE(r2.s3.objects.size(), 1);
+        // No: nothing is deleted.
+        QVERIFY(!panel.deleteSession(a));
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked[0].contains(when(t0)) && asked[0].contains("R2 are not deleted"), qPrintable(asked[0]));
+        QVERIFY(QFileInfo::exists(a)); QCOMPARE(besideZips(a).size(), 4);
+        // Yes: the folder and its ZIPs, .partial and record; the other sessions, files and R2 stay.
+        answer = true;
+        panel.deleteButton(a)->click();
+        QCOMPARE(asked.size(), 2);
+        QVERIFY(!QFileInfo::exists(a)); QVERIFY(besideZips(a).isEmpty());
+        QVERIFY(!panel.sessions().contains(QDir::cleanPath(a)));
+        QVERIFY(QFileInfo::exists(b)); QVERIFY(QFile::exists(QDir(root.path()).filePath(QFileInfo(b).fileName() + ".zip")));
+        QVERIFY(QFile::exists(QDir(root.path()).filePath("notes.txt")));
+        QCOMPARE(r2.s3.objects.size(), 1); QCOMPARE(r2.s3.count("DELETE"), 0); QCOMPARE(r2.s3.count("ABORT"), 0);
+        // Being captured: refused without asking; after Stop it can be deleted.
+        CANConnection::CaptureControlState live; live.supported = live.active = true; live.directory = c;
+        panel.observe(live, false);
+        asked.clear();
+        QVERIFY(!panel.deleteButton(c)->isEnabled());
+        QVERIFY(!panel.deleteSession(c)); QVERIFY(asked.isEmpty());
+        QVERIFY2(panel.error(c).contains("being captured"), qPrintable(panel.error(c))); QVERIFY(QFileInfo::exists(c));
+        CANConnection::CaptureControlState stopped; stopped.supported = true; stopped.directory = c;
+        panel.observe(stopped, false);
+        QVERIFY(panel.deleteButton(c)->isEnabled());
+        QVERIFY(panel.deleteSession(c)); QVERIFY(!QFileInfo::exists(c));
+        // Captured by another BlueV8 (its active.lock is held): refused, not even its ZIP is deleted.
+        {
+            QLockFile other(QDir(b).filePath("active.lock")); QVERIFY(other.tryLock(0));
+            asked.clear();
+            QVERIFY(!panel.deleteSession(b)); QCOMPARE(asked.size(), 1);
+            QVERIFY2(panel.error(b).contains("active.lock"), qPrintable(panel.error(b)));
+            QVERIFY(QFileInfo::exists(b)); QVERIFY(QFile::exists(QDir(root.path()).filePath(QFileInfo(b).fileName() + ".zip")));
+        }
+        // Being uploaded: refused without asking.
+        r2.s3.fault = [](const FakeS3::Request& r) { return r.kind == "PUT" ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{}; };
+        QVERIFY(panel.upload(d));
+        QTRY_VERIFY_WITH_TIMEOUT(r2.s3.count("PUT") == 1, 30000);
+        asked.clear();
+        QVERIFY(!panel.deleteButton(d)->isEnabled());
+        QVERIFY(!panel.deleteSession(d)); QVERIFY(asked.isEmpty());
+        QVERIFY2(panel.error(d).contains("being uploaded"), qPrintable(panel.error(d))); QVERIFY(QFileInfo::exists(d));
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.

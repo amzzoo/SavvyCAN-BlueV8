@@ -671,6 +671,7 @@ void R2UploadDialog::discardUnfinished()
 
 void R2UploadDialog::showProgress(const R2::Uploader::Progress& p)
 {
+    emit progressChanged(p);
     using Phase = R2::Uploader::Phase;
     if (p.phase == Phase::Finished) return;
     const qint64 total = qMax<qint64>(1, p.total);

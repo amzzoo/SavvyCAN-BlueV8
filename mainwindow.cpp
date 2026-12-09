@@ -16,7 +16,7 @@
 #include "readinesspanel.h"
 #include "systemload.h"
 #include "leftstatspanel.h"
-#include "acceptancepanel.h"
+#include "capturesessionspanel.h"
 #include "connections/capturelocation.h"
 #include "can_structs.h"
 #include <QDateTime>
@@ -293,9 +293,9 @@ MainWindow::MainWindow(QWidget *parent) :
     // Issue #4 7533130257: the capture folder is changed from File > BlueV8 Settings, Capture, by the
     // readiness panel's own folder check (7538044052 removed the separate Capture Folder row).
     BlueV8SettingsDialog::changeCaptureFolder = [this] { readinessPanel->chooseCaptureFolder(); };
-    // Issue #2: each stopped session is checked once, in the background, after its files are final.
-    acceptancePanel = new AcceptancePanel(this);
-    ui->verticalLayout_2->insertWidget(2, acceptancePanel);
+    // Issue #4 7538044052: Capture Sessions (check after Stop, Upload, Delete); placed below Start/Stop
+    // with the right panel below. Issue #2: each stopped session is checked once, in the background.
+    sessionsPanel = new CaptureSessionsPanel(this);
     // Issue #2: System Load, its own low-priority sampler thread; at the top (issue #4 7538044052).
     systemLoadBar = new SystemLoadBar(this);
     ui->verticalLayout_2->insertWidget(0, systemLoadBar);
@@ -303,9 +303,9 @@ MainWindow::MainWindow(QWidget *parent) :
     // and the capture controls (Start, AFM, Send frames), not to empty space between panels.
     ui->verticalLayout_2->setStretchFactor(ui->splitterMain, 1);
     {
-        // Issue #2: the panels above the splitter (wrapped Stop/health text, readiness, System Load,
-        // acceptance) can need more height than the screen has; the right panel then scrolls instead
-        // of being squeezed until the capture button is 0 px high and can no longer be clicked.
+        // Issue #2: the capture controls (wrapped Stop/health text, readiness, capture sessions) can
+        // need more height than the screen has; the right panel then scrolls instead of being
+        // squeezed until the capture button is 0 px high and can no longer be clicked.
         auto* scroll = new QScrollArea;
         scroll->setObjectName(QStringLiteral("rightPanelScroll"));
         scroll->setWidgetResizable(true);
@@ -368,10 +368,10 @@ MainWindow::MainWindow(QWidget *parent) :
                                    : (captureBusy && !fixedRoot.isEmpty()) ? fixedRoot : savedRoot;
         systemLoadBar->setCaptureFolder(loadFolder);
         systemLoadBar->setCapture(load);
-        acceptancePanel->setLiveBusy(captureBusy); // file checks and ZIPs stop for any live session
+        sessionsPanel->setLiveBusy(captureBusy); // file checks and ZIPs stop for any live session
         // Codex 7489070158: observed every tick, with or without a connection, so a connection
         // removed right after its retirement cannot leave the panel's busy state latched.
-        acceptancePanel->observe(observed, haveConnection && checkSession);
+        sessionsPanel->observe(observed, haveConnection && checkSession);
         R2UploadDialog::setCaptureBusy(captureBusy); // capture first: uploads pause, resume after Stop
         // Issue #4 7533294804 / 7534909702: the logic of a Start with "Send frames" starts once its
         // session runs. If it cannot, the session is ended too (as a capture does not start without its logic).
@@ -426,7 +426,7 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!stopping && !preflightPassed) {
             // Capture first (issue #2 audit): any upload, file check or ZIP stops now, before the check.
             R2UploadDialog::setCaptureBusy(true);
-            acceptancePanel->setLiveBusy(true);
+            sessionsPanel->setLiveBusy(true);
             // Issue #2: capture folder, disk, power and PCAN runtime/adapter before any session
             // folder is made. Read-only on the PCAN side; Stop is never delayed by this.
             captureUi->busy = true; captureUi->error = tr("Checking the PC and the PCAN adapter before Start…");
@@ -542,7 +542,7 @@ MainWindow::MainWindow(QWidget *parent) :
                                   findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName")),
                                   afmPanel, sendSessionWindow, ui->lblTraceCaptureStatus,
                                   ui->lblTraceCaptureDirectory, readinessPanel, ui->btnTraceCapture,
-                                  acceptancePanel};
+                                  sessionsPanel};
         int at = ui->verticalLayout->indexOf(ui->lblCaptureScenario);
         for (QWidget* w : order) {
             if (auto* from = layoutHolding(ui->centralWidget, w)) from->removeWidget(w);
@@ -581,12 +581,12 @@ MainWindow::MainWindow(QWidget *parent) :
         });
     }
     // Issue #4 7516969432: its records are checked and can be packed like any session once final.
-    connect(sendSessionWindow, &SendSessionWindow::sessionRecorded, acceptancePanel, &AcceptancePanel::sessionRecorded);
+    connect(sendSessionWindow, &SendSessionWindow::sessionRecorded, sessionsPanel, &CaptureSessionsPanel::sessionRecorded);
     // Issue #4 audit: file work and uploads stop before the AFM run opens anything, and come back as
     // soon as it is refused or has ended (not only on the next UI tick).
     connect(afmPanel, &AfmSimPanel::liveStarting, this, [this, afmStarting, captureTick](bool starting) {
         *afmStarting = starting;
-        if (starting) { acceptancePanel->setLiveBusy(true); R2UploadDialog::setCaptureBusy(true); }
+        if (starting) { sessionsPanel->setLiveBusy(true); R2UploadDialog::setCaptureBusy(true); }
         else (*captureTick)();
     });
     connect(afmPanel, &AfmSimPanel::busyChanged, this, [this, captureUi, afmStarting, captureTick](bool busy) {

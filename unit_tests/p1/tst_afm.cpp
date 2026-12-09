@@ -38,8 +38,7 @@
 #include <memory>
 #include "mainwindow.h"
 #include "readinesspanel.h"
-#include "r2dialogs.h" // complete type for AcceptancePanel's QPointer<R2UploadDialog>
-#include "acceptancepanel.h"
+#include "capturesessionspanel.h"
 #include "systemload.h"
 #include "leftstatspanel.h"
 #include <QPlainTextEdit>
@@ -493,7 +492,7 @@ private slots:
             window->findChild<QLineEdit *>(QStringLiteral("leCaptureVideoName")),
             window->afmPanel, window->sendSessionWindow, window->ui->lblTraceCaptureStatus,
             window->ui->lblTraceCaptureDirectory, window->readinessPanel, window->ui->btnTraceCapture,
-            window->acceptancePanel, window->ui->btnCaptureToggle};
+            window->sessionsPanel, window->ui->btnCaptureToggle};
         int last = -1;
         for (QWidget *w : order) {
             QVERIFY(w);

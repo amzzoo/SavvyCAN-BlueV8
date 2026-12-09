@@ -327,6 +327,8 @@ try {
         'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals','traceSegmentSizeIsASetting','captureStateReceivedCount',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
+        'captureSessionsRestoreAfterRestart','captureSessionsUploadChain','captureSessionsRecheckAfterFail',
+        'captureSessionsRepackPartial','captureSessionsResumeUpload','captureSessionsUploadedOnlyAfterVerify','captureSessionsDelete',
         'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadSingleSamplerAndFolderChange','systemLoadOnOffSyntheticCapture',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)',
