@@ -10,6 +10,7 @@
 #include "utility.h"
 #include "bus_protocols/diagnosticids.h"
 #include <algorithm>
+#include <new>
 
 CommFrameModel::~CommFrameModel()
 {
@@ -73,11 +74,36 @@ CommFrameModel::CommFrameModel(QObject *parent)
     //# of pre-alloc frames and multiply by 112 to get the RAM usage. This is around 1GiB for the default.
 
     //the goal is to prevent a reallocation from ever happening
-    frames.reserve(preallocSize);
     //this is pretty wasteful. We're storing all frames twice. It may be better for filteredFrames to be a list of pointers.
     //Pointers take up 8 bytes instead of 56 so this is quite a savings for RAM usage. But, then filteredFrames would
     //work differently from frames above so the two could not be used interchangeably. Still think about what can be done.
-    filteredFrames.reserve(preallocSize);
+    // BlueV8 issue #15 (7559491139); Claude Code. A Maximum Frames this PC cannot reserve room for must
+    // not stop BlueV8 from starting: then room for the default instead (a smaller Maximum Frames is
+    // kept), else no room reserved, and the list keeps at most that many frames (growing towards a
+    // count that could not be reserved would run out of memory during a capture). A warning says so.
+    reserveSize = preallocSize;
+    if (!reserveFrames(frames, reserveSize) || !reserveFrames(filteredFrames, reserveSize))
+    {
+        const qsizetype asked = reserveSize;
+        frames = QVector<CommFrame>(); // gives back the room one of them got
+        filteredFrames = QVector<CommFrame>();
+        preallocSize = uint32_t(qMin<qsizetype>(asked, maxFramesDefault));
+        reserveSize = preallocSize;
+        const bool reserved = asked > reserveSize && reserveFrames(frames, reserveSize) && reserveFrames(filteredFrames, reserveSize);
+        if (!reserved)
+        {
+            frames = QVector<CommFrame>();
+            filteredFrames = QVector<CommFrame>();
+            reserveSize = 0;
+        }
+        qWarning().noquote() << QStringLiteral("WARNING: Maximum Frames (Main/MaximumFrames; BlueV8 Settings, Capture page) is "
+                                               "%1, but this PC could not reserve room for that many frames. The frame list "
+                                               "keeps at most %2 frames%3, %4.")
+                                    .arg(asked)
+                                    .arg(preallocSize)
+                                    .arg(qsizetype(preallocSize) < asked ? QStringLiteral(" (the default)") : QString())
+                                    .arg(reserved ? QStringLiteral("with room reserved") : QStringLiteral("without room reserved"));
+    }
 
     dbcHandler = DBCHandler::getReference();
     interpretFrames = false;
@@ -95,6 +121,33 @@ CommFrameModel::CommFrameModel(QObject *parent)
     timeFormat =  "MMM-dd HH:mm:ss.zzz";
     sortDirAsc = false;
     bytesPerLine = 8;
+}
+
+bool CommFrameModel::reserveFrames(QVector<CommFrame> &list, qsizetype n)
+{
+    Q_ASSERT(list.isEmpty());
+    if (n <= 0) return true; // nothing to reserve
+    if (reserveForTest) return reserveForTest(n);
+    try
+    {
+        list.reserve(n);
+    }
+    catch (const std::bad_alloc &)
+    {
+        list = QVector<CommFrame>();
+        return false;
+    }
+    if (list.capacity() >= n) return true;
+    list = QVector<CommFrame>();
+    return false;
+}
+
+void CommFrameModel::reserveAgain(QVector<CommFrame> &list)
+{
+    // Issue #15: as at start, never a crash when the room cannot be had now; the list grows as frames come.
+    if (!reserveFrames(list, reserveSize))
+        qWarning().noquote() << QStringLiteral("WARNING: could not reserve room for %1 frames again; the frame list grows "
+                                               "as frames come (at most %2).").arg(reserveSize).arg(preallocSize);
 }
 
 void CommFrameModel::setBytesPerLine(int bpl)
@@ -435,8 +488,8 @@ void CommFrameModel::recalcOverwrite()
     //Then replace the old list of frames with just the unique list
 
     filteredFrames.clear();
+    reserveAgain(filteredFrames); // issue #15: while empty, then the frames (it used to reserve after them)
     filteredFrames.append(overWriteFrames.values());
-    filteredFrames.reserve(preallocSize);
 
     if (changingOnly)
     {
@@ -1081,8 +1134,8 @@ void CommFrameModel::sendRefresh()
         mutex.lock();
         beginResetModel();
         filteredFrames.clear();
+        reserveAgain(filteredFrames); // issue #15: while empty, then the frames (it used to reserve after them)
         filteredFrames.append(tempContainer);
-        filteredFrames.reserve(preallocSize);
         lastUpdateNumFrames = 0;
         newFrameCount = 0;
         endResetModel();
@@ -1139,8 +1192,8 @@ void CommFrameModel::clearFrames()
         lengthFilters.clear();
     }
     lastSeenData.clear();
-    frames.reserve(preallocSize);
-    filteredFrames.reserve(preallocSize);
+    reserveAgain(frames); // issue #15
+    reserveAgain(filteredFrames);
     liveFrames = false;
     this->endResetModel();
     lastUpdateNumFrames = 0;

@@ -398,11 +398,11 @@ try {
                 'liveInputEndStopsTheRun(start-failed)','liveInputEndStopsTheRun(device-fault)',
                 'liveInputEndStopsTheRun(taken-over)','liveInputEndStopsTheRun(display-dropped)',
                 'mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion','liveChannelUpdate','backlogKeepsTheLogicClock',
-                'startRecordFailureReleasesTheSession','mainWindowLayoutOrder','leftStatsPcanFramesPerSecond','leftStatsNotAvailableAndClear','mainWindowLiveTableShowsNewestFifty','leftStatsRefreshIsASetting','displaySettingsApplyOnSave',
+                'startRecordFailureReleasesTheSession','mainWindowLayoutOrder','leftStatsPcanFramesPerSecond','leftStatsNotAvailableAndClear','mainWindowLiveTableShowsNewestFifty','leftStatsRefreshIsASetting','leftStatsLogicFollowsRefresh','displaySettingsApplyOnSave',
                 'leftStatsDroppedAndFilterDetails','leftStatsLogicStatsFromRun','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','captureDuringUpdateKeepsCurrentLogic','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion',
                 'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing','sendSessionDiagnosticRetry') } elseif ($case -eq 'ui') { @(
-                'senderGetsCopiesNotTheLiveList','frameColoursByKind','liveViewShowsNewestFifty','liveViewRowsIsASetting') } else { @() }
+                'senderGetsCopiesNotTheLiveList','frameColoursByKind','liveViewShowsNewestFifty','liveViewRowsIsASetting','frameListStartsWhenMaximumCannotBeReserved') } else { @() }
             try {
                 if ($case -eq 'afm') {
                     $env:BLUEV8_AFM_LIVE_CHANNEL = '1'

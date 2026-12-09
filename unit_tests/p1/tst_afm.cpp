@@ -1835,6 +1835,88 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(total->text(), QStringLiteral("-"));
     }
 
+    // Issue #15 (7559491139): the Send Logic counters follow UI Statistics Refresh as the PCAN
+    // statistics: they change at most once every refreshMs(), to the latest values given, so no
+    // count is lost; the first values and a run that starts or ends at once; the input filter rules
+    // at once. The PCAN Clear is still at once between two refreshes.
+    void leftStatsLogicFollowsRefresh()
+    {
+        LeftStatsPanel panel;
+        panel.setRefreshMs(2000);
+        auto *received = panel.findChild<QLabel *>(QStringLiteral("logicJsReceived"));
+        auto *filtered = panel.findChild<QLabel *>(QStringLiteral("logicFiltered"));
+        auto *dropped = panel.findChild<QLabel *>(QStringLiteral("logicDropped"));
+        auto *details = panel.findChild<QPlainTextEdit *>(QStringLiteral("inputFilterDetails"));
+        QVERIFY(received && filtered && dropped && details);
+        const auto shown = [&] { return QStringList{received->text(), filtered->text(), dropped->text()}; };
+        const auto counts = [](const char *r, const char *f, const char *d) {
+            return QStringList{QLatin1String(r), QLatin1String(f), QLatin1String(d)};
+        };
+        QCOMPARE(shown(), counts("0", "0", "0"));
+
+        AfmSimPanel::LogicStats stats;
+        panel.updateLogic(stats, 10000); // the first values at once (no run yet)
+        QCOMPARE(shown(), counts("0", "0", "0"));
+        stats.hasRun = stats.running = true; // a run starts: at once
+        stats.jsReceived = 10;
+        stats.filtered = 5;
+        panel.updateLogic(stats, 10250);
+        QCOMPARE(shown(), counts("10", "5", "0"));
+        stats.jsReceived = 300;
+        stats.filtered = 50;
+        stats.dropped = 2;
+        stats.inputFilter = QStringLiteral("INCLUDE [id 0x123]");
+        panel.updateLogic(stats, 11000); // within 2000 ms: the counters wait, the rules do not
+        QCOMPARE(shown(), counts("10", "5", "0"));
+        QVERIFY(dropped->styleSheet().isEmpty());
+        QCOMPARE(details->toPlainText(), QStringLiteral("Current run:\nINCLUDE [id 0x123]"));
+        stats.jsReceived = 400;
+        panel.updateLogic(stats, 12249);
+        QCOMPARE(shown(), counts("10", "5", "0"));
+        stats.jsReceived = 450;
+        stats.filtered = 60;
+        panel.updateLogic(stats, 12250); // 2000 ms after the previous refresh: the latest values
+        QCOMPARE(shown(), counts("450", "60", "2"));
+        QVERIFY(!dropped->styleSheet().isEmpty()); // above 0: red, with the count
+        stats.jsReceived = 460;
+        panel.updateLogic(stats, 13000);
+        QCOMPARE(shown(), counts("450", "60", "2"));
+        panel.setRefreshMs(250); // a new setting: from the next refresh on
+        panel.updateLogic(stats, 13000);
+        QCOMPARE(shown(), counts("460", "60", "2"));
+        panel.setRefreshMs(2000);
+        stats.jsReceived = 520;
+        stats.running = false; // the run ends: its last counts at once
+        panel.updateLogic(stats, 13100);
+        QCOMPARE(shown(), counts("520", "60", "2"));
+        QCOMPARE(details->toPlainText(), QStringLiteral("Last run:\nINCLUDE [id 0x123]"));
+        panel.updateLogic(stats, 13200); // nothing new
+        QCOMPARE(shown(), counts("520", "60", "2"));
+        stats.running = true; // a new run: from 0 at once
+        stats.jsReceived = stats.filtered = stats.dropped = 0;
+        panel.updateLogic(stats, 13300);
+        QCOMPARE(shown(), counts("0", "0", "0"));
+        QVERIFY(dropped->styleSheet().isEmpty());
+
+        // The PCAN statistics on the same interval; Clear at once between two refreshes.
+        auto *total = panel.findChild<QLabel *>(QStringLiteral("pcanFramesRead"));
+        auto *clear = panel.findChild<QPushButton *>(QStringLiteral("pcanStatsClear"));
+        QVERIFY(total && clear);
+        CANConnection::CaptureControlState state;
+        state.supported = true;
+        state.received = 100;
+        panel.updatePcan(&state, 20000);
+        QCOMPARE(total->text(), QStringLiteral("100"));
+        state.received = 150;
+        panel.updatePcan(&state, 21000);
+        QCOMPARE(total->text(), QStringLiteral("100"));
+        clear->click();
+        QCOMPARE(total->text(), QStringLiteral("0"));
+        state.received = 170;
+        panel.updatePcan(&state, 22000);
+        QCOMPARE(total->text(), QStringLiteral("20"));
+    }
+
     // Issue #4 7552123787 items 5 and 7: every statistic shows its count and f/s; one the driver cannot
     // report (-1) is N/A, never 0; a value of 0 is 0. Clear starts the counts shown from 0 and changes
     // nothing it was given; a new session after Clear shows all of its own counts.
@@ -2086,11 +2168,13 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(dropped->styleSheet().isEmpty());
 
         AfmSimPanel::LogicStats stats;
+        qint64 now = 0; // issue #15: each update a UI Statistics Refresh later, so each is shown
+        const auto update = [&] { panel.updateLogic(stats, now += panel.refreshMs()); };
         stats.hasRun = stats.running = true;
         stats.jsReceived = 59;
         stats.filtered = 41;
         stats.inputFilter = QStringLiteral("INCLUDE [id 0x123 & type 11 & dlc 3]");
-        panel.updateLogic(stats);
+        update();
         QCOMPARE(received->text(), QStringLiteral("59"));
         QCOMPARE(filtered->text(), QStringLiteral("41"));
         QCOMPARE(dropped->text(), QStringLiteral("0"));
@@ -2098,12 +2182,12 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(details->isHidden()); // new numbers do not open it
         QCOMPARE(details->toPlainText(), QStringLiteral("Current run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
         stats.dropped = 1;
-        panel.updateLogic(stats);
+        update();
         QCOMPARE(dropped->text(), QStringLiteral("1"));
         dropped->ensurePolished();
         QCOMPARE(dropped->palette().color(dropped->foregroundRole()), QColor(QStringLiteral("#c62828")));
         stats.dropped = 0; // a new run starts at 0 again
-        panel.updateLogic(stats);
+        update();
         QVERIFY(dropped->styleSheet().isEmpty());
 
         toggle->click();
@@ -2115,10 +2199,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTest::keyClick(details, Qt::Key_V, Qt::ControlModifier);
         QCOMPARE(details->toPlainText(), QStringLiteral("Current run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
         stats.running = false;
-        panel.updateLogic(stats);
+        update();
         QCOMPARE(details->toPlainText(), QStringLiteral("Last run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
         stats.inputFilter.clear(); // a run that did not load the logic
-        panel.updateLogic(stats);
+        update();
         QCOMPARE(details->toPlainText(), QStringLiteral("The last run did not load the logic."));
         toggle->click();
         QVERIFY(details->isHidden());
