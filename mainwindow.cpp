@@ -647,8 +647,13 @@ MainWindow::MainWindow(QWidget *parent) :
         columnLayout->setContentsMargins(0, 0, 0, 0);
         ui->splitterLeft->replaceWidget(ui->splitterLeft->indexOf(ui->canFramesView), column);
         columnLayout->addWidget(pcan);
-        columnLayout->addWidget(ui->canFramesView, 1);
-        columnLayout->addWidget(sessionsPanel);
+        // Issue #15 item 4: the frame table about twice as tall as in installer-07e62cd: it and Capture
+        // Result share the height the fixed panels leave 4 : 1, Capture Result keeping at least its title,
+        // header and three rows.
+        sessionsPanel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Ignored);
+        sessionsPanel->setMinimumHeight(sessionsPanel->minimumSizeHint().height());
+        columnLayout->addWidget(ui->canFramesView, 4);
+        columnLayout->addWidget(sessionsPanel, 1);
         columnLayout->addWidget(leftStats);
         connect(&updateTimer, &QTimer::timeout, this, [this] {
             int count = 0;

@@ -404,6 +404,10 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     header->setSectionResizeMode(QHeaderView::ResizeToContents);
     for (int column : {CheckColumn, ZipColumn, UploadColumn}) header->setSectionResizeMode(column, QHeaderView::Stretch);
     layout->addWidget(mTable);
+    // Issue #15 item 4: the main window gives this panel less height so the frame table can be about twice
+    // as tall; it keeps at least the header and three rows.
+    mTable->setMinimumHeight(header->sizeHint().height() + 3 * mTable->verticalHeader()->defaultSectionSize()
+                             + 2 * mTable->frameWidth());
     mTicker.setInterval(250);
     connect(&mTicker, &QTimer::timeout, this, &CaptureSessionsPanel::updateRows);
     refresh(); // the list as it is on disk: also after a restart

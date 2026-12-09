@@ -524,10 +524,19 @@ private slots:
         auto *column = window->findChild<QWidget *>(QStringLiteral("leftFramesColumn"));
         QCOMPARE(column->height(), splitter->height()); // the whole left side
         const int frames = window->ui->canFramesView->height();
-        const int others = column->height() - frames; // PCAN counts, Capture Result, Send Logic
-        const int old = (splitter->height() - splitter->handleWidth()) * 3 / 4 - others;
-        qInfo("frame table %d px; with the send table at 75 %% / 25 %% it had %d px", frames, old);
-        QVERIFY2(old > 0 && frames * 10 >= old * 19, qPrintable(QStringLiteral("%1 px, was %2 px").arg(frames).arg(old)));
+        // Installer-07e62cd on Windows (maximized, 1920 wide): the frame table was 257 px, with the send table
+        // left at 100 px below it. Now the frame table and Capture Result share the height the PCAN counts and
+        // Send Logic leave 4 : 1, Capture Result keeping its title, header and three rows, and Send Logic is one
+        // row (on Windows: 257 -> about 500 px).
+        QWidget *capture = window->sessionsPanel;
+        auto *table = capture->findChild<QTableWidget *>(QStringLiteral("tblCaptureSessions"));
+        QVERIFY(table->height() >= table->horizontalHeader()->height() + 3 * table->verticalHeader()->defaultSectionSize());
+        QVERIFY2(frames >= 3 * capture->height(), qPrintable(QStringLiteral("%1 px, Capture Result %2 px").arg(frames).arg(capture->height())));
+        auto *received = window->findChild<QLabel *>(QStringLiteral("logicJsReceived"));
+        auto *details = window->findChild<QToolButton *>(QStringLiteral("inputFilterDetailsToggle"));
+        const auto middle = [&](QWidget *w) { return w->mapTo(window, w->rect().center()).y(); };
+        QVERIFY(qAbs(middle(received) - middle(details)) <= 2); // the counters and Input Filter Details on one row
+        qInfo("frame table %d px, Capture Result %d px", frames, capture->height());
     }
 
     // Issue #4 7538044052: System Load at the top; the right panel in the maintainer's order, top to
