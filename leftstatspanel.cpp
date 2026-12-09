@@ -1,14 +1,16 @@
 // BlueV8 issue #4 7538044052; Claude Code. See leftstatspanel.h.
 #include "leftstatspanel.h"
-#include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QToolButton>
 #include <QVBoxLayout>
+
 #include <chrono>
+#include <utility>
 
 namespace {
 QLabel* valueLabel(const QString& name, QWidget* parent)
@@ -112,17 +114,12 @@ LeftStatsPanel::LeftStatsPanel(QWidget* parent) : QWidget(parent)
 
     auto* logic = new QGroupBox(tr("Send Logic"), this);
     auto* logicLayout = new QVBoxLayout(logic);
-    auto* logicForm = new QFormLayout;
     mJsReceived = valueLabel(QStringLiteral("logicJsReceived"), logic);
     mFiltered = valueLabel(QStringLiteral("logicFiltered"), logic);
     mDropped = valueLabel(QStringLiteral("logicDropped"), logic);
     mJsReceived->setToolTip(tr("Frames given to onFrame, after the input filter"));
     mFiltered->setToolTip(tr("Frames the input filter kept from onFrame"));
     mDropped->setToolTip(tr("Frames lost because the logic's input queue was full"));
-    logicForm->addRow(tr("JS Received:"), mJsReceived);
-    logicForm->addRow(tr("Filtered:"), mFiltered);
-    logicForm->addRow(tr("Dropped:"), mDropped);
-    logicLayout->addLayout(logicForm);
     // Collapsed by default; the rules are shown, never edited.
     mFilterToggle = new QToolButton(logic);
     mFilterToggle->setObjectName(QStringLiteral("inputFilterDetailsToggle"));
@@ -142,7 +139,20 @@ LeftStatsPanel::LeftStatsPanel(QWidget* parent) : QWidget(parent)
         mFilterToggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
         mFilterText->setVisible(open);
     });
-    logicLayout->addWidget(mFilterToggle);
+    // Issue #15 item 4: the counters and the Input Filter Details button on one row, so the frame table
+    // above can be taller.
+    auto* logicRow = new QHBoxLayout;
+    for (const auto& [name, value] : {std::pair{tr("JS Received:"), mJsReceived}, std::pair{tr("Filtered:"), mFiltered},
+                                      std::pair{tr("Dropped:"), mDropped}}) {
+        auto* label = new QLabel(name, logic);
+        label->setBuddy(value);
+        logicRow->addWidget(label);
+        logicRow->addWidget(value);
+        logicRow->addSpacing(24);
+    }
+    logicRow->addStretch(1);
+    logicRow->addWidget(mFilterToggle);
+    logicLayout->addLayout(logicRow);
     logicLayout->addWidget(mFilterText);
     layout->addWidget(logic);
 
@@ -189,7 +199,7 @@ void LeftStatsPanel::updatePcan(const CANConnection::CaptureControlState* state,
         showPcan(true);
         return;
     }
-    if (nowMs - mRefreshMs < RefreshMs) return;
+    if (nowMs - mRefreshMs < mRefreshInterval) return;
     const double span = double(nowMs - mRefreshMs);
     for (auto& m : mMetrics) {
         if (m.latest < 0) continue;

@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QTableView>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QPointer>
 #include <QMessageBox>
 #include <QJsonDocument>
@@ -44,6 +45,15 @@
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
 #include "connections/pcanruntime.h"
 #include "../qtest_serialized_messages.h"
+#endif
+
+// Issue #15 item 6: the count on the main window's Start button, "Start (N)"; -1 when it says something else.
+#ifdef BLUEV8_PCAN_ISOLATION_TESTS
+static int startsShown(const QPushButton* button)
+{
+    const auto match = QRegularExpression(QStringLiteral("^Start \\((\\d+)\\)$")).match(button->text());
+    return match.hasMatch() ? match.captured(1).toInt() : -1;
+}
 #endif
 
 // Only the input source is synthetic; the queue, manager, model, GUI timers,
@@ -691,6 +701,8 @@ private slots:
         auto* folder = window->ui->lblTraceCaptureDirectory;
         const QString previous = QStringLiteral("Previous session");
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTRY_VERIFY(startsShown(window->ui->btnTraceCapture) >= 0);
+        const int starts = startsShown(window->ui->btnTraceCapture); // issue #15 item 6: successful Starts
         window->ui->leVehicleState->setText(QStringLiteral("Running"));
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
@@ -713,6 +725,7 @@ private slots:
         QVERIFY(folder->text().contains(link(first)));
         QCOMPARE(api->initializes.load(), 1); QCOMPARE(capture.sessionDirectory(), first);
         QVERIFY(QFile::exists(first + "/session.json"));
+        QCOMPARE(startsShown(window->ui->btnTraceCapture), starts + 1); // refused by the check: not counted
 
         window->readinessPanel->systemChecksForTest = [](const QString&) { return QList<Readiness::Item>{}; };
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
@@ -724,6 +737,7 @@ private slots:
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
         QVERIFY(!folder->text().contains(previous)); QVERIFY(QFile::exists(first + "/session.json"));
+        QTRY_COMPARE(startsShown(window->ui->btnTraceCapture), starts + 2);
     }
     void captureControlsStartStopAndScenario() {
         auto api = std::make_shared<FakeApi>();
@@ -1516,6 +1530,8 @@ private slots:
         });
         auto worker = [&](const std::function<void()>& f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QTRY_VERIFY(startsShown(window->ui->btnTraceCapture) >= 0);
+        const int starts = startsShown(window->ui->btnTraceCapture);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
@@ -1588,6 +1604,7 @@ private slots:
             };
             QTRY_VERIFY2(window->ui->leVehicleState->isEnabled(), controlState().constData());
             QVERIFY(!capture.resourceReleaseUnknown()); QVERIFY(!capture.captureControlState().stopPending);
+            QTRY_COMPARE(startsShown(window->ui->btnTraceCapture), starts + 1); // issue #15 item 6: it started (its Stop failed)
             if (fault == "filename-conflict") { // issue #4 7540360218: the folder is renamed once its files are final
                 const QDir now(capture.sessionDirectory()); QVERIFY(now.path() != QFileInfo(originalTrace).path());
                 QVERIFY(!now.exists(QFileInfo(originalTrace).fileName())); QCOMPARE(readFile(now.filePath(QFileInfo(conflictingTrace).fileName())), QByteArray("original"));
@@ -1595,6 +1612,8 @@ private slots:
         } else {
             QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
             QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("capture error"), Qt::CaseInsensitive));
+            // Issue #15 item 6: a failed Start is not counted (after a Trace failure the button is Retry Stop).
+            if (fault == "initialize") QCOMPARE(startsShown(window->ui->btnTraceCapture), starts);
             QVERIFY(worker([&] { api->initResult = PCAN_ERROR_OK; api->failSet = -1; }));
         }
         if (fault=="trace-enable") {

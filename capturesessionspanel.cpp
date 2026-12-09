@@ -390,7 +390,7 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     setObjectName(QStringLiteral("captureSessionsPanel"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    auto* title = new QLabel(tr("<b>Capture Status</b>"), this); // issue #4 7552123787: was Capture Sessions
+    auto* title = new QLabel(tr("<b>Capture Result</b>"), this); // issue #15: was Capture Status (#4 7552123787: Capture Sessions)
     title->setObjectName(QStringLiteral("lblCaptureSessions"));
     layout->addWidget(title);
     mTable = new QTableWidget(0, 5, this);
@@ -404,6 +404,10 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     header->setSectionResizeMode(QHeaderView::ResizeToContents);
     for (int column : {CheckColumn, ZipColumn, UploadColumn}) header->setSectionResizeMode(column, QHeaderView::Stretch);
     layout->addWidget(mTable);
+    // Issue #15 item 4: the main window gives this panel less height so the frame table can be about twice
+    // as tall; it keeps at least the header and three rows.
+    mTable->setMinimumHeight(header->sizeHint().height() + 3 * mTable->verticalHeader()->defaultSectionSize()
+                             + 2 * mTable->frameWidth());
     mTicker.setInterval(250);
     connect(&mTicker, &QTimer::timeout, this, &CaptureSessionsPanel::updateRows);
     refresh(); // the list as it is on disk: also after a restart

@@ -157,6 +157,7 @@ HEADERS  += mainwindow.h \
     readinesspanel.h \
     systemload.h \
     leftstatspanel.h \
+    displaysettings.h \
     sendsessionwindow.h \
     bluev8settingsdialog.h \
     systemloadstate.h \

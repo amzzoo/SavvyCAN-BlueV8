@@ -197,7 +197,7 @@ private slots:
         api->diagnose = diagnose;
         PCANBasicConnection capture("PCAN_USBBUS1", 500000, rawRoot + "/captures", api);
         auto *manager = CANConManager::getInstance(); manager->add(&capture);
-        QMetaObject::Connection modelProbe, guiProbe;
+        QMetaObject::Connection modelProbe, guiProbe, tableProbe;
         if (diagnose) {
             disconnect(manager,&CANConManager::framesReceived,window->model,&CommFrameModel::addFrames);
             modelProbe = connect(manager,&CANConManager::framesReceived,window->model,
@@ -212,6 +212,13 @@ private slots:
                 window->tickGUIUpdate(); SoakProbe::finish("mainwindow.tickGUIUpdate",start,cpu);
             });
             window->updateTimer.setObjectName("GUI-update-250ms");
+            // Issue #15 item 7: the frame table has its own timer (UI Frame Refresh).
+            disconnect(&window->frameRefreshTimer,&QTimer::timeout,window,&MainWindow::refreshFrameTable);
+            tableProbe = connect(&window->frameRefreshTimer,&QTimer::timeout,window,[&] {
+                const auto start = SoakProbe::nowUs(), cpu = SoakProbe::threadCpuUs();
+                window->refreshFrameTable(); SoakProbe::finish("mainwindow.refreshFrameTable",start,cpu);
+            });
+            window->frameRefreshTimer.setObjectName("frame-table-refresh");
             SoakProbe::active = true;
         }
         quint64 received = 0, expected = 0, missing = 0;
@@ -240,6 +247,8 @@ private slots:
                 connect(manager,&CANConManager::framesReceived,window->model,&CommFrameModel::addFrames);
                 disconnect(guiProbe);
                 connect(&window->updateTimer,&QTimer::timeout,window,&MainWindow::tickGUIUpdate);
+                disconnect(tableProbe);
+                connect(&window->frameRefreshTimer,&QTimer::timeout,window,&MainWindow::refreshFrameTable);
                 QFile file(rawRoot + "/ui-probe.json");
                 QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::NewOnly));
                 const auto bytes = QJsonDocument(QJsonObject{{"ui_events",SoakProbe::rows},
