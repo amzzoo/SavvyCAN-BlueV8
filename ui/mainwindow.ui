@@ -25,8 +25,82 @@
   <property name="windowTitle">
    <string>SavvyCAN</string>
   </property>
+  <property name="styleSheet">
+   <string notr="true">/* BlueV8 main window: presentation only, native palette. */
+QWidget#centralWidget { background-color: palette(window); }
+QLabel#lblTraceCaptureStatus {
+    background-color: palette(base);
+    border: 1px solid palette(mid);
+    border-radius: 4px;
+    padding: 6px 9px;
+}
+QWidget#rightPanelWidget { background-color: palette(window); }
+QWidget#rightPanelWidget QPushButton {
+    min-height: 19px;
+    padding: 3px 7px;
+    border: 1px solid palette(mid);
+    border-radius: 4px;
+    background-color: palette(button);
+}
+QWidget#rightPanelWidget QPushButton:hover { border-color: palette(highlight); }
+QWidget#rightPanelWidget QPushButton:pressed { background-color: palette(midlight); }
+QWidget#rightPanelWidget QPushButton:disabled { color: palette(mid); }
+QWidget#rightPanelWidget QPushButton#btnTraceCapture {
+    min-height: 30px;
+    font-weight: bold;
+    background-color: palette(highlight);
+    color: palette(highlighted-text);
+    border: 1px solid palette(highlight);
+}
+QWidget#rightPanelWidget QPushButton#btnTraceCapture:disabled {
+    background-color: palette(button);
+    color: palette(mid);
+    border-color: palette(mid);
+}
+QWidget#rightPanelWidget QPushButton#btnTraceCapture:pressed { border-color: palette(dark); }
+QWidget#rightPanelWidget QLineEdit, QWidget#rightPanelWidget QComboBox {
+    min-height: 20px;
+}
+QWidget#rightPanelWidget QLabel#label, QWidget#rightPanelWidget QLabel#label_6,
+QWidget#rightPanelWidget QLabel#lblCaptureScenario, QWidget#rightPanelWidget QLabel#label_2,
+QWidget#rightPanelWidget QLabel#label_7, QWidget#rightPanelWidget QLabel#labelDirFilter,
+QWidget#rightPanelWidget QLabel#labelLenFilter { font-weight: bold; }
+QLabel#lbNumFrames, QLabel#lbFPS { font-size: 14pt; font-weight: bold; }
+QTableView#canFramesView {
+    gridline-color: palette(midlight);
+    border: 1px solid palette(mid);
+    alternate-background-color: palette(alternate-base);
+    selection-background-color: palette(highlight);
+    selection-color: palette(highlighted-text);
+}
+QTableView#canFramesView QHeaderView::section {
+    background-color: palette(button);
+    color: palette(button-text);
+    border: none;
+    border-right: 1px solid palette(mid);
+    border-bottom: 1px solid palette(mid);
+    padding: 5px 6px;
+    font-weight: bold;
+}
+QTableWidget#tableSimpleSender { border: 1px solid palette(mid); }
+QWidget#rightPanelWidget QListWidget {
+    border: 1px solid palette(mid);
+    border-radius: 3px;
+}
+QSplitter#splitterMain::handle, QSplitter#splitterLeft::handle {
+    background-color: palette(midlight);
+}
+QSplitter#splitterMain::handle:hover, QSplitter#splitterLeft::handle:hover {
+    background-color: palette(highlight);
+}</string>
+  </property>
   <widget class="QWidget" name="centralWidget">
    <layout class="QVBoxLayout" name="verticalLayout_2" stretch="0">
+    <property name="spacing"><number>5</number></property>
+    <property name="leftMargin"><number>8</number></property>
+    <property name="topMargin"><number>7</number></property>
+    <property name="rightMargin"><number>8</number></property>
+    <property name="bottomMargin"><number>7</number></property>
     <item>
      <widget class="QSplitter" name="splitterMain">
       <property name="orientation">
@@ -66,6 +140,11 @@
         </size>
        </property>
        <layout class="QVBoxLayout" name="verticalLayout">
+        <property name="spacing"><number>4</number></property>
+        <property name="leftMargin"><number>6</number></property>
+        <property name="topMargin"><number>6</number></property>
+        <property name="rightMargin"><number>6</number></property>
+        <property name="bottomMargin"><number>6</number></property>
         <item>
          <widget class="QLabel" name="lblRemoteConn">
           <property name="enabled">
@@ -266,18 +345,23 @@
          </widget>
         </item>
         <item>
-         <widget class="QPushButton" name="btnNormalize">
-          <property name="text">
-           <string>Normalize Frame Timing</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="btnClearFrames">
-          <property name="text">
-           <string>Clear Frames</string>
-          </property>
-         </widget>
+         <layout class="QHBoxLayout" name="layoutFrameTools">
+          <property name="spacing"><number>4</number></property>
+          <item>
+           <widget class="QPushButton" name="btnNormalize">
+            <property name="text">
+             <string>Normalize Frame Timing</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnClearFrames">
+            <property name="text">
+             <string>Clear Frames</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
         </item>
         <item>
          <widget class="QPushButton" name="btnAddMarker">
@@ -335,18 +419,23 @@
          </widget>
         </item>
         <item>
-         <widget class="QPushButton" name="btnExpandAll">
-          <property name="text">
-           <string>Expand All Rows</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="btnCollapseAll">
-          <property name="text">
-           <string>Collapse All Rows</string>
-          </property>
-         </widget>
+         <layout class="QHBoxLayout" name="layoutTreeTools">
+          <property name="spacing"><number>4</number></property>
+          <item>
+           <widget class="QPushButton" name="btnExpandAll">
+            <property name="text">
+             <string>Expand All Rows</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnCollapseAll">
+            <property name="text">
+             <string>Collapse All Rows</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
         </item>
         <item>
          <widget class="QLabel" name="label_2">
