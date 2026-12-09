@@ -15,7 +15,7 @@
   "outputs": [["0x200", [1, 13, 172]], ["0x200", [0, 10, 140]]],
   "insufficient": ["input 0x100 missing for more than 500 ms"],
   "notes": ["final state IDLE, last value 2700 (stale)"],
-  "ticks": 80,
+  "ticks": 800,
   "fault": ""
  }
 }

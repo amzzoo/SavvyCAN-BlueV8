@@ -6,6 +6,7 @@
 #include <QMutexLocker>
 #include <QScopeGuard>
 #include <QTimer>
+#include <algorithm>
 #include <chrono>
 
 namespace {
@@ -163,9 +164,10 @@ void raiseTo(std::atomic<qint64> &value, qint64 candidate)
 
 // ---- AfmSimShared ----------------------------------------------------------------------
 
-AfmSimShared::AfmSimShared(int inputCapacity, int outputCapacity, int maxNotes, int maxInsufficient)
+AfmSimShared::AfmSimShared(int inputCapacity, int outputCapacity, int maxNotes, int maxInsufficient, int tickUs)
     : mStartUs(nowUs()), mCapacity(inputCapacity), mOutputCapacity(outputCapacity),
-      mMaxNotes(maxNotes < 0 ? 0 : maxNotes), mMaxInsufficient(maxInsufficient < 0 ? 0 : maxInsufficient)
+      mMaxNotes(maxNotes < 0 ? 0 : maxNotes), mMaxInsufficient(maxInsufficient < 0 ? 0 : maxInsufficient),
+      mTickUs(tickUs < MinTickUs ? MinTickUs : tickUs)
 {
 }
 
@@ -450,7 +452,7 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay
         mClock = new QTimer(this);
         mClock->setTimerType(Qt::PreciseTimer);
         connect(mClock, &QTimer::timeout, this, [this] { process(); });
-        mClock->start(int(TickUs / 1000));
+        mClock->start(int(std::max<qint64>(1, mShared->tickUs() / 1000))); // ms; due ticks catch up
         mShared->setWaker([this] { wake(); });
     }
     wake();
@@ -539,11 +541,13 @@ bool AfmSimWorker::deliver(const CommFrame &frame, qint64 arrivalUs)
 bool AfmSimWorker::runTicks(qint64 timeUs)
 {
     if (!mOnTick.isCallable()) return true;
-    if (mNextTickUs < 0 || timeUs + MaxTickGapUs < mNextTickUs) {
-        mNextTickUs = timeUs + TickUs; // first frame, or the clock went back: restart ticks
+    const qint64 tickUs = mShared->tickUs();
+    const qint64 maxGapUs = std::max(MaxTickGapUs, tickUs);
+    if (mNextTickUs < 0 || timeUs + maxGapUs < mNextTickUs) {
+        mNextTickUs = timeUs + tickUs; // first frame, or the clock went back: restart ticks
         return true;
     }
-    if (timeUs - mNextTickUs > MaxTickGapUs) { // a gap is skipped, not replayed
+    if (timeUs - mNextTickUs > maxGapUs) { // a gap is skipped, not replayed
         mNextTickUs = timeUs;
         ++mShared->tickGaps;
     }
@@ -551,7 +555,7 @@ bool AfmSimWorker::runTicks(qint64 timeUs)
         const double ms = double(mNextTickUs) / 1000.0;
         if (!guarded(QStringLiteral("onTick"), [&] { return mCall.call({mOnTick, ms}); })) return false;
         ++mShared->ticks;
-        mNextTickUs += TickUs;
+        mNextTickUs += tickUs;
     }
     return true;
 }

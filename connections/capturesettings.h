@@ -15,7 +15,7 @@ struct CaptureSettings
     int readsPerBatch = 4096;     // CAN_Read calls per batch before the worker serves Stop and the health checks again
     // Used by the next ZIP / acceptance check.
     bool zipCheckFreeSpace = true; // before a ZIP: refuse when the volume lacks the size + max(64 MiB, 2 %)
-    int acceptanceIssues = 20;    // problems listed per TRC volume in the acceptance report (all are counted)
+    int acceptanceIssues = 100;   // (#4 7536403933) problems listed per TRC volume in the acceptance report (all are counted)
     static constexpr int NoMax = std::numeric_limits<int>::max();
     static constexpr int MinDisplayQueue = 16, MaxDisplayQueue = NoMax, MinReadsPerBatch = 1, MaxReadsPerBatch = NoMax,
         MinAcceptanceIssues = 0, MaxAcceptanceIssues = NoMax;

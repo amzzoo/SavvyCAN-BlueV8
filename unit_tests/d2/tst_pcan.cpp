@@ -11,7 +11,7 @@
 #include <atomic>
 #include "connections/pcanbasicconnection.h"
 #include "connections/pcansendsink.h"
-#include "connections/diagnosticslog.h"
+#include "connections/jsonllog.h"
 #include "bus_protocols/diagnosticnotes.h"
 #include <QJsonArray>
 #include <QJsonObject>
@@ -768,28 +768,96 @@ private slots:
     // 【Claude Code（Opus 5.5）】Issue #4 plan 2: the same listen-only session and sole reader,
     // with Trace never touched, nothing recorded, a clean release, and capture still usable.
     // ---- Issue #4 7511654223: manual sending / diagnostics through the active PCAN session ----
-    // 【Claude Code（Opus 5.5）】Issue #4 7522881382: the noteworthy-frame records are bounded per
-    // session at 1000; later ones are only counted, and the counters still see every frame.
-    // Issue #4 7535146172 part 2: 1000 is the default of the "Send records kept" setting.
-    void sendRecordsBoundedAt1000() {
-        QCOMPARE(PcanSendSink::Settings().recordLimit, 1000);
-        PcanSendSink::Settings three; three.recordLimit = 3;
-        PcanSendSink limited(PcanSendSink::Mode::IsolatedBench, three); // not "small": a macro in the Windows headers
-        for (int i = 0; i < 5; ++i) QCOMPARE(limited.submit(canFrame(0x800, QByteArray(1, 0x01), false)), PcanSendSink::Submit::Rejected);
-        QCOMPARE(limited.records().size(), 3);
-        QCOMPARE(limited.report()["records_dropped"].toInt(), 2);
-        QCOMPARE(limited.report()["settings"].toObject()["record_limit"].toInt(), 3);
-        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
+    // Issue #4 7536403933: the lines of a JSON-lines record (header, entries, overflow, final).
+    static QList<QJsonObject> jsonLines(const QString& path)
+    {
+        QList<QJsonObject> lines;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return lines;
+        for (const QByteArray& line : f.readAll().split('\n'))
+            if (!line.trimmed().isEmpty()) lines.append(QJsonDocument::fromJson(line).object());
+        return lines;
+    }
+    // The record lines of the sink's send-session.jsonl in folder (opened there first if it was
+    // not), after it is closed.
+    static QList<QJsonObject> closedSendRecords(PcanSendSink& sink, const QString& folder)
+    {
+        if (!sink.record().counters().opened && !sink.openRecord(folder)) return {};
+        sink.finishRecord(QStringLiteral("test"));
+        if (!sink.record().waitFinished(10000)) return {};
+        return ofType(jsonLines(QDir(folder).filePath(PcanSendSink::recordFileName())), QStringLiteral("record"));
+    }
+    static QList<QJsonObject> ofType(const QList<QJsonObject>& lines, const QString& type)
+    {
+        QList<QJsonObject> out;
+        for (const QJsonObject& o : lines) if (o.value("type").toString() == type) out.append(o);
+        return out;
+    }
+    // Issue #4 7536403933: the noteworthy-frame records are appended to send-session.jsonl by its
+    // own writer thread (only new lines, never the whole file again; no count limit): a header,
+    // one record line each in seq order (records made before the folder is known wait in the
+    // queue), and a final line with the counters. A full queue (default 10000, a setting) drops
+    // records without waiting for the disk and says how many (an overflow line, the final line);
+    // the counters still see every frame.
+    void sendRecordsAppendedToJsonl() {
+        QCOMPARE(PcanSendSink::Settings().recordQueue, 10000);
+        QCOMPARE(JsonlLog::DefaultQueueCapacity, 10000);
+        QCOMPARE(PcanSendSink::recordFileName(), QStringLiteral("send-session.jsonl"));
         const CommFrame invalid = canFrame(0x800, QByteArray(1, 0x01), false); // over 11 bits: refused
+        QTemporaryDir dir;
+        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
+        for (int i = 0; i < 1005; ++i) QCOMPARE(bench.submit(invalid), PcanSendSink::Submit::Rejected); // before the folder
+        QString error;
+        QVERIFY2(bench.openRecord(dir.path(), &error), qPrintable(error));
+        QVERIFY(!bench.openRecord(dir.path(), &error)); // once
         for (int i = 0; i < 1005; ++i) QCOMPARE(bench.submit(invalid), PcanSendSink::Submit::Rejected);
-        QCOMPARE(bench.records().size(), 1000);
-        QCOMPARE(bench.counters().rejected, quint64(1005));
-        const QJsonObject report = bench.report();
-        QCOMPARE(report["records"].toArray().size(), 1000);
-        QCOMPARE(report["records_dropped"].toInt(), 5);
+        bench.finishRecord(QStringLiteral("test end"), QJsonObject{{"file", "diagnostics.jsonl"}});
+        QVERIFY(bench.record().waitFinished(10000));
+        const QList<QJsonObject> lines = jsonLines(QDir(dir.path()).filePath("send-session.jsonl"));
+        QCOMPARE(lines.size(), 1 + 2010 + 1);
+        QCOMPARE(lines.first()["type"].toString(), QStringLiteral("header"));
+        QCOMPARE(lines.first()["mode"].toString(), QStringLiteral("send"));
+        QCOMPARE(lines.first()["settings"].toObject()["record_queue"].toInt(), 10000);
+        QCOMPARE(lines.first()["queue_capacity"].toInt(), 10000);
+        const QList<QJsonObject> records = ofType(lines, QStringLiteral("record"));
+        QCOMPARE(records.size(), 2010);
+        QCOMPARE(records.first()["id"].toString(), QStringLiteral("0x800"));
+        QCOMPARE(records.first()["seq"].toInt(), 1);
+        QCOMPARE(records.last()["seq"].toInt(), 2010);
+        const QJsonObject fin = lines.last();
+        QCOMPARE(fin["type"].toString(), QStringLiteral("final"));
+        QCOMPARE(fin["reason"].toString(), QStringLiteral("test end"));
+        QVERIFY(fin["complete"].toBool());
+        QCOMPARE(fin["entries_written"].toInt(), 2010);
+        QCOMPARE(fin["counters"].toObject()["refused"].toInt(), 2010);
+        QCOMPARE(fin["diagnostics"].toObject()["file"].toString(), QStringLiteral("diagnostics.jsonl"));
+        QCOMPARE(bench.counters().rejected, quint64(2010));
+
+        // The writer is held (a disk that does not keep up): 16 wait, 4 are dropped and said so.
+        PcanSendSink::Settings few; few.recordQueue = 16;
+        PcanSendSink limited(PcanSendSink::Mode::IsolatedBench, few); // not "small": a macro in the Windows headers
+        limited.record().holdWriterForTest = true;
+        QTemporaryDir second;
+        QVERIFY2(limited.openRecord(second.path(), &error), qPrintable(error));
+        for (int i = 0; i < 20; ++i) QCOMPARE(limited.submit(invalid), PcanSendSink::Submit::Rejected); // never waits
+        QCOMPARE(limited.record().counters().dropped, quint64(4));
+        limited.record().holdWriterForTest = false;
+        limited.finishRecord(QStringLiteral("test end"));
+        QVERIFY(limited.record().waitFinished(10000));
+        const QList<QJsonObject> held = jsonLines(QDir(second.path()).filePath("send-session.jsonl"));
+        QCOMPARE(ofType(held, QStringLiteral("record")).size(), 16);
+        const QList<QJsonObject> overflow = ofType(held, QStringLiteral("overflow"));
+        QCOMPARE(overflow.size(), 1);
+        QCOMPARE(overflow.first()["dropped"].toInt(), 4);
+        QCOMPARE(held.last()["type"].toString(), QStringLiteral("final"));
+        QVERIFY(!held.last()["complete"].toBool());
+        QCOMPARE(held.last()["dropped_queue_full"].toInt(), 4);
+        QCOMPARE(limited.counters().rejected, quint64(20));
     }
     // Issue #4 7535146172: lower bounds only, no upper limits; the send rate 0 = unlimited (the
     // default); the vehicle rate and burst are gone (an older build's saved keys are ignored).
+    // Issue #4 7536403933: the send rate is at most 10000; the record queue (default 10000) replaces
+    // the "Send records kept" limit.
     void sendSettingsRangesAndPersistence() {
         PcanSendSink::Settings defaults;
         QCOMPARE(defaults.retries, 3); QCOMPARE(defaults.backoffMs, 10); QCOMPARE(defaults.writeTimeoutMs, 500);
@@ -800,18 +868,24 @@ private slots:
         QCOMPARE(l.retries, 0); QCOMPARE(l.backoffMs, 1); QCOMPARE(l.writeTimeoutMs, 50);
         QCOMPARE(l.queueCapacity, 16); QCOMPARE(l.maxFramesPerSecond, 0);
         PcanSendSink::Settings high; high.retries = 99; high.backoffMs = 60000; high.writeTimeoutMs = 600000;
-        high.queueCapacity = 1000000; high.maxFramesPerSecond = 100000;
-        const auto h = high.clamped(); // kept as set
+        high.queueCapacity = 1000000; high.maxFramesPerSecond = 100000; high.recordQueue = 1000000;
+        const auto h = high.clamped(); // kept as set, but the rate
         QCOMPARE(h.retries, 99); QCOMPARE(h.backoffMs, 60000); QCOMPARE(h.writeTimeoutMs, 600000);
-        QCOMPARE(h.queueCapacity, 1000000); QCOMPARE(h.maxFramesPerSecond, 100000);
+        QCOMPARE(h.queueCapacity, 1000000); QCOMPARE(h.maxFramesPerSecond, 10000); QCOMPARE(h.recordQueue, 1000000);
+        QCOMPARE(PcanSendSink::Settings::MaxRate, 10000);
+        PcanSendSink::Settings few; few.recordQueue = 1;
+        QCOMPARE(few.clamped().recordQueue, 16);
         QSettings().remove("ActiveSend");
         QCOMPARE(PcanSendSink::Settings::load().retries, 3);
         PcanSendSink::Settings custom; custom.retries = 0; custom.backoffMs = 50; custom.writeTimeoutMs = 2000;
-        custom.queueCapacity = 64; custom.maxFramesPerSecond = 20;
+        custom.queueCapacity = 64; custom.maxFramesPerSecond = 20; custom.recordQueue = 500;
         custom.save();
         const auto loaded = PcanSendSink::Settings::load();
         QCOMPARE(loaded.retries, 0); QCOMPARE(loaded.backoffMs, 50); QCOMPARE(loaded.writeTimeoutMs, 2000);
-        QCOMPARE(loaded.queueCapacity, 64); QCOMPARE(loaded.maxFramesPerSecond, 20);
+        QCOMPARE(loaded.queueCapacity, 64); QCOMPARE(loaded.maxFramesPerSecond, 20); QCOMPARE(loaded.recordQueue, 500);
+        QCOMPARE(QSettings().value("ActiveSend/RecordQueue").toInt(), 500);
+        QSettings().setValue("ActiveSend/MaxFramesPerSecond", 50000); // hand-edited over the maximum: lowered to it
+        QCOMPARE(PcanSendSink::Settings::load().maxFramesPerSecond, 10000);
         QSettings().setValue("ActiveSend/Retries", 42); // hand-edited: no upper limit
         QSettings().setValue("ActiveSend/BackoffMs", 0); // under the lower bound: raised to it
         QCOMPARE(PcanSendSink::Settings::load().retries, 42);
@@ -829,7 +903,8 @@ private slots:
         QCOMPARE(d.isotpResponseWindowMs, 5000); QCOMPARE(d.obdReplyTimeoutMs, 50); QCOMPARE(d.obdPendingTimeoutMs, 5000);
         QCOMPARE(d.obdSendTimeoutMs, 1000); QCOMPARE(d.udsSendTimeoutMs, 5000);
         // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
-        QCOMPARE(d.isotpFlowControlMs, 1000); QCOMPARE(d.recordQueue, 4096); QCOMPARE(d.recordCloseWaitMs, 2000);
+        QCOMPARE(d.isotpFlowControlMs, 1000); QCOMPARE(d.recordCloseWaitMs, 2000);
+        QCOMPARE(d.recordQueue, 10000); // issue #4 7536403933 (was 4096)
         DiagnosticSettings low; low.isotpResponseWindowMs = 0; low.obdReplyTimeoutMs = 1; low.obdPendingTimeoutMs = -1;
         low.obdSendTimeoutMs = 49; low.udsSendTimeoutMs = 0;
         low.isotpFlowControlMs = 0; low.recordQueue = 1; low.recordCloseWaitMs = -1;
@@ -839,8 +914,11 @@ private slots:
         QCOMPARE(l.obdSendTimeoutMs, 50); QCOMPARE(l.udsSendTimeoutMs, 50);
         DiagnosticSettings high; high.isotpResponseWindowMs = 60000; high.obdReplyTimeoutMs = 5001; high.obdPendingTimeoutMs = 99999;
         high.obdSendTimeoutMs = 10000; high.udsSendTimeoutMs = 1 << 30;
+        high.recordCloseWaitMs = 30001;
         const auto h = high.clamped();
-        // Issue #4 7535146172: no upper limits.
+        QCOMPARE(h.recordCloseWaitMs, 30000); // issue #4 7536403933: the close wait is at most 30 s
+        QCOMPARE(DiagnosticSettings::MaxCloseWaitMs, 30000);
+        // Issue #4 7535146172: no upper limits (the timeouts).
         QCOMPARE(h.isotpResponseWindowMs, 60000); QCOMPARE(h.obdReplyTimeoutMs, 5001); QCOMPARE(h.obdPendingTimeoutMs, 99999);
         QCOMPARE(h.obdSendTimeoutMs, 10000); QCOMPARE(h.udsSendTimeoutMs, 1 << 30);
         QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 50); // nothing saved: the defaults
@@ -1004,7 +1082,7 @@ private slots:
         });
         QCOMPARE(calls, 300); // and to the driver at once
         QCOMPARE(open.counters().writeWaits, quint64(0));
-        QJsonObject settings = open.report().value("settings").toObject();
+        QJsonObject settings = open.header().value("settings").toObject();
         QCOMPARE(settings.value("max_frames_per_second").toInt(), 0);
         QCOMPARE(settings.value("effective_frames_per_second").toInt(), 0);
         QVERIFY(!settings.contains("vehicle_frames_per_second") && !settings.contains("vehicle_burst"));
@@ -1019,11 +1097,11 @@ private slots:
         QCOMPARE(burst(limited, now), 2);
         now += 10000; // a long pause refills only the burst
         QCOMPARE(burst(limited, now), 20);
-        settings = limited.report().value("settings").toObject();
+        settings = limited.header().value("settings").toObject();
         QCOMPARE(settings.value("max_frames_per_second").toInt(), 20);
         QCOMPARE(settings.value("effective_frames_per_second").toInt(), 20);
         QCOMPARE(settings.value("effective_burst").toInt(), 20);
-        QCOMPARE(limited.report().value("mode").toString(), QStringLiteral("send"));
+        QCOMPARE(limited.header().value("mode").toString(), QStringLiteral("send"));
     }
     // Issue #10: a set rate holds for the driver calls, not only for admission. Frames admitted
     // over 2 s while the device worker was away go to the driver at most 20 at once, then 20 a
@@ -1065,7 +1143,7 @@ private slots:
                          qPrintable(QString("%1 frames in %2 ms").arg(j - i + 1).arg(at[j] - at[i])));
         QVERIFY(sink.counters().writeWaits > 0);
         QCOMPARE(sink.counters().accepted, quint64(queued));
-        QCOMPARE(sink.report().value("counters").toObject().value("write_waits").toInt(), int(sink.counters().writeWaits));
+        QCOMPARE(sink.summary().value("counters").toObject().value("write_waits").toInt(), int(sink.counters().writeWaits));
 
         PcanSendSink slow(PcanSendSink::Mode::IsolatedBench, paced);
         slow.nowMs = [&now] { return now; };
@@ -1174,21 +1252,19 @@ private slots:
         QCOMPARE(n.lastResult, QStringLiteral("accepted after 3 attempts"));
         QVERIFY(c.captureControlState().active); QVERIFY(!c.captureControlState().failed);
         QVERIFY(stopAndWait(c));
-        const auto records = sink->records();
-        QCOMPARE(records.size(), 1);
-        QCOMPARE(records[0].id, 0x321u); QCOMPARE(records[0].attempts, 3); QCOMPARE(records[0].status, quint32(PCAN_ERROR_OK));
         QVERIFY(sessionEvents(c).contains("session begin; active Classic CAN send session: the frames the JS logic sends"));
-        QString error;
-        QVERIFY2(sink->writeReport(c.captureControlState().directory, &error), qPrintable(error));
-        QFile file(QDir(c.captureControlState().directory).filePath("send-session.json"));
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        const auto report = QJsonDocument::fromJson(file.readAll()).object();
-        QCOMPARE(report.value("mode").toString(), QStringLiteral("send"));
-        QCOMPARE(report.value("settings").toObject().value("retries").toInt(), 3);
-        const auto counts = report.value("counters").toObject();
+        const QString folder = c.captureControlState().directory;
+        const auto records = closedSendRecords(*sink, folder);
+        QCOMPARE(records.size(), 1);
+        QCOMPARE(records[0]["id"].toString(), QStringLiteral("0x321")); QCOMPARE(records[0]["attempts"].toInt(), 3);
+        QCOMPARE(records[0]["status"].toString(), QStringLiteral("0x0"));
+        const auto lines = jsonLines(QDir(folder).filePath("send-session.jsonl"));
+        QCOMPARE(lines.first().value("mode").toString(), QStringLiteral("send"));
+        QCOMPARE(lines.first().value("settings").toObject().value("retries").toInt(), 3);
+        const auto counts = lines.last().value("counters").toObject();
         QCOMPARE(counts.value("accepted").toInt(), 1); QCOMPARE(counts.value("retries").toInt(), 2);
         QCOMPARE(counts.value("accepted_after_retry").toInt(), 1);
-        QCOMPARE(report.value("records").toArray().size(), 1);
+        QVERIFY(lines.last().value("complete").toBool());
     }
     void sendRetryLimitAndHardErrors_data() {
         QTest::addColumn<int>("status"); QTest::addColumn<int>("retries"); QTest::addColumn<int>("calls");
@@ -1252,11 +1328,12 @@ private slots:
         QCOMPARE(n.lateFailed, quint64(late == PCAN_ERROR_OK ? 0 : 1));
         QCOMPARE(n.accepted, quint64(0)); QCOMPARE(n.retries, quint64(0));
         QVERIFY(n.lastResult.startsWith("UNKNOWN resolved late"));
-        const auto records = sink->records();
+        const auto records = closedSendRecords(*sink, c.captureControlState().directory);
         QCOMPARE(records.size(), 2);
-        QVERIFY(records[0].result.startsWith("UNKNOWN: CAN_Write did not return within 50 ms"));
-        QVERIFY(records[1].result.startsWith("UNKNOWN resolved late"));
-        QCOMPARE(records[1].id, 0x321u); QCOMPARE(records[1].attempts, 1); QCOMPARE(records[1].status, quint32(late));
+        QVERIFY(records[0]["result"].toString().startsWith("UNKNOWN: CAN_Write did not return within 50 ms"));
+        QVERIFY(records[1]["result"].toString().startsWith("UNKNOWN resolved late"));
+        QCOMPARE(records[1]["id"].toString(), QStringLiteral("0x321")); QCOMPARE(records[1]["attempts"].toInt(), 1);
+        QCOMPARE(records[1]["status"].toString(), QStringLiteral("0x%1").arg(quint32(late), 0, 16));
     }
     // Issue #4 7535146172 part 2: "Stop sending after UNKNOWN" off. The overdue call is UNKNOWN
     // (recorded, its ticket UNKNOWN, never resent) but the session goes on: the frame behind it is
@@ -1286,11 +1363,11 @@ private slots:
         QVERIFY(c.captureControlState().active);
         QCOMPARE(sink->submit(canFrame(0x323, "c")), PcanSendSink::Submit::Queued);
         QTRY_COMPARE_WITH_TIMEOUT(api->sentCount(), 3, 3000);
-        const auto records = sink->records();
+        QCOMPARE(sink->header()["settings"].toObject()["stop_on_unknown"].toBool(), false);
+        const auto records = closedSendRecords(*sink, c.captureControlState().directory);
         QVERIFY(records.size() >= 2);
-        QVERIFY(records[0].result.startsWith("UNKNOWN: CAN_Write did not return within 50 ms"));
-        QVERIFY(records[1].result.startsWith("UNKNOWN resolved late"));
-        QCOMPARE(sink->report()["settings"].toObject()["stop_on_unknown"].toBool(), false);
+        QVERIFY(records[0]["result"].toString().startsWith("UNKNOWN: CAN_Write did not return within 50 ms"));
+        QVERIFY(records[1]["result"].toString().startsWith("UNKNOWN resolved late"));
     }
     // ---- Issue #4 audit 7514603428: diagnostic answers and send results ----
     void sendDiagnosticAnswersBypassDisplay() {
@@ -1340,12 +1417,14 @@ private slots:
         const auto n = sink.counters();
         QCOMPARE(n.received, quint64(buffer + 5));
         QCOMPARE(n.receiveDropped, quint64(5));
-        QVERIFY(!sink.records().isEmpty() && sink.records().constLast().result.startsWith("receive delivery full"));
         QCOMPARE(sink.takeDelivery().frames.size(), buffer);
         sink.offer(canFrame(0x7E8, "cd"));
         QCOMPARE(wakes, 2);
         QCOMPARE(sink.takeDelivery().frames.size(), 1);
-        QCOMPARE(sink.report().value("counters").toObject().value("receive_dropped").toInt(), 5);
+        QCOMPARE(sink.summary().value("counters").toObject().value("receive_dropped").toInt(), 5);
+        QTemporaryDir dir;
+        const auto records = closedSendRecords(sink, dir.path());
+        QVERIFY(!records.isEmpty() && records.constLast()["result"].toString().startsWith("receive delivery full"));
     }
     void sendTicketsCarryFinalState() {
         auto* manager = CANConManager::getInstance();
@@ -1551,11 +1630,12 @@ private slots:
         api->heldCall.release();
         QTRY_VERIFY_WITH_TIMEOUT(!window.running(), 6000);
         QCOMPARE(api->calls.load(), 1);
-        QFile report(QDir(c->captureControlState().directory).filePath("send-session.json"));
-        QVERIFY(report.open(QIODevice::ReadOnly));
-        const auto json = QJsonDocument::fromJson(report.readAll()).object();
-        QCOMPARE(json.value("mode").toString(), QStringLiteral("send"));
-        const auto counts = json.value("counters").toObject();
+        // send-session.jsonl is closed after the session (and its diagnostics record) ends.
+        const QString sendPath = QDir(c->captureControlState().directory).filePath("send-session.jsonl");
+        auto lastLine = [&] { const auto l = jsonLines(sendPath); return l.isEmpty() ? QJsonObject() : l.constLast(); };
+        QTRY_COMPARE_WITH_TIMEOUT(lastLine().value("type").toString(), QStringLiteral("final"), 6000);
+        QCOMPARE(jsonLines(sendPath).constFirst().value("mode").toString(), QStringLiteral("send"));
+        const auto counts = lastLine().value("counters").toObject();
         QCOMPARE(counts.value("unknown").toInt(), 1); QCOMPARE(counts.value("late_accepted").toInt(), 1);
         QVERIFY(window.findChild<QLabel*>("statusLabel")->text().contains("UNKNOWN"));
         QTRY_VERIFY(sendFrames->isEnabled());
@@ -1580,10 +1660,10 @@ private slots:
         QString error;
         {
             const QString folder = folderFor("ok");
-            DiagnosticsLog log;
+            JsonlLog log(DiagnosticsRecord::fileName());
             log.add(QJsonObject{{"event", "early"}}); // before the session folder is known
-            QVERIFY2(log.open(folder, "send", &error), qPrintable(error));
-            QVERIFY(!log.open(folder, "send", &error)); // one record per session
+            QVERIFY2(log.open(folder, DiagnosticsRecord::header("send"), &error), qPrintable(error));
+            QVERIFY(!log.open(folder, DiagnosticsRecord::header("send"), &error)); // one record per session
             for (int i = 0; i < 100; ++i) log.add(QJsonObject{{"event", "e"}, {"n", i}});
             QVERIFY(!log.finished());
             log.finish("test done");
@@ -1610,12 +1690,13 @@ private slots:
             // The queue is bounded. With the writer held back, what does not fit is counted and
             // marked in the file; the gap in seq shows which entries are missing.
             const QString folder = folderFor("full");
-            // Issue #4 7535146172 part 2: the capacity is a setting (default 4096); here 64.
-            QCOMPARE(DiagnosticsLog::DefaultQueueCapacity, 4096);
+            // Issue #4 7535146172 part 2: the capacity is a setting (default 10000 since issue #4
+            // 7536403933, was 4096); here 64.
+            QCOMPARE(JsonlLog::DefaultQueueCapacity, 10000);
             const int capacity = 64, extra = 10;
-            DiagnosticsLog log(capacity);
+            JsonlLog log(DiagnosticsRecord::fileName(), capacity);
             log.holdWriterForTest = true;
-            QVERIFY2(log.open(folder, "send", &error), qPrintable(error));
+            QVERIFY2(log.open(folder, DiagnosticsRecord::header("send"), &error), qPrintable(error));
             for (int i = 0; i < capacity + extra; ++i) log.add(QJsonObject{{"n", i}});
             QCOMPARE(log.counters().dropped, quint64(extra));
             QCOMPARE(log.counters().written, quint64(0));
@@ -1642,8 +1723,8 @@ private slots:
         {
             // A write failure: what follows is counted as lost and no final line claims the rest.
             const QString folder = folderFor("fail");
-            DiagnosticsLog log;
-            QVERIFY2(log.open(folder, "send", &error), qPrintable(error));
+            JsonlLog log(DiagnosticsRecord::fileName());
+            QVERIFY2(log.open(folder, DiagnosticsRecord::header("send"), &error), qPrintable(error));
             log.failAfterLinesForTest = 3; // the header and two entries
             for (int i = 0; i < 5; ++i) log.add(QJsonObject{{"n", i}});
             log.finish("fail test");
@@ -1660,7 +1741,7 @@ private slots:
         }
         {
             // No session folder was ever known: nothing is written, and the summary says so.
-            DiagnosticsLog log;
+            JsonlLog log(DiagnosticsRecord::fileName());
             log.add(QJsonObject{{"n", 1}});
             log.finish("never opened");
             QVERIFY(log.finished());
@@ -1668,8 +1749,8 @@ private slots:
             QVERIFY(!sum.value("opened").toBool()); QVERIFY(!sum.value("complete").toBool());
             QCOMPARE(sum.value("entries_added").toInt(), 1); QCOMPARE(sum.value("entries_written").toInt(), 0);
             // An existing record is never overwritten.
-            DiagnosticsLog second;
-            QVERIFY(!second.open(folderFor("ok"), "send", &error));
+            JsonlLog second(DiagnosticsRecord::fileName());
+            QVERIFY(!second.open(folderFor("ok"), DiagnosticsRecord::header("send"), &error));
             QVERIFY2(error.contains("cannot create"), qPrintable(error));
             QVERIFY(second.counters().writeFailed);
             QCOMPARE(diagnosticsLines(folderFor("ok")).size(), 103);
@@ -1705,8 +1786,8 @@ private slots:
         QCOMPARE(DiagnosticNotes::hexId(0x7E8), QStringLiteral("0x7E8"));
         QCOMPARE(DiagnosticNotes::hexByte(0x0C), QStringLiteral("0x0C"));
     }
-    // A send session (Trace off) is judged by its records: no TRC file is expected, and the
-    // send report and the diagnostics record are checked, hashed and packed with the session.
+    // A send session (Trace off) is judged by its records: no TRC file is expected, and
+    // send-session.jsonl and diagnostics.jsonl are checked, hashed and packed with the session.
     void acceptanceSendSessionRecords() {
         QTemporaryDir root; QVERIFY(root.isValid());
         const QString folder = QDir(root.path()).filePath("send-a"); QVERIFY(QDir().mkpath(folder));
@@ -1715,20 +1796,25 @@ private slots:
             {"trace", "not used: Trace never enabled; no TRC file is recorded"}};
         writeFile(QDir(folder).filePath("session.json"), QJsonDocument(session).toJson());
         writeFile(QDir(folder).filePath("health.jsonl"), "{}\n");
-        const QString sendPath = QDir(folder).filePath("send-session.json"), recordPath = QDir(folder).filePath("diagnostics.jsonl");
+        const QString sendPath = QDir(folder).filePath("send-session.jsonl"), recordPath = QDir(folder).filePath("diagnostics.jsonl");
         const QByteArray header = "{\"type\":\"header\",\"schema\":1}\n";
         const QByteArray entry = "{\"seq\":1,\"source\":\"isotp\",\"event\":\"request\"}\n";
         auto finalLine = [](bool complete, int written, int dropped) {
             return QJsonDocument(QJsonObject{{"type", "final"}, {"reason", "session ended"}, {"entries_written", written},
                 {"dropped_queue_full", dropped}, {"lost_write_failed", 0}, {"complete", complete}}).toJson(QJsonDocument::Compact) + '\n';
         };
-        auto sendReport = [](const QJsonObject& diagnostics, qint64 receiveDropped = 0, qint64 resultsDropped = 0, bool counters = true) {
-            QJsonArray records; records.append(QJsonObject{{"id", 291}});
-            QJsonObject o{{"schema", 1}, {"mode", "send"}};
-            o.insert("records", records);
-            if (counters) o.insert("counters", QJsonObject{{"received", 10}, {"receive_dropped", receiveDropped}, {"results_dropped", resultsDropped}});
-            if (!diagnostics.isEmpty()) o.insert("diagnostics", diagnostics);
-            return QJsonDocument(o).toJson();
+        // send-session.jsonl (issue #4 7536403933): a header, one record line, and (closed) a final
+        // line with the counters and the summary of diagnostics.jsonl.
+        auto sendReport = [](const QJsonObject& diagnostics, qint64 receiveDropped = 0, qint64 resultsDropped = 0,
+                             bool counters = true, bool closed = true, int dropped = 0) {
+            QByteArray out = QJsonDocument(QJsonObject{{"type", "header"}, {"schema", 2}, {"mode", "send"}}).toJson(QJsonDocument::Compact) + '\n';
+            out += QJsonDocument(QJsonObject{{"type", "record"}, {"seq", 1}, {"id", "0x123"}}).toJson(QJsonDocument::Compact) + '\n';
+            if (!closed) return out;
+            QJsonObject fin{{"type", "final"}, {"reason", "session ended"}, {"entries_written", 1}, {"dropped_queue_full", dropped},
+                            {"lost_write_failed", 0}, {"complete", dropped == 0}};
+            if (counters) fin.insert("counters", QJsonObject{{"received", 10}, {"receive_dropped", receiveDropped}, {"results_dropped", resultsDropped}});
+            if (!diagnostics.isEmpty()) fin.insert("diagnostics", diagnostics);
+            return out + QJsonDocument(fin).toJson(QJsonDocument::Compact) + '\n';
         };
         // The session says it sent, but neither record is there: UNKNOWN, not a pass.
         auto r = Acceptance::checkSession(folder);
@@ -1745,19 +1831,19 @@ private slots:
         QVERIFY2(row(r, "Send session record")->detail.contains("1 frame record"), qPrintable(row(r, "Send session record")->detail));
         QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Pass);
         QStringList inputs; for (const auto& in : r.inputs) inputs << in.name;
-        QVERIFY(inputs.contains("send-session.json")); QVERIFY(inputs.contains("diagnostics.jsonl"));
+        QVERIFY(inputs.contains("send-session.jsonl")); QVERIFY(inputs.contains("diagnostics.jsonl"));
         // Packed with the session, in the manifest, and the acceptance result covers them.
         QString error; QVERIFY2(Acceptance::save(r, &error), qPrintable(error));
         auto zip = SessionZip::pack(folder);
         QVERIFY2(zip.ok, qPrintable(zip.error));
         QStringList names; for (const auto& e : zip.entries) names << e.name;
-        for (const char* name : {"session.json", "health.jsonl", "acceptance.json", "send-session.json", "diagnostics.jsonl"})
+        for (const char* name : {"session.json", "health.jsonl", "acceptance.json", "send-session.jsonl", "diagnostics.jsonl"})
             QVERIFY2(names.contains(QLatin1String(name)), name);
         QVERIFY2(zip.acceptance == QStringLiteral("current"), qPrintable(zip.acceptance + ": " + zip.acceptanceDetail));
         QList<SessionZip::Entry> listed;
         QVERIFY2(SessionZip::verify(zip.zipPath, &error, &listed), qPrintable(error));
         QStringList listedNames; for (const auto& e : listed) listedNames << e.name;
-        QVERIFY(listedNames.contains("send-session.json")); QVERIFY(listedNames.contains("diagnostics.jsonl"));
+        QVERIFY(listedNames.contains("send-session.jsonl")); QVERIFY(listedNames.contains("diagnostics.jsonl"));
         QVERIFY(SessionZip::isFinalZip(zip.zipPath));
         // A record changed after the check is not what was checked, and the ZIP says so.
         writeFile(recordPath, header + entry + entry + finalLine(true, 2, 0));
@@ -1802,10 +1888,19 @@ private slots:
         r = Acceptance::checkSession(folder);
         QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Fail);
         QVERIFY(row(r, "Diagnostics record")->detail.contains("disk full"));
-        // A send report that cannot be read is a failure.
+        // A send record that cannot be read is a failure; one without its final line (cut off, or
+        // still being written) is UNKNOWN; one closed with records missing (queue full) fails.
         writeFile(sendPath, "not json");
         r = Acceptance::checkSession(folder);
         QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Fail);
+        writeFile(sendPath, sendReport(QJsonObject(), 0, 0, true, false));
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Unknown);
+        QVERIFY2(row(r, "Send session record")->detail.contains("no final line"), qPrintable(row(r, "Send session record")->detail));
+        writeFile(sendPath, sendReport(QJsonObject(), 0, 0, true, true, 7));
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Fail);
+        QVERIFY2(row(r, "Send session record")->detail.contains("7 not recorded (queue full)"), qPrintable(row(r, "Send session record")->detail));
         // A Trace session is judged as before: received frames without any TRC file fail.
         QJsonObject traced = session; traced.remove("trace"); traced.remove("mode");
         traced["final_state"] = QJsonObject{{"received_frame_count", 5}};
@@ -1903,11 +1998,13 @@ private slots:
         QVERIFY(fin.value("complete").toBool());
         QCOMPARE(fin.value("entries_written").toInteger(), qint64(all.size() - 2));
 
-        // send-session.json points at the record and repeats none of its entries.
-        QFile report(QDir(folder).filePath("send-session.json"));
-        QVERIFY(report.open(QIODevice::ReadOnly));
-        const QJsonObject summary = QJsonDocument::fromJson(report.readAll()).object().value("diagnostics").toObject();
-        report.close();
+        // send-session.jsonl's final line (written after diagnostics.jsonl is closed) points at the
+        // record and repeats none of its entries.
+        const QString sendPath = QDir(folder).filePath("send-session.jsonl");
+        auto sendLast = [&] { const auto l = jsonLines(sendPath); return l.isEmpty() ? QJsonObject() : l.constLast(); };
+        QTRY_COMPARE_WITH_TIMEOUT(sendLast().value("type").toString(), QStringLiteral("final"), 6000);
+        QVERIFY(sendLast().value("complete").toBool());
+        const QJsonObject summary = sendLast().value("diagnostics").toObject();
         QCOMPARE(summary.value("file").toString(), QStringLiteral("diagnostics.jsonl"));
         QVERIFY(summary.value("complete").toBool()); QVERIFY(summary.value("finalized").toBool());
         QCOMPARE(summary.value("entries_written").toInteger(), fin.value("entries_written").toInteger());
@@ -1946,7 +2043,7 @@ private slots:
         const auto zip = panel.zipResult();
         QStringList names; for (const auto& e : zip.entries) names << e.name;
         QVERIFY(names.contains("session.json")); QVERIFY(names.contains("acceptance.json"));
-        QVERIFY(names.contains("send-session.json")); QVERIFY(names.contains("diagnostics.jsonl"));
+        QVERIFY(names.contains("send-session.jsonl")); QVERIFY(names.contains("diagnostics.jsonl"));
         QVERIFY2(zip.acceptance == QStringLiteral("current"), qPrintable(zip.acceptance + ": " + zip.acceptanceDetail));
         QVERIFY(SessionZip::verify(zip.zipPath)); QVERIFY(SessionZip::isFinalZip(zip.zipPath));
     }
@@ -1956,8 +2053,8 @@ private slots:
     void diagnosticsRecordStuckDiskBoundedClose() {
         QTemporaryDir dir; QSemaphore entered, resume;
         auto release = qScopeGuard([&] { resume.release(100); });
-        auto log = std::make_unique<DiagnosticsLog>();
-        QVERIFY(log->open(dir.path(), "send"));
+        auto log = std::make_unique<JsonlLog>(DiagnosticsRecord::fileName());
+        QVERIFY(log->open(dir.path(), DiagnosticsRecord::header("send")));
         log->setWriteHookForTest([&] { entered.release(); resume.acquire(); });
         log->add(QJsonObject{{"n", 1}});
         QVERIFY(entered.tryAcquire(1, 2000)); // the writer is in the disk now
@@ -1965,8 +2062,8 @@ private slots:
         QVERIFY(!summary.value("finalized").toBool()); QVERIFY(!summary.value("complete").toBool());
         QElapsedTimer closing; closing.start();
         log.reset();
-        QVERIFY2(closing.elapsed() < DiagnosticsLog::DefaultCloseWaitMs + 1500, qPrintable(QString::number(closing.elapsed())));
-        QVERIFY(closing.elapsed() >= DiagnosticsLog::DefaultCloseWaitMs - 100);
+        QVERIFY2(closing.elapsed() < JsonlLog::DefaultCloseWaitMs + 1500, qPrintable(QString::number(closing.elapsed())));
+        QVERIFY(closing.elapsed() >= JsonlLog::DefaultCloseWaitMs - 100);
         auto lines = diagnosticsLines(dir.path());
         QVERIFY(!lines.isEmpty()); QVERIFY(lines.last().value("type").toString() != QStringLiteral("final"));
         resume.release(100); // the disk returns: the writer writes what it had and the final line

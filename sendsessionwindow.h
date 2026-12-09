@@ -6,15 +6,17 @@
 // SavvyCAN's own sending windows, from their menus). Issue #4 7533130257: the send settings are in
 // File > BlueV8 Settings (openSettings); a session uses the saved ones from its Start.
 // Issue #4 7516969432: the session also keeps diagnostics.jsonl, its own record of the diagnostic
-// requests and answers (connections/diagnosticslog.h), fed by the handlers and not by any
-// window. It is closed once the session has ended; then sessionRecorded says the folder can be
+// requests and answers (connections/jsonllog.h), fed by the handlers and not by any window.
+// Issue #4 7536403933: the frame results are appended to send-session.jsonl the same way (the
+// sink's record). diagnostics.jsonl is closed once the session has ended, then send-session.jsonl
+// with the send counters and the diagnostics summary; then sessionRecorded says the folder can be
 // checked and packed like a Trace session.
 #include <QDialog>
 #include <QPointer>
 #include <memory>
 
 class CANConnection;
-class DiagnosticsLog;
+class JsonlLog;
 class PcanSendSink;
 class QCheckBox;
 class QLabel;
@@ -31,7 +33,7 @@ public:
     static CANConnection* sendConnection(QString* why = nullptr);
     std::shared_ptr<PcanSendSink> session() const { return mSink; }
     // The running or last session's diagnostics record (null before the first session).
-    std::shared_ptr<DiagnosticsLog> diagnostics() const { return mLog; }
+    std::shared_ptr<JsonlLog> diagnostics() const { return mLog; }
     bool running() const;
     // Issue #4 7534909702 (maintainer): the main window's Start starts the capture and, with "Send
     // frames" checked (the default), this send session (Trace ON, the capture's scenario): the
@@ -50,8 +52,8 @@ public:
 
 signals:
     void openSettings(); // File > BlueV8 Settings, Send and diagnostics
-    // The session has ended and its records in this folder are final: send-session.json and,
-    // when the folder was known in time, diagnostics.jsonl with its final line.
+    // The session has ended and its records in this folder are final: when the folder was known
+    // in time, diagnostics.jsonl and send-session.jsonl, each with its final line.
     void sessionRecorded(const QString& folder);
 
 public slots:
@@ -60,15 +62,16 @@ public slots:
 private:
     void tick();
     void refresh();
-    void saveReport();
     void endRecord(const QString& reason);
+    void finishSendRecord(); // after diagnostics.jsonl: its summary goes on send-session.jsonl's final line
 
     QCheckBox* mSendFrames = nullptr;
     QLabel *mConnection = nullptr, *mStatus = nullptr;
     QTimer* mTimer = nullptr;
     QPointer<CANConnection> mConnectionUsed;
     std::shared_ptr<PcanSendSink> mSink;
-    std::shared_ptr<DiagnosticsLog> mLog;
+    std::shared_ptr<JsonlLog> mLog; // diagnostics.jsonl
+    QString mEndReason;
     QString mSessionDirectory, mMessage;
     bool mSessionEnded = false, mStopRequested = false;
     bool mRecordFinal = true; // false from Start until the ended session's records are final

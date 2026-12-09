@@ -16,6 +16,7 @@
 #include "bluev8settingsdialog.h"
 #include "r2dialogs.h"
 #include "afm/afmrunsettings.h"
+#include "afm/afmsimworker.h"
 #include "bus_protocols/diagnosticsettings.h"
 #include "connections/capturesettings.h"
 #include "connections/pcansendsink.h"
@@ -314,7 +315,7 @@ private slots:
             q.remove("ActiveSend"); q.remove("Diagnostics"); q.remove("R2");
             for (const char* key : {"AFM/CallLimitMs", "AFM/ThreadEndMs", "AFM/InputQueue", "AFM/OutputQueue",
                                     "AFM/DownloadIdleTimeoutS", "AFM/DownloadDeadlineS", "AFM/MaxNotes",
-                                    "AFM/MaxInsufficient", "AFM/MaxPackageKiB", "AFM/MaxScriptKiB",
+                                    "AFM/MaxInsufficient", "AFM/MaxPackageKiB", "AFM/MaxScriptKiB", "AFM/TickUs",
                                     "AFM/BenchWriteTimeoutMs", "Capture/DisplayQueue", "Capture/ReadsPerBatch",
                                     "Capture/ZipCheckFreeSpace", "Capture/AcceptanceIssuesPerVolume"})
                 q.remove(QLatin1String(key));
@@ -333,16 +334,17 @@ private slots:
             {"queueCapacity", "ActiveSend/QueueCapacity", s.queueCapacity, S::MinQueue, S::MaxQueue},
             {"maxFramesPerSecond", "ActiveSend/MaxFramesPerSecond", s.maxFramesPerSecond, S::MinRate, S::MaxRate},
             // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
-            {"recordLimit", "ActiveSend/RecordLimit", s.recordLimit, S::MinRecordLimit, S::MaxRecordLimit},
+            {"sendRecordQueue", "ActiveSend/RecordQueue", s.recordQueue, S::MinRecordQueue, S::MaxRecordQueue}, // 7536403933
             {"deliveryBuffer", "ActiveSend/DeliveryBuffer", s.deliveryBuffer, S::MinDeliveryBuffer, S::MaxDeliveryBuffer},
             {"afmMaxNotes", "AFM/MaxNotes", a.maxNotes, A::MinNotes, A::MaxNotes},
             {"afmMaxInsufficient", "AFM/MaxInsufficient", a.maxInsufficient, A::MinInsufficient, A::MaxInsufficient},
             {"afmMaxPackageKiB", "AFM/MaxPackageKiB", a.maxPackageKiB, A::MinPackageKiB, A::MaxPackageKiB},
             {"afmMaxScriptKiB", "AFM/MaxScriptKiB", a.maxScriptKiB, A::MinScriptKiB, A::MaxScriptKiB},
             {"afmBenchWriteTimeoutMs", "AFM/BenchWriteTimeoutMs", a.benchWriteTimeoutMs, A::MinBenchWriteTimeoutMs, A::MaxBenchWriteTimeoutMs},
+            {"afmTickUs", "AFM/TickUs", a.tickUs, A::MinTickUs, A::MaxTickUs}, // 7536403933
             {"isotpFlowControlMs", "Diagnostics/IsoTpFlowControlMs", g.isotpFlowControlMs, G::MinMs, G::MaxMs},
             {"recordQueue", "Diagnostics/RecordQueue", g.recordQueue, G::MinRecordQueue, NoMax},
-            {"recordCloseWaitMs", "Diagnostics/RecordCloseWaitMs", g.recordCloseWaitMs, G::MinCloseWaitMs, NoMax},
+            {"recordCloseWaitMs", "Diagnostics/RecordCloseWaitMs", g.recordCloseWaitMs, G::MinCloseWaitMs, G::MaxCloseWaitMs},
             {"displayQueue", "Capture/DisplayQueue", c.displayQueue, C::MinDisplayQueue, C::MaxDisplayQueue, 1},
             {"readsPerBatch", "Capture/ReadsPerBatch", c.readsPerBatch, C::MinReadsPerBatch, C::MaxReadsPerBatch, 1},
             {"acceptanceIssues", "Capture/AcceptanceIssuesPerVolume", c.acceptanceIssues, C::MinAcceptanceIssues,
@@ -361,13 +363,19 @@ private slots:
         // The defaults are the ones before (issue #4 7526447639), except the send rate: 0 = unlimited.
         // Issue #4 7535146172: no upper limits, only lower bounds; no vehicle rate or burst any more.
         QCOMPARE(s.retries, 3); QCOMPARE(s.writeTimeoutMs, 500); QCOMPARE(s.maxFramesPerSecond, 0);
-        QCOMPARE(s.recordLimit, 1000); QCOMPARE(s.deliveryBuffer, 8192); QVERIFY(s.stopOnUnknown);
-        QCOMPARE(a.maxNotes, 50); QCOMPARE(a.maxInsufficient, 20); QCOMPARE(a.maxPackageKiB, 512);
-        QCOMPARE(a.maxScriptKiB, 256); QCOMPARE(a.benchWriteTimeoutMs, 2000);
-        QCOMPARE(g.isotpFlowControlMs, 1000); QCOMPARE(g.recordQueue, 4096); QCOMPARE(g.recordCloseWaitMs, 2000);
+        QCOMPARE(s.deliveryBuffer, 8192); QVERIFY(s.stopOnUnknown);
+        QCOMPARE(a.maxNotes, 50); QCOMPARE(a.maxInsufficient, 20); QCOMPARE(a.benchWriteTimeoutMs, 2000);
+        QCOMPARE(g.isotpFlowControlMs, 1000); QCOMPARE(g.recordCloseWaitMs, 2000);
         QCOMPARE(c.displayQueue, 4000); QCOMPARE(c.readsPerBatch, 4096); QVERIFY(c.zipCheckFreeSpace);
-        QCOMPARE(c.acceptanceIssues, 20);
-        QCOMPARE(S::MaxQueue, NoMax); QCOMPARE(S::MaxRate, NoMax); QCOMPARE(A::MaxCallLimitMs, NoMax);
+        // Issue #4 7536403933: package and script 64 MiB, 100 issues per volume, both record queues
+        // 10000 (send-session.jsonl's replaces "Send records kept"), onTick every 1 ms (at least
+        // 0.1 ms); the send rate at most 10000 and the close wait at most 30000 ms.
+        QCOMPARE(a.maxPackageKiB, 65536); QCOMPARE(a.maxScriptKiB, 65536); QCOMPARE(c.acceptanceIssues, 100);
+        QCOMPARE(s.recordQueue, 10000); QCOMPARE(g.recordQueue, 10000);
+        QCOMPARE(a.tickUs, 1000); QCOMPARE(A::MinTickUs, 100); QCOMPARE(A::MinTickUs, AfmSimShared::MinTickUs);
+        QCOMPARE(a.tickUs, AfmSimShared::DefaultTickUs);
+        QCOMPARE(S::MaxRate, 10000); QCOMPARE(G::MaxCloseWaitMs, 30000);
+        QCOMPARE(S::MaxQueue, NoMax); QCOMPARE(A::MaxCallLimitMs, NoMax);
         QCOMPARE(A::MinCallLimitMs, 0); QCOMPARE(G::MaxMs, NoMax);
 
         QSettings().setValue("ActiveSend/MaxFramesPerSecond", 30); // saved by an older build
@@ -379,10 +387,14 @@ private slots:
             QLineEdit* e = edit(f.name);
             QVERIFY2(e, f.name);
             QVERIFY2(e->text().isEmpty(), f.name);
-            QVERIFY2(f.max >= NoMax / 1000, f.name); // every value is open-ended
-            const QString range = QStringLiteral("default %1, at least %2)").arg(f.def).arg(f.min);
+            // Open-ended but the two the maintainer bounded (issue #4 7536403933).
+            const bool bounded = f.max < NoMax / 1000;
+            QCOMPARE(bounded, QLatin1String(f.name) == QLatin1String("maxFramesPerSecond")
+                                  || QLatin1String(f.name) == QLatin1String("recordCloseWaitMs"));
+            const QString range = bounded ? QStringLiteral("default %1, %2-%3)").arg(f.def).arg(f.min).arg(f.max)
+                                          : QStringLiteral("default %1, at least %2)").arg(f.def).arg(f.min);
             QVERIFY2(e->placeholderText().endsWith(range), qPrintable(e->placeholderText()));
-            QVERIFY2(e->toolTip().contains(QStringLiteral("no upper limit")), f.name);
+            QVERIFY2(bounded != e->toolTip().contains(QStringLiteral("no upper limit")), f.name);
             if (QLatin1String(f.name) != QLatin1String("maxFramesPerSecond")) {
                 QVERIFY2(e->toolTip().contains(QStringLiteral("Default %1").arg(f.def)), f.name);
                 QVERIFY2(e->placeholderText().startsWith(QString::number(f.def)), qPrintable(e->placeholderText()));
@@ -458,6 +470,30 @@ private slots:
         // Empty keeps: the 0 is not lost by a later Save.
         QVERIFY(dialog.saveAll());
         QCOMPARE(S::load().retries, 0);
+
+        // Issue #4 7536403933: a send rate above 10000 or a close wait above 30000 ms is refused
+        // (nothing saved, never cut to fit); the maximum itself is a value.
+        edit("maxFramesPerSecond")->setText("10001");
+        QVERIFY(!dialog.saveAll());
+        QVERIFY2(dialog.statusText().contains("Send rate limit") && dialog.statusText().contains("from 0 to 10000"),
+                 qPrintable(dialog.statusText()));
+        QCOMPARE(S::load().maxFramesPerSecond, 30);
+        edit("maxFramesPerSecond")->setText("10000");
+        edit("recordCloseWaitMs")->setText("30001");
+        QVERIFY(!dialog.saveAll());
+        QVERIFY2(dialog.statusText().contains("Record close wait") && dialog.statusText().contains("from 0 to 30000"),
+                 qPrintable(dialog.statusText()));
+        QCOMPARE(S::load().maxFramesPerSecond, 30); // nothing saved, also of the other field
+        QVERIFY(!QSettings().contains("Diagnostics/RecordCloseWaitMs"));
+        edit("recordCloseWaitMs")->setText("30000");
+        edit("afmTickUs")->setText("99");
+        QVERIFY(!dialog.saveAll());
+        QVERIFY2(dialog.statusText().contains("onTick period") && dialog.statusText().contains("at least 100"),
+                 qPrintable(dialog.statusText()));
+        edit("afmTickUs")->setText("100");
+        QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
+        QCOMPARE(S::load().maxFramesPerSecond, 10000); QCOMPARE(G::load().recordCloseWaitMs, 30000);
+        QCOMPARE(A::load().tickUs, 100);
 
         // A refused value saves nothing, also of the fields typed with it.
         for (const char* bad : {"0", "-1", "abc", "1.5", "5000000000"}) {

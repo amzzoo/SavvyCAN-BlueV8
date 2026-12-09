@@ -21,8 +21,9 @@ struct AfmRunSettings
     // Issue #4 7535146172 part 2: former fixed values, now settings (defaults unchanged).
     int maxNotes = 50;             // sim.note entries kept per run (later ones not kept); at least 0
     int maxInsufficient = 20;      // distinct sim.flagInsufficient reasons kept per run; at least 0
-    int maxPackageKiB = 512;       // largest logic package accepted (download or file); at least 1
-    int maxScriptKiB = 256;        // largest script in a package; at least 1
+    int maxPackageKiB = 65536;     // largest logic package accepted (download or file), 64 MiB (#4 7536403933); at least 1
+    int maxScriptKiB = 65536;      // largest script in a package, 64 MiB (#4 7536403933); at least 1
+    int tickUs = 1000;             // onTick period, µs (#4 7536403933): 1 ms; at least 100 (0.1 ms); = AfmSimShared's
     int benchWriteTimeoutMs = 2000; // AFM panel ACTIVE PCAN bench: a longer CAN_Write is UNKNOWN; at least 50
     // Issue #4 7535146172: no upper limits (they were the former fixed values); a call limit of 0
     // never interrupts a JS call. The download times are seconds held as int milliseconds.
@@ -32,7 +33,7 @@ struct AfmRunSettings
         MinDownloadIdleS = 1, MaxDownloadIdleS = NoMax / 1000, MinDownloadDeadlineS = 1, MaxDownloadDeadlineS = NoMax / 1000,
         MinNotes = 0, MaxNotes = NoMax, MinInsufficient = 0, MaxInsufficient = NoMax, MinPackageKiB = 1,
         MaxPackageKiB = NoMax, MinScriptKiB = 1, MaxScriptKiB = NoMax, MinBenchWriteTimeoutMs = 50,
-        MaxBenchWriteTimeoutMs = NoMax;
+        MaxBenchWriteTimeoutMs = NoMax, MinTickUs = 100, MaxTickUs = NoMax;
 
     AfmRunSettings clamped() const
     {
@@ -48,6 +49,7 @@ struct AfmRunSettings
         s.maxPackageKiB = std::clamp(s.maxPackageKiB, MinPackageKiB, MaxPackageKiB);
         s.maxScriptKiB = std::clamp(s.maxScriptKiB, MinScriptKiB, MaxScriptKiB);
         s.benchWriteTimeoutMs = std::clamp(s.benchWriteTimeoutMs, MinBenchWriteTimeoutMs, MaxBenchWriteTimeoutMs);
+        s.tickUs = std::clamp(s.tickUs, int(MinTickUs), int(MaxTickUs));
         return s;
     }
 
@@ -67,6 +69,7 @@ struct AfmRunSettings
         s.maxPackageKiB = q.value("AFM/MaxPackageKiB", d.maxPackageKiB).toInt();
         s.maxScriptKiB = q.value("AFM/MaxScriptKiB", d.maxScriptKiB).toInt();
         s.benchWriteTimeoutMs = q.value("AFM/BenchWriteTimeoutMs", d.benchWriteTimeoutMs).toInt();
+        s.tickUs = q.value("AFM/TickUs", d.tickUs).toInt();
         return s.clamped();
     }
 
@@ -85,6 +88,7 @@ struct AfmRunSettings
         q.setValue("AFM/MaxPackageKiB", s.maxPackageKiB);
         q.setValue("AFM/MaxScriptKiB", s.maxScriptKiB);
         q.setValue("AFM/BenchWriteTimeoutMs", s.benchWriteTimeoutMs);
+        q.setValue("AFM/TickUs", s.tickUs);
     }
 };
 

@@ -95,7 +95,7 @@ SOURCES += main.cpp\
     motorcontrollerconfigwindow.cpp \
     connections/canconnection.cpp \
     connections/pcansendsink.cpp \
-    connections/diagnosticslog.cpp \
+    connections/jsonllog.cpp \
     connections/serialbusconnection.cpp \
     connections/canconfactory.cpp \
     connections/gvretserial.cpp \
@@ -236,7 +236,7 @@ HEADERS  += mainwindow.h \
     connections/sendticket.h \
     connections/pcansendsink.h \
     connections/capturesettings.h \
-    connections/diagnosticslog.h \
+    connections/jsonllog.h \
     connections/serialbusconnection.h \
     connections/canconconst.h \
     connections/canconfactory.h \

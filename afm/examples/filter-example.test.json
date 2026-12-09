@@ -1,7 +1,7 @@
 {
  "script": "filter-example.js",
  "version": "1.0.0",
- "note": "Synthetic input. input: [time ms, id, data]. Passed to onFrame: 0x100 (8 bytes, 0 ms), 0x10F (8 bytes, 20 ms), 0x7E8 (2 bytes, 40 ms). Filtered: 0x100 with 3 bytes (10 ms), 0x110 (30 ms), 0x123 (95 ms). The filtered last frame still runs the ticks at 50..90 ms: 9 ticks, as without a filter.",
+ "note": "Synthetic input. input: [time ms, id, data]. Passed to onFrame: 0x100 (8 bytes, 0 ms), 0x10F (8 bytes, 20 ms), 0x7E8 (2 bytes, 40 ms). Filtered: 0x100 with 3 bytes (10 ms), 0x110 (30 ms), 0x123 (95 ms). The filtered last frame still runs the ticks at 41..95 ms: 95 ticks (onTick every 1 ms, the default), as without a filter.",
  "input": [
   [0, "0x100", [1, 2, 3, 4, 5, 6, 7, 8]],
   [10, "0x100", [1, 2, 3]],
@@ -13,8 +13,8 @@
  "expect": {
   "outputs": [["0x200", [0, 8]], ["0x200", [15, 8]], ["0x200", [232, 2]]],
   "insufficient": [],
-  "notes": ["seen 3 ticks 9"],
-  "ticks": 9,
+  "notes": ["seen 3 ticks 95"],
+  "ticks": 95,
   "filtered": 3,
   "fault": ""
  }

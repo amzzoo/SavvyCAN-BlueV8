@@ -26,7 +26,7 @@ set(D2_PRODUCTION_SOURCES
     "${ROOT}/connections/pcanbasicconnection.cpp" "${ROOT}/connections/pcanbasicconnection.h"
     "${ROOT}/connections/pcansendsink.cpp" "${ROOT}/connections/pcansendsink.h" "${ROOT}/connections/sendticket.h"
     # Issue #4 7516969432: the send session's diagnostics record.
-    "${ROOT}/connections/diagnosticslog.cpp" "${ROOT}/connections/diagnosticslog.h" "${ROOT}/bus_protocols/diagnosticnotes.h"
+    "${ROOT}/connections/jsonllog.cpp" "${ROOT}/connections/jsonllog.h" "${ROOT}/bus_protocols/diagnosticnotes.h"
     # Issue #4 audit 7514603428: ISO-TP and OBD-II over the send session (request/answer loop).
     "${ROOT}/bus_protocols/isotp_handler.cpp" "${ROOT}/bus_protocols/isotp_handler.h"
     "${ROOT}/bus_protocols/obd2_poller.cpp" "${ROOT}/bus_protocols/obd2_poller.h"

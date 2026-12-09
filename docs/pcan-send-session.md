@@ -62,7 +62,7 @@ the session receives, and every `sim.output` goes to the session like a Frame Se
 session's rules above decide what is sent (valid Classic CAN, the send rate limit if one is set,
 UNKNOWN closes the session and nothing is resent). Refused outputs are counted in the
 AFM stop record (`output.sendFailed`, `output.lastRefusal`); the driver results are in this
-session's `send-session.json`. Stop Sending ends the logic run and leaves the session open; the
+session's `send-session.jsonl`. Stop Sending ends the logic run and leaves the session open; the
 session's Stop, fault or UNKNOWN ends the run.
 
 The logic can also send ISO-TP / UDS requests on the session with the SavvyCAN script calls
@@ -77,11 +77,13 @@ Set in **File > BlueV8 Settings…**, *Send and diagnostics* (issue #4 753313025
 empty keeps the value in use (shown in grey with its default and lower bound); Save checks every
 typed value first and saves nothing if one is not a whole number at or above its lower bound
 (never cut to fit; an empty field is never 0). Saved in the application settings (`ActiveSend/…`),
-used from the next Start, shown in `send-session.json`.
+used from the next Start, shown in the header line of `send-session.jsonl`.
 
 Issue #4 7535146172 (maintainer 7535079919): no upper limits. Each value has only the lower bound
 it needs to work (for example a queue of at least 16 frames); the upper ends BlueV8 had added
 (they were the former fixed values) were removed, also the second clamp in the driver layer.
+Issue #4 7536403933: the maintainer bounded two again: the send rate limit is at most 10000 frames/s
+and the record close wait at most 30000 ms; a larger value is refused (nothing saved).
 
 | Setting | Default | Unit | Allowed | Meaning |
 |---|---|---|---|---|
@@ -89,9 +91,9 @@ it needs to work (for example a queue of at least 16 frames); the upper ends Blu
 | Retry wait | 10 | ms | ≥ 1 | wait before each retry (Stop ends the wait at once) |
 | CAN_Write timeout | 500 | ms | ≥ 50 | a call running longer is UNKNOWN |
 | Queue | 256 | frames | ≥ 16 | frames waiting for the device worker; more are refused |
-| Send rate limit | 0 | frames/s | ≥ 0 | 0 = unlimited (default). Otherwise frames admitted and `CAN_Write` calls per second, with a 1 s burst; more are refused |
+| Send rate limit | 0 | frames/s | 0–10000 | 0 = unlimited (default); at most 10000. Otherwise frames admitted and `CAN_Write` calls per second, with a 1 s burst; more are refused |
 | Stop sending after UNKNOWN | checked | on/off | — | checked: an UNKNOWN closes sending and stops the session; unchecked: it is recorded and counted and the session goes on (never resent either way) |
-| Send records kept | 1000 | records | ≥ 0 | refused, retried, failed, not-sent and UNKNOWN frames kept in `send-session.json`; later ones are counted |
+| send-session.jsonl queue | 10000 | entries | ≥ 16 | refused, retried, failed, not-sent and UNKNOWN frame records waiting to be appended to `send-session.jsonl`; when the disk does not keep up and it is full, more are dropped and counted, and the file is incomplete (replaces *Send records kept*, issue #4 7536403933) |
 | Diagnostic delivery buffer | 8192 | frames | ≥ 16 | received frames and send results waiting for the ISO-TP / UDS / OBD-II handlers; more are counted as `receive_dropped` |
 
 The same page also holds the settings of runs started elsewhere (issue #4 7526447639), used from
@@ -112,17 +114,18 @@ record (`afm/API.md`).
 | OBD-II P2* | `Diagnostics/Obd2PendingTimeoutMs` | 5000 | ms | ≥ 50 | OBD-II Poller: wait after "response pending" (same) |
 | OBD-II driver result wait | `Diagnostics/Obd2DriverResultMs` | 1000 | ms | ≥ 50 | OBD-II Poller: no driver result in time: not sent, UNKNOWN, never resent (same) |
 | ISO-TP flow control wait (N_Bs) | `Diagnostics/IsoTpFlowControlMs` | 1000 | ms | ≥ 50 | after the first frame of a long request: wait for the flow control (next Start of the OBD-II Poller or UDS Scanner, next AFM run) |
-| diagnostics.jsonl queue | `Diagnostics/RecordQueue` | 4096 | entries | ≥ 16 | entries waiting for the disk; more are counted as dropped (next send session) |
-| diagnostics.jsonl close wait | `Diagnostics/RecordCloseWaitMs` | 2000 | ms | ≥ 0 | at the session end: wait for the writer; what is not written is marked incomplete (next send session) |
+| diagnostics.jsonl queue | `Diagnostics/RecordQueue` | 10000 | entries | ≥ 16 | entries waiting for the disk; more are dropped and counted, and the record is incomplete (next send session) |
+| Record close wait | `Diagnostics/RecordCloseWaitMs` | 2000 | ms | 0–30000 | the window closed during a session: how long it waits for diagnostics.jsonl, then send-session.jsonl; what is not written is marked incomplete (next send session) |
 | AFM notes kept | `AFM/MaxNotes` | 50 | notes | ≥ 0 | `sim.note()` messages kept per run (next AFM run) |
 | AFM insufficient reasons kept | `AFM/MaxInsufficient` | 20 | reasons | ≥ 0 | different `sim.flagInsufficient()` reasons kept per run (next AFM run) |
-| AFM largest logic package | `AFM/MaxPackageKiB` | 512 | KiB | ≥ 1 | a larger package (download or file) is refused (next download or file) |
-| AFM largest script | `AFM/MaxScriptKiB` | 256 | KiB | ≥ 1 | a package with a larger script is refused (same) |
+| AFM largest logic package | `AFM/MaxPackageKiB` | 65536 (64 MiB) | KiB | ≥ 1 | a larger package (download or file) is refused (next download or file) |
+| AFM largest script | `AFM/MaxScriptKiB` | 65536 (64 MiB) | KiB | ≥ 1 | a package with a larger script is refused (same) |
+| AFM onTick period | `AFM/TickUs` | 1000 (1 ms) | µs | ≥ 100 | how often the logic's `onTick` runs; the Windows timer is about 1 ms, so below 1000 the due ticks run back to back, each with its own time (next AFM run) |
 | AFM bench CAN_Write timeout | `AFM/BenchWriteTimeoutMs` | 2000 | ms | ≥ 50 | AFM panel ACTIVE PCAN bench: a longer `CAN_Write` is UNKNOWN (next AFM run) |
 | Display queue (*Capture* page) | `Capture/DisplayQueue` | 4000 | frames | ≥ 16 | received frames waiting for the display and JS input; more are counted as dropped, the TRC keeps them (when the PCAN connection is created) |
 | Reads per batch (*Capture* page) | `Capture/ReadsPerBatch` | 4096 | reads | ≥ 1 | `CAN_Read` calls per batch before Stop and the health checks are served again (same) |
 | Check free space before ZIP (*Capture* page) | `Capture/ZipCheckFreeSpace` | checked | on/off | — | checked: a ZIP is not started without the files' size + max(64 MiB, 2 %) free (next ZIP) |
-| Problems listed per TRC volume (*Capture* page) | `Capture/AcceptanceIssuesPerVolume` | 20 | problems | ≥ 0 | listed in the acceptance report; all are counted (next check) |
+| Problems listed per TRC volume (*Capture* page) | `Capture/AcceptanceIssuesPerVolume` | 100 | problems | ≥ 0 | listed in the acceptance report; all are counted (next check) |
 | UDS Scanner driver result wait | `Diagnostics/UdsScanDriverResultMs` | 5000 | ms | ≥ 50 | UDS Scanner: no driver result in time: UNKNOWN, never resent (next scan) |
 
 The OBD-II Poller's request rate stays in its own window (*Rate*, SavvyCAN's own setting).
@@ -139,7 +142,7 @@ device worker was busy (a long `CAN_Write`, a large receive batch) wait in the q
 driver at the same rate and 1 s burst, never as one backlog burst; no allowance builds up while a
 `CAN_Write` call runs. Each time a queued frame waits for its turn it is counted (`write_waits`);
 Stop and UNKNOWN still drop a waiting frame as not sent. The rate in force is written to
-`send-session.json` (`max_frames_per_second`, `effective_frames_per_second`, `effective_burst`).
+the header line of `send-session.jsonl` (`max_frames_per_second`, `effective_frames_per_second`, `effective_burst`).
 
 ## CAN_Write results
 
@@ -159,13 +162,25 @@ not done — see issue #4.)
 
 ## Records
 
-`send-session.json` in the session folder, written about once a second while sending and at the
-end: mode, settings, counters (submitted, queued, refused, queue full, rate limited, accepted,
-accepted after retry, retries, failed, not sent, UNKNOWN, late accepted, late failed; the file also has
-write waits), last status
-and result, and up to *Send records kept* (default 1000) records per session of every refused, retried, failed, not-sent or UNKNOWN frame
-(UTC, ID, data, attempts, status, result). `events.txt` names the session mode at its start. The
-window shows the same counters.
+`send-session.jsonl` in the session folder (issue #4 7536403933; before, `send-session.json` was
+rewritten whole about once a second). It is appended by its own writer thread, the same code as
+`diagnostics.jsonl`: only new lines are written, the sending never waits for the disk. One JSON
+object per line:
+
+- the first line is a header: mode, session mode, settings, the rate, retry and receive rules;
+- a `"type":"record"` line for each refused, retried, failed, not-sent or UNKNOWN frame, in `seq`
+  order (UTC, ID, data, attempts, status, result); plain first-try acceptances are only counted;
+- the last line is `"type":"final"`, written after `diagnostics.jsonl` is closed: the reason, the
+  counters (submitted, queued, refused, queue full, rate limited, accepted, accepted after retry,
+  retries, failed, not sent, UNKNOWN, late accepted, late failed, received, receive dropped, results
+  dropped, write waits), last status and result, the summary of `diagnostics.jsonl` (`diagnostics`),
+  and whether every record was written (`complete`).
+
+Records wait in a queue (*send-session.jsonl queue*, default 10000). When the disk does not keep
+up and the queue is full, a record is dropped rather than slowing the capture: it is counted, leaves
+a gap in `seq` and an `overflow` line, the final line says how many (`dropped_queue_full`) and is
+not complete, the window shows it, and the session check fails the row. `events.txt` names the
+session mode at its start. The window shows the same counters.
 
 `diagnostics.jsonl` (issue #4, 7516969432) in the same folder is the record of the diagnostic
 exchange itself. It is written by the session, not by a window: it is complete with the display
@@ -178,13 +193,13 @@ suspended and with no OBD-II or UDS window open. One JSON object per line:
   `obd2/result` (service, PID, data, decoded values and units, or `parsed: false`), `obd2/negative`,
   `obd2/timeout`, `obd2/not_sent`, `uds/request`, `uds/result` (service, NRC and its text),
   `uds/timeout`, `uds/not_sent`. Entries of one exchange share the ticket number (`ticket`,
-  `request_ticket`), which is also the ticket of `send-session.json`; nothing is stored twice;
+  `request_ticket`), which is also the ticket of `send-session.jsonl`; nothing is stored twice;
 - the last line is `"type":"final"` with the reason and the counters, written once Stop is complete.
 
-The record is bounded and asynchronous: handlers hand an entry to a queue (*diagnostics.jsonl queue*, default 4096) and never wait
+The record is bounded and asynchronous: handlers hand an entry to a queue (*diagnostics.jsonl queue*, default 10000) and never wait
 for the disk. An entry that does not fit is counted, leaves a gap in `seq` and an `overflow` line;
 a write failure stops the record, counts what was lost and leaves no final line. Both are shown in
-the window, summarized under `diagnostics` in `send-session.json`, and fail the session check. A
+the window, summarized under `diagnostics` in the final line of `send-session.jsonl`, and fail the session check. A
 record without a final line (power loss, process killed) is kept as it is and reported as UNKNOWN.
 
 Which answers are recorded (issue #4 7522133770): a handler records its own requests and the
@@ -215,18 +230,21 @@ Negative answers (7F, service, code) carry no data and are kept. These are the f
 the record does not promise that nothing else in it can identify a vehicle.
 
 Acceptance (issue #4 7522133770 item 2): the "Diagnostics record" row passes only when the record is
-closed and complete and `send-session.json` shows that no received frame (`receive_dropped`) and no
+closed and complete and the final line of `send-session.jsonl` shows that no received frame (`receive_dropped`) and no
 send result (`results_dropped`) was lost on the way to the handlers. Each loss is named apart from
 entries that did not fit the record's queue and entries lost when writing failed; any of them fails
-the row, and a report without those counters leaves it INCOMPLETE (UNKNOWN).
+the row, and without those counters (no final line in `send-session.jsonl`) it is INCOMPLETE (UNKNOWN).
+The "Send session record" row passes when `send-session.jsonl` is closed and complete, fails when it
+cannot be read or is closed with records missing, and is UNKNOWN without its final line.
 
-Closing (issue #4 7522133770 item 3): closing the window or the record waits at most 2 s for the
-writer. A writer stuck in the disk is not killed: it keeps the record and ends the file when the disk
+Closing (issue #4 7522133770 item 3): closing the window or a record waits for its writer at most
+the *Record close wait* (default 2 s, at most 30 s): first `diagnostics.jsonl`, then
+`send-session.jsonl`. A writer stuck in the disk is not killed: it keeps the record and ends the file when the disk
 returns. Until then the file has no final line (UNKNOWN), and the summary written in between says
 it is not finalized.
 
 When the record is closed the acceptance panel checks the ended session by itself (its TRC files
-as for a capture), and `send-session.json` and `diagnostics.jsonl` are hashed by
+as for a capture), and `send-session.jsonl` and `diagnostics.jsonl` are hashed by
 the check and packed by Pack ZIP with the manifest and SHA256 list. Packing and uploading stay
 operator actions; nothing is uploaded by itself.
 

@@ -2,11 +2,7 @@
 #include <QScopeGuard>
 
 #include <QDateTime>
-#include <QDir>
 #include <QElapsedTimer>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QSaveFile>
 #include <QSettings>
 #include <algorithm>
 #include <cmath>
@@ -28,7 +24,7 @@ PcanSendSink::Settings PcanSendSink::Settings::clamped() const
     s.writeTimeoutMs = std::clamp(s.writeTimeoutMs, MinWriteTimeoutMs, MaxWriteTimeoutMs);
     s.queueCapacity = std::clamp(s.queueCapacity, MinQueue, MaxQueue);
     s.maxFramesPerSecond = std::clamp(s.maxFramesPerSecond, MinRate, MaxRate);
-    s.recordLimit = std::clamp(s.recordLimit, MinRecordLimit, MaxRecordLimit);
+    s.recordQueue = std::clamp(s.recordQueue, MinRecordQueue, MaxRecordQueue);
     s.deliveryBuffer = std::clamp(s.deliveryBuffer, MinDeliveryBuffer, MaxDeliveryBuffer);
     return s;
 }
@@ -44,7 +40,7 @@ PcanSendSink::Settings PcanSendSink::Settings::load()
     s.queueCapacity = q.value("ActiveSend/QueueCapacity", d.queueCapacity).toInt();
     s.maxFramesPerSecond = q.value("ActiveSend/MaxFramesPerSecond", d.maxFramesPerSecond).toInt();
     s.stopOnUnknown = q.value("ActiveSend/StopOnUnknown", d.stopOnUnknown).toBool();
-    s.recordLimit = q.value("ActiveSend/RecordLimit", d.recordLimit).toInt();
+    s.recordQueue = q.value("ActiveSend/RecordQueue", d.recordQueue).toInt();
     s.deliveryBuffer = q.value("ActiveSend/DeliveryBuffer", d.deliveryBuffer).toInt();
     return s.clamped();
 }
@@ -59,12 +55,13 @@ void PcanSendSink::Settings::save() const
     q.setValue("ActiveSend/QueueCapacity", s.queueCapacity);
     q.setValue("ActiveSend/MaxFramesPerSecond", s.maxFramesPerSecond);
     q.setValue("ActiveSend/StopOnUnknown", s.stopOnUnknown);
-    q.setValue("ActiveSend/RecordLimit", s.recordLimit);
+    q.setValue("ActiveSend/RecordQueue", s.recordQueue);
     q.setValue("ActiveSend/DeliveryBuffer", s.deliveryBuffer);
 }
 
-PcanSendSink::PcanSendSink(Mode mode, const Settings& settings)
-    : nowMs(monotonicMs), mMode(mode), mSettings(settings.clamped())
+PcanSendSink::PcanSendSink(Mode mode, const Settings& settings, int recordCloseWaitMs)
+    : nowMs(monotonicMs), mMode(mode), mSettings(settings.clamped()),
+      mRecord(std::make_unique<JsonlLog>(recordFileName(), mSettings.recordQueue, recordCloseWaitMs))
 {
 }
 
@@ -405,44 +402,42 @@ QString PcanSendSink::sessionMode() const
 
 void PcanSendSink::addRecord(const CommFrame* frame, int attempts, quint32 status, const QString& result)
 {
-    if (mRecords.size() >= mSettings.recordLimit) { ++mDroppedRecords; return; }
-    Record r;
-    r.utc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
-    if (frame) { r.id = frame->frameId(); r.extended = frame->hasExtendedFrameFormat(); r.data = frame->payload(); }
-    r.attempts = attempts;
-    r.status = status;
-    r.result = result;
-    mRecords.append(r);
+    // Into the record's bounded queue; never waits for the disk (issue #4 7536403933).
+    QJsonObject r{{"type", "record"}, {"utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+                  {"attempts", attempts}, {"status", QStringLiteral("0x%1").arg(status, 0, 16)}, {"result", result}};
+    if (frame) {
+        r.insert("id", QStringLiteral("0x%1").arg(frame->frameId(), 0, 16));
+        r.insert("extended", frame->hasExtendedFrameFormat());
+        r.insert("data", QString::fromLatin1(frame->payload().toHex(' ')));
+    }
+    mRecord->add(std::move(r));
 }
 
-QList<PcanSendSink::Record> PcanSendSink::records() const
+QJsonObject PcanSendSink::header() const
 {
-    QMutexLocker lock(&mMutex);
-    return mRecords;
-}
-
-QJsonObject PcanSendSink::report() const
-{
-    QMutexLocker lock(&mMutex);
-    const Counters& c = mCounters;
-    QJsonArray records;
-    for (const Record& r : mRecords)
-        records.append(QJsonObject{{"utc", r.utc}, {"id", QStringLiteral("0x%1").arg(r.id, 0, 16)}, {"extended", r.extended},
-                                   {"data", QString::fromLatin1(r.data.toHex(' '))}, {"attempts", r.attempts},
-                                   {"status", QStringLiteral("0x%1").arg(r.status, 0, 16)}, {"result", r.result}});
     return {
-        {"schema", 1},
-        {"issue", "#4 7511654223"},
+        {"schema", 2},
+        {"tool", "BlueV8 send session record (issue #4 7511654223, 7536403933)"},
         {"mode", modeName(mMode)},
         {"session_mode", sessionMode()},
         {"settings", QJsonObject{{"retries", mSettings.retries}, {"backoff_ms", mSettings.backoffMs},
                                  {"write_timeout_ms", mSettings.writeTimeoutMs}, {"queue_capacity", mSettings.queueCapacity},
                                  {"max_frames_per_second", mSettings.maxFramesPerSecond},
-                                 {"stop_on_unknown", mSettings.stopOnUnknown}, {"record_limit", mSettings.recordLimit},
+                                 {"stop_on_unknown", mSettings.stopOnUnknown}, {"record_queue", mSettings.recordQueue},
                                  {"delivery_buffer", mSettings.deliveryBuffer},
                                  {"effective_frames_per_second", effectiveRate()}, {"effective_burst", effectiveBurst()}}},
         {"rate_rule", "the effective rate and burst bound both admission and the CAN_Write calls: a frame admitted while the device worker was busy waits in the queue for its turn (counted as write_waits) and is not sent with the backlog at once"},
         {"retry_rule", "only PCAN_ERROR_QXMTFULL / PCAN_ERROR_XMTFULL (driver did not take the frame); a call that does not return is UNKNOWN and never resent"},
+        {"receive_rule", "every received frame of the session goes to the diagnostic windows through this session, not the display queue (display pause or overflow does not drop it); overflow of the bounded delivery is counted as receive_dropped"},
+        {"note", "one JSON object per line: this header, a record line for each noteworthy frame result (refused, retried, failed, not sent, UNKNOWN) in seq order (a gap in seq is a record dropped because the queue was full; an overflow line says how many), and once the session ended a final line with the send counters and the diagnostics.jsonl summary"},
+    };
+}
+
+QJsonObject PcanSendSink::summary() const
+{
+    QMutexLocker lock(&mMutex);
+    const Counters& c = mCounters;
+    return {
         {"counters", QJsonObject{{"submitted", qint64(c.submitted)}, {"queued", qint64(c.queued)}, {"refused", qint64(c.rejected)},
                                  {"queue_full", qint64(c.queueFull)}, {"rate_limited", qint64(c.rateLimited)},
                                  {"after_close", qint64(c.closed)}, {"accepted", qint64(c.accepted)},
@@ -451,25 +446,21 @@ QJsonObject PcanSendSink::report() const
                                  {"late_accepted", qint64(c.lateAccepted)}, {"late_failed", qint64(c.lateFailed)},
                                  {"received", qint64(c.received)}, {"receive_dropped", qint64(c.receiveDropped)},
                                  {"results_dropped", qint64(c.resultsDropped)}, {"write_waits", qint64(c.writeWaits)}}},
-        {"receive_rule", "every received frame of the session goes to the diagnostic windows through this session, not the display queue (display pause or overflow does not drop it); overflow of the bounded delivery is counted as receive_dropped"},
         {"last_status", QStringLiteral("0x%1").arg(c.lastStatus, 0, 16)},
         {"last_result", c.lastResult},
         {"closed", mClosed.load()},
-        {"records", records},
-        {"records_dropped", qint64(mDroppedRecords)},
     };
 }
 
-bool PcanSendSink::writeReport(const QString& sessionDirectory, QString* error, const QJsonObject& diagnostics) const
+bool PcanSendSink::openRecord(const QString& sessionDirectory, QString* error)
 {
     if (sessionDirectory.isEmpty()) { if (error) *error = QStringLiteral("no session folder"); return false; }
-    QSaveFile file(QDir(sessionDirectory).filePath(QStringLiteral("send-session.json")));
-    QJsonObject content = report();
-    if (!diagnostics.isEmpty()) content.insert("diagnostics", diagnostics);
-    const QByteArray bytes = QJsonDocument(content).toJson();
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-        if (error) *error = file.errorString();
-        return false;
-    }
-    return true;
+    return mRecord->open(sessionDirectory, header(), error);
+}
+
+void PcanSendSink::finishRecord(const QString& reason, const QJsonObject& diagnostics)
+{
+    QJsonObject fields = summary();
+    if (!diagnostics.isEmpty()) fields.insert("diagnostics", diagnostics);
+    mRecord->finish(reason, fields);
 }

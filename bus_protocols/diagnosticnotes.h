@@ -1,6 +1,6 @@
 #pragma once
 // Issue #4 7516969432: what the diagnostic handlers (ISO-TP, OBD-II, UDS) tell the running send
-// session's diagnostics record (connections/diagnosticslog.h). Header only, so every target that
+// session's diagnostics record (connections/jsonllog.h). Header only, so every target that
 // builds a handler needs nothing more. Without a running send session note() does nothing; with
 // one it hands the entry over without waiting (the record is bounded and written off this thread).
 #include <QByteArray>

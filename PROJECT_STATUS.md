@@ -1,6 +1,18 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#4 7536403933（六项限制/写盘）在分支上；main 97c8b60（2026-12-09）
+
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f。
+- main：`97c8b60`。最新公开安装包：Releases [installer-97c8b60](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-97c8b60)（**带内置凭据**；SHA256 `e184201ac5f59a6426a98db41edb86a547b8c907354d0f8fcfc2c32759b8b618`）。
+- main 97c8b60 已有：Start/Stop + Send frames（[7534909702](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7534909702)）；去掉 BlueV8 加的上限、写死的值改设置（[7535146172](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7535146172)）；AFM 面板改名 Send Logic、保留「Start the capture anyway?」（[7535439840](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7535439840)）。回报 [7536686124](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7536686124)。CI 新增 `tools/ci/check_required_cases.py`（必过用例必须还在）。
+- 进行中：[7536403933](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7536403933)，分支 `codex/d2-windows-claude-issue4-limits-20261209`：
+  - onTick 周期改设置 `AFM/TickUs`（默认 1 ms，最小 0.1 ms；Windows 计时器约 1 ms，小于 1 ms 时到期的 tick 连着执行）；示例向量 tick 数按 1 ms 更新；
+  - `send-session.json` → `send-session.jsonl`：独立线程增量追加（与 diagnostics.jsonl 同一份代码 `connections/jsonllog.*`），删「Send records kept」；两个队列设置默认 10000、最小 16，队列满丢弃并计数、文件标不完整；
+  - 关闭等待最多 30000 ms；发送速率最多 10000（0 = 不限）；逻辑包/脚本默认 64 MiB；验收每卷列出问题默认 100。
+- 等维护者：7535874332 第 4 节（Send Logic 开发模式「删三留 Replay」还是「四个全删」）；64 MiB / 100 是默认还是拒绝上限；JS 要不要能设 onTick。
+- 未做（不宣称）：真实 PCAN、台架、实车都没验收过。
+
 ## 当前 Checkpoint：main f7ee723（#4 ISO-TP 审计三项；公开安装包 installer-f7ee723）（2026-12-09）
 
 - 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f。BlueV8 开发归 job 1434a78f（AGENTS.md「整个项目由一个会话做」）；8a 会话受托做的 #4 [7533156359](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533156359) ISO-TP 审计已合并（本条由 8a 会话写）。
