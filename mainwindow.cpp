@@ -611,7 +611,8 @@ MainWindow::MainWindow(QWidget *parent) :
 
     model = new CommFrameModel(this); // set parent to mainwindow to prevent canframemodel to change thread (might be done by setModel but just in case)
 
-    QSortFilterProxyModel* proxyModel = new QSortFilterProxyModel;
+    // Issue #4 7552123787 item 6: live, the table shows the newest 50 rows; the model keeps every frame.
+    CommFrameLiveView* proxyModel = new CommFrameLiveView;
     proxyModel->setSourceModel(model);
 
     ui->canFramesView->setModel(proxyModel);
@@ -1726,7 +1727,11 @@ void MainWindow::gridDoubleClicked(QModelIndex idx)
 {
     qDebug() << "Grid double clicked";
     //grab ID and timestamp and send them away
-    CommFrame frame = model->getListReference()->at(idx.row());
+    // Issue #4 7552123787 item 6: the table's row is not the model's row while it shows the newest rows.
+    auto* proxy = qobject_cast<QAbstractProxyModel*>(ui->canFramesView->model());
+    const QModelIndex source = proxy ? proxy->mapToSource(idx) : idx;
+    if (!source.isValid()) return;
+    CommFrame frame = model->getListReference()->at(source.row());
     emit sendCenterTimeID(frame.frameId(), frame.timeStamp().microSeconds() / 1000000.0);
 }
 
@@ -2217,7 +2222,10 @@ void MainWindow::gotCenterTimeID(uint32_t ID, double timestamp)
     int idx = model->getIndexFromTimeID(ID, timestamp);
     if (idx > -1)
     {
-        ui->canFramesView->selectRow(idx);
+        // Issue #4 7552123787 item 6: a model row the live table does not show is not selected.
+        auto* proxy = qobject_cast<QAbstractProxyModel*>(ui->canFramesView->model());
+        const QModelIndex row = proxy ? proxy->mapFromSource(model->index(idx, 0)) : model->index(idx, 0);
+        if (row.isValid()) ui->canFramesView->selectRow(row.row());
     }
 }
 

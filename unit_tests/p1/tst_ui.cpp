@@ -12,6 +12,8 @@
 #include "frameplaybackobject.h"
 #include "frameplaybackwindow.h"
 #include "canframemodel.h"
+#include <QApplication>
+#include <QPalette>
 #include "../qtest_serialized_messages.h"
 #include "bluev8settingsdialog.h"
 #include "r2dialogs.h"
@@ -96,6 +98,97 @@ private slots:
         QCOMPARE(model.data(model.index(0,int(Column::ASCII)),Qt::DisplayRole).toString(),ascii);
         QCOMPARE(model.data(model.index(0,int(Column::Data)),Qt::DisplayRole).toString(),text);
     }
+    // Issue #4 7552123787 item 6: error, remote-request and invalid frames grey; CAN frames with a
+    // diagnostic ID red (11-bit 0x7DF, 0x7E0-0x7EF; 29-bit 0x18DAxxxx, 0x18DBxxxx); the rest in the
+    // default text colour.
+    void frameColoursByKind() {
+        CommFrameModel model; model.setInterpretMode(false);
+        const auto colour = [&](const CommFrame &f) {
+            model.clearFrames();
+            model.addFrame(f, false);
+            return model.data(model.index(0, int(Column::FrameId)), Qt::ForegroundRole).value<QColor>();
+        };
+        const QColor normal = QApplication::palette().color(QPalette::WindowText);
+        const QColor red = CommFrameModel::diagnosticColor(), grey = CommFrameModel::unusualColor();
+        QVERIFY(red != normal && grey != normal && red != grey);
+        QCOMPARE(colour(frame(0x123)), normal);
+        for (quint32 id : {0x7DFu, 0x7E0u, 0x7E7u, 0x7E8u, 0x7EFu}) QCOMPARE(colour(frame(id)), red);
+        for (quint32 id : {0x7DEu, 0x7F0u, 0x101u}) QCOMPARE(colour(frame(id)), normal);
+        auto extended = frame(0x18DAF110); extended.setExtendedFrameFormat(true);
+        QCOMPARE(colour(extended), red);
+        extended.setFrameId(0x18DB33F1); QCOMPARE(colour(extended), red);
+        extended.setFrameId(0x18DC33F1); QCOMPARE(colour(extended), normal);
+        extended.setFrameId(0x7E8); QCOMPARE(colour(extended), normal); // 29-bit 0x000007E8: not 11-bit addressing
+        auto fd = frame(0x7E8); fd.setFrameType(CommFrame::CANFDDataFrame);
+        QCOMPARE(colour(fd), red);
+        auto remote = frame(0x7E0); remote.setFrameType(CommFrame::RemoteRequestFrame);
+        QCOMPARE(colour(remote), grey); // not a diagnostic message, whatever its ID
+        auto error = frame(0); error.setFrameType(CommFrame::ErrorFrame); error.setError(CommFrame::UnknownError);
+        QCOMPARE(colour(error), grey);
+        auto invalid = frame(0x123); invalid.setFrameType(CommFrame::InvalidFrame);
+        QCOMPARE(CommFrameModel::frameKind(invalid), CommFrameModel::FrameKind::Unusual);
+        QCOMPARE(colour(invalid), grey);
+    }
+    // Issue #4 7552123787 item 6: while the model holds frames received live (addFrames), the main
+    // window's table (CommFrameLiveView) shows only its newest 50 rows; the model and its lists keep
+    // every frame. A loaded list (insertFrames) and overwrite mode (one row per ID) show every row.
+    void liveViewShowsNewestFifty() {
+        CommFrameModel model; model.setInterpretMode(false);
+        CommFrameLiveView view; view.setSourceModel(&model);
+        QVector<CommFrame> batch;
+        for (int i = 0; i < 120; ++i) batch.append(frame(0x100 + i));
+        const auto id = [](const QAbstractItemModel &m, int row) { return m.index(row, int(Column::FrameId)).data().toString(); };
+        model.addFrames(nullptr, batch);
+        model.sendBulkRefresh();
+        QCOMPARE(model.rowCount(), 120);
+        QCOMPARE(model.getListReference()->size(), 120);
+        QCOMPARE(model.getFilteredListReference()->size(), 120);
+        QCOMPARE(view.rowCount(), CommFrameModel::LiveViewRows);
+        QCOMPARE(view.rowCount(), 50);
+        QCOMPARE(view.firstSourceRow(), 70);
+        QCOMPARE(id(view, 0), id(model, 70));
+        QCOMPARE(id(view, 49), id(model, 119));
+        QVERIFY(!view.index(50, 0).isValid());
+        QCOMPARE(view.mapToSource(view.index(0, 0)).row(), 70);
+        QVERIFY(!view.mapFromSource(model.index(69, 0)).isValid());
+        QCOMPARE(view.mapFromSource(model.index(119, 2)), view.index(49, 2));
+        QCOMPARE(view.headerData(0, Qt::Vertical).toString(), QStringLiteral("71")); // the frame's own number
+        QCOMPARE(view.headerData(int(Column::FrameId), Qt::Horizontal).toString(), QStringLiteral("ID"));
+        QCOMPARE(view.columnCount(), model.columnCount(QModelIndex()));
+        QCOMPARE(view.index(0, int(Column::FrameId)).data(Qt::ForegroundRole), model.index(70, int(Column::FrameId)).data(Qt::ForegroundRole));
+
+        model.addFrames(nullptr, batch.mid(0, 10)); // more: still the newest 50
+        model.sendBulkRefresh();
+        QCOMPARE(model.rowCount(), 130);
+        QCOMPARE(view.rowCount(), 50);
+        QCOMPARE(id(view, 49), id(model, 129));
+
+        model.clearFrames();
+        QCOMPARE(view.rowCount(), 0);
+        model.addFrames(nullptr, batch.mid(0, 20)); // fewer than 50: all
+        model.sendBulkRefresh();
+        QCOMPARE(view.rowCount(), 20);
+        QCOMPARE(view.firstSourceRow(), 0);
+
+        model.clearFrames(); // a loaded file: every row
+        model.insertFrames(batch);
+        model.sendBulkRefresh();
+        QCOMPARE(view.rowCount(), 120);
+        QCOMPARE(id(view, 0), id(model, 0));
+
+        model.clearFrames();
+        model.addFrames(nullptr, batch + batch); // two frames for each of 120 IDs
+        model.sendBulkRefresh();
+        QCOMPARE(view.rowCount(), 50);
+        model.setOverwriteMode(true); // one row per ID: every ID
+        QCOMPARE(model.rowCount(), 120);
+        QCOMPARE(view.rowCount(), 120);
+        model.setOverwriteMode(false);
+        model.sendRefresh();
+        QCOMPARE(model.getListReference()->size(), 240);
+        QCOMPARE(view.rowCount(), 50);
+    }
+
     void frameFormattingCost() {
         CommFrameModel model; model.setHexMode(true); model.setInterpretMode(false);
         auto f = frame(0x321); f.setPayload(QByteArray::fromHex("00417e7f80ff2009")); model.addFrame(f,false);

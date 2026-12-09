@@ -273,6 +273,7 @@ HEADERS  += mainwindow.h \
     signalviewerwindow.h \
     bus_protocols/isotp_handler.h \
     bus_protocols/diagnosticnotes.h \
+    bus_protocols/diagnosticids.h \
     bus_protocols/diagnosticsettings.h \
     bus_protocols/j1939_handler.h \
     bus_protocols/obd2_pids.h \

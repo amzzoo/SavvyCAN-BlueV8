@@ -23,7 +23,7 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp"
     "#include \"framefileio.h\"\n#include <cmath>\n#include <limits>\n${IMPORT_METHODS}")
 set(D2_PRODUCTION_SOURCES
     "${ROOT}/connections/pcandiagnostics.cpp" "${ROOT}/connections/pcandiagnostics.h"
-    "${ROOT}/connections/pcanbasicconnection.cpp" "${ROOT}/connections/pcanbasicconnection.h"
+    "${ROOT}/connections/pcanbasicconnection.cpp" "${ROOT}/connections/pcanbasicconnection.h" "${ROOT}/bus_protocols/diagnosticids.h"
     "${ROOT}/connections/pcansendsink.cpp" "${ROOT}/connections/pcansendsink.h" "${ROOT}/connections/sendticket.h"
     # Issue #4 7516969432: the send session's diagnostics record.
     "${ROOT}/connections/jsonllog.cpp" "${ROOT}/connections/jsonllog.h" "${ROOT}/bus_protocols/diagnosticnotes.h"

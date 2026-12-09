@@ -1585,15 +1585,21 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                  qPrintable(refusedStop["fault"].toString()));
     }
 
-    // Issue #4 7538044052: the left side's PCAN numbers: frames read is the connection's count;
-    // frames per second follows the measured time between samples over about the last second,
-    // and a new session that starts its count again at 0 never gives a negative rate.
+    // Issue #4 7538044052, 7552123787 items 4 and 5: the left side's PCAN numbers. Frames read is the
+    // connection's count; its f/s (was "Frames per second") is the change of the count since the
+    // previous refresh over the measured time. The numbers change at most once a second (the GUI
+    // tick calls more often), when the connection comes or goes, and a new session that starts its
+    // count again at 0 never gives a negative rate.
     void leftStatsPcanFramesPerSecond()
     {
         LeftStatsPanel panel;
         auto *total = panel.findChild<QLabel *>(QStringLiteral("pcanFramesRead"));
         auto *rate = panel.findChild<QLabel *>(QStringLiteral("pcanFramesPerSecond"));
         QVERIFY(total && rate);
+        QStringList texts;
+        for (auto *label : panel.findChildren<QLabel *>()) texts << label->text();
+        QVERIFY2(texts.contains(QStringLiteral("f/s")), qPrintable(texts.join(QLatin1Char('|'))));
+        QVERIFY2(!texts.join(QLatin1Char('|')).contains(QStringLiteral("Frames per second")), qPrintable(texts.join(QLatin1Char('|'))));
         QCOMPARE(total->text(), QStringLiteral("-")); // no PCAN capture connection
         QCOMPARE(rate->text(), QStringLiteral("-"));
         CANConnection::CaptureControlState state;
@@ -1602,38 +1608,159 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             state.received = received;
             panel.updatePcan(&state, ms);
         };
-        at(10000, 0);
+        at(10000, 0); // the first values are shown at once
         QCOMPARE(total->text(), QStringLiteral("0"));
         QCOMPARE(rate->text(), QStringLiteral("0"));
-        at(10500, 500); // 500 frames in 500 ms
-        QCOMPARE(total->text(), QStringLiteral("500"));
-        QCOMPARE(rate->text(), QStringLiteral("1000"));
-        at(10750, 1000); // 1000 frames in 750 ms
-        QCOMPARE(rate->text(), QStringLiteral("1333"));
-        at(11000, 1500);
-        QCOMPARE(rate->text(), QStringLiteral("1500")); // 1500 frames in the last 1000 ms
-        at(11500, 1500); // nothing new: the last second (10500..11500) read 1000
-        QCOMPARE(total->text(), QStringLiteral("1500"));
-        QCOMPARE(rate->text(), QStringLiteral("1000"));
-        at(12600, 1500); // idle for over a second
+        at(10250, 250);
+        at(10500, 500);
+        at(10750, 750);
+        QCOMPARE(total->text(), QStringLiteral("0")); // not yet a second
         QCOMPARE(rate->text(), QStringLiteral("0"));
-        at(12850, 100); // a new session: 100 frames since the last sample, 250 ms ago
-        QCOMPARE(total->text(), QStringLiteral("100"));
-        QCOMPARE(rate->text(), QStringLiteral("400"));
-        at(13100, 300);
-        QCOMPARE(rate->text(), QStringLiteral("600")); // 300 frames in 500 ms
-        at(13100, 350); // same millisecond: the newer count, measured from the same start
-        QCOMPARE(total->text(), QStringLiteral("350"));
-        QCOMPARE(rate->text(), QStringLiteral("700"));
-        state.supported = false; // not a capture connection: as none
-        panel.updatePcan(&state, 13350);
+        at(11000, 1000); // 1000 frames in 1000 ms
+        QCOMPARE(total->text(), QStringLiteral("1000"));
+        QCOMPARE(rate->text(), QStringLiteral("1000"));
+        at(12250, 2500); // the tick came late: 1500 frames in 1250 ms
+        QCOMPARE(total->text(), QStringLiteral("2500"));
+        QCOMPARE(rate->text(), QStringLiteral("1200"));
+        at(13250, 2500); // idle for a second
+        QCOMPARE(rate->text(), QStringLiteral("0"));
+        at(13500, 100); // a new session: its 100 frames came after the previous refresh...
+        QCOMPARE(total->text(), QStringLiteral("2500")); // ...shown at the next one
+        at(14250, 400);
+        QCOMPARE(total->text(), QStringLiteral("400"));
+        QCOMPARE(rate->text(), QStringLiteral("400")); // 400 frames in 1000 ms
+        state.supported = false; // not a capture connection: as none, at once
+        panel.updatePcan(&state, 14500);
         QCOMPARE(total->text(), QStringLiteral("-"));
+        QCOMPARE(rate->text(), QStringLiteral("-"));
         panel.updatePcan(nullptr);
         QCOMPARE(rate->text(), QStringLiteral("-"));
-        state.supported = true; // back: the rate starts again from this sample
-        at(13600, 400);
-        QCOMPARE(total->text(), QStringLiteral("400"));
+        state.supported = true; // back: shown at once, the rate starts again from this sample
+        at(14750, 500);
+        QCOMPARE(total->text(), QStringLiteral("500"));
         QCOMPARE(rate->text(), QStringLiteral("0"));
+    }
+
+    // Issue #4 7552123787 items 5 and 7: every statistic shows its count and f/s; one the driver cannot
+    // report (-1) is N/A, never 0; a value of 0 is 0. Clear starts the counts shown from 0 and changes
+    // nothing it was given; a new session after Clear shows all of its own counts.
+    void leftStatsNotAvailableAndClear()
+    {
+        LeftStatsPanel panel;
+        const QStringList names{QStringLiteral("pcanDiagnosticRx"), QStringLiteral("pcanDiagnosticTx"), QStringLiteral("pcanRemote"),
+                                QStringLiteral("pcanError"), QStringLiteral("pcanOverload"), QStringLiteral("pcanEcho"),
+                                QStringLiteral("pcanInvalid"), QStringLiteral("pcanStatus"), QStringLiteral("pcanOverrun"),
+                                QStringLiteral("pcanQueueOverrun"), QStringLiteral("pcanReadError"), QStringLiteral("pcanWriteError")};
+        for (const QString &name : names) {
+            QVERIFY2(panel.findChild<QLabel *>(name) && panel.findChild<QLabel *>(name + QStringLiteral("Rate")), qPrintable(name));
+            QCOMPARE(panel.findChild<QLabel *>(name)->text(), QStringLiteral("-"));
+        }
+        const auto text = [&](const QString &name) { return panel.findChild<QLabel *>(name)->text(); };
+        auto *clear = panel.findChild<QPushButton *>(QStringLiteral("pcanStatsClear"));
+        QVERIFY(clear);
+        QCOMPARE(clear->text(), QStringLiteral("Clear"));
+
+        CANConnection::CaptureControlState state; // a backend without these counters: all -1
+        state.supported = true;
+        panel.updatePcan(&state, 1000);
+        for (const QString &name : names) {
+            QCOMPARE(text(name), QStringLiteral("N/A"));
+            QCOMPARE(text(name + QStringLiteral("Rate")), QStringLiteral("N/A"));
+        }
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("0"));
+
+        auto &s = state.stats; // as PCAN gives them: everything but overload
+        s.session = 7;
+        s.diagnosticRx = 10; s.diagnosticTx = 4; s.remote = 0; s.error = 2; s.echo = 0; s.invalid = 0;
+        s.status = 1; s.overrun = 0; s.queueOverrun = 0; s.readError = 1; s.writeError = 0;
+        state.received = 100;
+        panel.updatePcan(&state, 2000);
+        QCOMPARE(text(QStringLiteral("pcanOverload")), QStringLiteral("N/A"));
+        QCOMPARE(text(QStringLiteral("pcanOverloadRate")), QStringLiteral("N/A"));
+        QCOMPARE(text(QStringLiteral("pcanRemote")), QStringLiteral("0")); // a real 0
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("10"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("10")); // from 0 (N/A) to 10 in 1000 ms
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("100"));
+        QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("100"));
+
+        const auto before = state;
+        clear->click();
+        for (const QString &name : names)
+            if (name != QStringLiteral("pcanOverload")) QCOMPARE(text(name), QStringLiteral("0"));
+        QCOMPARE(text(QStringLiteral("pcanOverload")), QStringLiteral("N/A"));
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("0"));
+        QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("100")); // the speed, not a count
+        QCOMPARE(state.received, before.received); // only what is shown
+        QCOMPARE(state.stats.diagnosticRx, before.stats.diagnosticRx);
+
+        s.diagnosticRx = 25; s.error = 3; state.received = 400;
+        panel.updatePcan(&state, 2500);
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("0")); // the next refresh is due at 3000
+        panel.updatePcan(&state, 3000);
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("15")); // since Clear
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("15"));
+        QCOMPARE(text(QStringLiteral("pcanError")), QStringLiteral("1"));
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("300"));
+        QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("300"));
+
+        // A new session (new counters, here already above the Clear values): all of its counts.
+        s.session = 8; s.diagnosticRx = 30; s.error = 0; state.received = 500;
+        panel.updatePcan(&state, 4000);
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("30"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("30"));
+        QCOMPARE(text(QStringLiteral("pcanError")), QStringLiteral("0"));
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("500"));
+
+        panel.updatePcan(nullptr, 4100); // no connection: "-", Clear changes nothing
+        clear->click();
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("-"));
+    }
+
+    // Issue #4 7552123787 item 6: the main window's table shows the newest 50 frames received live,
+    // while the model keeps every one; a table row maps to its own frame (double click, centring on
+    // a frame); a loaded list is shown whole.
+    void mainWindowLiveTableShowsNewestFifty()
+    {
+        auto *view = window->ui->canFramesView;
+        QVERIFY(qobject_cast<CommFrameLiveView *>(view->model()));
+        auto clear = qScopeGuard([&] { window->model->clearFrames(); });
+        window->model->clearFrames();
+        QVector<CommFrame> frames;
+        for (int i = 0; i < 120; ++i) {
+            CommFrame f;
+            f.setFrameId(0x100 + i);
+            f.setBus(0);
+            f.setPayload(QByteArray::fromHex("0102"));
+            f.setTimeStamp(CommFrame::TimeStamp(0, 1000 * (i + 1)));
+            frames.append(f);
+        }
+        window->model->addFrames(nullptr, frames);
+        window->tickGUIUpdate();
+        QCOMPARE(window->model->getListReference()->size(), 120);
+        QCOMPARE(window->model->getFilteredListReference()->size(), 120);
+        QCOMPARE(view->model()->rowCount(), 50);
+        const auto id = [&](const QAbstractItemModel *m, int row) { return m->index(row, int(Column::FrameId)).data().toString(); };
+        QCOMPARE(id(view->model(), 0), id(window->model, 70));
+        QCOMPARE(id(view->model(), 49), id(window->model, 119));
+        QSignalSpy centre(window, &MainWindow::sendCenterTimeID);
+        window->gridDoubleClicked(view->model()->index(0, 0));
+        QCOMPARE(centre.size(), 1);
+        QCOMPARE(centre.at(0).at(0).value<uint32_t>(), uint32_t(0x146)); // its frame, not the model's first
+        const auto centreOn = [&](int row) { // the model's frame at row, by its ID and time
+            const CommFrame &f = window->model->getListReference()->at(row);
+            window->gotCenterTimeID(f.frameId(), (double(f.timeStamp().microSeconds()) + 0.5) / 1000000.0);
+        };
+        centreOn(80); // shown as row 10
+        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 10);
+        view->clearSelection();
+        centreOn(0); // not in the table: nothing selected
+        QVERIFY(view->selectionModel()->selectedIndexes().isEmpty());
+
+        window->model->clearFrames(); // as loading a file
+        window->model->insertFrames(frames);
+        window->tickGUIUpdate();
+        QCOMPARE(view->model()->rowCount(), 120);
+        QCOMPARE(id(view->model(), 0), id(window->model, 0));
     }
 
     // Issue #4 7538044052: Send Logic on the left side: Dropped is red only above 0; Input Filter
