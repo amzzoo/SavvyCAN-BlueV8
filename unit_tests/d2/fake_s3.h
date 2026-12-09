@@ -57,6 +57,7 @@ public:
     QMap<QString, Object> objects;
     QMap<QString, Upload> uploads;
     QList<QByteArray> log;           // "KIND key [part]" per request seen (after the signature check)
+    QList<QByteArray> targets;       // issue #16: each request's target as sent (the encoded object name)
     int signatureFailures = 0, payloadMismatches = 0;
 
     FakeS3()
@@ -111,6 +112,7 @@ private:
             if (buffer.size() < end + 4 + length) return;
             r.body = buffer.mid(end + 4, length);
             buffer.remove(0, end + 4 + length);
+            targets.append(target);
             const int q = target.indexOf('?');
             r.path = QByteArray::fromPercentEncoding(q < 0 ? target : target.left(q));
             if (q >= 0) {

@@ -125,6 +125,7 @@ private:
     // Issue #4 7540360218 (capturenaming.h): a session folder still to get its name after Stop.
     struct SessionFolder {
         QString startPath, path, scenario;
+        QStringList logic; // issue #16: the JS Logic versions run in it (jsv)
         QDateTime localStart;
         bool send = false;
         int sequence = 0;

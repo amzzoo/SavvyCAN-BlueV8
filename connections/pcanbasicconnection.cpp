@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QLibrary>
 #include <QStandardPaths>
 #include <QUuid>
@@ -26,14 +27,18 @@ namespace {
 constexpr TPCANStatus lossBits = PCAN_ERROR_OVERRUN | PCAN_ERROR_QOVERRUN;
 constexpr TPCANStatus busBits = PCAN_ERROR_ANYBUSERR;
 // The TRC names come from the session's own ID (its UTC start), whatever its folder is called.
-QString tracePrefix(const QString& sessionId, const QString& scenario)
+// Issue #16: of the scenario they keep at most room UTF-16 units (CaptureNaming::traceScenarioRoom:
+// their paths stay within Windows' limits); with no room the prefix is the ID alone.
+QString tracePrefix(const QString& sessionId, const QString& scenario, int room = CaptureNaming::kMaxNameUnits)
 {
     QString safe = scenario;
     for (qsizetype i = 0; i < safe.size(); ++i)
         if (safe[i].unicode() < 32 || QStringLiteral("<>:\"/\\|?*").contains(safe[i])) safe[i] = '_';
     while (safe.endsWith('.') || safe.endsWith(' ')) safe.chop(1);
     if (safe.isEmpty()) safe = QStringLiteral("Custom");
-    return sessionId.section('-', 0, 0) + '_' + safe + '_';
+    safe = CaptureNaming::shortened(safe, room);
+    while (safe.endsWith('.') || safe.endsWith(' ')) safe.chop(1);
+    return sessionId.section('-', 0, 0) + '_' + (safe.isEmpty() ? QString() : safe + '_');
 }
 void finishTraceObservation(PcanHealth::TraceOperation& op, TPCANStatus status, DWORD value, bool readback)
 {
@@ -191,8 +196,8 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
 bool PCANBasicConnection::startCapture(const QString& input)
 {
     const QString scenario = input.simplified();
-    if (scenario.isEmpty() || scenario.size() > 80) {
-        emit error("Capture scenario must contain 1 to 80 characters"); return false;
+    if (scenario.isEmpty()) { // issue #16: any length (only the names shorten it, where Windows needs)
+        emit error("Capture scenario (Vehicle State) is empty"); return false;
     }
     return requestStart(scenario);
 }
@@ -209,8 +214,8 @@ bool PCANBasicConnection::startCaptureWithLiveInput(const QString& input, std::s
 {
     if (!sink) return false;
     const QString scenario = input.simplified();
-    if (scenario.isEmpty() || scenario.size() > 80) {
-        emit error("Capture scenario must contain 1 to 80 characters"); return false;
+    if (scenario.isEmpty()) { // issue #16: any length (only the names shorten it, where Windows needs)
+        emit error("Capture scenario (Vehicle State) is empty"); return false;
     }
     return requestStart(scenario, {}, {}, std::move(sink));
 }
@@ -674,10 +679,18 @@ void PCANBasicConnection::nameSessionFolders()
             if (f.held || (f.current && !closed)) { ++i; continue; }
             const QDir parent = QFileInfo(f.startPath).dir();
             const qint64 endedMono = f.endedMono >= 0 ? f.endedMono : PcanHealth::nowMs();
-            const QString base = CaptureNaming::finalName(f.localStart, f.scenario, f.send, f.sequence, endedMono - f.startedMono);
+            // Issue #16: as long as the paths of its files (the longest name in it now), its ZIP and
+            // upload record allow; only the Vehicle State is shortened for that.
+            const int longest = CaptureNaming::longestName(f.startPath);
+            const auto nameFor = [&](int copy) {
+                const QString suffix = CaptureNaming::copyName(QString(), copy);
+                return CaptureNaming::finalName(f.localStart, f.scenario, f.logic, f.send, f.sequence, endedMono - f.startedMono,
+                                                CaptureNaming::maxSessionName(parent.path(), longest, int(suffix.size()))) + suffix;
+            };
+            const QString base = nameFor(1);
             QString target, why;
             for (int copy = 1; copy <= CaptureNaming::kMaxCopies && target.isEmpty(); ++copy) {
-                const QString path = parent.filePath(CaptureNaming::copyName(base, copy));
+                const QString path = parent.filePath(nameFor(copy));
                 if (CaptureNaming::nameTaken(parent, QFileInfo(path).fileName())) continue;
                 if (CaptureNaming::renameFolder(f.startPath, path, &why)) target = path;
                 else if (!QFileInfo::exists(path)) break; // the folder itself cannot be renamed now
@@ -994,14 +1007,24 @@ void PCANBasicConnection::piStarted()
         emit error("Cannot create independent PCAN capture directory: " + root + (why.isEmpty() ? QString() : " (" + why + ")"));
         return;
     }
+    // Issue #16: the JS Logic version the session runs (its folder's jsv part, session.json): a
+    // capture's passive JS has it now; a logic started on a send session adds it later (release()).
+    const QStringList logic = mLiveSink ? mLiveSink->logicVersions() : QStringList();
     QString scenario, trialId, videoName;
     { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory = folder; scenario = mCaptureScenario;
-      trialId = mTrialId; videoName = mVideoName; mTracePrefix = tracePrefix(name, scenario); }
+      trialId = mTrialId; videoName = mVideoName;
+      // Issue #16: the TRC names keep as much of the scenario as their paths leave beside the
+      // folder's name after Stop, estimated now with its whole Vehicle State.
+      const QString root = dir.absolutePath();
+      const QString estimate = CaptureNaming::finalName(startedUtc.toLocalTime(), traced ? scenario : QString(), logic, active,
+          sequence, 0, CaptureNaming::maxSessionName(root, CaptureNaming::kTraceFixedUnits, 0));
+      mTracePrefix = tracePrefix(name, scenario, CaptureNaming::traceScenarioRoom(root, estimate)); }
     {
         QMutexLocker folders(&mFolderMutex);
         SessionFolder f;
         f.startPath = f.path = folder;
         f.scenario = traced ? scenario : QString(); // a Trace-off live session has no scenario
+        f.logic = logic;
         f.localStart = startedUtc.toLocalTime();
         f.send = active; // Send frames checked (an AFM bench's active session sends too)
         f.sequence = sequence;
@@ -1016,6 +1039,11 @@ void PCANBasicConnection::piStarted()
         // Issue #4 7540360218: when this program started, and this session's number since then (S<nn>).
         {"app_started_utc", CaptureNaming::appStartedUtc().toString(Qt::ISODateWithMs)}, {"capture_sequence", sequence},
         {"session_folder_at_start", QFileInfo(folder).fileName()},
+        // Issue #16: the start in local time (the folder name's time); PcanDiagnostics adds the end
+        // and the duration (capture_ended_local, capture_duration_s) when the session ends.
+        {"capture_started_local", CaptureNaming::localIso(startedUtc)},
+        // Issue #16: the JS Logic versions run in the session (the folder name's jsv); [] for none.
+        {"js_logic_versions", QJsonArray::fromStringList(logic)},
         {"mode", "passive Classic CAN"},
         {"health_file", "health.jsonl"}, {"events_file", "events.txt"},
         {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"},
@@ -1419,10 +1447,18 @@ void PCANBasicConnection::release(const char* reason)
     if (mDraining && mFinalDrain) publishFinalDrain(3, mDrainReads);
     const auto endedUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     const auto endedMono = PcanHealth::nowMs();
+    // Issue #16: the JS Logic versions that ran on the session's sink (a send session's logic starts
+    // after the session; a capture's passive JS before it), for its name and session.json.
+    const QStringList logic = mLiveSink ? mLiveSink->logicVersions() : QStringList();
+    bool ending = false;
     {
         // Issue #4 7540360218: the duration in the folder's name ends at the session's first end.
         QMutexLocker folders(&mFolderMutex);
-        if (!mFolders.isEmpty() && mFolders.last().current && mFolders.last().endedMono < 0) mFolders.last().endedMono = endedMono;
+        if (!mFolders.isEmpty() && mFolders.last().current && mFolders.last().endedMono < 0) {
+            mFolders.last().endedMono = endedMono;
+            mFolders.last().logic = logic;
+            ending = true;
+        }
     }
     mClosing = true;
     mReading = false; // the session is over for the reader even if release stays UNKNOWN
@@ -1516,6 +1552,7 @@ void PCANBasicConnection::release(const char* reason)
         const QString endReason = mReleaseUnknown ? "resource_release_unknown" :
             !mCaptureStarted ? "startup_failure" : QString::fromLatin1(reason);
         ++mHealth->finalRevision;
+        if (ending) mDiagnostics->addMetadata(QStringLiteral("js_logic_versions"), QJsonArray::fromStringList(logic));
         mDiagnostics->markEnded(endReason, endedUtc, endedMono);
         if (mDraining) mDiagnosticStopPending = true;
         else if (!mTraceNamingPending) mDiagnostics->requestStop();

@@ -127,6 +127,9 @@ public:
     bool quiesceStorage(unsigned long timeoutMs); // closes admission; caller is the released-device Worker
     Startup waitUntilReady(unsigned long timeoutMs);
     void markEnded(const QString& reason, const QString& utc = {}, qint64 monoMs = -1); // first actual terminal event, independent of disk latency
+    // Issue #16: a session.json value known only as the session ends (the JS Logic versions run on
+    // it); any thread, written with the next metadata commit. Call before markEnded.
+    void addMetadata(const QString& key, const QJsonValue& value);
 signals:
     void diagnosticError(const QString& message);
 public:
@@ -169,6 +172,7 @@ private:
     Startup mStartup = Startup::Waiting;
     QString mEndedUtc, mEndReason;
     QJsonObject mFirstEndEvidence;
+    QJsonObject mLateMetadata; // guarded by mMutex (addMetadata)
     bool mRefreshOnly = false;
     std::atomic<quint64> mFinalAttemptedRevision{0};
     qint64 mEndedMono = -1;

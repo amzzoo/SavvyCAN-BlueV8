@@ -36,6 +36,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimeZone>
+#include <QUrl>
 
 using R2::Uploader;
 
@@ -216,12 +217,23 @@ private slots:
                  QByteArray(d.endpoint.toUtf8() + "/bluev8-capture/captures/a%20b/x%2By.zip?partNumber=3&uploadId=a%2Fb%3Dc"));
 
         // Issue #4 7540360218: the object has the ZIP's name (no session folder, no SHA-256), -N for the
-        // next copy; the name is reduced to safe characters and never leaves the prefix.
+        // next copy; it never leaves the prefix. Issue #16: Chinese is kept and nothing is cut; only
+        // spaces and what a Windows file name cannot hold become _ (as in the session names).
         const QString zip = QStringLiteral("20261209_11-44-25_Cruise_restart_both_send_S01_120s.zip");
         QCOMPARE(R2::objectKeyFor(d, zip), QStringLiteral("captures/20261209_11-44-25_Cruise_restart_both_send_S01_120s.zip"));
         QCOMPARE(R2::objectKeyFor(d, zip, 2), QStringLiteral("captures/20261209_11-44-25_Cruise_restart_both_send_S01_120s-2.zip"));
         QCOMPARE(R2::objectKeyFor(d, QStringLiteral("a b?.zip")), QStringLiteral("captures/a_b_.zip"));
-        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("../evil/会话.zip")), QStringLiteral("captures/__.zip"));
+        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("../evil/会话.zip")), QStringLiteral("captures/会话.zip"));
+        const QString chinese = QStringLiteral("20261209_11-44-25_车门解锁_钥匙运行_怠速_jsv1.5_send_S01_120s.zip");
+        QCOMPARE(R2::objectKeyFor(d, chinese), QStringLiteral("captures/") + chinese);
+        QCOMPARE(R2::objectKeyFor(d, chinese, 2),
+                 QStringLiteral("captures/20261209_11-44-25_车门解锁_钥匙运行_怠速_jsv1.5_send_S01_120s-2.zip"));
+        const QString longName = QStringLiteral("20261209_11-44-25_") + QString(200, QChar(0x95E8)) + QStringLiteral("_jsv1.5_listen_S02_7s.zip");
+        QCOMPARE(R2::objectKeyFor(d, longName), QStringLiteral("captures/") + longName); // no 120-character cut
+        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("a\tb\x01<c>|d\"e\".zip")), QStringLiteral("captures/a_b__c__d_e_.zip"));
+        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("x+y(1)~&.zip")), QStringLiteral("captures/x+y(1)~&.zip"));
+        QCOMPARE(R2::objectKeyFor(d, QString(QStringLiteral("a")) + QChar(0xD800) + QStringLiteral("b.zip")), QStringLiteral("captures/a_b.zip")); // lone surrogate
+        QCOMPARE(R2::objectKeyFor(d, QString::fromUtf8("a\xF0\x9F\x9A\x97" "b.zip")), QString::fromUtf8("captures/a\xF0\x9F\x9A\x97" "b.zip")); // a pair stays
         QCOMPARE(R2::objectKeyFor(d, QStringLiteral("..zip")), QStringLiteral("captures/capture.zip"));
         QCOMPARE(R2::maskedKeyId(QStringLiteral("0123456789abcdef")), QStringLiteral("0123…cdef"));
         QVERIFY(!R2::maskedKeyId(QStringLiteral("0123456789abcdef")).contains(QStringLiteral("4567")));
@@ -367,6 +379,54 @@ private slots:
         s3.log.clear();
         QCOMPARE(run(u, file, QStringLiteral("2026-12-07_101500")).outcome, Uploader::Outcome::AlreadyUploaded);
         QCOMPARE(s3.count("PUT"), 0);
+    }
+
+    // Issue #16: a session folder with a Chinese name becomes a ZIP of the same name (its Chinese file
+    // names inside as UTF-8), and that ZIP, like one with a long name (no 120-character cut), goes up
+    // under that name, in one request and in parts. The name travels UTF-8 percent-encoded (ASCII only
+    // on the wire), every request's signature holds, and the stored object has the name as it is.
+    void chineseLongNameUploadsAsItIs()
+    {
+        FakeS3 s3;
+        const qint64 part = 256 * 1024;
+        const QString session = QStringLiteral("20261209_11-44-25_车门解锁_钥匙运行_怠速_jsv1.5_send_S01_120s");
+        const QString trc = QStringLiteral("20261209T034425Z_车门解锁 钥匙运行 怠速_PCAN_USBBUS1_1.trc");
+        QDir root(mDir.filePath(QStringLiteral("issue16")));
+        QVERIFY(root.mkpath(session));
+        {
+            QFile f(QDir(root.filePath(session)).filePath(trc));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(randomBytes(100 * 1024, 16)) == 100 * 1024);
+        }
+        const SessionZip::Result packed = SessionZip::packFolder(root.filePath(session));
+        QVERIFY2(packed.ok, qPrintable(packed.error));
+        QCOMPARE(QFileInfo(packed.zipPath).fileName(), session + QStringLiteral(".zip"));
+        QVERIFY(zipContents(packed.zipPath).contains(trc));
+        const QString multi = QStringLiteral("20261209_11-50-02_") + QString(150, QChar(0x95E8)) + QStringLiteral("_jsv1.5.2_listen_S02_7s.zip");
+        for (const QString& file : {packed.zipPath, writeFile(multi, randomBytes(3 * part + 7, 17))}) {
+            const QString name = QFileInfo(file).fileName();
+            QFile read(file);
+            QVERIFY(read.open(QIODevice::ReadOnly));
+            const QByteArray data = read.readAll();
+            read.close();
+            Uploader u(s3.settings(), s3.credentials(), smallParts(part));
+            s3.targets.clear();
+            const auto r = run(u, file);
+            QCOMPARE(r.outcome, Uploader::Outcome::Uploaded);
+            QCOMPARE(r.multipart, name == multi);
+            QCOMPARE(r.key, QStringLiteral("captures/") + name);
+            QCOMPARE(s3.objects.value(r.key).data, data);
+            QCOMPARE(s3.signatureFailures, 0);
+            const QByteArray encoded = "/" + s3.bucket.toUtf8() + "/" + QUrl::toPercentEncoding(r.key, "/");
+            QVERIFY(!s3.targets.isEmpty());
+            for (const QByteArray& target : s3.targets) {
+                for (const char c : target) QVERIFY2(uchar(c) > 32 && uchar(c) < 127, target.constData());
+                QVERIFY2(target.startsWith(encoded) && (target.size() == encoded.size() || target.at(encoded.size()) == '?'),
+                         target.constData());
+            }
+            bool ok = false;
+            QCOMPARE(R2::UploadState::load(file, &ok).key, r.key);
+            QVERIFY(ok);
+        }
     }
 
     void existingDifferentObjectIsNotOverwritten()
