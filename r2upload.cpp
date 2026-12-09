@@ -10,6 +10,7 @@
 #include <QNetworkReply>
 #include <QRandomGenerator>
 #include <QSaveFile>
+#include <QThread>
 #include <QUuid>
 #include <QXmlStreamReader>
 #include <cmath>
@@ -71,12 +72,18 @@ UploadState UploadState::load(const QString& filePath, bool* ok)
 
 bool UploadState::save(const QString& filePath, QString* error) const
 {
-    QSaveFile f(pathFor(filePath));
-    if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(toJson()).toJson(QJsonDocument::Indented)) < 0 || !f.commit()) {
-        if (error) *error = f.errorString();
-        return false;
+    // Windows cannot replace a file another handle has open (the Capture Sessions list reading this
+    // record at that moment): a few short retries before the upload is failed for it.
+    const QByteArray json = QJsonDocument(toJson()).toJson(QJsonDocument::Indented);
+    for (int attempt = 1;; ++attempt) {
+        QSaveFile f(pathFor(filePath));
+        if (f.open(QIODevice::WriteOnly) && f.write(json) == json.size() && f.commit()) return true;
+        if (attempt >= 5) {
+            if (error) *error = f.errorString();
+            return false;
+        }
+        QThread::msleep(20);
     }
-    return true;
 }
 
 static QString safeName(const QString& in, const QString& fallback)

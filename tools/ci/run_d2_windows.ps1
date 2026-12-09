@@ -351,7 +351,7 @@ try {
         'sessionFolderNames','sessionFolderNameTaken','sessionFolderRenameFailureKeepsName','sendSessionFolderWaitsForItsRecords',
         'captureSessionsListOldAndNewNames','diagnosticsRecoveryStartName') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
-        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
+        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','settingsKeysAndCredentialStore','uploadRecordSaveRetriesWhileOpen','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
             'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
             'completionAnswerLostAndUploadLost','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',

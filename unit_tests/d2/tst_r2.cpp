@@ -24,6 +24,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QRandomGenerator>
+#include <QSaveFile>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -217,6 +218,44 @@ private slots:
 
     // Issue #2 audit 7488363509 item 2: a ZIP replaced by other bytes of the same size (even with the
     // same modification time) after it was hashed is never completed on R2 under the old SHA-256.
+    // The upload record is replaced even while another handle has it open for a moment (the Capture
+    // Sessions list reading it on Windows): the save is retried instead of failing the upload.
+    void uploadRecordSaveRetriesWhileOpen()
+    {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString zip = dir.filePath(QStringLiteral("a.zip"));
+        R2::UploadState state;
+        state.fileName = QStringLiteral("a.zip");
+        state.bytes = 1;
+        QVERIFY(state.save(zip));
+        QSemaphore opened, release;
+        QThread* reader = QThread::create([&] {
+            QFile f(R2::UploadState::pathFor(zip));
+            const bool ok = f.open(QIODevice::ReadOnly);
+            opened.release();
+            if (ok) { release.tryAcquire(1, 5000); QThread::msleep(30); }
+        });
+        reader->start();
+        QVERIFY(opened.tryAcquire(1, 5000));
+#ifdef Q_OS_WIN
+        { // one plain replace fails while the reader has the file open
+            QSaveFile once(R2::UploadState::pathFor(zip));
+            QVERIFY(once.open(QIODevice::WriteOnly));
+            once.write("{}");
+            QVERIFY(!once.commit());
+        }
+#endif
+        state.uploadId = QStringLiteral("held");
+        release.release(); // the reader closes 30 ms from now, inside the retries
+        QString error;
+        const bool saved = state.save(zip, &error);
+        reader->wait(5000);
+        delete reader;
+        QVERIFY2(saved, qPrintable(error));
+        bool loaded = false;
+        QCOMPARE(R2::UploadState::load(zip, &loaded).uploadId, QStringLiteral("held"));
+        QVERIFY(loaded);
+    }
     void sameSizeChangeIsNeverUploaded()
     {
         FakeS3 s3;
