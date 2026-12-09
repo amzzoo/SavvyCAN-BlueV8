@@ -28,8 +28,8 @@ public:
     // Settings: Diagnostics/RecordQueue, ActiveSend/RecordQueue, Diagnostics/RecordCloseWaitMs);
     // these are their defaults.
     static constexpr int DefaultQueueCapacity = 10000;
-    // Issue #4 7522133770 item 3: how long the destructor waits for the writer.
-    static constexpr int DefaultCloseWaitMs = 2000;
+    // Issue #4 7522133770 item 3: how long the destructor waits for the writer (5 s, #4 7537201658).
+    static constexpr int DefaultCloseWaitMs = 5000;
 
     explicit JsonlLog(const QString& fileName, int queueCapacity = DefaultQueueCapacity,
                       int closeWaitMs = DefaultCloseWaitMs);

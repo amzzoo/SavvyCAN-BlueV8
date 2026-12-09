@@ -14,12 +14,10 @@
 #include <QTimer>
 #include <functional>
 #include <memory>
-#include <optional>
 
 class AfmDiagBridge;
 class PcanSendSink;
 class QCheckBox;
-class QComboBox;
 class QLabel;
 class QPushButton;
 class QThread;
@@ -27,18 +25,18 @@ class QThread;
 // The AFM simulation module inside the capture tool (issue #4): Update AFM Logic,
 // Start Sending, Stop Sending.
 //
-// A run has one input, chosen explicitly (inputBox) and never mixed:
-// - Live: only frames received during this run. With a PCAN capture backend present (only
-//   one is allowed), Start opens a Trace-off session. The reader hands frames straight
-//   to the simulation, independent of
-//   the display queue; Stop releases it and the run counts as ended only once the release
-//   is confirmed. The run stops if that session fails or ends.
-// - Replay: the loaded frame list as it is at Start, on its own timestamps.
+// A run has one input, never mixed:
+// - With Trace Capture (Shadow mode, issue #4 7521941631): the main window's capture Start
+//   runs the logic on the frames received during that capture (the PCAN reader hands them
+//   straight to the simulation, independent of the display queue; other connections' frames
+//   come by the manager). Nothing is sent. The run stops when the capture ends.
+// - Replay (BenchOffline mode, the development Start): the loaded frame list as it is at
+//   Start, on its own timestamps. Outputs are counted, never sent.
+// Issue #4 7537201658 (maintainer: "删三留 Replay"): the development modes ACTIVE PCAN bench,
+// Shadow (a Trace-off live session of the panel's own) and Virtual bus were removed.
 //
-// Simulation and capture exclude each other. A run starts only when every capture is
-// confirmed ended and its device released. Capture waits until that run has ended.
-// The hardware default is Shadow. Virtualcan and explicitly armed PCAN bench modes
-// consume a bounded output queue. Records summarize each run without storing frames.
+// A replay starts only when every capture is confirmed ended and its device released; capture
+// waits until that run has ended. Records summarize each run without storing frames.
 //
 // Active vehicle diagnostics by the logic (maintainer 2026-12-08): with a PCAN send session
 // running (Start with Send frames checked, issue #4 7534909702: startOnSendSession), the run is on
@@ -51,7 +49,8 @@ class AfmSimPanel : public QGroupBox
 {
     Q_OBJECT
 public:
-    enum class Mode { BenchOffline, BenchVirtual, Shadow, BenchPcanActive, SendSession };
+    // BenchOffline: replay (record "bench-offline"); Shadow: with Trace Capture (record "shadow").
+    enum class Mode { BenchOffline, Shadow, SendSession };
     using Fetch = std::function<void(std::function<void(const QByteArray &data, const QString &error)>)>;
 
     struct Config
@@ -69,20 +68,15 @@ public:
         // the saved settings) each Start replaces them with what it returns.
         AfmRunSettings run;
         std::function<AfmRunSettings()> loadRun;
-        // ACTIVE PCAN bench: a longer CAN_Write closes output admission and reports the pending SDK
-        // result as UNKNOWN. With loadRun set, each Start takes AfmRunSettings::benchWriteTimeoutMs.
-        int pcanWriteTimeoutMs = 2000;
-        // Issue #4 7522801141: the run controls (input, bench, with-capture option, Start/Stop,
-        // mode) are for development and bench tests only; the daily view is the logic status,
+        // Issue #4 7522801141: the run controls (with-capture option, replay Start/Stop, mode)
+        // are for development only; the daily view is the logic status,
         // Update Logic and the main window's capture. Setting AFM/DeveloperControls shows them.
         bool developerControls = false;
     };
-    enum class Input { Live, Replay }; // inputBox index
     // Application data folder, built-in keys, the update channel and its credentials.
     static Config defaultConfig(std::function<QVector<CommFrame>()> offlineFrames);
-    static Mode modeFor(const QList<CANConnection *> &connections);
     // Why a run may not start now (or, with owned, may not go on); empty when it may.
-    // owned: this run's own live-input session, judged by liveInputProblem() instead.
+    // owned: the send session the run is on, judged by watch() instead.
     static QString startBlocker(const QList<CANConnection *> &connections, const CANConnection *owned = nullptr);
     // The connection whose send session is running (open, not stopping), or null.
     static CANConnection *runningSendSession(const QList<CANConnection *> &connections);
@@ -124,8 +118,6 @@ public:
     void startSending();
     void stopSending();
 
-    QComboBox *inputBox;
-    QCheckBox *activeBenchBox;
     QCheckBox *withCaptureBox; // issue #4 7521941631: run the passive JS with the capture
     QPushButton *updateButton, *startButton, *stopButton;
     QLabel *versionLabel, *modeLabel, *statusLabel;
@@ -138,10 +130,9 @@ signals:
 
 private:
     friend class TestP1Afm;
-    // Stopping: the logic is ending. Releasing: it ended; this run's PCAN session is not yet
-    // confirmed released. ThreadStuck: the simulation thread did not end in threadEndMs.
+    // Stopping: the logic is ending. Releasing: it ended; its thread is ending.
+    // ThreadStuck: the simulation thread did not end in threadEndMs.
     enum class State { Idle, Running, Stopping, Releasing, ThreadStuck };
-    enum class Release { Confirmed, Superseded, Removed, Pending, Unknown };
 
     void framesReceived(CANConnection *connection, QVector<CommFrame> &frames);
     void sessionFramesReceived(CANConnection *connection, const QVector<CommFrame> &frames);
@@ -156,8 +147,6 @@ private:
     void finishUpdate(const QByteArray &data, const QString &error);
     void requestStop(const QString &reason);
     QString liveInputProblem() const;
-    void releaseLiveInput();
-    Release liveRelease() const;
     void settle();
     void watch();
     void refresh();
@@ -184,17 +173,13 @@ private:
     QTimer mTimer;
     QDateTime mStarted;
     qint64 mStopRequestedMs = -1, mThreadQuitRequestedMs = -1;
-    bool mActiveWriteTimedOut = false;
-    bool mLive = false, mTransmit = false; // this run's input and output
-    std::optional<AfmSimSummary> mStopAwaitingActiveOutput;
+    bool mLive = false, mTransmit = false; // this run's input and output (only a send session's run transmits)
     QString mStopText; // the stop summary shown once the run has fully ended
     quint64 mReplayFrames = 0, mSent = 0, mSuppressed = 0, mSendFailed = 0;
-    // The PCAN live-input session this run opened (issue #4 plan 2).
-    bool mLiveUsed = false;           // this run asked for one
-    QPointer<CANConnection> mArmedPcan;
+    // The capture this run takes its input from (Shadow mode).
+    bool mLiveUsed = false;           // the run is on a PCAN capture
     QPointer<CANConnection> mLiveSource;
     quint64 mLiveStartRequest = 0;    // its Start request id: a different id is not ours
-    bool mLiveReleasePending = false; // Stop not yet accepted by the backend; retried by watch()
     bool mCaptureOwned = false;       // this run's input is the main window's capture (Trace ON)
     bool mStartingWithCapture = false; // inside startWithCapture()
     bool mStartingWithSession = false; // inside startOnSendSession()
@@ -202,7 +187,6 @@ private:
     // The logic this run loaded: an update during a capture applies to the next capture, and
     // the run's records keep naming the logic that actually ran.
     QString mRunLogicVersion, mRunLogicSha256;
-    qint64 mLiveRetryMs = -1;         // last Stop retry for a release that stayed UNKNOWN
     CANConnection::CaptureControlState mLiveAtStop; // counters when the run stopped taking input
     // SendSession mode: the send session this run uses (not this panel's to start or stop).
     QPointer<CANConnection> mSessionConnection;

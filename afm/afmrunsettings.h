@@ -9,7 +9,8 @@
 // File > BlueV8 Settings, Send and diagnostics (issue #4 7533130257). Saved in QSettings
 // group "AFM", loaded clamped; a run uses them from its next Start, a download from the next
 // download (the package sizes: the next download or load). The defaults are the values used
-// before they were adjustable; no upper limits (issue #4 7535146172).
+// before they were adjustable; no upper limits (issue #4 7535146172) except those the maintainer
+// approved against running out of memory (issue #4 7537201658: queues, notes, insufficient).
 struct AfmRunSettings
 {
     int callLimitMs = 250;         // a longer JavaScript call is interrupted; at least 0 (0: never interrupted)
@@ -21,19 +22,19 @@ struct AfmRunSettings
     // Issue #4 7535146172 part 2: former fixed values, now settings (defaults unchanged).
     int maxNotes = 50;             // sim.note entries kept per run (later ones not kept); at least 0
     int maxInsufficient = 20;      // distinct sim.flagInsufficient reasons kept per run; at least 0
-    int maxPackageKiB = 65536;     // largest logic package accepted (download or file), 64 MiB (#4 7536403933); at least 1
-    int maxScriptKiB = 65536;      // largest script in a package, 64 MiB (#4 7536403933); at least 1
-    int tickUs = 1000;             // onTick period, µs (#4 7536403933): 1 ms; at least 100 (0.1 ms); = AfmSimShared's
-    int benchWriteTimeoutMs = 2000; // AFM panel ACTIVE PCAN bench: a longer CAN_Write is UNKNOWN; at least 50
+    int maxPackageKiB = 32768;     // largest logic package accepted (download or file), 32 MiB (#4 7537201658); at least 1
+    int maxScriptKiB = 32768;      // largest script in a package, 32 MiB (#4 7537201658); at least 1
+    int tickUs = 1000;             // onTick period, µs (#4 7536403933): 1 ms; at least 1000 (1 ms, #4 7537201658); = AfmSimShared's
     // Issue #4 7535146172: no upper limits (they were the former fixed values); a call limit of 0
     // never interrupts a JS call. The download times are seconds held as int milliseconds.
+    // Issue #4 7537201658 (section 5 of 7535874332): the queues at most 1,000,000 frames, notes and
+    // insufficient reasons at most 10,000 each: a larger value is refused when saved.
     static constexpr int NoMax = std::numeric_limits<int>::max();
     static constexpr int MinCallLimitMs = 0, MaxCallLimitMs = NoMax, MinThreadEndMs = 100, MaxThreadEndMs = NoMax,
-        MinInputQueue = 1000, MaxInputQueue = NoMax, MinOutputQueue = 16, MaxOutputQueue = NoMax,
+        MinInputQueue = 1000, MaxInputQueue = 1000000, MinOutputQueue = 16, MaxOutputQueue = 1000000,
         MinDownloadIdleS = 1, MaxDownloadIdleS = NoMax / 1000, MinDownloadDeadlineS = 1, MaxDownloadDeadlineS = NoMax / 1000,
-        MinNotes = 0, MaxNotes = NoMax, MinInsufficient = 0, MaxInsufficient = NoMax, MinPackageKiB = 1,
-        MaxPackageKiB = NoMax, MinScriptKiB = 1, MaxScriptKiB = NoMax, MinBenchWriteTimeoutMs = 50,
-        MaxBenchWriteTimeoutMs = NoMax, MinTickUs = 100, MaxTickUs = NoMax;
+        MinNotes = 0, MaxNotes = 10000, MinInsufficient = 0, MaxInsufficient = 10000, MinPackageKiB = 1,
+        MaxPackageKiB = NoMax, MinScriptKiB = 1, MaxScriptKiB = NoMax, MinTickUs = 1000, MaxTickUs = NoMax;
 
     AfmRunSettings clamped() const
     {
@@ -48,7 +49,6 @@ struct AfmRunSettings
         s.maxInsufficient = std::clamp(s.maxInsufficient, MinInsufficient, MaxInsufficient);
         s.maxPackageKiB = std::clamp(s.maxPackageKiB, MinPackageKiB, MaxPackageKiB);
         s.maxScriptKiB = std::clamp(s.maxScriptKiB, MinScriptKiB, MaxScriptKiB);
-        s.benchWriteTimeoutMs = std::clamp(s.benchWriteTimeoutMs, MinBenchWriteTimeoutMs, MaxBenchWriteTimeoutMs);
         s.tickUs = std::clamp(s.tickUs, int(MinTickUs), int(MaxTickUs));
         return s;
     }
@@ -68,7 +68,6 @@ struct AfmRunSettings
         s.maxInsufficient = q.value("AFM/MaxInsufficient", d.maxInsufficient).toInt();
         s.maxPackageKiB = q.value("AFM/MaxPackageKiB", d.maxPackageKiB).toInt();
         s.maxScriptKiB = q.value("AFM/MaxScriptKiB", d.maxScriptKiB).toInt();
-        s.benchWriteTimeoutMs = q.value("AFM/BenchWriteTimeoutMs", d.benchWriteTimeoutMs).toInt();
         s.tickUs = q.value("AFM/TickUs", d.tickUs).toInt();
         return s.clamped();
     }
@@ -87,7 +86,6 @@ struct AfmRunSettings
         q.setValue("AFM/MaxInsufficient", s.maxInsufficient);
         q.setValue("AFM/MaxPackageKiB", s.maxPackageKiB);
         q.setValue("AFM/MaxScriptKiB", s.maxScriptKiB);
-        q.setValue("AFM/BenchWriteTimeoutMs", s.benchWriteTimeoutMs);
         q.setValue("AFM/TickUs", s.tickUs);
     }
 };

@@ -99,30 +99,35 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     using C = CaptureSettings;
     auto* captureForm = new QFormLayout;
     captureLayout->addLayout(captureForm);
-    captureForm->addRow(heading(capture, tr("Capture and session tools (TRC files are not affected)")));
+    captureForm->addRow(heading(capture, tr("Capture and session tools")));
     addNumber(capture, captureForm, "displayQueue", QStringLiteral("Capture/DisplayQueue"), tr("Display queue"),
               C::MinDisplayQueue, C::MaxDisplayQueue, c.displayQueue, tr("frames"),
               tr("Received frames waiting for the display and the JS input; more are counted as dropped (the TRC file "
-                 "is written by the driver and keeps them). Default %1, at least %2, no upper limit. Used when the PCAN "
-                 "connection is created (start BlueV8 again).").arg(c.displayQueue).arg(C::MinDisplayQueue),
+                 "is written by the driver and keeps them). Default %1, %2 to %3. Used when the PCAN "
+                 "connection is created (start BlueV8 again).").arg(c.displayQueue).arg(C::MinDisplayQueue).arg(C::MaxDisplayQueue),
               [] { return C::load().displayQueue; }, Page::Capture);
     addNumber(capture, captureForm, "readsPerBatch", QStringLiteral("Capture/ReadsPerBatch"), tr("Reads per batch"),
               C::MinReadsPerBatch, C::MaxReadsPerBatch, c.readsPerBatch, tr("reads"),
               tr("CAN_Read calls in one batch before the reader serves Stop and the health checks again. Default %1, "
-                 "at least %2, no upper limit. Used when the PCAN connection is created (start BlueV8 again).")
-                  .arg(c.readsPerBatch).arg(C::MinReadsPerBatch),
+                 "%2 to %3. Used when the PCAN connection is created (start BlueV8 again).")
+                  .arg(c.readsPerBatch).arg(C::MinReadsPerBatch).arg(C::MaxReadsPerBatch),
               [] { return C::load().readsPerBatch; }, Page::Capture);
-    addToggle(capture, captureForm, "zipCheckFreeSpace", QStringLiteral("Capture/ZipCheckFreeSpace"),
-              tr("Check free space before ZIP"), c.zipCheckFreeSpace,
-              tr("Checked (default): a ZIP is not started when the volume has less free space than the files plus "
-                 "max(64 MiB, 2 %). Unchecked: no check; a full disk then ends the ZIP with an error."),
-              [] { return C::load().zipCheckFreeSpace; });
     addNumber(capture, captureForm, "acceptanceIssues", QStringLiteral("Capture/AcceptanceIssuesPerVolume"),
               tr("Problems listed per TRC volume"), C::MinAcceptanceIssues, C::MaxAcceptanceIssues, c.acceptanceIssues,
               tr("problems"),
               tr("The acceptance report lists this many problems of each TRC volume; all are counted. Default %1, "
                  "at least %2, no upper limit. From the next check.").arg(c.acceptanceIssues).arg(C::MinAcceptanceIssues),
               [] { return C::load().acceptanceIssues; }, Page::Capture);
+    addNumber(capture, captureForm, "traceSegmentMb", QStringLiteral("Capture/TraceSegmentMb"), tr("TRC file size"),
+              C::MinTraceSegmentMb, C::MaxTraceSegmentMb, c.traceSegmentMb, tr("MB"),
+              tr("The PCAN driver starts a new TRC file after this many MB. Default %1 MB, %2 to %3 MB (the driver's "
+                 "range). From the next capture (issue #4 7537201658).")
+                  .arg(c.traceSegmentMb).arg(C::MinTraceSegmentMb).arg(C::MaxTraceSegmentMb),
+              [] { return C::load().traceSegmentMb; }, Page::Capture);
+    auto* zipNote = new QLabel(tr("Always on: before a ZIP, the volume must have the files' size plus max(64 MiB, 2 %) free."),
+                               capture);
+    zipNote->setWordWrap(true);
+    captureForm->addRow(zipNote);
     captureLayout->addStretch(1);
     mPages->addTab(capture, tr("Capture"));
 
@@ -163,7 +168,7 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
               [] { return S::load().writeTimeoutMs; });
     addNumber(send, form, "queueCapacity", QStringLiteral("ActiveSend/QueueCapacity"), tr("Queue"), S::MinQueue,
               S::MaxQueue, d.queueCapacity, tr("frames"),
-              tr("Frames waiting to be written; more are refused. Default %1, at least %2, no upper limit.").arg(d.queueCapacity).arg(S::MinQueue),
+              tr("Frames waiting to be written; more are refused. Default %1, %2 to %3.").arg(d.queueCapacity).arg(S::MinQueue).arg(S::MaxQueue),
               [] { return S::load().queueCapacity; });
     addNumber(send, form, "maxFramesPerSecond", QStringLiteral("ActiveSend/MaxFramesPerSecond"), tr("Send rate limit"),
               S::MinRate, S::MaxRate, d.maxFramesPerSecond, tr("frames/s"),
@@ -186,8 +191,8 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     addNumber(send, form, "deliveryBuffer", QStringLiteral("ActiveSend/DeliveryBuffer"), tr("Diagnostic delivery buffer"),
               S::MinDeliveryBuffer, S::MaxDeliveryBuffer, d.deliveryBuffer, tr("frames"),
               tr("Received frames and send results waiting for the ISO-TP / UDS handlers and diagnostic windows; more "
-                 "are counted as receiveDropped. Default %1, at least %2, no upper limit.")
-                  .arg(d.deliveryBuffer).arg(S::MinDeliveryBuffer),
+                 "are counted as receiveDropped. Default %1, %2 to %3.")
+                  .arg(d.deliveryBuffer).arg(S::MinDeliveryBuffer).arg(S::MaxDeliveryBuffer),
               [] { return S::load().deliveryBuffer; });
     auto* fixed = new QLabel(tr("Always on: stop on any driver error."), send);
     fixed->setWordWrap(true);
@@ -202,9 +207,9 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     afmForm->addRow(heading(send, tr("Send Logic (next run; downloads: next download)")));
     addNumber(send, afmForm, "afmTickUs", QStringLiteral("AFM/TickUs"), tr("onTick period"), A::MinTickUs,
               A::MaxTickUs, a.tickUs, QString(QChar(0x00B5)) + QLatin1Char('s'), // micro sign: the source stays ASCII
-              tr("How often the logic's onTick runs, in microseconds (1000 = 1 ms). Default %1, at least %2 (0.1 ms), "
-                 "no upper limit. The Windows timer is about 1 ms: below 1000 the due ticks run back to back, each "
-                 "with its own time. From the next run (issue #4 7536403933).").arg(a.tickUs).arg(A::MinTickUs),
+              tr("How often the logic's onTick runs, in microseconds (1000 = 1 ms). Default %1, at least %2 (1 ms), "
+                 "no upper limit. The logic can set its own period with sim.setTickMs(ms), at least 1 ms. From the "
+                 "next run (issue #4 7536403933, 7537201658).").arg(a.tickUs).arg(A::MinTickUs),
               [] { return A::load().tickUs; });
     addNumber(send, afmForm, "afmCallLimitMs", QStringLiteral("AFM/CallLimitMs"), tr("Call limit"), A::MinCallLimitMs,
               A::MaxCallLimitMs, a.callLimitMs, tr("ms"),
@@ -222,13 +227,13 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     addNumber(send, afmForm, "afmInputQueue", QStringLiteral("AFM/InputQueue"), tr("Input queue"), A::MinInputQueue,
               A::MaxInputQueue, a.inputQueue, tr("frames"),
               tr("Frames waiting for the logic; more are dropped and counted (input.dropped, INCOMPLETE). "
-                 "Default %1, at least %2, no upper limit. From the next AFM run.").arg(a.inputQueue).arg(A::MinInputQueue),
+                 "Default %1, %2 to %3. From the next AFM run.").arg(a.inputQueue).arg(A::MinInputQueue).arg(A::MaxInputQueue),
               [] { return A::load().inputQueue; });
     addNumber(send, afmForm, "afmOutputQueue", QStringLiteral("AFM/OutputQueue"), tr("Output queue"),
               A::MinOutputQueue, A::MaxOutputQueue, a.outputQueue, tr("frames"),
               tr("Logic outputs waiting to be sent (and diagnostic requests and results waiting); more are "
-                 "dropped and counted (queueDropped). Default %1, at least %2, no upper limit. From the next "
-                 "AFM run.").arg(a.outputQueue).arg(A::MinOutputQueue),
+                 "dropped and counted (queueDropped). Default %1, %2 to %3. From the next "
+                 "AFM run.").arg(a.outputQueue).arg(A::MinOutputQueue).arg(A::MaxOutputQueue),
               [] { return A::load().outputQueue; });
     addNumber(send, afmForm, "afmDownloadIdleS", QStringLiteral("AFM/DownloadIdleTimeoutS"), tr("Download idle timeout"),
               A::MinDownloadIdleS, A::MaxDownloadIdleS, a.downloadIdleS, tr("s"),
@@ -245,30 +250,24 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     addNumber(send, afmForm, "afmMaxNotes", QStringLiteral("AFM/MaxNotes"), tr("Notes kept"), A::MinNotes, A::MaxNotes,
               a.maxNotes, tr("notes"),
               tr("sim.note() messages kept per run and shown in the result; later ones are not kept. Default %1, "
-                 "at least %2, no upper limit. From the next run.").arg(a.maxNotes).arg(A::MinNotes),
+                 "%2 to %3. From the next run.").arg(a.maxNotes).arg(A::MinNotes).arg(A::MaxNotes),
               [] { return A::load().maxNotes; });
     addNumber(send, afmForm, "afmMaxInsufficient", QStringLiteral("AFM/MaxInsufficient"), tr("Insufficient reasons kept"),
               A::MinInsufficient, A::MaxInsufficient, a.maxInsufficient, tr("reasons"),
-              tr("Different sim.flagInsufficient() reasons kept per run; later ones are not kept. Default %1, at least "
-                 "%2, no upper limit. From the next run.").arg(a.maxInsufficient).arg(A::MinInsufficient),
+              tr("Different sim.flagInsufficient() reasons kept per run; later ones are not kept. Default %1, "
+                 "%2 to %3. From the next run.").arg(a.maxInsufficient).arg(A::MinInsufficient).arg(A::MaxInsufficient),
               [] { return A::load().maxInsufficient; });
     addNumber(send, afmForm, "afmMaxPackageKiB", QStringLiteral("AFM/MaxPackageKiB"), tr("Largest logic package"),
               A::MinPackageKiB, A::MaxPackageKiB, a.maxPackageKiB, tr("KiB"),
-              tr("A larger logic package (download or file) is refused before it is read. Default %1 KiB, at least "
-                 "%2 KiB, no upper limit. From the next download or file.").arg(a.maxPackageKiB).arg(A::MinPackageKiB),
+              tr("A larger logic package (download or file) is refused; the refusal and both sizes are written to the "
+                 "Send Logic records (sessions.jsonl). Default %1 KiB (32 MiB), at least %2 KiB, no upper limit. From "
+                 "the next download or file.").arg(a.maxPackageKiB).arg(A::MinPackageKiB),
               [] { return A::load().maxPackageKiB; });
     addNumber(send, afmForm, "afmMaxScriptKiB", QStringLiteral("AFM/MaxScriptKiB"), tr("Largest script"),
               A::MinScriptKiB, A::MaxScriptKiB, a.maxScriptKiB, tr("KiB"),
-              tr("A package whose script is larger is refused. Default %1 KiB, at least %2 KiB, no upper limit. From "
-                 "the next download or file.").arg(a.maxScriptKiB).arg(A::MinScriptKiB),
+              tr("A package whose script is larger is refused and recorded like a large package. Default %1 KiB "
+                 "(32 MiB), at least %2 KiB, no upper limit. From the next download or file.").arg(a.maxScriptKiB).arg(A::MinScriptKiB),
               [] { return A::load().maxScriptKiB; });
-    addNumber(send, afmForm, "afmBenchWriteTimeoutMs", QStringLiteral("AFM/BenchWriteTimeoutMs"),
-              tr("Bench CAN_Write timeout"), A::MinBenchWriteTimeoutMs, A::MaxBenchWriteTimeoutMs, a.benchWriteTimeoutMs,
-              tr("ms"),
-              tr("Send Logic panel, ACTIVE PCAN bench: a CAN_Write call that does not return in time is UNKNOWN (never "
-                 "resent) and the bench output stops. Default %1 ms, at least %2 ms, no upper limit. From the next run.")
-                  .arg(a.benchWriteTimeoutMs).arg(A::MinBenchWriteTimeoutMs),
-              [] { return A::load().benchWriteTimeoutMs; });
 
     const DiagnosticSettings g;
     using G = DiagnosticSettings;

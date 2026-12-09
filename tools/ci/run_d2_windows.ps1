@@ -324,7 +324,7 @@ try {
         'traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal','failedStartDoesNotReportPreviousSession',
         'acceptanceVolumeValid','acceptanceVolumeProblems','acceptanceSessionReport','acceptancePanelAfterStop',
-        'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals',
+        'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals','traceSegmentSizeIsASetting',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
         'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadSingleSamplerAndFolderChange','systemLoadOnOffSyntheticCapture',
@@ -382,23 +382,20 @@ try {
                 'builtInKeysDuringRotation','configuredSigningKeyReplacesBuiltIns','upstreamToolsKept','updateDuringRunAppliesNextStart','captureAsksWithoutVerifiedLogic','updateAgainDropsStaleAnswer','logicDownloadTimesOut','logicDownloadDeadlineWhileAnswering','logicInMemoryOnly','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
                 'replayVectors(filter-example.test.json)','replayVectors(threshold-example.test.json)','replayVectors(threshold-example-stale.test.json)',
                 'onFrameFilterRulesAndBoundaries','onFrameFilterReplayKeepsTicksAndCounts','onFrameFilterShadowLiveInput',
-                'offlineReplayRecordsAndCounts','onTickPeriodIsASetting','repeatedStartStop',
+                'offlineReplayRecordsAndCounts','onTickPeriodIsASetting','logicSetsTickPeriod','repeatedStartStop',
                 'longCallsAreInterrupted(onFrame)','longCallsAreInterrupted(caught)','shadowModeNeverSends',
-                'benchVirtualSendsAndIgnoresEcho','liveAndReplayNeverMix','frameTypesAreSeparated',
-                'outputQueueIsBoundedAndCounted','liveClockSeesSilence','stopWaitsForPcanRelease(start-in-flight)',
-                'stopWaitsForPcanRelease(release-unknown)','stuckThreadIsNotIdle','blockedThreadStillEndsTheRun',
+                'liveAndReplayNeverMix','frameTypesAreSeparated',
+                'outputQueueIsBoundedAndCounted','liveClockSeesSilence',
+                'stuckThreadIsNotIdle','blockedThreadStillEndsTheRun',
                 'hungCallStopsTheRun','startRefusedUntilCaptureEnded(active)',
                 'startRefusedUntilCaptureEnded(trace-unknown)','startRefusedUntilCaptureEnded(clean)',
-                'startRefusedUntilCaptureEnded(two-pcan)','startRefusedUntilCaptureEnded(live-refused)',
+                'startRefusedUntilCaptureEnded(two-pcan)',
                 'liveInputEndStopsTheRun(start-failed)','liveInputEndStopsTheRun(device-fault)',
                 'liveInputEndStopsTheRun(taken-over)','liveInputEndStopsTheRun(display-dropped)',
                 'mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion','liveChannelUpdate','backlogKeepsTheLogicClock',
-                'startRecordFailureReleasesTheSession','benchVirtualPluginRoundTrip','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
+                'startRecordFailureReleasesTheSession','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','captureDuringUpdateKeepsCurrentLogic','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion',
-                'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing',
-                'pcanActiveBench(normal)','pcanActiveBench(gui-busy)','pcanActiveBench(write-failure)',
-                'pcanActiveBench(stop-during-write)','pcanActiveBench(write-timeout)','pcanActiveBench(disconnect)',
-                'pcanActiveBench(release-unknown)') } elseif ($case -eq 'ui') { @(
+                'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing') } elseif ($case -eq 'ui') { @(
                 'senderGetsCopiesNotTheLiveList') } else { @() }
             try {
                 if ($case -eq 'afm') {
@@ -466,7 +463,7 @@ try {
         if ($repeat -le 0) { throw 'RepeatAfm needs BLUEV8_AFM_REPEAT greater than 0' }
         $repeatExe = Get-ChildItem -Path $p1Path -Recurse -Filter 'bluev8_p1_afm.exe' | Select-Object -First 1
         if (-not $repeatExe) { throw 'bluev8_p1_afm.exe not found; run BuildTests first' }
-        $repeatCases = @('shadowModeNeverSends','benchVirtualSendsAndIgnoresEcho','connectionChangesStopTheRun')
+        $repeatCases = @('shadowModeNeverSends','connectionChangesStopTheRun')
         $repeatPath = Join-Path $logPath 'afm-repeat'
         $null = New-Item -ItemType Directory -Force $repeatPath
         $guardedFailures = 0
