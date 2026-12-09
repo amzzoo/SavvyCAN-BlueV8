@@ -1,5 +1,5 @@
-// Issue #4 7516969432; Claude Code. See diagnosticslog.h.
-#include "diagnosticslog.h"
+// Issue #4 7516969432, 7536403933; Claude Code. See jsonllog.h.
+#include "jsonllog.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -11,8 +11,8 @@ QString nowUtc() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODateWi
 }
 
 // Everything the writer uses. Shared with the writer thread, so a writer stuck in the disk keeps
-// it alive after the DiagnosticsLog is gone (issue #4 7522133770 item 3).
-struct DiagnosticsLog::State
+// it alive after the JsonlLog is gone (issue #4 7522133770 item 3).
+struct JsonlLog::State
 {
     mutable std::mutex mutex;
     std::condition_variable wake;
@@ -21,6 +21,7 @@ struct DiagnosticsLog::State
     Counters counters;
     bool finishing = false;
     QString reason;
+    QJsonObject finalFields;
     QFile file;              // writer thread after open()
     int linesWritten = 0;    // writer thread
     std::atomic<bool> finished{false};
@@ -32,45 +33,46 @@ struct DiagnosticsLog::State
     void run();
 };
 
-DiagnosticsLog::DiagnosticsLog()
-    : mS(std::make_shared<State>()),
+JsonlLog::JsonlLog(const QString& fileName, int queueCapacity, int closeWaitMs)
+    : mFileName(fileName), mQueueCapacity(queueCapacity < 1 ? 1 : queueCapacity), mCloseWaitMs(closeWaitMs < 0 ? 0 : closeWaitMs),
+      mS(std::make_shared<State>()),
       failAfterLinesForTest(mS->failAfterLinesForTest),
       holdWriterForTest(mS->holdWriterForTest)
 {
 }
 
-DiagnosticsLog::~DiagnosticsLog()
+JsonlLog::~JsonlLog()
 {
     finish(QStringLiteral("record closed"));
     mS->holdWriterForTest = false;
     mS->wake.notify_all();
     if (!mThread.joinable()) return;
-    if (waitFinished(CloseWaitMs)) mThread.join(); // done or about to return
+    if (waitFinished(mCloseWaitMs)) mThread.join(); // done or about to return
     else mThread.detach(); // stuck in the disk: it owns the state (mS is shared) and ends by itself
 }
 
-void DiagnosticsLog::setWriteHookForTest(std::function<void()> hook)
+void JsonlLog::setWriteHookForTest(std::function<void()> hook)
 {
     std::lock_guard<std::mutex> lock(mS->mutex);
     mS->writeHookForTest = std::move(hook);
 }
 
-bool DiagnosticsLog::finished() const { return mS->finished.load(); }
+bool JsonlLog::finished() const { return mS->finished.load(); }
 
-void DiagnosticsLog::add(QJsonObject entry)
+void JsonlLog::add(QJsonObject entry)
 {
     {
         std::lock_guard<std::mutex> lock(mS->mutex);
         if (mS->finishing) return;
         ++mS->counters.added;
         entry.insert(QStringLiteral("seq"), qint64(++mS->seq));
-        if (mS->queue.size() >= size_t(MaxQueued)) { ++mS->counters.dropped; ++mS->droppedSinceMarker; return; }
+        if (mS->queue.size() >= size_t(mQueueCapacity)) { ++mS->counters.dropped; ++mS->droppedSinceMarker; return; }
         mS->queue.push_back(std::move(entry));
     }
     mS->wake.notify_one();
 }
 
-bool DiagnosticsLog::open(const QString& folder, const QString& mode, QString* error)
+bool JsonlLog::open(const QString& folder, QJsonObject header, QString* error)
 {
     {
         std::lock_guard<std::mutex> lock(mS->mutex);
@@ -85,15 +87,10 @@ bool DiagnosticsLog::open(const QString& folder, const QString& mode, QString* e
         if (error) *error = why;
         return false;
     }
-    const QJsonObject header{{"type", "header"}, {"schema", 1}, {"tool", "BlueV8 diagnostics record (issue #4)"},
-        {"opened_utc", nowUtc()}, {"session_folder", QFileInfo(QDir::cleanPath(folder)).fileName()}, {"mode", mode},
-        {"queue_capacity", MaxQueued},
-        {"privacy", "recognized vehicle identification (OBD-II 49 02 / 49 0D, UDS DID F190 / F18C / F198 anywhere in a read "
-                    "answer or write, KWP 5A 90, answers to requests for them) and every answer not matched to a request of "
-                    "this session: payload REDACTED, length kept; not a promise that nothing else identifies a vehicle"},
-        {"attribution", "answers are recorded as matched (with request_ticket) or uncertain; unrelated answers are only in the raw capture"},
-        {"note", "one JSON object per line; entries in seq order; a gap in seq is an entry dropped (queue full); "
-                 "the last line is type final once the session ended; send counters are in send-session.json"}};
+    header.insert(QStringLiteral("type"), QStringLiteral("header"));
+    header.insert(QStringLiteral("opened_utc"), nowUtc());
+    header.insert(QStringLiteral("session_folder"), QFileInfo(QDir::cleanPath(folder)).fileName());
+    header.insert(QStringLiteral("queue_capacity"), mQueueCapacity);
     if (!mS->writeLine(header)) {
         std::lock_guard<std::mutex> lock(mS->mutex);
         mS->counters.writeFailed = true;
@@ -107,7 +104,7 @@ bool DiagnosticsLog::open(const QString& folder, const QString& mode, QString* e
     return true;
 }
 
-void DiagnosticsLog::finish(const QString& reason)
+void JsonlLog::finish(const QString& reason, const QJsonObject& finalFields)
 {
     bool opened;
     {
@@ -115,13 +112,14 @@ void DiagnosticsLog::finish(const QString& reason)
         if (mS->finishing) return;
         mS->finishing = true;
         mS->reason = reason;
+        mS->finalFields = finalFields;
         opened = mS->counters.opened;
         if (!opened) { mS->counters.finished = true; mS->finished = true; }
     }
     mS->wake.notify_all();
 }
 
-bool DiagnosticsLog::State::writeLine(const QJsonObject& o)
+bool JsonlLog::State::writeLine(const QJsonObject& o)
 {
     if (linesWritten > 0) {
         std::function<void()> hook;
@@ -135,7 +133,7 @@ bool DiagnosticsLog::State::writeLine(const QJsonObject& o)
     return true;
 }
 
-void DiagnosticsLog::State::run()
+void JsonlLog::State::run()
 {
     std::unique_lock<std::mutex> lock(mutex);
     for (;;) {
@@ -168,12 +166,14 @@ void DiagnosticsLog::State::run()
     }
     const Counters c = counters;
     const QString reason = this->reason;
+    QJsonObject fin = finalFields;
     lock.unlock();
     const bool complete = !c.writeFailed && c.dropped == 0 && c.lost == 0;
-    const QJsonObject fin{{"type", "final"}, {"utc", nowUtc()}, {"reason", reason},
+    const QJsonObject own{{"type", "final"}, {"utc", nowUtc()}, {"reason", reason},
         {"entries_added", qint64(c.added)}, {"entries_written", qint64(c.written)},
         {"dropped_queue_full", qint64(c.dropped)}, {"lost_write_failed", qint64(c.lost)},
         {"write_failed", c.writeFailed}, {"error", c.error}, {"complete", complete}};
+    for (auto it = own.constBegin(); it != own.constEnd(); ++it) fin.insert(it.key(), it.value());
     const bool finalOk = !c.writeFailed && writeLine(fin);
     file.close();
     lock.lock();
@@ -185,7 +185,7 @@ void DiagnosticsLog::State::run()
     finished = true;
 }
 
-bool DiagnosticsLog::waitFinished(int milliseconds) const
+bool JsonlLog::waitFinished(int milliseconds) const
 {
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
     while (!mS->finished.load() && std::chrono::steady_clock::now() < until)
@@ -193,18 +193,29 @@ bool DiagnosticsLog::waitFinished(int milliseconds) const
     return mS->finished.load();
 }
 
-DiagnosticsLog::Counters DiagnosticsLog::counters() const
+JsonlLog::Counters JsonlLog::counters() const
 {
     std::lock_guard<std::mutex> lock(mS->mutex);
     return mS->counters;
 }
 
-QJsonObject DiagnosticsLog::summary() const
+QJsonObject JsonlLog::summary() const
 {
     const Counters c = counters();
-    return QJsonObject{{"file", c.opened ? fileName() : QString()}, {"opened", c.opened}, {"finalized", c.finished && c.opened},
+    return QJsonObject{{"file", c.opened ? mFileName : QString()}, {"opened", c.opened}, {"finalized", c.finished && c.opened},
         {"entries_added", qint64(c.added)}, {"entries_written", qint64(c.written)},
         {"dropped_queue_full", qint64(c.dropped)}, {"lost_write_failed", qint64(c.lost)},
         {"write_failed", c.writeFailed}, {"error", c.error},
         {"complete", c.opened && c.finished && !c.writeFailed && c.dropped == 0 && c.lost == 0}};
+}
+
+QJsonObject DiagnosticsRecord::header(const QString& mode)
+{
+    return QJsonObject{{"schema", 1}, {"tool", "BlueV8 diagnostics record (issue #4)"}, {"mode", mode},
+        {"privacy", "recognized vehicle identification (OBD-II 49 02 / 49 0D, UDS DID F190 / F18C / F198 anywhere in a read "
+                    "answer or write, KWP 5A 90, answers to requests for them) and every answer not matched to a request of "
+                    "this session: payload REDACTED, length kept; not a promise that nothing else identifies a vehicle"},
+        {"attribution", "answers are recorded as matched (with request_ticket) or uncertain; unrelated answers are only in the raw capture"},
+        {"note", "one JSON object per line; entries in seq order; a gap in seq is an entry dropped (queue full); "
+                 "the last line is type final once the session ended; send counters are in send-session.jsonl"}};
 }

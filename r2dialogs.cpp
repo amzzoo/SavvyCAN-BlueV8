@@ -1,5 +1,6 @@
 // BlueV8 issue #2; Claude Code. See r2dialogs.h.
 #include "r2dialogs.h"
+#include "sessionzip.h"
 #include "systemloadstate.h"
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -37,6 +38,34 @@ QString speed(double bytesPerSecond)
     if (bytesPerSecond >= 1024.0 * 1024.0) return QObject::tr("%1 MiB/s").arg(bytesPerSecond / (1024.0 * 1024.0), 0, 'f', 2);
     return QObject::tr("%1 KiB/s").arg(bytesPerSecond / 1024.0, 0, 'f', 0);
 }
+
+// Issue #4 7552123787: a field with what is wrong with its text beside it, in red, shown only while
+// something is wrong (bluev8settingsdialog.cpp does the same for its numbers).
+QWidget* withProblemLabel(QWidget* parent, QLineEdit* edit, QLabel** problem)
+{
+    auto* row = new QWidget(parent);
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(edit, 3);
+    auto* label = new QLabel(row);
+    label->setObjectName(edit->objectName() + QStringLiteral("Problem"));
+    label->setStyleSheet(QStringLiteral("color: #b00020;"));
+    label->setWordWrap(true);
+    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    label->hide();
+    layout->addWidget(label, 2);
+    *problem = label;
+    return row;
+}
+
+// The text of an R2 field as it would be saved (the endpoint without a trailing slash).
+QString typedText(const QLineEdit* edit, bool endpoint = false)
+{
+    QString text = edit->text().trimmed();
+    if (endpoint)
+        while (text.endsWith(QLatin1Char('/'))) text.chop(1);
+    return text;
+}
 } // namespace
 
 // ================================================================ settings
@@ -56,11 +85,15 @@ R2SettingsDialog::R2SettingsDialog(QWidget* parent) : QDialog(parent)
     layout->addWidget(intro);
     auto* form = new QFormLayout;
     // Issue #4 7533130257: the fields start empty and show the value in use; one left empty keeps it.
+    // Issue #4 7552123787: what is wrong with a typed value shows beside its field while typing.
     const auto line = [this, form](const QString& label, const QString& name, const QString& inUse) {
         auto* edit = new QLineEdit(this);
         edit->setObjectName(name);
         edit->setPlaceholderText(inUse);
-        form->addRow(label, edit);
+        QLabel* problem = nullptr;
+        form->addRow(label, withProblemLabel(this, edit, &problem));
+        mProblems.insert(edit, problem);
+        connect(edit, &QLineEdit::textChanged, this, &R2SettingsDialog::showProblems);
         return edit;
     };
     mEndpoint = line(tr("S3 endpoint"), QStringLiteral("r2Endpoint"), s.endpoint);
@@ -206,41 +239,95 @@ void R2SettingsDialog::refreshKeyState()
     mClear->setEnabled(bool(saved));
 }
 
+QString R2SettingsDialog::keyPairProblem(bool forSecret) const
+{
+    const bool id = !mKeyId->text().trimmed().isEmpty(), secret = !mSecret->text().isEmpty();
+    if (forSecret && id && !secret) return tr("Enter the Secret Access Key too: the key is saved only as a pair.");
+    if (!forSecret && secret && !id) return tr("Enter the Access Key ID too: the key is saved only as a pair.");
+    return {};
+}
+
+void R2SettingsDialog::showProblems()
+{
+    if (!mEndpoint || !mBucket || !mRegion || !mPrefix || !mKeyId || !mSecret) return; // still being built
+    const auto show = [this](QLineEdit* edit, const QString& problem) {
+        QLabel* label = mProblems.value(edit);
+        if (!label) return;
+        label->setText(problem);
+        label->setVisible(!problem.isEmpty());
+    };
+    const auto check = [](const QString& text, QString (*problem)(const QString&)) {
+        return text.isEmpty() ? QString() : problem(text); // empty keeps the value in use
+    };
+    show(mEndpoint, check(typedText(mEndpoint, true), &R2::Settings::endpointProblem));
+    show(mBucket, check(typedText(mBucket), &R2::Settings::bucketProblem));
+    show(mRegion, check(typedText(mRegion), &R2::Settings::regionProblem));
+    show(mPrefix, check(typedText(mPrefix), &R2::Settings::keyPrefixProblem));
+    show(mKeyId, keyPairProblem(false));
+    show(mSecret, keyPairProblem(true));
+}
+
 bool R2SettingsDialog::saveAll()
 {
-    const R2::Settings s = currentSettings();
-    if (const QString bad = s.validate(); !bad.isEmpty()) {
-        mStatus->setText(tr("Not saved: %1.").arg(bad));
-        return false;
+    // Issue #4 7552123787: each typed field is checked on its own. A usable one is saved; one that is
+    // not keeps the value in use (its text stays, the problem beside it) and does not stop the others.
+    // Only typed fields are written: one left empty keeps what is saved, or the built-in value while
+    // nothing is saved (issue #4 7533130257).
+    R2::Settings s = R2::Settings::load();
+    const struct Field { QLineEdit* edit; const char* key; QString* value; QString (*problem)(const QString&); } fields[] = {
+        {mEndpoint, "R2/Endpoint", &s.endpoint, &R2::Settings::endpointProblem},
+        {mBucket, "R2/Bucket", &s.bucket, &R2::Settings::bucketProblem},
+        {mRegion, "R2/Region", &s.region, &R2::Settings::regionProblem},
+        {mPrefix, "R2/KeyPrefix", &s.keyPrefix, &R2::Settings::keyPrefixProblem}};
+    QStringList refused;
+    QList<const Field*> accepted;
+    bool targetRefused = false; // a typed endpoint or bucket was refused
+    for (const Field& f : fields) {
+        const QString text = typedText(f.edit, f.edit == mEndpoint);
+        if (text.isEmpty()) continue;
+        if (const QString problem = f.problem(text); !problem.isEmpty()) {
+            refused << problem;
+            targetRefused = targetRefused || f.edit == mEndpoint || f.edit == mBucket;
+            continue;
+        }
+        *f.value = text;
+        accepted << &f;
     }
     const R2::Credentials c{mKeyId->text().trimmed(), mSecret->text()};
+    bool keySaved = false;
     if (!c.accessKeyId.isEmpty() || !c.secretAccessKey.isEmpty()) {
-        if (!c.isComplete()) {
-            mStatus->setText(tr("Not saved: enter both the Access Key ID and the Secret Access Key."));
-            return false;
-        }
         QString error;
-        if (!R2::CredentialStore::save(s.credentialTarget(), c, &error)) {
-            mStatus->setText(tr("Key not saved: %1.").arg(error));
-            return false;
+        if (!c.isComplete()) {
+            refused << tr("enter both the Access Key ID and the Secret Access Key");
+        } else if (targetRefused) {
+            // The key is kept for an endpoint and bucket (its Credential Manager target): it is not
+            // saved under the old ones while the typed endpoint or bucket is refused.
+            refused << tr("key not saved: correct the endpoint or bucket it is for first");
+        } else if (!R2::CredentialStore::save(s.credentialTarget(), c, &error)) {
+            refused << tr("key not saved: %1").arg(error);
+        } else {
+            keySaved = true;
+            mSecret->clear();
+            mKeyId->clear();
+            mShowSecret->setChecked(false);
         }
-        mSecret->clear();
-        mKeyId->clear();
-        mShowSecret->setChecked(false);
     }
-    // Only the typed fields are written: one left empty keeps what is saved, or the built-in value
-    // while nothing is saved (issue #4 7533130257).
     QSettings settings;
-    const struct { QLineEdit* edit; const char* key; const QString& value; } fields[] = {
-        {mEndpoint, "R2/Endpoint", s.endpoint}, {mBucket, "R2/Bucket", s.bucket},
-        {mRegion, "R2/Region", s.region}, {mPrefix, "R2/KeyPrefix", s.keyPrefix}};
-    for (const auto& f : fields) {
-        if (!f.edit->text().trimmed().isEmpty()) settings.setValue(QLatin1String(f.key), f.value);
-        f.edit->clear();
-        f.edit->setPlaceholderText(f.value);
+    for (const Field* f : accepted) {
+        settings.setValue(QLatin1String(f->key), *f->value);
+        f->edit->clear();
     }
+    for (const Field& f : fields) f.edit->setPlaceholderText(*f.value);
+    showProblems();
     refreshKeyState();
-    mStatus->setText(c.isComplete() ? tr("Saved. The key is used automatically from now on.") : tr("Settings saved."));
+    if (!refused.isEmpty()) {
+        mStatus->setText(accepted.isEmpty() && !keySaved
+                             ? tr("Not saved: %1.").arg(refused.join(QStringLiteral("; ")))
+                             : tr("Not saved: %1. The other R2 fields were saved.").arg(refused.join(QStringLiteral("; "))));
+        if (!accepted.isEmpty() || keySaved) emit saved();
+        return false;
+    }
+    mStatus->setText(keySaved ? tr("Saved. The key is used automatically from now on.") : tr("Settings saved."));
     emit saved();
     return true;
 }
@@ -323,7 +410,7 @@ QString R2UploadDialog::networkBusyReason(const QObject* asking)
 {
     if (gCaptureBusy) return tr("A capture is being checked, running or stopped: uploads wait until it has stopped.");
     if (gActive && gActive != asking && gActive->running())
-        return tr("Another upload window is busy (%1): one upload at a time.").arg(QFileInfo(gActive->mZipPath).fileName());
+        return tr("Another upload window is busy (%1): one upload at a time.").arg(gActive->displayName());
     if (gTesting && gTesting != asking) return tr("A connection test is running: one upload at a time.");
     if (gRetiring > 0)
         return tr("An earlier R2 operation is still ending a step that cannot be interrupted; try again in a moment.");
@@ -344,9 +431,21 @@ void R2UploadDialog::setCaptureBusy(bool busy)
     }
 }
 
+QString R2UploadDialog::displayName() const
+{
+    return mZipPath.isEmpty() ? QFileInfo(QDir::cleanPath(mFolder)).fileName() : QFileInfo(mZipPath).fileName();
+}
+
 void R2UploadDialog::pauseForCapture()
 {
-    if (!mRunning || !mUploader) return;
+    if (!mRunning) return;
+    if (mPackCancel) { // packing the folder (it reads the disk): stopped, packed again after Stop
+        mPausedForCapture = true;
+        mPackCancel->store(true);
+        setStatus(tr("Paused: a capture has priority. The folder is packed and uploaded after Stop."));
+        return;
+    }
+    if (!mUploader) return;
     // Verify-by-download stops too (it would read the disk and the network); only an upload resumes.
     mPausedForCapture = mUploading;
     mUploader->requestCancel();
@@ -362,11 +461,13 @@ void R2UploadDialog::resumeAfterCapture()
     const R2::Settings s = R2::Settings::load();
     const auto credentials = BuiltInCredentials::r2(R2::CredentialStore::load(s.credentialTarget()));
     if (!credentials || (gActive && gActive != this && gActive->running())) {
-        setStatus(tr("The capture has stopped. Press Resume upload to send the rest."));
+        setStatus(needsPacking() ? tr("The capture has stopped. Press Upload to pack and send the folder.")
+                                 : tr("The capture has stopped. Press Resume upload to send the rest."));
         refreshButtons();
         return;
     }
     if (!beginOperation()) return;
+    if (needsPacking()) { startPacking(); return; }
     if (!ensureUploader(*credentials)) { operationEnded(); refreshButtons(); return; }
     markRunning(true);
     mResult = {};
@@ -389,12 +490,14 @@ void R2UploadDialog::markRunning(bool upload)
 {
     mRunning = true;
     mUploading = upload;
-    BlueV8Load::networkStarted(upload); // upload state for System Load and health.jsonl
+    if (!mNetwork) BlueV8Load::networkStarted(upload); // upload state for System Load and health.jsonl
+    mNetwork = true;
 }
 
 void R2UploadDialog::operationEnded()
 {
-    if (mRunning) BlueV8Load::networkEnded();
+    if (mNetwork) BlueV8Load::networkEnded(); // packing a folder alone is no network operation
+    mNetwork = false;
     mRunning = false;
     mUploading = false;
     if (gActive == this) gActive = nullptr;
@@ -460,12 +563,27 @@ R2UploadDialog::R2UploadDialog(const QString& zipPath, const QString& sessionId,
     resize(680, sizeHint().height());
 }
 
+R2UploadDialog::R2UploadDialog(Manual kind, const QString& path, QWidget* parent)
+    : R2UploadDialog(kind == Manual::Zip ? path : QString(),
+                     kind == Manual::Zip ? QFileInfo(path).completeBaseName() : QFileInfo(QDir::cleanPath(path)).fileName(), parent)
+{
+    mManual = true;
+    if (kind == Manual::Folder) mFolder = QDir::cleanPath(path);
+    setWindowTitle(tr("Upload to R2"));
+    mNote->setText(kind == Manual::Zip
+                       ? tr("The ZIP is uploaded as it is. Nothing is sent until you press Upload. The local ZIP is kept.")
+                       : tr("When you press Upload, the folder is packed into a ZIP next to it (its files are only read; "
+                            "the ZIP is kept) and that ZIP is uploaded. Nothing is packed or sent before."));
+    loadRecord();
+}
+
 R2UploadDialog::~R2UploadDialog()
 {
     openDialogs().removeAll(QPointer<R2UploadDialog>(this));
     openDialogs().removeAll(QPointer<R2UploadDialog>());
     if (gActive == this) gActive = nullptr;
-    if (mRunning) BlueV8Load::networkEnded();
+    if (mPackCancel) mPackCancel->store(true); // the packing thread ends by itself and removes its .partial
+    if (mNetwork) BlueV8Load::networkEnded();
     if (mThread) {
         if (mUploader) {
             mUploader->requestCancel(); // the record keeps every confirmed part
@@ -480,6 +598,22 @@ R2UploadDialog::~R2UploadDialog()
 
 void R2UploadDialog::loadRecord()
 {
+    if (mZipPath.isEmpty()) { // a folder not packed yet
+        const R2::Settings s = R2::Settings::load();
+        const QFileInfo folder(mFolder);
+        const QString zipName = mFolder.isEmpty() ? QString() : QFileInfo(SessionZip::targetPath(mFolder)).fileName();
+        mFile->setText(tr("Folder: <b>%1</b> in %2, packed into <b>%3</b> next to it when you press Upload")
+                           .arg(folder.fileName().toHtmlEscaped(), QDir::toNativeSeparators(folder.absolutePath()).toHtmlEscaped(),
+                                zipName.toHtmlEscaped()));
+        mDestination->setText(tr("To bucket <b>%1</b> as <b>%2</b> (if R2 already has a different file of that name, "
+                                 "-2, -3, ... is added; nothing is overwritten)")
+                                  .arg(s.bucket.toHtmlEscaped(), R2::objectKeyFor(s, zipName).toHtmlEscaped()));
+        mUpload->setText(tr("Upload"));
+        setStatus(tr("Ready. Press Upload to pack this folder and send the ZIP."));
+        mBar->setValue(0);
+        refreshButtons();
+        return;
+    }
     const QFileInfo fi(mZipPath);
     mFile->setText(tr("ZIP: <b>%1</b> (%2 MiB) in %3").arg(fi.fileName().toHtmlEscaped(), mib(fi.size()),
                                                             QDir::toNativeSeparators(fi.absolutePath()).toHtmlEscaped()));
@@ -490,9 +624,10 @@ void R2UploadDialog::loadRecord()
     if (sameTarget) {
         mDestination->setText(tr("To bucket <b>%1</b> as <b>%2</b>").arg(s.bucket.toHtmlEscaped(), state.key.toHtmlEscaped()));
     } else {
-        mDestination->setText(tr("To bucket <b>%1</b> under <b>%2%3/</b> (the name ends with the file's SHA-256, so the same "
-                                 "ZIP is never stored twice and nothing is overwritten)")
-                                  .arg(s.bucket.toHtmlEscaped(), s.keyPrefix.toHtmlEscaped(), mSessionId.toHtmlEscaped()));
+        // Issue #4 7540360218: the object has the ZIP's name.
+        mDestination->setText(tr("To bucket <b>%1</b> as <b>%2</b> (if R2 already has a different file of that name, "
+                                 "-2, -3, ... is added; nothing is overwritten)")
+                                  .arg(s.bucket.toHtmlEscaped(), R2::objectKeyFor(s, fi.fileName()).toHtmlEscaped()));
     }
     if (sameTarget && !state.completedUtc.isEmpty()) {
         mUpload->setText(tr("Check again"));
@@ -515,7 +650,7 @@ void R2UploadDialog::loadRecord()
 void R2UploadDialog::refreshButtons()
 {
     bool ok = false;
-    const R2::UploadState state = R2::UploadState::load(mZipPath, &ok);
+    const R2::UploadState state = mZipPath.isEmpty() ? R2::UploadState() : R2::UploadState::load(mZipPath, &ok);
     mUpload->setEnabled(!mRunning && !gCaptureBusy);
     // Cancel also withdraws a pause: the upload then waits for Resume upload.
     mCancel->setEnabled((mRunning && mResult.outcome == R2::Uploader::Outcome::None) || (!mRunning && mPausedForCapture));
@@ -603,14 +738,15 @@ bool R2UploadDialog::ensureUploader(const R2::Credentials& credentials)
 void R2UploadDialog::startUpload()
 {
     if (mRunning) return;
-    if (finalZipCheck) {
+    if (finalZipCheck && !mManual) { // session ZIPs only; File > Upload to R2 takes any ZIP (7552123787)
         QString why;
         if (!finalZipCheck(mZipPath, &why)) { setStatus(tr("Not uploaded: %1.").arg(why), true); return; }
     }
     if (!beginOperation()) return;
-    const auto credentials = credentialsOrAsk();
+    const auto credentials = credentialsOrAsk(); // asked before a folder is packed, not after
     if (!credentials) { operationEnded(); return; }
     mPausedForCapture = false;
+    if (needsPacking()) { startPacking(); return; }
     if (!ensureUploader(*credentials)) { operationEnded(); refreshButtons(); return; }
     markRunning(true);
     mResult = {};
@@ -623,11 +759,18 @@ void R2UploadDialog::cancelUpload()
 {
     if (!mRunning && mPausedForCapture) { // the operator withdraws the automatic resume
         mPausedForCapture = false;
-        setStatus(tr("Canceled: it will not continue by itself. Press Resume upload to send the rest later."));
+        setStatus(needsPacking() ? tr("Canceled: it will not continue by itself. Press Upload to pack and send the folder later.")
+                                 : tr("Canceled: it will not continue by itself. Press Resume upload to send the rest later."));
         refreshButtons();
         return;
     }
     mPausedForCapture = false; // an operator's cancel is never undone by the end of a capture
+    if (mRunning && mPackCancel) {
+        mPackCancel->store(true); // packing stops at once; its .partial file is removed
+        setStatus(tr("Canceling…"));
+        mCancel->setEnabled(false);
+        return;
+    }
     if (mRunning && mUploader) {
         mUploader->requestCancel(); // now: stops a running SHA-256 read at once
         // and after anything already queued for the upload thread (a start() not begun yet).
@@ -635,6 +778,87 @@ void R2UploadDialog::cancelUpload()
         setStatus(tr("Canceling…"));
         mCancel->setEnabled(false);
     }
+}
+
+void R2UploadDialog::startPacking()
+{
+    // Issue #4 7552123787: the folder is packed off the GUI thread; the window shows its progress.
+    auto cancel = std::make_shared<std::atomic_bool>(false);
+    auto done = std::make_shared<std::atomic<qint64>>(0);
+    auto total = std::make_shared<std::atomic<qint64>>(0);
+    auto result = std::make_shared<SessionZip::Result>();
+    mPackCancel = cancel;
+    mRunning = true; // the upload has begun: packing is its first step (one at a time, capture first)
+    mUploading = true;
+    mResult = {};
+    mBar->setValue(0);
+    mPhase->setText(tr("Packing the folder into a ZIP…"));
+    mBytes->clear();
+    mSpeed->clear();
+    setStatus(tr("Packing the folder into a ZIP…"));
+    refreshButtons();
+    auto* ticker = new QTimer(this);
+    ticker->setInterval(200);
+    connect(ticker, &QTimer::timeout, this, [this, done, total] {
+        const qint64 d = done->load(), t = total->load();
+        mBar->setValue(t > 0 ? int(d * 1000 / t) : 0);
+        mBytes->setText(tr("%1 of %2 MiB packed").arg(mib(d), mib(t)));
+    });
+    ticker->start();
+    const QString folder = mFolder;
+    QThread* thread = QThread::create([folder, cancel, done, total, result] {
+        *result = SessionZip::packFolder(folder, [done, total](qint64 d, qint64 t) { done->store(d); total->store(t); },
+                                         cancel.get());
+    });
+    thread->setObjectName(QStringLiteral("R2 folder ZIP"));
+    connect(thread, &QThread::finished, this, [this, ticker, cancel, result] {
+        ticker->deleteLater();
+        if (mPackCancel == cancel) mPackCancel.reset();
+        // Canceled also when the ZIP was finished just as Cancel (or a capture) came: nothing is sent then.
+        packed(result->ok, result->canceled || cancel->load(), result->zipPath, result->error);
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start(QThread::LowPriority);
+}
+
+void R2UploadDialog::packed(bool ok, bool canceled, const QString& zipPath, const QString& error)
+{
+    using O = R2::Uploader::Outcome;
+    mBytes->clear();
+    if (ok) {
+        mZipPath = zipPath; // kept next to the folder; Upload, Resume upload and Verify use it from now on
+        loadRecord();
+    }
+    const auto stop = [this](O outcome, const QString& text, bool isError) {
+        operationEnded();
+        R2::Uploader::Result r;
+        r.outcome = outcome;
+        r.error = text;
+        mResult = r;
+        mPhase->setText(mPausedForCapture ? tr("Paused for the capture.") : tr("Stopped."));
+        setStatus(text, isError);
+        refreshButtons();
+        emit uploadFinished(r);
+        // A capture that ended before packing had stopped: continue now.
+        if (mPausedForCapture && !gCaptureBusy) QTimer::singleShot(0, this, &R2UploadDialog::resumeAfterCapture);
+    };
+    if (mPausedForCapture || (!canceled && gCaptureBusy)) { // a capture began while packing: the rest after Stop
+        mPausedForCapture = true;
+        return stop(O::Canceled, ok ? tr("Paused: a capture has priority. The ZIP is made; it is uploaded after Stop.")
+                                    : tr("Paused: a capture has priority. The folder is packed and uploaded after Stop."), false);
+    }
+    if (canceled)
+        return stop(O::Canceled, ok ? tr("Canceled: nothing was sent. The ZIP is kept; Upload sends it.")
+                                    : tr("Canceled: nothing was sent. Press Upload to pack the folder again."), false);
+    if (!ok) return stop(O::Failed, tr("Not uploaded: the folder could not be packed: %1.").arg(error), true);
+    const auto credentials = credentialsOrAsk(); // the saved key may have been cleared meanwhile
+    if (!credentials) { operationEnded(); refreshButtons(); return; }
+    if (!ensureUploader(*credentials)) { operationEnded(); refreshButtons(); return; }
+    markRunning(true);
+    mResult = {};
+    setStatus(tr("Packed into %1. Reading the ZIP…").arg(QDir::toNativeSeparators(mZipPath)));
+    refreshButtons();
+    QMetaObject::invokeMethod(mUploader, "start", Qt::QueuedConnection, Q_ARG(QString, mZipPath), Q_ARG(QString, mSessionId));
 }
 
 void R2UploadDialog::verifyByDownload()
@@ -671,6 +895,7 @@ void R2UploadDialog::discardUnfinished()
 
 void R2UploadDialog::showProgress(const R2::Uploader::Progress& p)
 {
+    emit progressChanged(p);
     using Phase = R2::Uploader::Phase;
     if (p.phase == Phase::Finished) return;
     const qint64 total = qMax<qint64>(1, p.total);
@@ -741,7 +966,8 @@ void R2UploadDialog::finished(const R2::Uploader::Result& r)
 
 void R2UploadDialog::closeEvent(QCloseEvent* event)
 {
-    if (mRunning && !confirm(tr("Stop the upload? Parts already confirmed are kept; Resume upload continues later."))) {
+    if (mRunning && !confirm(packing() ? tr("Stop packing the folder? Nothing has been sent; Upload packs it again later.")
+                                       : tr("Stop the upload? Parts already confirmed are kept; Resume upload continues later."))) {
         event->ignore();
         return;
     }
@@ -751,7 +977,8 @@ void R2UploadDialog::closeEvent(QCloseEvent* event)
 
 void R2UploadDialog::reject()
 {
-    if (mRunning && !confirm(tr("Stop the upload? Parts already confirmed are kept; Resume upload continues later."))) return;
+    if (mRunning && !confirm(packing() ? tr("Stop packing the folder? Nothing has been sent; Upload packs it again later.")
+                                       : tr("Stop the upload? Parts already confirmed are kept; Resume upload continues later."))) return;
     if (mRunning) cancelUpload();
     QDialog::reject();
 }

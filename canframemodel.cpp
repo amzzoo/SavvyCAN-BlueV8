@@ -8,6 +8,8 @@
 #include <QDateTime>
 #include <QSettings>
 #include "utility.h"
+#include "bus_protocols/diagnosticids.h"
+#include <algorithm>
 
 CommFrameModel::~CommFrameModel()
 {
@@ -506,6 +508,12 @@ QVariant CommFrameModel::data(const QModelIndex &index, int role) const
 
     if (role == Qt::ForegroundRole)
     {
+        switch (frameKind(thisFrame)) // issue #4 7552123787 item 6
+        {
+        case FrameKind::Unusual: return unusualColor();
+        case FrameKind::Diagnostic: return diagnosticColor();
+        case FrameKind::Normal: break;
+        }
         if (dbcHandler != nullptr && interpretFrames && !ignoreDBCColors)
         {
             DBC_MESSAGE *msg = dbcHandler->findMessage(thisFrame);
@@ -1018,6 +1026,7 @@ void CommFrameModel::addFrames(const CANConnection*, const QVector<CommFrame>& p
             mutex.unlock();
         }
     };
+    liveFrames = true; // issue #4 7552123787 item 6
     foreach(const CommFrame& frame, pFrames)
     {
         trim(frames);
@@ -1123,6 +1132,7 @@ void CommFrameModel::clearFrames()
     lastSeenData.clear();
     frames.reserve(preallocSize);
     filteredFrames.reserve(preallocSize);
+    liveFrames = false;
     this->endResetModel();
     lastUpdateNumFrames = 0;
     mutex.unlock();
@@ -1142,6 +1152,7 @@ void CommFrameModel::insertFrames(const QVector<CommFrame> &newFrames)
     //double the number of frames.
     //beginResetModel();
     mutex.lock();
+    liveFrames = false; // issue #4 7552123787 item 6: a loaded or cropped list is shown whole
     // int insertedFiltered = 0;
     for (int i = 0; i < newFrames.count(); i++)
     {
@@ -1295,4 +1306,99 @@ const QMap<int, bool>* CommFrameModel::getFiltersReference() const
 const QMap<int, bool>* CommFrameModel::getBusFiltersReference() const
 {
     return &busFilters;
+}
+
+CommFrameModel::FrameKind CommFrameModel::frameKind(const CommFrame &frame)
+{
+    switch (frame.frameType())
+    {
+    case CommFrame::ErrorFrame:
+    case CommFrame::RemoteRequestFrame:
+    case CommFrame::InvalidFrame:
+        return FrameKind::Unusual;
+    case CommFrame::CANDataFrame:
+    case CommFrame::CANFDDataFrame:
+        return DiagnosticIds::isDiagnostic(frame.frameId(), frame.hasExtendedFrameFormat()) ? FrameKind::Diagnostic : FrameKind::Normal;
+    default:
+        return FrameKind::Normal;
+    }
+}
+
+void CommFrameLiveView::setSourceModel(QAbstractItemModel *source)
+{
+    beginResetModel();
+    if (sourceModel()) disconnect(sourceModel(), nullptr, this, nullptr);
+    QAbstractProxyModel::setSourceModel(source);
+    if (source)
+    {
+        // The model refreshes the table with a reset (sendBulkRefresh, at most four times a
+        // second); any other change of its rows or columns is a reset here too.
+        const auto begin = [this] { beginResetModel(); };
+        const auto end = [this] { takeMapping(); endResetModel(); };
+        connect(source, &QAbstractItemModel::modelAboutToBeReset, this, begin);
+        connect(source, &QAbstractItemModel::modelReset, this, end);
+        connect(source, &QAbstractItemModel::layoutAboutToBeChanged, this, begin);
+        connect(source, &QAbstractItemModel::layoutChanged, this, end);
+        connect(source, &QAbstractItemModel::rowsAboutToBeInserted, this, begin);
+        connect(source, &QAbstractItemModel::rowsInserted, this, end);
+        connect(source, &QAbstractItemModel::rowsAboutToBeRemoved, this, begin);
+        connect(source, &QAbstractItemModel::rowsRemoved, this, end);
+        connect(source, &QAbstractItemModel::rowsAboutToBeMoved, this, begin);
+        connect(source, &QAbstractItemModel::rowsMoved, this, end);
+        connect(source, &QAbstractItemModel::columnsAboutToBeInserted, this, begin);
+        connect(source, &QAbstractItemModel::columnsInserted, this, end);
+        connect(source, &QAbstractItemModel::columnsAboutToBeRemoved, this, begin);
+        connect(source, &QAbstractItemModel::columnsRemoved, this, end);
+        connect(source, &QAbstractItemModel::columnsAboutToBeMoved, this, begin);
+        connect(source, &QAbstractItemModel::columnsMoved, this, end);
+        connect(source, &QAbstractItemModel::dataChanged, this,
+                [this](const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &roles) {
+            const int top = std::max(topLeft.row(), first), bottom = std::min(bottomRight.row(), first + rows - 1);
+            if (top <= bottom)
+                emit dataChanged(index(top - first, topLeft.column()), index(bottom - first, bottomRight.column()), roles);
+        });
+        connect(source, &QAbstractItemModel::headerDataChanged, this, [this](Qt::Orientation orientation, int firstSection, int lastSection) {
+            if (orientation == Qt::Horizontal) emit headerDataChanged(orientation, firstSection, lastSection);
+            else if (rows > 0) emit headerDataChanged(orientation, 0, rows - 1);
+        });
+    }
+    takeMapping();
+    endResetModel();
+}
+
+void CommFrameLiveView::takeMapping()
+{
+    const auto *frames = qobject_cast<const CommFrameModel *>(sourceModel());
+    const int total = sourceModel() ? sourceModel()->rowCount() : 0;
+    first = frames && frames->showsLiveTail() ? std::max(0, total - CommFrameModel::LiveViewRows) : 0;
+    rows = total - first;
+}
+
+QModelIndex CommFrameLiveView::index(int row, int column, const QModelIndex &parent) const
+{
+    if (parent.isValid() || row < 0 || row >= rows || column < 0 || column >= columnCount()) return QModelIndex();
+    return createIndex(row, column);
+}
+
+int CommFrameLiveView::columnCount(const QModelIndex &parent) const
+{
+    return parent.isValid() || !sourceModel() ? 0 : sourceModel()->columnCount();
+}
+
+QModelIndex CommFrameLiveView::mapToSource(const QModelIndex &proxyIndex) const
+{
+    if (!proxyIndex.isValid() || !sourceModel()) return QModelIndex();
+    return sourceModel()->index(proxyIndex.row() + first, proxyIndex.column());
+}
+
+QModelIndex CommFrameLiveView::mapFromSource(const QModelIndex &sourceIndex) const
+{
+    if (!sourceIndex.isValid() || sourceIndex.row() < first || sourceIndex.row() >= first + rows) return QModelIndex();
+    return index(sourceIndex.row() - first, sourceIndex.column());
+}
+
+QVariant CommFrameLiveView::headerData(int section, Qt::Orientation orientation, int role) const
+{
+    if (!sourceModel()) return QVariant();
+    return sourceModel()->headerData(orientation == Qt::Vertical ? section + first : section, orientation, role);
 }

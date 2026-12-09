@@ -1,5 +1,7 @@
 // BlueV8 issue #2; Claude Code. See sessionacceptance.h.
 #include "sessionacceptance.h"
+#include "connections/capturesettings.h"
+#include <algorithm>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -15,13 +17,12 @@
 
 namespace Acceptance {
 namespace {
-constexpr int maxIssuesPerVolume = 20;
 constexpr qint64 maxLineBytes = 4096; // a TRC 1.1 record is under 100 bytes
 
 void addIssue(Volume& v, qint64 line, const QString& what)
 {
     ++v.issueCount;
-    if (v.issues.size() < maxIssuesPerVolume) v.issues.append({v.name, line, what});
+    if (v.issues.size() < v.issueLimit) v.issues.append({v.name, line, what});
 }
 
 bool cancelled(const std::atomic_bool* cancel) { return cancel && cancel->load(); }
@@ -106,17 +107,13 @@ QJsonObject lastHealthSample(const QString& folder)
     return lastJsonLine(folder, QStringLiteral("health.jsonl"));
 }
 
-// A small JSON record of the session folder (send-session.json); ok is false when it is
-// missing, too large or not a JSON object.
-QJsonObject readRecord(const QString& folder, const QString& name, bool& ok)
+// First line of a JSON-lines file (its header), read from the start of the file only.
+QJsonObject firstJsonLine(const QString& folder, const QString& name)
 {
     QFile f(QDir(folder).filePath(name));
-    ok = false;
-    if (!f.open(QIODevice::ReadOnly) || f.size() > 64 * 1024 * 1024) return {};
-    QJsonParseError e;
-    const auto doc = QJsonDocument::fromJson(f.readAll(), &e);
-    ok = e.error == QJsonParseError::NoError && doc.isObject();
-    return ok ? doc.object() : QJsonObject();
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const auto doc = QJsonDocument::fromJson(f.readLine(1024 * 1024).trimmed());
+    return doc.isObject() ? doc.object() : QJsonObject();
 }
 
 // Fields the writer always records. Absent or of the wrong type means UNKNOWN, never a pass.
@@ -164,6 +161,7 @@ qint64 TraceResult::totalRecords() const { qint64 n = 0; for (const auto& v : vo
 Volume checkVolume(const QString& path, const std::atomic_bool* cancel)
 {
     Volume v;
+    v.issueLimit = CaptureSettings::load().acceptanceIssues; // BlueV8 Settings (issue #4 7535146172)
     v.name = QFileInfo(path).fileName();
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) { v.readError = true; addIssue(v, 0, QStringLiteral("cannot open: ") + f.errorString()); return v; }
@@ -379,7 +377,7 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
     for (const auto& v : report.trace.volumes)
         if (!v.sha256.isEmpty()) report.inputs.append({v.name, v.bytes, v.sha256});
     for (const QString& name : {QStringLiteral("session.json"), QStringLiteral("health.jsonl"),
-                                QStringLiteral("send-session.json"), QStringLiteral("diagnostics.jsonl")}) {
+                                QStringLiteral("send-session.jsonl"), QStringLiteral("diagnostics.jsonl")}) {
         Input input;
         if (hashFile(folder, name, input)) report.inputs.append(input);
     }
@@ -454,20 +452,42 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
         add(files, QStringLiteral("TRC volumes"), found, detail);
         // Issue #4 7516969432: a send session's own records, reported for a session that has
         // them or, by its mode in session.json, should have them.
-        const bool haveSend = QFile::exists(QDir(folder).filePath(QStringLiteral("send-session.json")));
+        const bool haveSend = QFile::exists(QDir(folder).filePath(QStringLiteral("send-session.jsonl")));
         const bool haveDiagnostics = QFile::exists(QDir(folder).filePath(QStringLiteral("diagnostics.jsonl")));
         if (haveSend || haveDiagnostics || s.value("mode").toString().startsWith(QStringLiteral("active Classic CAN send session"))) {
-            bool sendRead = false;
-            const QJsonObject send = readRecord(folder, QStringLiteral("send-session.json"), sendRead);
-            add(files, QStringLiteral("Send session record"), sendRead ? Mark::Pass : haveSend ? Mark::Fail : Mark::Unknown,
-                sendRead ? QStringLiteral("send-session.json: mode %1, %2 frame record(s)")
-                               .arg(send.value("mode").toString(QStringLiteral("not recorded")))
-                               .arg(send.value("records").toArray().size())
-                : haveSend ? QStringLiteral("send-session.json cannot be read as JSON")
-                           : QStringLiteral("send-session.json is missing"));
+            // Issue #4 7536403933: send-session.jsonl is appended as the session goes; its final
+            // line (written once the session ended) has the send counters and the summary of
+            // diagnostics.jsonl, and says whether every record was written.
+            const QJsonObject sendHeader = haveSend ? firstJsonLine(folder, QStringLiteral("send-session.jsonl")) : QJsonObject();
+            const QJsonObject sendLast = haveSend ? lastJsonLine(folder, QStringLiteral("send-session.jsonl")) : QJsonObject();
+            const bool sendRead = sendLast.value("type").toString() == QStringLiteral("final");
+            const QJsonObject send = sendRead ? sendLast : QJsonObject();
+            Mark sendMark = Mark::Unknown;
+            QString sendDetail;
+            if (sendRead && sendLast.value("complete").toBool()) {
+                sendMark = Mark::Pass;
+                sendDetail = QStringLiteral("send-session.jsonl: mode %1, %2 frame record(s), closed (%3)")
+                                 .arg(sendHeader.value("mode").toString(QStringLiteral("not recorded")))
+                                 .arg(sendLast.value("entries_written").toInteger())
+                                 .arg(sendLast.value("reason").toString(QStringLiteral("no reason recorded")));
+            } else if (sendRead) {
+                sendMark = Mark::Fail;
+                sendDetail = QStringLiteral("send-session.jsonl is closed but NOT complete: %1 written, %2 not recorded (queue full), %3 lost (write failed)")
+                                 .arg(sendLast.value("entries_written").toInteger())
+                                 .arg(sendLast.value("dropped_queue_full").toInteger())
+                                 .arg(sendLast.value("lost_write_failed").toInteger());
+            } else if (haveSend) {
+                if (sendHeader.isEmpty()) sendMark = Mark::Fail; // as an unreadable report was before
+                sendDetail = sendHeader.isEmpty()
+                    ? QStringLiteral("send-session.jsonl cannot be read: no header line")
+                    : QStringLiteral("send-session.jsonl has no final line: it was cut off or is still being written; what is there is kept");
+            } else {
+                sendDetail = QStringLiteral("send-session.jsonl is missing");
+            }
+            add(files, QStringLiteral("Send session record"), sendMark, sendDetail);
             // diagnostics.jsonl is complete only with its final line (written once Stop was
             // complete) saying so; a queue overflow or a write failure is recorded in the file
-            // and in the report's summary and is a failure here, never a silent gap.
+            // and in send-session.jsonl's summary and is a failure here, never a silent gap.
             const QJsonObject summary = send.value("diagnostics").toObject();
             const QJsonObject last = haveDiagnostics ? lastJsonLine(folder, QStringLiteral("diagnostics.jsonl")) : QJsonObject();
             const bool closed = last.value("type").toString() == QStringLiteral("final");
@@ -498,7 +518,7 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
             // four losses are counted apart: received frames not delivered (receive_dropped), send
             // results not delivered (results_dropped), entries that did not fit the record's
             // queue, entries lost when writing failed. Any of them fails; not knowing the first two
-            // (no counters in send-session.json) leaves a closed record INCOMPLETE (UNKNOWN).
+            // (no final line in send-session.jsonl) leaves a closed record INCOMPLETE (UNKNOWN).
             const QJsonObject sendCounters = send.value("counters").toObject();
             const bool deliveryKnown = sendRead && sendCounters.contains(QStringLiteral("receive_dropped"))
                                        && sendCounters.contains(QStringLiteral("results_dropped"));
@@ -516,7 +536,7 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
                 record = Mark::Fail;
             } else if (!deliveryKnown && record == Mark::Pass) {
                 record = Mark::Unknown;
-                recordDetail += QStringLiteral("; INCOMPLETE: send-session.json does not say whether received frames or send results were lost");
+                recordDetail += QStringLiteral("; INCOMPLETE: send-session.jsonl does not say whether received frames or send results were lost");
             }
             add(files, QStringLiteral("Diagnostics record"), record, recordDetail);
         }

@@ -197,7 +197,7 @@ private:
     bool useHexAndDec;
     bool allowCapture;
     class ReadinessPanel *readinessPanel = nullptr; // issue #2: System Readiness and capture folder
-    class AcceptancePanel *acceptancePanel = nullptr; // issue #2: session check after Stop
+    class CaptureSessionsPanel *sessionsPanel = nullptr; // issue #4 7538044052: Capture Sessions (check after Stop, Upload, Delete)
     class SystemLoadBar *systemLoadBar = nullptr; // issue #2: System Load (CPU, memory, capture disk)
     bool ignoreDBCColors;
     bool CSVAbsTime;
@@ -208,6 +208,7 @@ private:
     friend class TestP1Logging;
     friend class TestP1Afm;
     class AfmSimPanel *afmPanel = nullptr;
+    class LeftStatsPanel *leftStats = nullptr; // issue #4 7538044052: PCAN reads, Send Logic counters
     class SendSessionWindow *sendSessionWindow = nullptr; // issue #4 7511654223
     void continuousLogFailed();
     bool stopContinuousLog();

@@ -168,11 +168,18 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
 - **还挡不住的：** 监看被强杀、机器重启或 job 被收回时，它留不下那一行；这时待办档是空的，就没有东西叫醒会话。现在靠「每轮结束前查一次」和维护者固定 job。要根治得有一个不靠会话的常驻收集器（Temple 路线图第 3 阶段）或系统计划任务；启用计划任务要维护者先批准（`AGENTS.md`）。
 - **改脚本以后：** 跑 `bash scripts/watch/selftest.sh`（用假的 `gh`，不联网，约 20 秒）；加 `--live` 再做一次真实查询。CI 不跑它。
 
-### C++ 宏参数里的预处理指令（`tools/ci/check_macro_directives.py`）
+### 只有 MSVC 报的两种编译错误（`tools/ci/check_macro_directives.py`）
 
-- **挡什么：** `QVERIFY(...)`、`QTRY_COMPARE(...)` 这类宏的参数里出现 `#ifdef` 等指令。GCC 不报错，MSVC 报 C2121，要等 Windows CI 编译 5 分钟才发现；2026-12-08 已出过两次（CI 48027718709、48088863667）。
+- **挡什么（一）：** `QVERIFY(...)`、`QTRY_COMPARE(...)` 这类宏的参数里出现 `#ifdef` 等指令。GCC 不报错，MSVC 报 C2121，要等 Windows CI 编译 5 分钟才发现；2026-12-08 已出过两次（CI 48027718709、48088863667）。
 - **怎么改：** 把带 `#ifdef` 的代码放进宏之前定义的具名 lambda，宏里只调用它（见 `unit_tests/p1/tst_afm.cpp` 的 `wakeReader`）。
+- **挡什么（二）：** 用 Windows SDK 头文件里的小写宏当名字：`small`（rpcndr.h 里 `#define small char`）、`hyper`、`near`、`far`。MSVC 替换后报的错离原因很远（2026-12-09 测试变量 `small` 报 C2059 `syntax error: '.'`，CI 48195137632）。换个名字。注释和字符串里的不算；上游 SavvyCAN 的 `unit_tests/test_log_notes.cpp` 现在能编译（没引入 Windows 头），按上游原样跳过。
 - **用法：** `python3 tools/ci/check_macro_directives.py [文件…]`，不给文件就查全部受 git 追踪的 C/C++ 文件；有问题印出 `文件:行` 并以 1 退出。D2 Windows CI 在编译前先跑它，本机改测试后提交前也跑一下。
+
+### CI 必过用例还在不在（`tools/ci/check_required_cases.py`）
+
+- **挡什么：** `tools/ci/run_d2_windows.ps1` 列着每个测试程序必须 PASS 的用例。删掉或改名一个测试而清单没改，要等 D2 Windows CI 全部编译、跑完才在「QtTest evidence validation failed」失败（2026-12-09 CI 48197324547：a1f0043 删掉的实车模式测试还在清单里）。这个检查几秒钟。
+- **查到什么：** 清单里带引号的 camelCase 名字必须是 `unit_tests/` 下某个 `void 名字()` 测试函数。数据行不查（很多是运行时生成的），行名错了仍在 CI 证据那一步失败。
+- **用法：** `python3 tools/ci/check_required_cases.py`；D2 Windows CI 在编译前先跑。删、改测试时同一提交里改清单。
 
 ### 本机构建：新加的 Qt Test 用例报 "Function not found"
 
@@ -186,6 +193,8 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
 而且这个头已经包含 `origin/main`（不是的话先把 main 合进分支、推送、重跑 CI），才把分支普通合并进 main；
 合并后检查 main 的树和测过的头完全一样，再单独推送 main（不 force）。加 `--dry-run` 只检查不合并。
 这样 main 上的产品代码就是 CI 实际测过的那棵树，不用为合并提交再跑一次 CI。
+同一分支合并进 main 以后还要接着开发、再合并：**推送跑 CI 之前**先 `git merge origin/main`（main 的合并提交要在分支里），
+否则这一轮 CI 白跑，脚本拒绝合并，还得再跑一轮（2026-12-09 #4 7537201658 那批多跑了一轮）。
 
 `fork-build.yml` 里所有 Action 都钉在核实过的完整提交 SHA 上（注释写原来的标签）；升级 Action 时用
 `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` 查到提交 SHA（标签对象再解一层）后再改。

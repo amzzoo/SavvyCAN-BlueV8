@@ -513,7 +513,7 @@ void Obd2Window::discover()
 {
     cbVinEcu->clear();
     //Issue #4 7526447639: P2, P2*, the driver-result wait and the ISO-TP response window saved in the
-    //PCAN Send and Diagnostics Session window apply from each Start (Discover, Start polling, Read VIN)
+    //File > BlueV8 Settings apply from each Start (Discover, Start polling, Read VIN)
     DiagnosticSettings::load().applyTo(*poller);
     poller->discover();
     updateControls();

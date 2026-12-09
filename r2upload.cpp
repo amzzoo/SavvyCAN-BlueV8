@@ -10,6 +10,7 @@
 #include <QNetworkReply>
 #include <QRandomGenerator>
 #include <QSaveFile>
+#include <QThread>
 #include <QUuid>
 #include <QXmlStreamReader>
 #include <cmath>
@@ -71,12 +72,18 @@ UploadState UploadState::load(const QString& filePath, bool* ok)
 
 bool UploadState::save(const QString& filePath, QString* error) const
 {
-    QSaveFile f(pathFor(filePath));
-    if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(toJson()).toJson(QJsonDocument::Indented)) < 0 || !f.commit()) {
-        if (error) *error = f.errorString();
-        return false;
+    // Windows cannot replace a file another handle has open (the Capture Sessions list reading this
+    // record at that moment): a few short retries before the upload is failed for it.
+    const QByteArray json = QJsonDocument(toJson()).toJson(QJsonDocument::Indented);
+    for (int attempt = 1;; ++attempt) {
+        QSaveFile f(pathFor(filePath));
+        if (f.open(QIODevice::WriteOnly) && f.write(json) == json.size() && f.commit()) return true;
+        if (attempt >= 5) {
+            if (error) *error = f.errorString();
+            return false;
+        }
+        QThread::msleep(20);
     }
-    return true;
 }
 
 static QString safeName(const QString& in, const QString& fallback)
@@ -92,12 +99,21 @@ static QString safeName(const QString& in, const QString& fallback)
     return out.isEmpty() ? fallback : out.left(120);
 }
 
-QString objectKeyFor(const Settings& s, const QString& sessionId, const QString& fileName, const QByteArray& sha)
+QString objectKeyFor(const Settings& s, const QString& fileName, int copy)
 {
     const QFileInfo fi(fileName);
     const QString ext = fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + safeName(fi.suffix(), QStringLiteral("bin"));
-    return s.keyPrefix + safeName(sessionId, QStringLiteral("session")) + QLatin1Char('/') +
-           safeName(fi.completeBaseName(), QStringLiteral("capture")) + QLatin1Char('-') + QString::fromLatin1(sha.left(16)) + ext;
+    return s.keyPrefix + safeName(fi.completeBaseName(), QStringLiteral("capture")) +
+           (copy > 1 ? QLatin1Char('-') + QString::number(copy) : QString()) + ext;
+}
+
+// Which copy of fileName's name key is (objectKeyFor), 0 for a key named otherwise (an upload record
+// written before issue #4 7540360218: <prefix><session>/<base>-<sha16>.zip, kept as it is).
+static int keyCopy(const Settings& s, const QString& fileName, const QString& key)
+{
+    for (int copy = 1; copy <= kMaxKeyCopies; ++copy)
+        if (objectKeyFor(s, fileName, copy) == key) return copy;
+    return 0;
 }
 
 // ---------------------------------------------------------------- helpers
@@ -438,7 +454,7 @@ bool Uploader::hashFile()
         mState.sha256 = sha;
         mState.endpoint = mSettings.endpoint;
         mState.bucket = mSettings.bucket;
-        mState.key = objectKeyFor(mSettings, mSessionId, fi.fileName(), sha);
+        mState.key = objectKeyFor(mSettings, fi.fileName()); // issue #4 7540360218: the ZIP's own name
         mState.partSize = partSize; // the parts hashed above
     }
     mState.modifiedUtc = fi.lastModified().toUTC().toString(Qt::ISODateWithMs);
@@ -525,6 +541,19 @@ void Uploader::checkRemote()
         if (r.status == 404) {
             if (mState.bytes <= mOptions.singleRequestMax) putSingle();
             else beginMultipart();
+            return;
+        }
+        // Issue #4 7540360218: R2 has another file of this name: the next name (-2, -3, ...) is
+        // checked the same way and recorded before anything is sent. Nothing is overwritten.
+        bool sizeKnown = false;
+        const qint64 size = r.headers.value("content-length").toLongLong(&sizeKnown);
+        const bool same = sizeKnown && size == mState.bytes &&
+                          r.headers.value("x-amz-meta-sha256").trimmed().toLower() == mState.sha256;
+        const int copy = same ? 0 : keyCopy(mSettings, mState.fileName, mState.key);
+        if (copy > 0 && copy < kMaxKeyCopies) {
+            mState.key = objectKeyFor(mSettings, mState.fileName, copy + 1);
+            mResult.key = mState.key;
+            if (saveState()) checkRemote();
             return;
         }
         applyHead(r, Outcome::AlreadyUploaded, true);

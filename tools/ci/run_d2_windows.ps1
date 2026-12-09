@@ -324,9 +324,11 @@ try {
         'traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal','failedStartDoesNotReportPreviousSession',
         'acceptanceVolumeValid','acceptanceVolumeProblems','acceptanceSessionReport','acceptancePanelAfterStop',
-        'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals',
+        'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals','traceSegmentSizeIsASetting','captureStateReceivedCount','captureStateFrameStats',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
+        'captureSessionsRestoreAfterRestart','captureSessionsUploadChain','captureSessionsRecheckAfterFail',
+        'captureSessionsRepackPartial','captureSessionsResumeUpload','captureSessionsLogsDroppedZip','captureSessionsUploadedOnlyAfterVerify','captureSessionsDelete',
         'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadSingleSamplerAndFolderChange','systemLoadOnOffSyntheticCapture',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)',
@@ -336,21 +338,20 @@ try {
         'liveInputSession','liveInputSessionFault(busoff-read)','liveInputSessionFault(busoff-status)',
         'liveInputSessionFault(read-error)','liveInputRefusesTraceAlreadyOn','captureWithJsInput',
         'liveInputSinkIndependentOfDisplay',
-        'sendVehicleReadOnlyPolicy(obd-01-functional)','sendVehicleReadOnlyPolicy(uds-22-read)',
-        'sendVehicleReadOnlyPolicy(isotp-flow-control)','sendVehicleReadOnlyPolicy(obd-04-clear)',
-        'sendVehicleReadOnlyPolicy(uds-14-clear)','sendVehicleReadOnlyPolicy(uds-27-security)',
-        'sendVehicleReadOnlyPolicy(uds-2e-write)','sendVehicleReadOnlyPolicy(uds-31-routine)','sendVehicleReadOnlyPolicy(raw-id)',
-        'sendRecordsBoundedAt1000','sendSettingsRangesAndPersistence','sendQueueAndRateBounds','sendVehicleRateBound','sendWritesPacedAfterBacklog','sendBacklogPacedOnTheBus','sendRefusedWithoutSession','sendThroughActiveSession',
+        'sendRecordsAppendedToJsonl','sendSettingsRangesAndPersistence','sendQueueAndRateBounds','sendRateLimit','sendUnknownGoesOnWhenStopOff','sendWritesPacedAfterBacklog','sendBacklogPacedOnTheBus','sendRefusedWithoutSession','sendThroughActiveSession',
         'sendRetriesOnlyWhenNotTaken','sendRetryLimitAndHardErrors(qxmtfull-exhausted)','sendRetryLimitAndHardErrors(no-retries)',
         'sendRetryLimitAndHardErrors(busoff-not-retried)','sendRetryLimitAndHardErrors(unknown-status-not-retried)',
         'sendUnknownIsNeverResent(late-accepted)','sendUnknownIsNeverResent(late-not-taken)','sendUnknownIsNeverResent(late-error)',
-        'sendStopDuringRetryBackoff','sendVehicleModeRefusesWriteServices','sendSessionWindowModesAndUnknownStop',
+        'sendStopDuringRetryBackoff','sendSessionWindowModesAndUnknownStop',
         'sendDiagnosticAnswersBypassDisplay','sendDeliveryIsBounded','sendTicketsCarryFinalState','sendDequeuedTicketSettledOnce',
         'obd2ReplyTimeoutStartsWhenDriverTakesRequest','obd2RequestAnswerLoopThroughSession',
         'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession',
-        'diagnosticsAnswerAttribution','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose') '^bluev8_d2_fake$'
+        'diagnosticsAnswerAttribution','isotpLateAnswerOfReplacedRequest','isotpResponseWindowFromDriverResult',
+        'isotpFlowControlWaitTimeoutAndAbort','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose',
+        'sessionFolderNames','sessionFolderNameTaken','sessionFolderRenameFailureKeepsName','sendSessionFolderWaitsForItsRecords',
+        'captureSessionsListOldAndNewNames','diagnosticsRecoveryStartName') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
-        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','settingsKeysAndCredentialStore','singlePutThenAlreadyUploaded',
+        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','settingsKeysAndCredentialStore','uploadRecordSaveRetriesWhileOpen','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
             'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
             'completionAnswerLostAndUploadLost','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
@@ -385,24 +386,22 @@ try {
                 'builtInKeysDuringRotation','configuredSigningKeyReplacesBuiltIns','upstreamToolsKept','updateDuringRunAppliesNextStart','captureAsksWithoutVerifiedLogic','updateAgainDropsStaleAnswer','logicDownloadTimesOut','logicDownloadDeadlineWhileAnswering','logicInMemoryOnly','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
                 'replayVectors(filter-example.test.json)','replayVectors(threshold-example.test.json)','replayVectors(threshold-example-stale.test.json)',
                 'onFrameFilterRulesAndBoundaries','onFrameFilterReplayKeepsTicksAndCounts','onFrameFilterShadowLiveInput',
-                'offlineReplayRecordsAndCounts','repeatedStartStop',
+                'offlineReplayRecordsAndCounts','onTickPeriodIsASetting','logicSetsTickPeriod','repeatedStartStop',
                 'longCallsAreInterrupted(onFrame)','longCallsAreInterrupted(caught)','shadowModeNeverSends',
-                'benchVirtualSendsAndIgnoresEcho','liveAndReplayNeverMix','frameTypesAreSeparated',
-                'outputQueueIsBoundedAndCounted','liveClockSeesSilence','stopWaitsForPcanRelease(start-in-flight)',
-                'stopWaitsForPcanRelease(release-unknown)','stuckThreadIsNotIdle','blockedThreadStillEndsTheRun',
+                'liveAndReplayNeverMix','frameTypesAreSeparated',
+                'outputQueueIsBoundedAndCounted','liveClockSeesSilence',
+                'stuckThreadIsNotIdle','blockedThreadStillEndsTheRun',
                 'hungCallStopsTheRun','startRefusedUntilCaptureEnded(active)',
                 'startRefusedUntilCaptureEnded(trace-unknown)','startRefusedUntilCaptureEnded(clean)',
-                'startRefusedUntilCaptureEnded(two-pcan)','startRefusedUntilCaptureEnded(live-refused)',
+                'startRefusedUntilCaptureEnded(two-pcan)',
                 'liveInputEndStopsTheRun(start-failed)','liveInputEndStopsTheRun(device-fault)',
                 'liveInputEndStopsTheRun(taken-over)','liveInputEndStopsTheRun(display-dropped)',
                 'mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion','liveChannelUpdate','backlogKeepsTheLogicClock',
-                'startRecordFailureReleasesTheSession','benchVirtualPluginRoundTrip','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
+                'startRecordFailureReleasesTheSession','mainWindowLayoutOrder','leftStatsPcanFramesPerSecond','leftStatsNotAvailableAndClear','mainWindowLiveTableShowsNewestFifty',
+                'leftStatsDroppedAndFilterDetails','leftStatsLogicStatsFromRun','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','captureDuringUpdateKeepsCurrentLogic','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion',
-                'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing',
-                'pcanActiveBench(normal)','pcanActiveBench(gui-busy)','pcanActiveBench(write-failure)',
-                'pcanActiveBench(stop-during-write)','pcanActiveBench(write-timeout)','pcanActiveBench(disconnect)',
-                'pcanActiveBench(release-unknown)') } elseif ($case -eq 'ui') { @(
-                'senderGetsCopiesNotTheLiveList') } else { @() }
+                'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing') } elseif ($case -eq 'ui') { @(
+                'senderGetsCopiesNotTheLiveList','frameColoursByKind','liveViewShowsNewestFifty') } else { @() }
             try {
                 if ($case -eq 'afm') {
                     $env:BLUEV8_AFM_LIVE_CHANNEL = '1'
@@ -469,7 +468,7 @@ try {
         if ($repeat -le 0) { throw 'RepeatAfm needs BLUEV8_AFM_REPEAT greater than 0' }
         $repeatExe = Get-ChildItem -Path $p1Path -Recurse -Filter 'bluev8_p1_afm.exe' | Select-Object -First 1
         if (-not $repeatExe) { throw 'bluev8_p1_afm.exe not found; run BuildTests first' }
-        $repeatCases = @('shadowModeNeverSends','benchVirtualSendsAndIgnoresEcho','connectionChangesStopTheRun')
+        $repeatCases = @('shadowModeNeverSends','connectionChangesStopTheRun')
         $repeatPath = Join-Path $logPath 'afm-repeat'
         $null = New-Item -ItemType Directory -Force $repeatPath
         $guardedFailures = 0
@@ -551,8 +550,9 @@ What it is
   portable package once and run SavvyCAN.exe. Captures are saved in the "captures" folder next to
   SavvyCAN.exe; "Change..." in the main window picks another folder (remembered). If this folder is not
   writable (e.g. under C:\Program Files), BlueV8 says so before any capture starts.
-- At start the main window shows "System Readiness": PCAN driver/DLL, adapter, capture folder, free disk
-  space and battery/AC. "Details..." explains each item and what to do.
+- At start the main window shows "Ready: Yes" or "Ready: No" (with an alert icon), the System Readiness
+  check of the PCAN driver/DLL, adapter, capture folder, free disk space and battery/AC (no alert at 60%
+  battery or more). "Details..." explains each item and what to do.
 - Connections are saved as soon as they are added or changed, and restored at the next start (not
   started automatically: press Start to capture).
 - Upgrading: run the newer BlueV8-Setup-x64.exe; settings and captures are kept. Uninstalling (Windows

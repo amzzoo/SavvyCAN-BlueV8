@@ -11,6 +11,7 @@
 #include "picoflexray.h"
 #ifdef BLUEV8_NATIVE_PCAN
 #include "pcanbasicconnection.h"
+#include "capturesettings.h"
 #endif
 
 using namespace CANCon;
@@ -36,7 +37,13 @@ CANConnection* CanConFactory::create(type pType, QString pPortName, QString pDri
     case PCAN_BASIC:
 #ifdef BLUEV8_NATIVE_PCAN
         if (pCanFd || !pActive) return nullptr;
-        return new PCANBasicConnection(pPortName, pBusSpeed);
+    {
+        // Issue #4 7535146172 part 2: display queue and reads per batch from BlueV8 Settings.
+        const CaptureSettings capture = CaptureSettings::load();
+        auto *connection = new PCANBasicConnection(pPortName, pBusSpeed, {}, {}, capture.displayQueue);
+        connection->setReadsPerBatch(capture.readsPerBatch);
+        return connection;
+    }
 #else
         return nullptr;
 #endif

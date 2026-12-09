@@ -1,6 +1,6 @@
 // BlueV8 issue #2; Claude Code. One-click ZIP of a stopped session: its TRC volumes,
 // session.json, health.jsonl, events.txt, acceptance.json, a send session's
-// send-session.json and diagnostics.jsonl (issue #4 7516969432; its TRC volumes too
+// send-session.jsonl and diagnostics.jsonl (issue #4 7516969432; its TRC volumes too
 // since 2026-12-08) and a manifest with the
 // name, size and SHA-256 of every file. Streams each file (bounded memory), writes
 // <capture root>/<session>.zip via a .partial file, then re-reads the whole ZIP and
@@ -50,6 +50,13 @@ QString targetPath(const QString& folder);
 using Progress = std::function<void(qint64 done, qint64 total)>;
 Result pack(const QString& folder, const Progress& progress = {}, const std::atomic_bool* cancel = nullptr,
             std::function<qint64(const QString&)> freeBytesForTest = {});
+// Issue #4 7552123787 (File > Upload to R2 > Folder): any folder as a plain ZIP, no manifest: every
+// file in it and in its subfolders (paths relative to the folder, empty subfolders kept). Written
+// like pack(): at targetPath(folder) next to the folder (never overwriting), via a .partial file,
+// after the same free-space check; then every entry is read back and compared (size and SHA-256)
+// with the file as it was packed. The folder's files are only read. entries lists the files.
+Result packFolder(const QString& folder, const Progress& progress = {}, const std::atomic_bool* cancel = nullptr,
+                  std::function<qint64(const QString&)> freeBytesForTest = {});
 // Issue #2 audit: a finished session ZIP, ready to upload: an existing .zip (pack() renames the
 // .partial only after verifying it) whose manifest.json has the Pack ZIP schema (schema 1, tool,
 // session_folder, files with name/bytes/SHA-256, session.json listed), with SHA256SUMS.txt, and whose

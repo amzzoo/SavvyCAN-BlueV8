@@ -25,8 +25,14 @@ struct AfmLogicPackage
 
 namespace AfmLogic {
 inline constexpr char Format[] = "bluev8-afm-logic/1";
-inline constexpr qint64 MaxPackageBytes = 512 * 1024;
-inline constexpr qint64 MaxScriptBytes = 256 * 1024;
+// Issue #4 7535146172 part 2: the largest package and script are settings (AFM/MaxPackageKiB,
+// AFM/MaxScriptKiB, File > BlueV8 Settings); these are their defaults, the functions the values
+// in use (read when a package is checked).
+// Issue #4 7537201658: 32 MiB by default (the "Largest logic package / script" settings).
+inline constexpr qint64 DefaultMaxPackageBytes = 32LL * 1024 * 1024;
+inline constexpr qint64 DefaultMaxScriptBytes = 32LL * 1024 * 1024;
+qint64 maxPackageBytes();
+qint64 maxScriptBytes();
 // Issue #4 7524658816 / 7525872004: a logic download that transfers nothing for a while, or is
 // not finished after a longer while, ends with an error, so a stalled channel never holds an
 // update open and an older request never stays open behind a retry. The limits are

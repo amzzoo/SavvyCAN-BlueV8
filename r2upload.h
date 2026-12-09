@@ -63,8 +63,12 @@ struct UploadState {
     bool save(const QString& filePath, QString* error = nullptr) const;
 };
 
-// <prefix><sessionId>/<base>-<sha16>.<ext>; session id and base reduced to safe characters.
-QString objectKeyFor(const Settings& settings, const QString& sessionId, const QString& fileName, const QByteArray& sha256Hex);
+// Issue #4 7540360218: the object has the file's name, <prefix><base>.<ext>, the name reduced to safe
+// characters (A-Z a-z 0-9 . _ -, others become _). When R2 already has a different object of that
+// name, the next copy is <prefix><base>-2.<ext>, then -3, ... up to kMaxKeyCopies; nothing is
+// overwritten. Upload records written before keep the key they name.
+constexpr int kMaxKeyCopies = 99;
+QString objectKeyFor(const Settings& settings, const QString& fileName, int copy = 1);
 
 class Uploader : public QObject
 {

@@ -38,6 +38,12 @@
 #include <memory>
 #include "mainwindow.h"
 #include "readinesspanel.h"
+#include "capturesessionspanel.h"
+#include "systemload.h"
+#include "leftstatspanel.h"
+#include "vehiclestate.h"
+#include <QPlainTextEdit>
+#include <QToolButton>
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
 #include "connections/pcanruntime.h"
 #endif
@@ -90,8 +96,6 @@ public:
         capture.startSucceeded = true;
         return true;
     }
-    // 【Claude Code（Opus 5.5）】Issue #4: a live-input session, Trace never on. It opens at once
-    // unless holdStart (then completeStart() finishes it); its frames go to the sink only.
     // Issue #4 7521941631: a capture (Trace ON, as startCapture) whose frames also go to s.
     bool startCaptureWithLiveInput(const QString &scenario, std::shared_ptr<LiveInputSink> s) override
     {
@@ -102,40 +106,16 @@ public:
         capture.jsInput = true;
         return true;
     }
-    bool startLiveInput(std::shared_ptr<LiveInputSink> s) override
-    {
-        ++liveStarts;
-        if (refuseLive || !s) return false;
-        sink = std::move(s);
-        capture.liveInput = true;
-        capture.jsInput = false;
-        capture.traceClosure = TraceClosure::NotStarted;
-        ++capture.startRequest;
-        capture.startSucceeded = false;
-        if (holdStart) capture.startInFlight = true;
-        else completeStart();
-        return true;
-    }
-    void completeStart()
-    {
-        capture.startInFlight = false;
-        capture.active = true;
-        capture.startCompleted = capture.startRequest;
-        capture.startSucceeded = true;
-    }
-    // Accepted only between operations, like the backend. stopsLeavingUnknown: that many
-    // Stops end the session with its release UNKNOWN.
+    // Accepted only between operations, like the backend.
     bool requestCaptureStop() override
     {
         if (capture.startInFlight || capture.stopInFlight) return false;
         ++captureStops;
         capture.active = false;
         sink.reset(); // a released session hands over nothing
-        const bool unknown = stopsLeavingUnknown > 0;
-        if (unknown) --stopsLeavingUnknown;
-        capture.releaseUnknown = unknown;
-        capture.deviceReleased = !unknown;
-        if (!capture.liveInput) capture.traceClosure = TraceClosure::ConfirmedOff;
+        capture.releaseUnknown = false;
+        capture.deviceReleased = true;
+        capture.traceClosure = TraceClosure::ConfirmedOff;
         return true;
     }
     // The live session's frames, as its reader thread would hand them over.
@@ -144,17 +124,11 @@ public:
         if (const auto s = sink)
             for (const CommFrame &f : frames) s->offer(f);
     }
-    QVector<CommFrame> sentFrames()
-    {
-        QMutexLocker lock(&sentMutex);
-        return sent;
-    }
     CaptureControlState capture;
     std::shared_ptr<LiveInputSink> sink;
     std::atomic<int> sends{0};
-    int captureStarts = 0, liveStarts = 0, captureStops = 0, stopsLeavingUnknown = 0, jsCaptureStarts = 0;
+    int captureStarts = 0, captureStops = 0, jsCaptureStarts = 0;
     bool refuseJsCapture = false;
-    bool refuseLive = false, holdStart = false;
     QMutex sentMutex;
     QVector<CommFrame> sent;
 
@@ -292,6 +266,7 @@ class TestP1Afm : public QObject
     Q_OBJECT
     QTemporaryDir temp;
     MainWindow *window = nullptr;
+    bool sendFramesCheckedAtStart = false; // the "Send frames" default, before initTestCase unchecks it
     int dirNumber = 0;
     int fetches = 0;
     QByteArray nextPackage;
@@ -299,7 +274,6 @@ class TestP1Afm : public QObject
     bool holdFetch = false; // downloads stay open until the test answers heldFetches
     QList<std::function<void(const QByteArray &, const QString &)>> heldFetches;
 
-    using Input = AfmSimPanel::Input;
     AfmSimPanel::Config config(QVector<CommFrame> offline = {}, QString directory = {})
     {
         AfmSimPanel::Config c;
@@ -314,15 +288,14 @@ class TestP1Afm : public QObject
         c.run.callLimitMs = 150;
         return c;
     }
-    // A panel with the script installed through the Update button and the input chosen.
+    // A panel with the script installed through the Update button. Its Start replays the
+    // offline frames (issue #4 7537201658); a live run is started with startLive.
     std::unique_ptr<AfmSimPanel> panelWith(const QString &script, QVector<CommFrame> offline = {},
-                                           Input input = Input::Replay,
                                            const std::function<void(AfmSimPanel::Config &)> &tweak = {})
     {
         AfmSimPanel::Config c = config(std::move(offline));
         if (tweak) tweak(c);
         auto panel = std::make_unique<AfmSimPanel>(c);
-        panel->inputBox->setCurrentIndex(int(input));
         nextPackage = package(QStringLiteral("1.0.0"), script);
         nextError.clear();
         panel->updateButton->click();
@@ -347,6 +320,28 @@ class TestP1Afm : public QObject
         return {};
     }
     static quint64 processed(const AfmSimPanel &panel) { return panel.mShared ? panel.mShared->inputFrames.load() : 0; }
+    // The main window's Start with "Run the logic with Trace Capture" (issue #4 7521941631): with
+    // a send session, the only live input of a run (7537201658). The logic's input is what the
+    // capture on pcan receives (pcan.offer) and the frames of the other connections.
+    static bool startLive(AfmSimPanel &panel, CANConnection &pcan)
+    {
+        QString refused;
+        const auto sink = panel.startWithCapture(&refused);
+        if (!sink) {
+            qWarning() << "not started:" << refused << panel.statusLabel->text();
+            return false;
+        }
+        const bool started = pcan.startCaptureWithLiveInput(QStringLiteral("test"), sink);
+        panel.captureStartRequested(started ? pcan.captureControlState().startRequest : 0);
+        return started;
+    }
+    // A PCAN capture backend (the only kind a capture runs on), in the manager until the guard ends.
+    static auto addPcan(FakeConnection &pcan)
+    {
+        pcan.capture.supported = true;
+        CANConManager::getInstance()->add(&pcan);
+        return qScopeGuard([&pcan] { CANConManager::getInstance()->remove(&pcan); });
+    }
 
     // The production engine without the panel: replays frames as fast as it can (frame-time
     // clock, no real-time waits) and returns every output and the run summary.
@@ -446,25 +441,190 @@ private slots:
         PcanRuntime::setCheckForTest([](bool) { return QList<Readiness::Item>{}; });
 #endif
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket *>()) socket->close();
+        // Issue #4 7534909702: "Send frames" is checked by default; Start then needs a PCAN that can
+        // transmit, which the FakeConnection captures cannot. The other tests are the capture-only
+        // path; mainWindowStartCaptureSendSession checks it again and tests the default.
+        auto *sendFrames = window->findChild<QCheckBox *>(QStringLiteral("sendFrames"));
+        QVERIFY(sendFrames);
+        sendFramesCheckedAtStart = sendFrames->isChecked();
+        sendFrames->setChecked(false);
         window->show();
     }
 
     // Issue #4 7533130257: one entry for BlueV8's own settings, File > BlueV8 Settings...; BlueV8's
     // older R2 Upload Settings entry is gone, SavvyCAN's Preferences and GitHub Account stay; the
-    // readiness panel's Change... opens the same window on its Capture page.
+    // capture folder is changed on its Capture page (7538044052 removed the readiness folder row).
+    // Issue #4 7534491302: the status panels above the frame list get only the height they need; the
+    // rest goes to the frame list and the capture controls (Start Capture, AFM, the send mode). In
+    // installer-bf32af4, maximized, they shared it, and the send mode was only reached by scrolling.
+    void mainWindowCaptureControlsGetTheHeight() {
+        auto *outer = window->ui->verticalLayout_2;
+        QCOMPARE(outer->stretch(outer->indexOf(window->ui->splitterMain)), 1);
+        const QSize before = window->size();
+        const auto restore = qScopeGuard([&] { window->resize(before); });
+        window->resize(1600, 1000);
+        QTest::qWait(100);
+        outer->activate();
+        int others = 0;
+        for (int i = 0; i < outer->count(); ++i) {
+            QWidget *w = outer->itemAt(i)->widget();
+            if (!w || w == window->ui->splitterMain || w->isHidden()) continue;
+            const int need = qMax(w->sizeHint().height(), w->hasHeightForWidth() ? w->heightForWidth(w->width()) : 0);
+            QVERIFY2(w->height() <= need + 2, qPrintable(QStringLiteral("%1: %2 px, needs %3")
+                                                             .arg(QLatin1String(w->metaObject()->className())).arg(w->height()).arg(need)));
+            others += w->height();
+        }
+        QVERIFY2(window->ui->splitterMain->height() > others,
+                 qPrintable(QStringLiteral("frame list and capture controls %1 px, panels above %2 px")
+                                .arg(window->ui->splitterMain->height()).arg(others)));
+    }
+
+    // Issue #4 7538044052: System Load at the top; the right panel in the maintainer's order, top to
+    // bottom; the frame table's own statistics hidden; no separate capture folder row. 7552123787:
+    // Vehicle State (dropdowns, then the box) at the top; Capture Status on the left above Send Logic.
+    void mainWindowLayoutOrder() {
+        auto *outer = window->ui->verticalLayout_2;
+        QCOMPARE(outer->count(), 2); // System Load, then the frame list beside the right panel
+        QCOMPARE(outer->itemAt(0)->widget(), static_cast<QWidget *>(window->systemLoadBar));
+        QCOMPARE(outer->itemAt(1)->widget(), static_cast<QWidget *>(window->ui->splitterMain));
+        auto *right = window->ui->verticalLayout;
+        const QList<QWidget *> order = {
+            window->ui->lblVehicleState, window->findChild<VehicleStatePicker *>(QStringLiteral("vehicleStatePicker")),
+            window->ui->leVehicleState,
+            window->findChild<QLineEdit *>(QStringLiteral("leCaptureTrialId")),
+            window->findChild<QLineEdit *>(QStringLiteral("leCaptureVideoName")),
+            window->afmPanel, window->sendSessionWindow, window->ui->lblTraceCaptureStatus,
+            window->ui->lblTraceCaptureDirectory, window->readinessPanel, window->ui->btnTraceCapture,
+            window->ui->btnCaptureToggle};
+        int last = -1;
+        for (QWidget *w : order) {
+            QVERIFY(w);
+            const int at = right->indexOf(w);
+            QVERIFY2(at > last, qPrintable(QStringLiteral("%1 at %2, after %3").arg(w->objectName()).arg(at).arg(last)));
+            last = at;
+        }
+        QCOMPARE(window->ui->lblVehicleState->text(), QStringLiteral("Vehicle State"));
+        for (int i = 0; i < right->indexOf(window->ui->lblVehicleState); ++i) {
+            QWidget *w = right->itemAt(i)->widget();
+            QVERIFY2(!w || w->isHidden(), qPrintable(w->objectName() + QStringLiteral(" shown above Vehicle State")));
+        }
+        QCOMPARE(right->indexOf(window->sessionsPanel), -1);
+        for (QWidget *w : {window->ui->label, window->ui->lbNumFrames, window->ui->label_6, window->ui->lbFPS})
+            QVERIFY2(w->isHidden(), qPrintable(w->objectName()));
+        QVERIFY(!window->findChild<QWidget *>(QStringLiteral("lblCaptureFolder")));
+        // Left: the PCAN read counts above the frame table, the Send Logic counters below it,
+        // refreshed on the GUI tick (the labels start empty).
+        auto *column = window->findChild<QWidget *>(QStringLiteral("leftFramesColumn"));
+        QVERIFY(column && column->layout());
+        QCOMPARE(window->ui->splitterLeft->indexOf(column), 0);
+        QCOMPARE(column->layout()->indexOf(window->leftStats->pcanBox()), 0);
+        QCOMPARE(column->layout()->indexOf(window->ui->canFramesView), 1);
+        QCOMPARE(column->layout()->indexOf(window->sessionsPanel), 2); // Capture Status, above Send Logic
+        QCOMPARE(column->layout()->indexOf(window->leftStats), 3);
+        QCOMPARE(window->sessionsPanel->findChild<QLabel *>(QStringLiteral("lblCaptureSessions"))->text(),
+                 QStringLiteral("<b>Capture Status</b>"));
+        QTRY_VERIFY(!window->findChild<QLabel *>(QStringLiteral("pcanFramesRead"))->text().isEmpty());
+        QTRY_COMPARE(window->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(),
+                     QString::number(window->afmPanel->logicStats().jsReceived));
+    }
+
+    // Issue #4 7552123787: Vehicle State, four multi-select dropdowns; a click checks or unchecks an
+    // option (the menu stays open) and the checked options go into the editable box, whose final
+    // text is the capture's scenario (tst_logging captureControlsStartStopAndScenario: folder name
+    // and session.json).
+    void vehicleStateDropdowns() {
+        auto *picker = window->findChild<VehicleStatePicker *>(QStringLiteral("vehicleStatePicker"));
+        QVERIFY(picker);
+        auto *box = window->ui->leVehicleState;
+        const QString before = box->text();
+        const auto restore = qScopeGuard([&] { box->setText(before); });
+        QCOMPARE(box->maxLength(), 80);
+        const QStringList titles{"Door", "Key", "Bus", "Engine / Power"};
+        const QList<QStringList> options{
+            {"DoorLocked", "DoorUnlock"}, {"KeyLock", "KeyAcc", "KeyRun", "KeyStart"}, {"WakeUp", "BusSleep", "ReadySleep"},
+            {"PowerOff", "EngineOff", "ColdCrank", "HotCrank", "Idle", "Running", "AutoStop"}};
+        QCOMPARE(picker->buttons().size(), 4);
+        for (int g = 0; g < 4; ++g) {
+            QToolButton *button = picker->buttons()[g];
+            QCOMPARE(button->text(), titles[g]);
+            QCOMPARE(button->popupMode(), QToolButton::InstantPopup);
+            QStringList shown;
+            for (QAction *a : button->menu()->actions()) { QVERIFY(a->isCheckable()); shown << a->text(); }
+            QCOMPARE(shown, options[g]);
+        }
+        // A click in the open menu checks the option, writes it into the box and leaves the menu open.
+        box->clear();
+        QMenu *key = picker->buttons()[1]->menu();
+        key->popup(picker->mapToGlobal(QPoint(0, picker->height())));
+        QVERIFY(QTest::qWaitForWindowExposed(key));
+        QAction *run = picker->action("KeyRun");
+        QTest::mouseClick(key, Qt::LeftButton, {}, key->actionGeometry(run).center());
+        QVERIFY(run->isChecked()); QCOMPARE(box->text(), QStringLiteral("KeyRun"));
+        QVERIFY(key->isVisible());
+        QTest::mouseClick(key, Qt::LeftButton, {}, key->actionGeometry(picker->action("KeyAcc")).center());
+        QCOMPARE(box->text(), QStringLiteral("KeyAcc KeyRun"));
+        QTest::mouseClick(key, Qt::LeftButton, {}, key->actionGeometry(run).center()); // and unchecks it
+        QVERIFY(!run->isChecked()); QCOMPARE(box->text(), QStringLiteral("KeyAcc"));
+        QVERIFY(key->isVisible());
+        key->close();
+        // Group and option order, whatever the click order.
+        picker->action("Running")->trigger();
+        picker->action("WakeUp")->trigger();
+        picker->action("DoorLocked")->trigger();
+        QCOMPARE(box->text(), QStringLiteral("DoorLocked KeyAcc WakeUp Running"));
+        // The box can be typed in: its words check their options; other words stay, after the options.
+        box->setText(QStringLiteral("test 3 idle DoorLocked"));
+        QVERIFY(picker->action("Idle")->isChecked()); QVERIFY(picker->action("DoorLocked")->isChecked());
+        QVERIFY(!picker->action("KeyAcc")->isChecked());
+        picker->action("KeyStart")->trigger();
+        QCOMPARE(box->text(), QStringLiteral("DoorLocked KeyStart Idle test 3"));
+        picker->action("DoorLocked")->trigger();
+        QCOMPARE(box->text(), QStringLiteral("KeyStart Idle test 3"));
+        QCOMPARE(VehicleState::toggled(QStringLiteral("  a   b "), QStringLiteral("HotCrank"), false), QStringLiteral("a b"));
+        // Never cut short: an option that would pass 80 characters stays unchecked, the box unchanged.
+        const QString long75(75, QLatin1Char('x'));
+        box->setText(long75);
+        QSignalSpy refused(picker, &VehicleStatePicker::refused);
+        picker->action("ColdCrank")->trigger();
+        QCOMPARE(refused.size(), 1); QVERIFY(refused[0][0].toString().contains("80"));
+        QVERIFY(!picker->action("ColdCrank")->isChecked()); QCOMPARE(box->text(), long75);
+        picker->action("Idle")->trigger(); // "Idle " and 75 characters: 80 fits
+        QCOMPARE(box->text(), QStringLiteral("Idle ") + long75); QCOMPARE(refused.size(), 1);
+        // Every option clicked: what fits is added, the rest refused, nothing truncated.
+        box->clear();
+        for (const auto &group : VehicleState::groups())
+            for (const auto &option : group.options) picker->action(option)->trigger();
+        QVERIFY(box->text().size() <= 80);
+        QVERIFY(refused.size() > 1);
+        for (const auto &group : VehicleState::groups())
+            for (const auto &option : group.options)
+                QCOMPARE(picker->action(option)->isChecked(), box->text().split(' ').contains(option));
+        // The dropdowns are locked with the box (while a capture starts, runs or stops).
+        const bool enabled = box->isEnabled();
+        box->setEnabled(false);
+        for (auto *button : picker->buttons()) QVERIFY(!button->isEnabled());
+        box->setEnabled(enabled);
+        for (auto *button : picker->buttons()) QCOMPARE(button->isEnabled(), enabled);
+    }
+
     void bluev8SettingsEntries() {
         QStringList file;
         for (QAction *action : window->findChild<QMenu *>("menuFile")->actions()) file << action->text();
         QVERIFY2(file.contains(QString::fromUtf8("BlueV8 Settings…")), qPrintable(file.join(", ")));
         QVERIFY2(!file.join(' ').contains("R2 Upload Settings"), qPrintable(file.join(", ")));
         QVERIFY(file.contains("Preferences") && file.contains("GitHub Account..."));
+        // Issue #4 7552123787: "Upload to R2" (was "Upload a capture ZIP to R2"): a folder or a ZIP.
+        QVERIFY2(file.contains("Upload to R2") && !file.join(' ').contains("capture ZIP"), qPrintable(file.join(", ")));
+        QStringList upload;
+        for (QAction *action : window->findChild<QAction *>("actionUploadToR2")->menu()->actions()) upload << action->text();
+        QCOMPARE(upload, QStringList({QString::fromUtf8("Folder…"), QString::fromUtf8("ZIP…")}));
         QVERIFY(!window->findChild<BlueV8SettingsDialog *>());
         window->findChild<QAction *>("actionBlueV8Settings")->trigger();
         auto *shown = window->findChild<BlueV8SettingsDialog *>();
         QVERIFY(shown && shown->isVisible());
         auto *pages = shown->findChild<QTabWidget *>("settingsPages");
         QCOMPARE(pages->currentIndex(), 0);
-        emit window->readinessPanel->captureFolderSettingsRequested();
+        BlueV8SettingsDialog::showShared(window, BlueV8SettingsDialog::Page::Capture);
         QCOMPARE(window->findChildren<BlueV8SettingsDialog *>().size(), 1); // the same window
         QCOMPARE(pages->currentIndex(), 1);
         QVERIFY(shown->findChild<QPushButton *>("changeCaptureFolder")->isEnabled());
@@ -577,13 +737,16 @@ private slots:
         QTest::newRow("wrong-format") << 7 << "unknown package format";
         QTest::newRow("not-json") << 8 << "JSON object expected";
         QTest::newRow("signature-not-base64") << 9 << "signature missing or malformed";
-        QTest::newRow("too-large") << 10 << "too large";
+        // Issue #4 7537201658: 32 MiB by default; the message names both sizes.
+        QTest::newRow("too-large") << 10 << "package too large (32769 KiB; the limit is 32768 KiB";
         QTest::newRow("empty") << 11 << "empty package";
+        QTest::newRow("script-too-large") << 12 << "script too large (3 KiB; the limit is 1 KiB";
     }
     void packageRejections()
     {
         QFETCH(int, kind);
         QFETCH(QString, expected);
+        const auto restore = qScopeGuard([] { QSettings().remove(QStringLiteral("AFM/MaxScriptKiB")); });
         QList<AfmTrustedKey> keys{{TestKeyId, publicKeyFor(TestSeed)}};
         QJsonObject object = packageObject(QStringLiteral("1.0.0"), EchoScript);
         QByteArray data;
@@ -603,10 +766,14 @@ private slots:
         case 7: object["format"] = QStringLiteral("bluev8-afm-logic/2"); break;
         case 8: data = "not json"; break;
         case 9: object["signature"] = QStringLiteral("***"); break;
-        case 10: data = QByteArray(int(AfmLogic::MaxPackageBytes) + 1, ' '); break;
+        case 10: data = QByteArray(int(AfmLogic::DefaultMaxPackageBytes) + 1, ' '); break;
         case 11: data = QByteArray(); break;
+        case 12: // the "Largest script" setting (AFM/MaxScriptKiB), here 1 KiB
+            QSettings().setValue(QStringLiteral("AFM/MaxScriptKiB"), 1);
+            object = packageObject(QStringLiteral("1.0.0"), EchoScript + QStringLiteral("//") + QString(2048, QLatin1Char('x')));
+            break;
         }
-        if (kind < 8 || kind == 9) data = packageBytes(object);
+        if (kind < 8 || kind == 9 || kind == 12) data = packageBytes(object);
         QString error;
         AfmLogicPackage parsed;
         QVERIFY(!AfmLogic::verify(data, keys, &parsed, &error));
@@ -654,7 +821,10 @@ private slots:
             {packageBytes(packageObject("2.0.0", EchoScript, OtherSeed, "other")), {}, "untrusted key"},
             {package("0.9.0", EchoScript), {}, "older than the installed version"},
             {package("1.0.0", EchoScript + "// other"), {}, "different content"},
-            {{}, "network unreachable", "Update failed: network unreachable"}};
+            {{}, "network unreachable", "Update failed: network unreachable"},
+            // Issue #4 7537201658: over the size limit: refused and recorded with both sizes.
+            {QByteArray(int(AfmLogic::DefaultMaxPackageBytes) + 1, ' '), {},
+             "Update rejected: package too large (32769 KiB; the limit is 32768 KiB"}};
         for (const Case &c : rejected) {
             const QString status = update(c.data, c.error);
             QVERIFY2(status.contains(c.expected), qPrintable(status));
@@ -662,14 +832,17 @@ private slots:
             QVERIFY(panel.versionLabel->text().contains("v1.0.0")); // the previous version stays
         }
         QVERIFY(update(package("1.0.1", EchoScript + "// newer")).contains("Installed AFM logic v1.0.1"));
-        int installs = 0, rejections = 0;
+        int installs = 0, rejections = 0, tooLarge = 0;
         for (const QJsonObject &record : records(panel)) {
             QCOMPARE(record["event"].toString(), QStringLiteral("update"));
             installs += record["result"].toString() == "installed";
             rejections += record["result"].toString() == "rejected";
+            tooLarge += record["result"].toString() == "rejected"
+                        && record["message"].toString().contains("package too large (32769 KiB; the limit is 32768 KiB");
         }
         QCOMPARE(installs, 2);
-        QCOMPARE(rejections, 6);
+        QCOMPARE(rejections, 7);
+        QCOMPARE(tooLarge, 1);
 
         // Issue #4 7523944624: the logic is kept in memory only. A panel without that memory
         // (a new program start) has none, and nothing was written for it in the data folder.
@@ -799,7 +972,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVector<CommFrame> offline = frames(100);
         offline.insert(50, frame(999, false)); // a logged Tx frame is not input
         auto panel = panelWith(script, offline);
-        QVERIFY(panel->modeLabel->text().contains("BENCH (offline)"));
+        QVERIFY(panel->modeLabel->text().startsWith("REPLAY"));
         panel->startButton->click();
         QVERIFY(panel->isBusy());
         QVERIFY(!panel->startButton->isEnabled());
@@ -826,12 +999,84 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(stop["output"]["produced"].toInt(), 10);
         QCOMPARE(stop["output"]["sent"].toInt(), 0);
         QCOMPARE(stop["output"]["notSent"].toInt(), 10);
-        QCOMPARE(stop["ticks"].toInt(), 9);
-        QCOMPARE(stop["notes"].toArray(), QJsonArray({"start", "frames=100 ticks=9 sum=4950"}));
+        QCOMPARE(stop["ticks"].toInt(), 99); // every 1 ms (the default, issue #4 7536403933)
+        QCOMPARE(stop["notes"].toArray(), QJsonArray({"start", "frames=100 ticks=99 sum=4950"}));
         QCOMPARE(stop["fault"].toString(), QString());
         QVERIFY(panel->statusLabel->text().startsWith("Stopped (stopped by the user)"));
         QVERIFY(panel->startButton->isEnabled());
         QVERIFY(!panel->stopButton->isEnabled());
+    }
+
+    // Issue #4 7536403933: the onTick period is the "onTick period" setting (AFM/TickUs): 1 ms by
+    // default (it was a fixed 10 ms), at least 1 ms (7537201658). The same 100 frames (0..99 ms) give
+    // 9 ticks at 10 ms, 49 at 2 ms and 99 at 1 ms, each tick with its own time; the start and stop
+    // records say which period the run used.
+    void onTickPeriodIsASetting()
+    {
+        QCOMPARE(AfmRunSettings().tickUs, 1000);
+        AfmRunSettings low; low.tickUs = 999;
+        QCOMPARE(low.clamped().tickUs, 1000);
+        QCOMPARE(AfmSimShared(16, 16, 1, 1, 100).tickUs(), qint64(1000)); // the engine never ticks faster
+        QCOMPARE(AfmSimShared(16).tickUs(), qint64(1000));
+        const QString script = QStringLiteral(
+            "var ticks = 0, first = -1, last = -1;\n"
+            "function onFrame(f) {}\n"
+            "function onTick(ms) { if (first < 0) first = ms; last = ms; ticks++; }\n"
+            "function onStop() { sim.note('ticks=' + ticks + ' first=' + first + ' last=' + last); }\n");
+        const struct { int tickUs; int ticks; const char *note; } cases[] = {
+            {10000, 9, "ticks=9 first=10 last=90"}, {2000, 49, "ticks=49 first=2 last=98"},
+            {1000, 99, "ticks=99 first=1 last=99"}};
+        for (const auto &k : cases) {
+            auto panel = panelWith(script, frames(100), [&](AfmSimPanel::Config &c) { c.run.tickUs = k.tickUs; });
+            panel->startButton->click();
+            QTRY_COMPARE(processed(*panel), quint64(100));
+            panel->stopButton->click();
+            QTRY_VERIFY(!panel->isBusy());
+            const QJsonObject stop = lastStop(*panel);
+            QCOMPARE(stop["ticks"].toInt(), k.ticks);
+            QCOMPARE(stop["notes"].toArray(), QJsonArray({QString::fromLatin1(k.note)}));
+            QCOMPARE(stop["tickGaps"].toInt(), 0);
+            QJsonObject start;
+            for (const QJsonObject &r : records(*panel))
+                if (r.value("event").toString() == QLatin1String("start")) start = r;
+            QCOMPARE(start["settings"].toObject()["tickUs"].toInt(), k.tickUs);
+            QCOMPARE(stop["tickUs"].toInt(), k.tickUs);
+        }
+    }
+
+    // Issue #4 7537201658: the logic sets its own onTick period with sim.setTickMs(ms), at least 1 ms
+    // (below counts as 1 ms; it returns the period in use). Set in onTick, the next tick is that tick
+    // plus the new period; set elsewhere, the tick already due moves with it. Frames 0..99 ms, the
+    // setting 1 ms: ticks 1..10 ms, then (10 ms period) 20..50 ms, then (5 ms, set by the frame at
+    // 50 ms) 55..95 ms: 10 + 4 + 9 = 23. Not a positive number: a logic fault.
+    void logicSetsTickPeriod()
+    {
+        const QString script = QStringLiteral(
+            "var ticks = 0, last = -1, set;\n"
+            "function onStart() { set = sim.setTickMs(0.25); }\n"
+            "function onFrame(f) { if (f.data[0] === 50) sim.setTickMs(5); }\n"
+            "function onTick(ms) { if (ms === 10) sim.setTickMs(10); last = ms; ticks++; }\n"
+            "function onStop() { sim.note('ticks=' + ticks + ' last=' + last + ' set=' + set); }\n");
+        auto panel = panelWith(script, frames(100));
+        panel->startButton->click();
+        QTRY_COMPARE(processed(*panel), quint64(100));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["notes"].toArray(), QJsonArray({"ticks=23 last=95 set=1"}));
+        QCOMPARE(stop["ticks"].toInt(), 23);
+        QCOMPARE(stop["tickUs"].toInt(), 5000);
+        QVERIFY(stop["fault"].toString().isEmpty());
+
+        for (const char *bad : {"0", "-1", "'5'", "NaN", "Infinity", "2147483648"}) {
+            auto faulty = panelWith(QStringLiteral("function onStart() { sim.setTickMs(%1); }\nfunction onFrame(f) {}\n")
+                                        .arg(QLatin1String(bad)), frames(3));
+            faulty->startButton->click();
+            QTRY_VERIFY(!faulty->isBusy());
+            stop = lastStop(*faulty);
+            QVERIFY2(stop["fault"].toString().contains("sim.setTickMs: ms must be a number above 0"),
+                     qPrintable(stop["fault"].toString()));
+        }
     }
 
     void repeatedStartStop()
@@ -915,7 +1160,39 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY2(status.contains("interrupted") && status.contains(expected), qPrintable(status));
     }
 
-    void outputOverflowIsCountedNotSent()
+    // Issue #4 7535146172: call limit 0 = a call is never cut short. A call longer than the thread end
+    // wait is not a fault; Stop still ends a call that never returns, after the thread end wait.
+    void noCallLimitIsNotAFault()
+    {
+        const auto noLimit = [](AfmSimPanel::Config &c) { c.run.callLimitMs = 0; c.run.threadEndMs = 100; };
+        {
+            auto panel = panelWith(QStringLiteral("function onFrame(f) { var t = Date.now(); while (Date.now() - t < 400) {} }"),
+                                   frames(2), noLimit);
+            panel->startButton->click();
+            QTRY_COMPARE_WITH_TIMEOUT(processed(*panel), quint64(2), 5000);
+            // Both calls (400 ms each, longer than the 100 ms thread end wait) ran while Running
+            // without a fault; Stop after the last one has returned (a call still running at Stop
+            // gets the thread end wait, then the run ends as "did not end after Stop").
+            QTest::qWait(600);
+            if (panel->isBusy()) panel->stopButton->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 5000);
+            QCOMPARE(lastStop(*panel)["fault"].toString(), QString());
+        }
+        {
+            auto panel = panelWith(QStringLiteral("function onFrame(f) { for (;;) {} }"), frames(1), noLimit);
+            panel->startButton->click();
+            QTest::qWait(400);
+            QVERIFY(panel->isBusy()); // not cut short
+            QElapsedTimer elapsed;
+            elapsed.start();
+            panel->stopButton->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 5000);
+            QVERIFY(elapsed.elapsed() < 4000);
+        }
+    }
+
+    // Issue #4 7535146172: no per-call output cap (it was 64): 70 outputs in one call all count.
+    void outputsPerCallUnlimited()
     {
         auto panel = panelWith(QStringLiteral("function onFrame(f) { for (var i = 0; i < 70; i++) sim.output(i, []); }"), frames(2));
         panel->startButton->click();
@@ -923,9 +1200,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
         const QJsonObject stop = lastStop(*panel);
-        QCOMPARE(stop["output"]["produced"].toInt(), 128);
-        QCOMPARE(stop["output"]["overflow"].toInt(), 12);
-        QCOMPARE(stop["output"]["notSent"].toInt(), 128);
+        QCOMPARE(stop["output"]["produced"].toInt(), 140);
+        QCOMPARE(stop["output"]["overflow"].toInt(), 0);
+        QCOMPARE(stop["output"]["notSent"].toInt(), 140);
         QCOMPARE(stop["fault"].toString(), QString());
     }
 
@@ -949,101 +1226,42 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(lastStop(*panel)["insufficient"].toArray(), QJsonArray({"no RPM signal"}));
     }
 
+    // A run with Trace Capture never sends (issue #4 7537201658: the panel's own live mode is gone;
+    // this is the live run left besides a send session's).
     void shadowModeNeverSends()
     {
         auto *manager = CANConManager::getInstance();
+        FakeConnection pcan(QStringLiteral("capture"), CANCon::NONE);
         FakeConnection vehicle(QStringLiteral("gvret"), CANCon::GVRET_SERIAL);
+        const auto removePcan = addPcan(pcan);
         manager->add(&vehicle);
         auto cleanup = qScopeGuard([&] { manager->remove(&vehicle); });
-        auto panel = panelWith(EchoScript, frames(5), Input::Live);
-        QVERIFY(panel->modeLabel->text().startsWith("SHADOW ONLY"));
-        panel->startButton->click();
+        auto panel = panelWith(EchoScript, frames(5));
+        QVERIFY(startLive(*panel, pcan));
         QVERIFY(panel->isBusy());
+        QVERIFY(panel->modeLabel->text().startsWith("WITH TRACE CAPTURE"));
         QVector<CommFrame> live = frames(3, 10);
-        emit manager->framesReceived(&vehicle, live);
-        QTRY_COMPARE(processed(*panel), quint64(3));
-        // Shadow outputs are counted on the simulation thread, never queued for the GUI.
+        emit manager->framesReceived(&vehicle, live); // another connection's frames are input too
+        pcan.offer(frames(2, 20));
+        QTRY_COMPARE(processed(*panel), quint64(5));
+        // Outputs are counted on the simulation thread, never queued for the GUI.
         QTest::qWait(100);
         QVERIFY(panel->mShared->takeOutputs().isEmpty());
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
-        QCOMPARE(vehicle.sends.load(), 0);
+        QCOMPARE(vehicle.sends.load() + pcan.sends.load(), 0);
+        QVERIFY(pcan.capture.active); // the capture is the main window's: the run's Stop leaves it on
+        QCOMPARE(pcan.captureStops, 0);
         const QJsonObject stop = lastStop(*panel);
         QCOMPARE(stop["mode"].toString(), QStringLiteral("shadow"));
-        QCOMPARE(stop["output"]["produced"].toInt(), 3);
+        QCOMPARE(stop["output"]["produced"].toInt(), 5);
         QCOMPARE(stop["output"]["sent"].toInt(), 0);
-        QCOMPARE(stop["output"]["notSent"].toInt(), 3);
+        QCOMPARE(stop["output"]["notSent"].toInt(), 5);
         QCOMPARE(stop["output"]["queueDropped"].toInt(), 0);
         QCOMPARE(stop["input"]["loadedFrames"].toInt(), 0); // the loaded list is not live input
-        QCOMPARE(stop["input"]["liveFrames"].toInt(), 3);
+        QCOMPARE(stop["input"]["liveFrames"].toInt(), 5);
         QVERIFY(stop["input"]["verdict"].toString().startsWith("UNKNOWN"));
-    }
-
-    void benchVirtualSendsAndIgnoresEcho()
-    {
-        auto *manager = CANConManager::getInstance();
-        FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
-        manager->add(&bench);
-        auto cleanup = qScopeGuard([&] { manager->remove(&bench); });
-        auto panel = panelWith(EchoScript, frames(5), Input::Live);
-        QVERIFY(panel->modeLabel->text().startsWith("BENCH: Qt virtualcan only"));
-        panel->startButton->click();
-        QTest::qWait(100);
-        QCOMPARE(bench.sends.load(), 0); // the loaded frames are not live input
-        QVector<CommFrame> live = frames(3, 10);
-        emit manager->framesReceived(&bench, live);
-        QTRY_COMPARE(bench.sends.load(), 3);
-        QTest::qWait(300); // the manager hands back the Tx echoes; they are not input
-        QCOMPARE(processed(*panel), quint64(3));
-        // Exactly what the logic asked for, once each, in order: nothing of the input is forwarded.
-        const QVector<CommFrame> sent = bench.sentFrames();
-        QCOMPARE(sent.size(), 3);
-        for (int i = 0; i < 3; ++i) {
-            QCOMPARE(sent[i].frameId(), quint32(0x100 + ((10 + i) & 0xF)));
-            QCOMPARE(sent[i].payload(), QByteArray(1, char(10 + i)));
-        }
-        panel->stopButton->click();
-        QTRY_VERIFY(!panel->isBusy());
-        const QJsonObject stop = lastStop(*panel);
-        QCOMPARE(stop["mode"].toString(), QStringLiteral("bench-virtualcan"));
-        QCOMPARE(stop["output"]["produced"].toInt(), 3);
-        QCOMPARE(stop["output"]["sent"].toInt(), 3);
-        QCOMPARE(stop["output"]["notSent"].toInt(), 0);
-        QCOMPARE(stop["input"]["liveFrames"].toInt(), 3);
-    }
-
-    void benchVirtualPluginRoundTrip()
-    {
-        QString error;
-        std::unique_ptr<QCanBusDevice> peer(QCanBus::instance()->createDevice("virtualcan", "can1", &error));
-        QVERIFY2(peer, qPrintable(error));
-        QVERIFY2(peer->connectDevice(), qPrintable(peer->errorString()));
-        QTRY_COMPARE(peer->state(), QCanBusDevice::ConnectedState);
-
-        SerialBusConnection bus("can1", "virtualcan", 500000, 0, false, false, true);
-        auto *manager = CANConManager::getInstance();
-        manager->add(&bus);
-        const auto cleanup = qScopeGuard([&] { manager->remove(&bus); });
-        bus.start();
-        QTRY_COMPARE(bus.getStatus(), CANCon::CONNECTED);
-
-        auto panel = panelWith(EchoScript, frames(5), Input::Live);
-        panel->startButton->click();
-        QVERIFY(panel->modeLabel->text().startsWith("BENCH: Qt virtualcan only"));
-        QVERIFY(!panel->activeBenchBox->isEnabled());
-        const QCanBusFrame input(0x321, QByteArray(1, char(0x02)));
-        QVERIFY(peer->writeFrame(input));
-        QTRY_COMPARE(peer->framesAvailable(), 1);
-        const QCanBusFrame output = peer->readFrame();
-        QCOMPARE(output.frameId(), quint32(0x102));
-        QCOMPARE(output.payload(), input.payload());
-
-        panel->stopButton->click();
-        QTRY_VERIFY(!panel->isBusy());
-        QVERIFY(peer->writeFrame(input));
-        QTest::qWait(200);
-        QCOMPARE(peer->framesAvailable(), 0);
-        QCOMPARE(lastStop(*panel)["output"]["sent"].toInt(), 1);
+        QCOMPARE(records(*panel).last()["event"].toString(), QStringLiteral("stop")); // no release record: not the run's
     }
 
     void connectionChangesStopTheRun_data()
@@ -1056,21 +1274,18 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     {
         QFETCH(bool, addVehicle);
         auto *manager = CANConManager::getInstance();
-        FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
-        FakeConnection vehicle(QStringLiteral("gvret"), CANCon::GVRET_SERIAL);
+        FakeConnection bench(QStringLiteral("gvret"), CANCon::GVRET_SERIAL);
+        FakeConnection vehicle(QStringLiteral("gvret2"), CANCon::GVRET_SERIAL);
         manager->add(&bench);
         auto cleanup = qScopeGuard([&] { manager->remove(&vehicle); manager->remove(&bench); });
-        auto panel = panelWith(EchoScript, frames(2)); // replay: outputs still go to the virtual bus
+        auto panel = panelWith(EchoScript, frames(2)); // a replay: its outputs are counted, never sent
         panel->startButton->click();
-        QTRY_COMPARE(bench.sends.load(), 2);
+        QTRY_COMPARE(processed(*panel), quint64(2));
+        QVERIFY(panel->isBusy());
         if (addVehicle) manager->add(&vehicle);
         else bench.setConnected(false);
         QTRY_VERIFY(!panel->isBusy());
-        QVector<CommFrame> live = frames(3, 10);
-        emit manager->framesReceived(&bench, live);
-        QTest::qWait(150);
-        QCOMPARE(bench.sends.load(), 2);
-        QCOMPARE(vehicle.sends.load(), 0);
+        QCOMPARE(bench.sends.load() + vehicle.sends.load(), 0);
         QVERIFY(lastStop(*panel)["reason"].toString().contains(addVehicle ? "connections changed" : "not connected"));
     }
 
@@ -1091,7 +1306,6 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTest::newRow("trace-confirmed-off") << 10 << QString();
         QTest::newRow("other-disconnected") << 11 << "is not connected";
         QTest::newRow("two-pcan") << 12 << "more than one PCAN capture connection";
-        QTest::newRow("live-refused") << 13 << "live-input session was refused";
     }
     void startRefusedUntilCaptureEnded()
     {
@@ -1115,31 +1329,24 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         case 10: s.traceClosure = CANConnection::TraceClosure::ConfirmedOff; break;
         case 11: other.setConnected(false); break;
         case 12: other.capture.supported = true; break;
-        case 13: capture.refuseLive = true; break;
         }
         capture.setConnected(false); // a passive capture backend is judged by its capture state only
         manager->add(&capture);
         manager->add(&other);
         auto cleanup = qScopeGuard([&] { manager->remove(&other); manager->remove(&capture); });
-        auto panel = panelWith(EchoScript, {}, Input::Live);
-        QVERIFY(panel->modeLabel->text().contains("PCAN live input: Start opens a listen-only session with Trace OFF"));
+        // Issue #4 7537201658: the development Start replays; it opens no session of its own.
+        auto panel = panelWith(EchoScript, frames(2));
         panel->startButton->click();
         if (expected.isEmpty()) {
-            // Start opened the backend's live-input session; Stop released it.
             QVERIFY(panel->isBusy());
-            QCOMPARE(capture.liveStarts, 1);
-            QVERIFY(capture.capture.active && capture.capture.liveInput);
-            QVERIFY(records(*panel).last()["pcanLiveInput"].toString().contains("Trace OFF"));
+            QCOMPARE(capture.captureStarts + capture.jsCaptureStarts, 0);
+            QCOMPARE(records(*panel).last()["pcanLiveInput"].toString(), QStringLiteral("n/a"));
             panel->stopButton->click();
             QTRY_VERIFY(!panel->isBusy());
-            QCOMPARE(capture.captureStops, 1);
-            QVERIFY(!capture.capture.active);
+            QCOMPARE(capture.captureStops, 0);
             const QJsonObject stop = lastStop(*panel);
-            QCOMPARE(stop["mode"].toString(), QStringLiteral("shadow"));
-            QVERIFY(stop["pcan"]["countersAvailable"].toBool());
-            QCOMPARE(stop["pcan"]["startRequest"].toInteger(), qint64(capture.capture.startRequest));
-            QCOMPARE(records(*panel).last()["event"].toString(), QStringLiteral("pcan-release"));
-            QCOMPARE(records(*panel).last()["result"].toString(), QStringLiteral("confirmed"));
+            QCOMPARE(stop["mode"].toString(), QStringLiteral("bench-offline"));
+            QVERIFY(!stop.contains("pcan"));
         } else {
             QVERIFY(!panel->isBusy());
             const QString status = panel->statusLabel->text();
@@ -1151,15 +1358,15 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(capture.sends.load() + other.sends.load(), 0);
     }
 
-    // 【Claude Code（Opus 5.5）】Issue #4 plan 2: the run stops when its live-input session
-    // fails to start, ends on a device fault, or is taken over; the record says why.
+    // 【Claude Code（Opus 5.5）】Issue #4 plan 2: the run stops when its live input (the capture,
+    // 7537201658) fails to start, ends on a device fault, or is taken over; the record says why.
     void liveInputEndStopsTheRun_data()
     {
         QTest::addColumn<int>("kind");
         QTest::addColumn<QString>("reason");
         QTest::addColumn<QString>("verdict");
         QTest::newRow("start-failed") << 0 << "did not start" << "UNKNOWN: PCAN live input did not start";
-        QTest::newRow("device-fault") << 1 << "live input ended" << "UNKNOWN: PCAN reported errors";
+        QTest::newRow("device-fault") << 1 << "capture ended" << "UNKNOWN: PCAN reported errors";
         QTest::newRow("taken-over") << 2 << "another session took over" << "UNKNOWN: PCAN live-input counters unavailable";
         // The display losing frames is not the simulation losing them: its input bypasses the display.
         QTest::newRow("display-dropped") << 3 << "" << "UNKNOWN: PCAN live input; no loss counted";
@@ -1170,12 +1377,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QFETCH(QString, reason);
         QFETCH(QString, verdict);
         auto *manager = CANConManager::getInstance();
+        Q_UNUSED(manager);
         FakeConnection pcan(QStringLiteral("capture"), CANCon::NONE);
-        pcan.capture.supported = true;
-        manager->add(&pcan);
-        auto cleanup = qScopeGuard([&] { manager->remove(&pcan); });
-        auto panel = panelWith(EchoScript, frames(2), Input::Live);
-        panel->startButton->click();
+        const auto removePcan = addPcan(pcan);
+        auto panel = panelWith(EchoScript, frames(2));
+        QVERIFY(startLive(*panel, pcan));
         QVERIFY(panel->isBusy());
         pcan.offer(frames(2, 40));
         QTRY_COMPARE(processed(*panel), quint64(2)); // all input in: the verdict is about PCAN only
@@ -1183,7 +1389,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         switch (kind) {
         case 0: s.active = false; s.startSucceeded = false; break;
         case 1: s.active = false; s.failed = true; break;
-        case 2: s.startCompleted = ++s.startRequest; s.liveInput = false; break; // a capture took the device
+        case 2: s.startCompleted = ++s.startRequest; s.jsInput = false; break; // another capture took the device
         case 3: s.displayDropped = 5; break;
         }
         if (kind == 3) panel->stopButton->click();
@@ -1193,8 +1399,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         if (kind == 3) QCOMPARE(stop["pcan"]["displayDropped"].toInt(), 5);
         QCOMPARE(stop["input"]["loadedFrames"].toInt(), 0);
         QVERIFY2(stop["input"]["verdict"].toString().startsWith(verdict), qPrintable(stop["input"]["verdict"].toString()));
-        // The run never stops a session that is not its own, and ends its own one.
-        QCOMPARE(pcan.captureStops, kind == 3 ? 1 : 0);
+        // The capture is the main window's: the run never stops it.
+        QCOMPARE(pcan.captureStops, 0);
         QCOMPARE(pcan.sends.load(), 0);
     }
 
@@ -1205,20 +1411,15 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     void liveAndReplayNeverMix()
     {
         auto *manager = CANConManager::getInstance();
-        {
-            auto panel = panelWith(SumScript, frames(20), Input::Live);
-            panel->startButton->click();
-            QVERIFY(!panel->isBusy());
-            QVERIFY2(panel->statusLabel->text().contains("live input needs a connection"), qPrintable(panel->statusLabel->text()));
-        }
+        FakeConnection pcan(QStringLiteral("capture"), CANCon::NONE);
+        const auto removePcan = addPcan(pcan);
         FakeConnection vehicle(QStringLiteral("gvret"), CANCon::GVRET_SERIAL);
         manager->add(&vehicle);
         auto cleanup = qScopeGuard([&] { manager->remove(&vehicle); });
-        auto panel = panelWith(SumScript, frames(20), Input::Live);
+        auto panel = panelWith(SumScript, frames(20));
         for (int cycle = 0; cycle < 2; ++cycle) {
-            panel->startButton->click();
+            QVERIFY(startLive(*panel, pcan)); // live: with a capture (issue #4 7537201658)
             QVERIFY(panel->isBusy());
-            QVERIFY(!panel->inputBox->isEnabled());
             QTest::qWait(100);
             QCOMPARE(processed(*panel), quint64(0)); // the 20 loaded frames are not live input
             QVector<CommFrame> live = frames(8, 100 + cycle * 10);
@@ -1232,8 +1433,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QCOMPARE(stop["input"]["liveFrames"].toInt(), 8);
             QCOMPARE(stop["notes"].toArray(), QJsonArray({cycle ? "n=8 sum=908" : "n=8 sum=828"}));
             emit manager->framesReceived(&vehicle, live); // between runs: nobody's input
+            QVERIFY(pcan.requestCaptureStop()); // the main window's Stop Capture
         }
-        panel->inputBox->setCurrentIndex(int(Input::Replay));
         for (int cycle = 0; cycle < 2; ++cycle) {
             panel->startButton->click();
             QVERIFY(panel->isBusy());
@@ -1299,13 +1500,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             check(lastStop(*panel), panel->statusLabel->text());
             QVERIFY(lastStop(*panel)["input"]["verdict"].toString().startsWith("LOADED FRAMES PROCESSED"));
         }
-        auto *manager = CANConManager::getInstance();
         FakeConnection pcan(QStringLiteral("capture"), CANCon::NONE);
-        pcan.capture.supported = true;
-        manager->add(&pcan);
-        auto cleanup = qScopeGuard([&] { manager->remove(&pcan); });
-        auto panel = panelWith(script, {}, Input::Live);
-        panel->startButton->click();
+        const auto removePcan = addPcan(pcan);
+        auto panel = panelWith(script, {});
+        QVERIFY(startLive(*panel, pcan));
         QVERIFY(panel->isBusy());
         pcan.offer(typed);
         QTRY_COMPARE(processed(*panel), quint64(2));
@@ -1399,19 +1597,18 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QVERIFY2(!parse(c.first, &kept, &error), qPrintable(c.first));
             QVERIFY2(error.startsWith("onFrameFilter: ") && error.contains(c.second), qPrintable(c.first + " -> " + error));
         }
-        // Bounded: more than MaxRules rules or MaxItems ids is refused, not precomputed.
+        // Issue #4 7535146172: no cap on rules or items (it was 256 rules / 4096 items).
         QStringList many;
-        for (int i = 0; i <= AfmFrameFilter::MaxRules; ++i) many << QStringLiteral("{id: %1}").arg(i);
-        QVERIFY(!parse(QStringLiteral("{mode: 'INCLUDE', rules: [%1]}").arg(many.join(',')), &f, &error));
-        QVERIFY2(error.contains("more than 256 rules"), qPrintable(error));
-        QVERIFY(!parse(QStringLiteral("{mode: 'INCLUDE', rules: [{id: Array.from({length: 4097}, (_, i) => i)}]}"), &f, &error));
-        QVERIFY2(error.contains("more than 4096"), qPrintable(error));
+        for (int i = 0; i <= 300; ++i) many << QStringLiteral("{id: %1}").arg(i);
+        QVERIFY2(parse(QStringLiteral("{mode: 'INCLUDE', rules: [%1]}").arg(many.join(',')), &f, &error), qPrintable(error));
+        QVERIFY2(parse(QStringLiteral("{mode: 'INCLUDE', rules: [{id: Array.from({length: 5000}, (_, i) => i)}]}"), &f, &error),
+                 qPrintable(error));
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: offline replay with an onFrameFilter.
     // Only matching frames reach onFrame; filtered frames still move the frame clock, so onTick
-    // runs exactly as without a filter (every frame from 81 ms on is filtered: the 90 ms tick
-    // is due only through them, and still runs); processed + filtered = loaded frames, nothing counted as dropped or
+    // runs exactly as without a filter (every frame from 81 ms on is filtered: the ticks from 82 ms
+    // on are due only through them, and still run); processed + filtered = loaded frames, nothing counted as dropped or
     // unprocessed; the stop record names the filter. A filter that removes everything is
     // INSUFFICIENT; an invalid filter refuses the logic at load.
     void onFrameFilterReplayKeepsTicksAndCounts()
@@ -1438,22 +1635,22 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                 QCOMPARE(quint64(stop["input"]["filtered"].toInteger()), filteredFrames);
                 QCOMPARE(stop["input"]["dropped"].toInt(), 0);
                 QCOMPARE(stop["input"]["unprocessed"].toInt(), 0);
-                QCOMPARE(stop["ticks"].toInt(), 9);
+                QCOMPARE(stop["ticks"].toInt(), 99); // every 1 ms (the default)
                 QCOMPARE(stop["fault"].toString(), QString());
             }();
             return std::make_pair(stop, panel->statusLabel->text());
         };
         const auto [all, allStatus] = run(QString(), 100, 0);
         QCOMPARE(all["input"]["onFrameFilter"].toString(), QStringLiteral("ALL"));
-        QCOMPARE(all["notes"].toArray(), QJsonArray({"seen=100 wanted=59 ticks=9"}));
+        QCOMPARE(all["notes"].toArray(), QJsonArray({"seen=100 wanted=59 ticks=99"}));
         QVERIFY2(!allStatus.contains("filtered"), qPrintable(allStatus));
         const auto [some, someStatus] = run(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x123', type: 11, dlc: 3}]};\n"), 59, 41);
         QCOMPARE(some["input"]["onFrameFilter"].toString(), QStringLiteral("INCLUDE [id 0x123 & type 11 & dlc 3]"));
-        QCOMPARE(some["notes"].toArray(), QJsonArray({"seen=59 wanted=59 ticks=9"}));
+        QCOMPARE(some["notes"].toArray(), QJsonArray({"seen=59 wanted=59 ticks=99"}));
         QVERIFY(some["input"]["verdict"].toString().startsWith("LOADED FRAMES PROCESSED"));
         QVERIFY2(someStatus.contains("41 frames filtered"), qPrintable(someStatus));
         const auto [none, noneStatus] = run(QStringLiteral("var onFrameFilter = {mode: 'EXCLUDE', rules: [{dlc: '0-8'}]};\n"), 0, 100);
-        QCOMPARE(none["notes"].toArray(), QJsonArray({"seen=0 wanted=0 ticks=9"}));
+        QCOMPARE(none["notes"].toArray(), QJsonArray({"seen=0 wanted=0 ticks=99"}));
         QVERIFY2(none["input"]["verdict"].toString().startsWith("INSUFFICIENT: no input frames passed the logic's onFrameFilter"),
                  qPrintable(none["input"]["verdict"].toString()));
 
@@ -1480,19 +1677,305 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                  qPrintable(refusedStop["fault"].toString()));
     }
 
-    // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: passive Shadow live input with an
-    // onFrameFilter: every live frame is received and counted (liveFrames); only the
-    // matching ones reach onFrame; outputs follow only those; nothing is sent.
+    // Issue #4 7538044052, 7552123787 items 4 and 5: the left side's PCAN numbers. Frames read is the
+    // connection's count; its f/s (was "Frames per second") is the change of the count since the
+    // previous refresh over the measured time. The numbers change at most once a second (the GUI
+    // tick calls more often), when the connection comes or goes, and a new session that starts its
+    // count again at 0 never gives a negative rate.
+    void leftStatsPcanFramesPerSecond()
+    {
+        LeftStatsPanel panel;
+        auto *total = panel.findChild<QLabel *>(QStringLiteral("pcanFramesRead"));
+        auto *rate = panel.findChild<QLabel *>(QStringLiteral("pcanFramesPerSecond"));
+        QVERIFY(total && rate);
+        QStringList texts;
+        for (auto *label : panel.findChildren<QLabel *>()) texts << label->text();
+        QVERIFY2(texts.contains(QStringLiteral("f/s")), qPrintable(texts.join(QLatin1Char('|'))));
+        QVERIFY2(!texts.join(QLatin1Char('|')).contains(QStringLiteral("Frames per second")), qPrintable(texts.join(QLatin1Char('|'))));
+        QCOMPARE(total->text(), QStringLiteral("-")); // no PCAN capture connection
+        QCOMPARE(rate->text(), QStringLiteral("-"));
+        CANConnection::CaptureControlState state;
+        state.supported = true;
+        auto at = [&](qint64 ms, quint64 received) {
+            state.received = received;
+            panel.updatePcan(&state, ms);
+        };
+        at(10000, 0); // the first values are shown at once
+        QCOMPARE(total->text(), QStringLiteral("0"));
+        QCOMPARE(rate->text(), QStringLiteral("0"));
+        at(10250, 250);
+        at(10500, 500);
+        at(10750, 750);
+        QCOMPARE(total->text(), QStringLiteral("0")); // not yet a second
+        QCOMPARE(rate->text(), QStringLiteral("0"));
+        at(11000, 1000); // 1000 frames in 1000 ms
+        QCOMPARE(total->text(), QStringLiteral("1000"));
+        QCOMPARE(rate->text(), QStringLiteral("1000"));
+        at(12250, 2500); // the tick came late: 1500 frames in 1250 ms
+        QCOMPARE(total->text(), QStringLiteral("2500"));
+        QCOMPARE(rate->text(), QStringLiteral("1200"));
+        at(13250, 2500); // idle for a second
+        QCOMPARE(rate->text(), QStringLiteral("0"));
+        at(13500, 100); // a new session: its 100 frames came after the previous refresh...
+        QCOMPARE(total->text(), QStringLiteral("2500")); // ...shown at the next one
+        at(14250, 400);
+        QCOMPARE(total->text(), QStringLiteral("400"));
+        QCOMPARE(rate->text(), QStringLiteral("400")); // 400 frames in 1000 ms
+        state.supported = false; // not a capture connection: as none, at once
+        panel.updatePcan(&state, 14500);
+        QCOMPARE(total->text(), QStringLiteral("-"));
+        QCOMPARE(rate->text(), QStringLiteral("-"));
+        panel.updatePcan(nullptr);
+        QCOMPARE(rate->text(), QStringLiteral("-"));
+        state.supported = true; // back: shown at once, the rate starts again from this sample
+        at(14750, 500);
+        QCOMPARE(total->text(), QStringLiteral("500"));
+        QCOMPARE(rate->text(), QStringLiteral("0"));
+    }
+
+    // Issue #4 7552123787 items 5 and 7: every statistic shows its count and f/s; one the driver cannot
+    // report (-1) is N/A, never 0; a value of 0 is 0. Clear starts the counts shown from 0 and changes
+    // nothing it was given; a new session after Clear shows all of its own counts.
+    void leftStatsNotAvailableAndClear()
+    {
+        LeftStatsPanel panel;
+        const QStringList names{QStringLiteral("pcanDiagnosticRx"), QStringLiteral("pcanDiagnosticTx"), QStringLiteral("pcanRemote"),
+                                QStringLiteral("pcanError"), QStringLiteral("pcanOverload"), QStringLiteral("pcanEcho"),
+                                QStringLiteral("pcanInvalid"), QStringLiteral("pcanStatus"), QStringLiteral("pcanOverrun"),
+                                QStringLiteral("pcanQueueOverrun"), QStringLiteral("pcanReadError"), QStringLiteral("pcanWriteError")};
+        for (const QString &name : names) {
+            QVERIFY2(panel.findChild<QLabel *>(name) && panel.findChild<QLabel *>(name + QStringLiteral("Rate")), qPrintable(name));
+            QCOMPARE(panel.findChild<QLabel *>(name)->text(), QStringLiteral("-"));
+        }
+        const auto text = [&](const QString &name) { return panel.findChild<QLabel *>(name)->text(); };
+        auto *clear = panel.findChild<QPushButton *>(QStringLiteral("pcanStatsClear"));
+        QVERIFY(clear);
+        QCOMPARE(clear->text(), QStringLiteral("Clear"));
+
+        CANConnection::CaptureControlState state; // a backend without these counters: all -1
+        state.supported = true;
+        panel.updatePcan(&state, 1000);
+        for (const QString &name : names) {
+            QCOMPARE(text(name), QStringLiteral("N/A"));
+            QCOMPARE(text(name + QStringLiteral("Rate")), QStringLiteral("N/A"));
+        }
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("0"));
+
+        auto &s = state.stats; // as PCAN gives them: everything but overload
+        s.session = 7;
+        s.diagnosticRx = 10; s.diagnosticTx = 4; s.remote = 0; s.error = 2; s.echo = 0; s.invalid = 0;
+        s.status = 1; s.overrun = 0; s.queueOverrun = 0; s.readError = 1; s.writeError = 0;
+        state.received = 100;
+        panel.updatePcan(&state, 2000);
+        QCOMPARE(text(QStringLiteral("pcanOverload")), QStringLiteral("N/A"));
+        QCOMPARE(text(QStringLiteral("pcanOverloadRate")), QStringLiteral("N/A"));
+        QCOMPARE(text(QStringLiteral("pcanRemote")), QStringLiteral("0")); // a real 0
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("10"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("10")); // from 0 (N/A) to 10 in 1000 ms
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("100"));
+        QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("100"));
+
+        const auto before = state;
+        clear->click();
+        for (const QString &name : names)
+            if (name != QStringLiteral("pcanOverload")) QCOMPARE(text(name), QStringLiteral("0"));
+        QCOMPARE(text(QStringLiteral("pcanOverload")), QStringLiteral("N/A"));
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("0"));
+        QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("100")); // the speed, not a count
+        QCOMPARE(state.received, before.received); // only what is shown
+        QCOMPARE(state.stats.diagnosticRx, before.stats.diagnosticRx);
+
+        s.diagnosticRx = 25; s.error = 3; state.received = 400;
+        panel.updatePcan(&state, 2500);
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("0")); // the next refresh is due at 3000
+        panel.updatePcan(&state, 3000);
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("15")); // since Clear
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("15"));
+        QCOMPARE(text(QStringLiteral("pcanError")), QStringLiteral("1"));
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("300"));
+        QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("300"));
+
+        // A new session (new counters, here already above the Clear values): all of its counts.
+        s.session = 8; s.diagnosticRx = 30; s.error = 0; state.received = 500;
+        panel.updatePcan(&state, 4000);
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("30"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("30"));
+        QCOMPARE(text(QStringLiteral("pcanError")), QStringLiteral("0"));
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("500"));
+
+        panel.updatePcan(nullptr, 4100); // no connection: "-", Clear changes nothing
+        clear->click();
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("-"));
+    }
+
+    // Issue #4 7552123787 item 6: the main window's table shows the newest 50 frames received live,
+    // while the model keeps every one; a table row maps to its own frame (double click, centring on
+    // a frame); a loaded list is shown whole.
+    void mainWindowLiveTableShowsNewestFifty()
+    {
+        auto *view = window->ui->canFramesView;
+        QVERIFY(qobject_cast<CommFrameLiveView *>(view->model()));
+        auto clear = qScopeGuard([&] { window->model->clearFrames(); });
+        window->model->clearFrames();
+        QVector<CommFrame> frames;
+        for (int i = 0; i < 120; ++i) {
+            CommFrame f;
+            f.setFrameId(0x100 + i);
+            f.setBus(0);
+            f.setPayload(QByteArray::fromHex("0102"));
+            f.setTimeStamp(CommFrame::TimeStamp(0, 1000 * (i + 1)));
+            frames.append(f);
+        }
+        window->model->addFrames(nullptr, frames);
+        window->tickGUIUpdate();
+        QCOMPARE(window->model->getListReference()->size(), 120);
+        QCOMPARE(window->model->getFilteredListReference()->size(), 120);
+        QCOMPARE(view->model()->rowCount(), 50);
+        const auto id = [&](const QAbstractItemModel *m, int row) { return m->index(row, int(Column::FrameId)).data().toString(); };
+        QCOMPARE(id(view->model(), 0), id(window->model, 70));
+        QCOMPARE(id(view->model(), 49), id(window->model, 119));
+        QSignalSpy centre(window, &MainWindow::sendCenterTimeID);
+        window->gridDoubleClicked(view->model()->index(0, 0));
+        QCOMPARE(centre.size(), 1);
+        QCOMPARE(centre.at(0).at(0).value<uint32_t>(), uint32_t(0x146)); // its frame, not the model's first
+        const auto centreOn = [&](int row) { // the model's frame at row, by its ID and time
+            const CommFrame &f = window->model->getListReference()->at(row);
+            window->gotCenterTimeID(f.frameId(), (double(f.timeStamp().microSeconds()) + 0.5) / 1000000.0);
+        };
+        centreOn(80); // shown as row 10
+        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 10);
+        view->clearSelection();
+        centreOn(0); // not in the table: nothing selected
+        QVERIFY(view->selectionModel()->selectedIndexes().isEmpty());
+
+        window->model->clearFrames(); // as loading a file
+        window->model->insertFrames(frames);
+        window->tickGUIUpdate();
+        QCOMPARE(view->model()->rowCount(), 120);
+        QCOMPARE(id(view->model(), 0), id(window->model, 0));
+    }
+
+    // Issue #4 7538044052: Send Logic on the left side: Dropped is red only above 0; Input Filter
+    // Details is collapsed by default and shows the rules read-only.
+    void leftStatsDroppedAndFilterDetails()
+    {
+        LeftStatsPanel panel;
+        panel.show();
+        auto *received = panel.findChild<QLabel *>(QStringLiteral("logicJsReceived"));
+        auto *filtered = panel.findChild<QLabel *>(QStringLiteral("logicFiltered"));
+        auto *dropped = panel.findChild<QLabel *>(QStringLiteral("logicDropped"));
+        auto *toggle = panel.findChild<QToolButton *>(QStringLiteral("inputFilterDetailsToggle"));
+        auto *details = panel.findChild<QPlainTextEdit *>(QStringLiteral("inputFilterDetails"));
+        QVERIFY(received && filtered && dropped && toggle && details);
+        QCOMPARE(toggle->text(), QStringLiteral("Input Filter Details"));
+        QVERIFY(!toggle->isChecked());
+        QVERIFY(details->isHidden()); // collapsed by default
+        QCOMPARE(details->toPlainText(), QStringLiteral("No run yet."));
+        QCOMPARE(dropped->text(), QStringLiteral("0"));
+        QVERIFY(dropped->styleSheet().isEmpty());
+
+        AfmSimPanel::LogicStats stats;
+        stats.hasRun = stats.running = true;
+        stats.jsReceived = 59;
+        stats.filtered = 41;
+        stats.inputFilter = QStringLiteral("INCLUDE [id 0x123 & type 11 & dlc 3]");
+        panel.updateLogic(stats);
+        QCOMPARE(received->text(), QStringLiteral("59"));
+        QCOMPARE(filtered->text(), QStringLiteral("41"));
+        QCOMPARE(dropped->text(), QStringLiteral("0"));
+        QVERIFY(dropped->styleSheet().isEmpty()); // 0 is not red
+        QVERIFY(details->isHidden()); // new numbers do not open it
+        QCOMPARE(details->toPlainText(), QStringLiteral("Current run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
+        stats.dropped = 1;
+        panel.updateLogic(stats);
+        QCOMPARE(dropped->text(), QStringLiteral("1"));
+        dropped->ensurePolished();
+        QCOMPARE(dropped->palette().color(dropped->foregroundRole()), QColor(QStringLiteral("#c62828")));
+        stats.dropped = 0; // a new run starts at 0 again
+        panel.updateLogic(stats);
+        QVERIFY(dropped->styleSheet().isEmpty());
+
+        toggle->click();
+        QVERIFY(details->isVisible());
+        QVERIFY(details->isReadOnly());
+        details->setFocus();
+        QTest::keyClicks(details, QStringLiteral("edit"));
+        QTest::keyClick(details, Qt::Key_Backspace);
+        QTest::keyClick(details, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(details->toPlainText(), QStringLiteral("Current run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
+        stats.running = false;
+        panel.updateLogic(stats);
+        QCOMPARE(details->toPlainText(), QStringLiteral("Last run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
+        stats.inputFilter.clear(); // a run that did not load the logic
+        panel.updateLogic(stats);
+        QCOMPARE(details->toPlainText(), QStringLiteral("The last run did not load the logic."));
+        toggle->click();
+        QVERIFY(details->isHidden());
+    }
+
+    // Issue #4 7538044052: AfmSimPanel::logicStats() reads the run's own counters: none before a
+    // run, live during it, the last run's after Stop (a replay with an onFrameFilter).
+    void leftStatsLogicStatsFromRun()
+    {
+        QVector<CommFrame> input = frames(100); // 0x123, 3 bytes
+        for (int n = 0; n < input.size(); n += 4) input[n].setFrameId(0x456); // 25 frames
+        for (int n = 81; n < input.size(); ++n) input[n].setFrameId(0x456);  // 15 more
+        input[50].setPayload(QByteArray(8, '\x50')); // 0x123 but 8 bytes: filtered by dlc
+        auto panel = panelWith(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x123', type: 11, dlc: 3}]};\n"
+                                              "function onFrame(f) {}\n"), input);
+        LeftStatsPanel left;
+        auto *details = left.findChild<QPlainTextEdit *>(QStringLiteral("inputFilterDetails"));
+        QVERIFY(details);
+        AfmSimPanel::LogicStats stats = panel->logicStats();
+        QVERIFY(!stats.hasRun && !stats.running);
+        QCOMPARE(stats.jsReceived + stats.filtered + stats.dropped, quint64(0));
+        QVERIFY(stats.inputFilter.isEmpty());
+
+        panel->startButton->click();
+        QTRY_COMPARE(panel->logicStats().jsReceived + panel->logicStats().filtered, quint64(100));
+        stats = panel->logicStats();
+        QVERIFY(stats.hasRun && stats.running);
+        QCOMPARE(stats.jsReceived, quint64(59));
+        QCOMPARE(stats.filtered, quint64(41));
+        QCOMPARE(stats.dropped, quint64(0));
+        QCOMPARE(stats.inputFilter, QStringLiteral("INCLUDE [id 0x123 & type 11 & dlc 3]"));
+        left.updateLogic(stats);
+        QCOMPARE(left.findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(), QStringLiteral("59"));
+        QCOMPARE(left.findChild<QLabel *>(QStringLiteral("logicFiltered"))->text(), QStringLiteral("41"));
+        QCOMPARE(details->toPlainText(), QStringLiteral("Current run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
+
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        stats = panel->logicStats();
+        QVERIFY(stats.hasRun && !stats.running);
+        QCOMPARE(stats.jsReceived, quint64(59));
+        QCOMPARE(stats.filtered, quint64(41));
+        QCOMPARE(stats.dropped, quint64(0));
+        // The same numbers as the run's stop record.
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(quint64(stop["input"]["processed"].toInteger()), stats.jsReceived);
+        QCOMPARE(quint64(stop["input"]["filtered"].toInteger()), stats.filtered);
+        QCOMPARE(quint64(stop["input"]["dropped"].toInteger()), stats.dropped);
+        QCOMPARE(stop["input"]["onFrameFilter"].toString(), stats.inputFilter);
+        left.updateLogic(stats);
+        QCOMPARE(details->toPlainText(), QStringLiteral("Last run:\nINCLUDE [id 0x123 & type 11 & dlc 3]"));
+    }
+
+    // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: passive live input (a run with Trace
+    // Capture, 7537201658) with an onFrameFilter: every live frame is received and counted
+    // (liveFrames); only the matching ones reach onFrame; outputs follow only those; nothing is sent.
     void onFrameFilterShadowLiveInput()
     {
         auto *manager = CANConManager::getInstance();
+        FakeConnection pcan(QStringLiteral("capture"), CANCon::NONE);
+        const auto removePcan = addPcan(pcan);
         FakeConnection vehicle(QStringLiteral("gvret"), CANCon::GVRET_SERIAL);
         manager->add(&vehicle);
         auto cleanup = qScopeGuard([&] { manager->remove(&vehicle); });
         auto panel = panelWith(QStringLiteral("var onFrameFilter = {mode: 'EXCLUDE', rules: [{id: ['0x123', '0x7Ex']}]};\n") + EchoScript,
-                               {}, Input::Live);
-        QVERIFY(panel->modeLabel->text().startsWith("SHADOW ONLY"));
-        panel->startButton->click();
+                               {});
+        QVERIFY(startLive(*panel, pcan));
+        QVERIFY(panel->modeLabel->text().startsWith("WITH TRACE CAPTURE"));
         QVERIFY(panel->isBusy());
         QVector<CommFrame> live = frames(10); // 0x123: filtered
         for (int n = 0; n < 4; ++n) {
@@ -1508,7 +1991,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_COMPARE(processed(*panel) + panel->mShared->filtered.load(), quint64(15));
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
-        QCOMPARE(vehicle.sends.load(), 0);
+        QCOMPARE(vehicle.sends.load() + pcan.sends.load(), 0);
         const QJsonObject stop = lastStop(*panel);
         QCOMPARE(stop["mode"].toString(), QStringLiteral("shadow"));
         QCOMPARE(stop["input"]["liveFrames"].toInt(), 15);
@@ -1521,51 +2004,29 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(stop["input"]["verdict"].toString().startsWith("UNKNOWN"));
     }
 
-    // 【Claude Code（Opus 5.5）】Issue #4 audit P0-4: Bench virtualcan sends exactly what the
-    // logic asked for, through a bounded queue. With the GUI busy the queue keeps what fits and
-    // counts the rest; what is left at Stop is counted as not sent. Nothing is lost silently:
-    // produced = sent + sendFailed + notSent + queueDropped.
+    // 【Claude Code（Opus 5.5）】Issue #4 audit P0-4: the output queue (what a run on a send session
+    // sends) is bounded: it keeps what fits and counts the rest; nothing is lost silently
+    // (produced = sent + sendFailed + notSent + queueDropped). Issue #4 7537201658: the Virtual bus
+    // mode this was tested through is gone; the queue is the one the send session's run uses.
     void outputQueueIsBoundedAndCounted()
     {
-        auto *manager = CANConManager::getInstance();
-        FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
-        manager->add(&bench);
-        auto cleanup = qScopeGuard([&] { manager->remove(&bench); });
-        auto panel = panelWith(EchoScript, {}, Input::Live, [](AfmSimPanel::Config &c) { c.run.outputQueue = 16; });
-        panel->startButton->click();
-        QVERIFY(panel->isBusy());
-        QTest::qWait(50);
-        auto busyUntil = [&](quint64 count) { // the GUI thread does not run its event loop meanwhile
-            QElapsedTimer t;
-            t.start();
-            while (processed(*panel) < count && t.elapsed() < 5000) QThread::msleep(5);
-            QThread::msleep(50);
-        };
-        QVector<CommFrame> live = frames(100);
-        emit manager->framesReceived(&bench, live);
-        busyUntil(100);
-        QCOMPARE(processed(*panel), quint64(100));
-        QTRY_COMPARE(bench.sends.load(), 16); // the GUI sends what the queue kept
-        QTest::qWait(100);
-        QCOMPARE(bench.sends.load(), 16);
-        const QVector<CommFrame> sent = bench.sentFrames();
-        for (int i = 0; i < 16; ++i) {
-            QCOMPARE(sent[i].frameId(), quint32(0x100 + (i & 0xF)));
-            QCOMPARE(sent[i].payload(), QByteArray(1, char(i)));
+        AfmSimShared shared(1000, 16);
+        for (int i = 0; i < 20; ++i) {
+            AfmSimOutput output;
+            output.id = quint32(0x100 + i);
+            output.data = QByteArray(1, char(i));
+            QCOMPARE(shared.pushOutput(output), i < 16);
         }
-        live = frames(10, 100);
-        emit manager->framesReceived(&bench, live);
-        busyUntil(110);
-        panel->stopButton->click(); // before the GUI took the last 10: they are not sent
-        QTRY_VERIFY(!panel->isBusy());
-        QCOMPARE(bench.sends.load(), 16);
-        const QJsonObject out = lastStop(*panel)["output"].toObject();
-        QCOMPARE(out["produced"].toInt(), 110);
-        QCOMPARE(out["queueDropped"].toInt(), 84);
-        QCOMPARE(out["sent"].toInt(), 16);
-        QCOMPARE(out["notSent"].toInt(), 10);
-        QCOMPARE(out["sendFailed"].toInt(), 0);
-        QCOMPARE(out["overflow"].toInt(), 0);
+        const QVector<AfmSimOutput> taken = shared.takeOutputs();
+        QCOMPARE(taken.size(), 16);
+        for (int i = 0; i < 16; ++i) { // exactly what the logic asked for, once each, in order
+            QCOMPARE(taken[i].id, quint32(0x100 + i));
+            QCOMPARE(taken[i].data, QByteArray(1, char(i)));
+        }
+        QCOMPARE(shared.snapshot().outputDropped, quint64(4));
+        QVERIFY(shared.pushOutput(AfmSimOutput{0x200, false, QByteArray(1, '\x01')})); // room again after the take
+        QCOMPARE(shared.takeOutputs().size(), 1);
+        QCOMPARE(shared.snapshot().outputDropped, quint64(4));
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 audit P0-5: live input runs on the monotonic run
@@ -1578,11 +2039,12 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QFile file(QDir(examplesFolder()).filePath(QStringLiteral("threshold-example.js")));
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QString script = QString::fromUtf8(file.readAll()).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-        auto *manager = CANConManager::getInstance();
-        FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
-        manager->add(&bench);
-        auto cleanup = qScopeGuard([&] { manager->remove(&bench); });
-        auto panel = panelWith(script, {}, Input::Live);
+        // Issue #4 7537201658: on a capture (the Virtual bus mode this used is gone): a run with Trace
+        // Capture sends nothing, so the logic's outputs are counted (produced) instead.
+        FakeConnection pcan(QStringLiteral("capture"), CANCon::NONE);
+        const auto removePcan = addPcan(pcan);
+        auto panel = panelWith(script, {});
+        auto produced = [&] { return panel->mShared->outputs.load(); };
         auto feed = [&](qint64 ms) { // value 3500 (above the threshold) every 20 ms
             QElapsedTimer t;
             t.start();
@@ -1591,31 +2053,28 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                 f.setFrameId(0x100);
                 f.setReceived(true);
                 f.setPayload(QByteArray("\x0D\xAC", 2));
-                QVector<CommFrame> one{f};
-                emit manager->framesReceived(&bench, one);
+                pcan.offer({f});
                 QTest::qWait(20);
             }
         };
-        panel->startButton->click();
+        QVERIFY(startLive(*panel, pcan));
         QVERIFY(panel->isBusy());
         feed(300);
-        QTRY_COMPARE(bench.sends.load(), 1); // ACTIVE after the 100 ms hold
-        QCOMPARE(bench.sentFrames()[0].payload(), QByteArray("\x01\x0D\xAC", 3));
+        QTRY_COMPARE(produced(), quint64(1)); // ACTIVE after the 100 ms hold ([1, 0x0D, 0xAC])
         QElapsedTimer silence;
         silence.start();
-        QTRY_COMPARE_WITH_TIMEOUT(bench.sends.load(), 2, 3000); // no frame at all: the clock finds it
-        QVERIFY2(silence.elapsed() >= 400, qPrintable(QString::number(silence.elapsed())));
-        QCOMPARE(bench.sentFrames()[1].payload(), QByteArray("\x00\xFF\xFF", 3)); // IDLE: input stale
+        QTRY_COMPARE_WITH_TIMEOUT(produced(), quint64(2), 3000); // no frame at all: the clock finds it
+        QVERIFY2(silence.elapsed() >= 400, qPrintable(QString::number(silence.elapsed()))); // IDLE: input stale
         QTest::qWait(300);
-        QCOMPARE(bench.sends.load(), 2); // still silent: nothing decided on the old value
+        QCOMPARE(produced(), quint64(2)); // still silent: nothing decided on the old value
         feed(200);
-        QTRY_COMPARE(bench.sends.load(), 3); // input resumed: the hold restarted, ACTIVE again
+        QTRY_COMPARE(produced(), quint64(3)); // input resumed: the hold restarted, ACTIVE again
         // Backlog: the simulation thread is busy 700 ms (over the 500 ms timeout) while frames
         // keep arriving every 20 ms. They are worked off in arrival order: no false silence.
         QMetaObject::invokeMethod(panel->mWorker, [] { QThread::msleep(700); }, Qt::QueuedConnection);
         feed(700);
         QTest::qWait(150);
-        QCOMPARE(bench.sends.load(), 3);
+        QCOMPARE(produced(), quint64(3));
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
         const quint64 ticks = panel->mShared->ticks.load();
@@ -1623,10 +2082,12 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(panel->mShared->ticks.load(), ticks); // nothing ticks after Stop
         const QJsonObject stop = lastStop(*panel);
         QCOMPARE(stop["insufficient"].toArray(), QJsonArray({"input 0x100 missing for more than 500 ms"}));
-        QCOMPARE(stop["output"]["sent"].toInt(), 3);
+        QCOMPARE(stop["output"]["produced"].toInt(), 3);
+        QCOMPARE(stop["output"]["sent"].toInt(), 0);
+        QCOMPARE(pcan.sends.load(), 0);
         QVERIFY2(stop["input"]["maxLatencyMs"].toDouble() >= 500, qPrintable(QString::number(stop["input"]["maxLatencyMs"].toDouble())));
         QCOMPARE(stop["tickGaps"].toInt(), 0);
-        QVERIFY(stop["ticks"].toInt() >= 100); // about 1.8 s of 10 ms ticks
+        QVERIFY(stop["ticks"].toInt() >= 1000); // about 1.8 s of 1 ms ticks (the due ones catch up)
         QCOMPARE(stop["notes"].toArray(), QJsonArray({"final state ACTIVE, last value 3500"}));
     }
 
@@ -1637,7 +2098,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     void backlogKeepsTheLogicClock()
     {
         auto *manager = CANConManager::getInstance();
-        FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
+        FakeConnection pcan(QStringLiteral("capture"), CANCon::NONE);
+        const auto removePcan = addPcan(pcan);
+        FakeConnection bench(QStringLiteral("gvret"), CANCon::GVRET_SERIAL); // another connection's frames
         manager->add(&bench);
         auto cleanup = qScopeGuard([&] { manager->remove(&bench); });
         const QString script = QStringLiteral(
@@ -1645,8 +2108,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             "function onTick(ms) { lastTick = ms; }\n"
             "function onFrame(f) { n++; if (f.t / 1000 < lastTick) back++; }\n"
             "function onStop() { sim.note('frames ' + n + ', older than a tick ' + back); }\n");
-        auto panel = panelWith(script, {}, Input::Live);
-        panel->startButton->click();
+        auto panel = panelWith(script, {});
+        QVERIFY(startLive(*panel, pcan));
         QVERIFY(panel->isBusy());
         QTest::qWait(50); // the run clock is ticking
         // The simulation thread is busy 600 ms while 40 frames arrive every 20 ms: over 1000
@@ -1689,111 +2152,42 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(over100 > 0);
     }
 
-    // 【Claude Code（Opus 5.5）】Issue #4 quality pass: the start record cannot be written after
-    // the PCAN live-input session was accepted. The run does not start; the session is released
-    // once the backend accepts Stop (not while its Start is in flight), and Start stays refused
-    // until then. Nothing the aborted session hands over reaches a later run.
+    // 【Claude Code（Opus 5.5）】Issue #4 quality pass: the start record cannot be written. The run
+    // does not start, and with Trace Capture (7537201658: the only live input besides a send
+    // session) no sink is handed out, so the capture does not start either. The next Start runs
+    // normally and nothing is recorded of the run that did not start.
     void startRecordFailureReleasesTheSession()
     {
-        auto *manager = CANConManager::getInstance();
         FakeConnection pcan(QStringLiteral("capture"), CANCon::NONE);
-        pcan.capture.supported = true;
-        pcan.holdStart = true;
-        manager->add(&pcan);
-        auto cleanup = qScopeGuard([&] { manager->remove(&pcan); });
-        auto panel = panelWith(EchoScript, {}, Input::Live);
+        const auto removePcan = addPcan(pcan);
+        auto panel = panelWith(EchoScript, {});
         const QString path = panel->recordPath();
         QVERIFY(QFile::remove(path));
         QVERIFY(QDir().mkpath(path)); // a folder in its place: the record cannot be opened
-        panel->startButton->click();
+        QString refused;
+        QVERIFY(!panel->startWithCapture(&refused));
+        QVERIFY2(refused.contains("did not start"), qPrintable(refused));
         QVERIFY2(panel->statusLabel->text().contains("record cannot be written"), qPrintable(panel->statusLabel->text()));
-        QVERIFY(!panel->isBusy());
-        QCOMPARE(pcan.liveStarts, 1);
-        QVERIFY(pcan.capture.startInFlight);
-        pcan.offer(frames(5)); // handed to the aborted run, which takes nothing
+        QVERIFY(!panel->isBusy() && !panel->runsWithCapture());
+        QCOMPARE(pcan.jsCaptureStarts, 0);
         QVERIFY(QDir().rmdir(path));
-        panel->startSending();
-        QVERIFY2(panel->statusLabel->text().contains("still being released"), qPrintable(panel->statusLabel->text()));
-        QCOMPARE(pcan.liveStarts, 1);
-        QTest::qWait(200);
-        QCOMPARE(pcan.captureStops, 0); // Stop is not accepted while Start is in flight
-        pcan.completeStart();
-        QTRY_COMPARE(pcan.captureStops, 1); // requested again by watch() once it is accepted
-        QVERIFY(!pcan.capture.active && pcan.capture.deviceReleased && !pcan.sink);
-        pcan.holdStart = false;
-        panel->startButton->click(); // the next run starts normally
+        QVERIFY(startLive(*panel, pcan)); // the next run starts normally
         QVERIFY(panel->isBusy());
-        QCOMPARE(pcan.liveStarts, 2);
         pcan.offer(frames(3));
         QTRY_COMPARE(processed(*panel), quint64(3));
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
         QStringList events;
         for (const QJsonObject &record : records(*panel)) events << record["event"].toString();
-        QCOMPARE(events, QStringList({"start", "stop", "pcan-release"})); // no record of a run that did not start
+        QCOMPARE(events, QStringList({"start", "stop"})); // no record of a run that did not start
         QCOMPARE(lastStop(*panel)["input"]["liveFrames"].toInteger(), qint64(3));
-    }
-
-    // 【Claude Code（Opus 5.5）】Issue #4 audit P1-6: the run ends only when the logic has
-    // stopped, the thread has ended and its PCAN session is confirmed released. Until then it
-    // stays busy and Start stays refused; an UNKNOWN release is retried (Stop again).
-    void stopWaitsForPcanRelease_data()
-    {
-        QTest::addColumn<int>("kind");
-        QTest::newRow("start-in-flight") << 0;
-        QTest::newRow("release-unknown") << 1;
-    }
-    void stopWaitsForPcanRelease()
-    {
-        QFETCH(int, kind);
-        auto *manager = CANConManager::getInstance();
-        FakeConnection pcan(QStringLiteral("capture"), CANCon::NONE);
-        pcan.capture.supported = true;
-        pcan.holdStart = kind == 0;
-        pcan.stopsLeavingUnknown = kind == 1 ? 2 : 0;
-        manager->add(&pcan);
-        auto cleanup = qScopeGuard([&] { manager->remove(&pcan); });
-        auto panel = panelWith(EchoScript, {}, Input::Live);
-        panel->startButton->click();
-        QVERIFY(panel->isBusy());
-        if (kind == 0) QVERIFY(pcan.capture.startInFlight);
-        else QTRY_VERIFY(pcan.capture.active);
-        panel->stopButton->click();
-        const QString waiting = kind == 0 ? "waiting for the device release" : "PCAN release UNKNOWN";
-        QTRY_VERIFY2(panel->statusLabel->text().contains(waiting), qPrintable(panel->statusLabel->text()));
-        QVERIFY(panel->isBusy());
-        QVERIFY(!panel->startButton->isEnabled());
-        QVERIFY(!panel->stopButton->isEnabled());
-        QVERIFY(!panel->mThread); // the logic and its thread have ended: only the release is open
-        QCOMPARE(lastStop(*panel)["reason"].toString(), QStringLiteral("stopped by the user"));
-        panel->startSending(); // refused while the release is open
-        QVERIFY(panel->statusLabel->text().contains(waiting));
-        QCOMPARE(pcan.liveStarts, 1);
-        if (kind == 0) {
-            QTest::qWait(200);
-            QCOMPARE(pcan.captureStops, 0); // Stop is not accepted while Start is in flight
-            pcan.completeStart();
-        }
-        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 5000);
-        QCOMPARE(pcan.captureStops, kind == 0 ? 1 : 3); // retried until confirmed
-        QVERIFY(!pcan.capture.active && !pcan.capture.releaseUnknown);
-        QVERIFY(panel->statusLabel->text().contains("PCAN live input released: confirmed"));
-        const QJsonObject release = records(*panel).last();
-        QCOMPARE(release["event"].toString(), QStringLiteral("pcan-release"));
-        QCOMPARE(release["result"].toString(), QStringLiteral("confirmed"));
-        QCOMPARE(release["startRequest"].toInteger(), qint64(pcan.capture.startRequest));
-        panel->startButton->click(); // and the next run starts normally
-        QVERIFY(panel->isBusy());
-        if (kind == 0) pcan.completeStart();
-        panel->stopButton->click();
-        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 5000);
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 audit P1-6: a simulation thread that does not end in
     // time is kept and watched, never dropped as Idle; the run ends once it has ended.
     void stuckThreadIsNotIdle()
     {
-        auto panel = panelWith(EchoScript, frames(3), Input::Replay, [](AfmSimPanel::Config &c) { c.run.threadEndMs = 50; });
+        auto panel = panelWith(EchoScript, frames(3), [](AfmSimPanel::Config &c) { c.run.threadEndMs = 50; });
         panel->startButton->click();
         QTRY_COMPARE(processed(*panel), quint64(3));
         auto hold = std::make_shared<QSemaphore>(); // shared: the simulation thread may outlive a failed check
@@ -1827,7 +2221,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     void blockedThreadStillEndsTheRun()
     {
         // given up on after 2 x 150 ms + 50 ms
-        auto panel = panelWith(EchoScript, frames(5), Input::Replay, [](AfmSimPanel::Config &c) { c.run.threadEndMs = 50; });
+        auto panel = panelWith(EchoScript, frames(5), [](AfmSimPanel::Config &c) { c.run.threadEndMs = 50; });
         panel->startButton->click();
         QTRY_COMPARE(processed(*panel), quint64(5));
         auto hold = std::make_shared<QSemaphore>(); // shared: the simulation thread may outlive a failed check
@@ -1872,7 +2266,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     void hungCallStopsTheRun()
     {
         // given up on after 2 x 150 ms + 50 ms
-        auto panel = panelWith(EchoScript, frames(5), Input::Replay, [](AfmSimPanel::Config &c) { c.run.threadEndMs = 50; });
+        auto panel = panelWith(EchoScript, frames(5), [](AfmSimPanel::Config &c) { c.run.threadEndMs = 50; });
         panel->startButton->click();
         QTRY_COMPARE(processed(*panel), quint64(5));
         auto hold = std::make_shared<QSemaphore>(); // shared: the simulation thread may outlive a failed check
@@ -2099,18 +2493,26 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const AfmRunSettings d;
         QCOMPARE(d.callLimitMs, 250); QCOMPARE(d.threadEndMs, 5000); QCOMPARE(d.inputQueue, 100000);
         QCOMPARE(d.outputQueue, 4096); QCOMPARE(d.downloadIdleS, 30); QCOMPARE(d.downloadDeadlineS, 60);
+        // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
+        QCOMPARE(d.maxNotes, AfmSimShared::DefaultMaxNotes); QCOMPARE(d.maxInsufficient, AfmSimShared::DefaultMaxInsufficient);
+        QCOMPARE(qint64(d.maxPackageKiB) * 1024, AfmLogic::DefaultMaxPackageBytes);
+        QCOMPARE(qint64(d.maxScriptKiB) * 1024, AfmLogic::DefaultMaxScriptBytes);
         QCOMPARE(AfmSimPanel::Config().run.callLimitMs, 250); // a Config of its own: the defaults, as given
         QVERIFY(!AfmSimPanel::Config().loadRun);
-        AfmRunSettings low; low.callLimitMs = 1; low.threadEndMs = 0; low.inputQueue = 10; low.outputQueue = 0;
+        AfmRunSettings low; low.callLimitMs = -1; low.threadEndMs = 0; low.inputQueue = 10; low.outputQueue = 0;
         low.downloadIdleS = 0; low.downloadDeadlineS = -5;
         const auto l = low.clamped();
-        QCOMPARE(l.callLimitMs, 10); QCOMPARE(l.threadEndMs, 100); QCOMPARE(l.inputQueue, 1000);
+        QCOMPARE(l.callLimitMs, 0); QCOMPARE(l.threadEndMs, 100); QCOMPARE(l.inputQueue, 1000);
         QCOMPARE(l.outputQueue, 16); QCOMPARE(l.downloadIdleS, 1); QCOMPARE(l.downloadDeadlineS, 1);
         AfmRunSettings high; high.callLimitMs = 1000; high.threadEndMs = 99999; high.inputQueue = 1 << 30;
         high.outputQueue = 1000000; high.downloadIdleS = 600; high.downloadDeadlineS = 3600;
+        high.maxNotes = 20000; high.maxInsufficient = 10000;
         const auto h = high.clamped();
-        QCOMPARE(h.callLimitMs, 250); QCOMPARE(h.threadEndMs, 5000); QCOMPARE(h.inputQueue, 100000);
-        QCOMPARE(h.outputQueue, 4096); QCOMPARE(h.downloadIdleS, 30); QCOMPARE(h.downloadDeadlineS, 60);
+        // Issue #4 7535146172: no upper limits, but the ones the maintainer approved (7537201658):
+        // queues at most 1,000,000 frames, notes and insufficient reasons at most 10,000.
+        QCOMPARE(h.callLimitMs, 1000); QCOMPARE(h.threadEndMs, 99999); QCOMPARE(h.inputQueue, 1000000);
+        QCOMPARE(h.outputQueue, 1000000); QCOMPARE(h.downloadIdleS, 600); QCOMPARE(h.downloadDeadlineS, 3600);
+        QCOMPARE(h.maxNotes, 10000); QCOMPARE(h.maxInsufficient, 10000);
         const auto none = AfmRunSettings::load(); // nothing saved: the defaults
         QCOMPARE(none.callLimitMs, 250); QCOMPARE(none.outputQueue, 4096); QCOMPARE(none.downloadDeadlineS, 60);
         AfmRunSettings custom; custom.callLimitMs = 100; custom.threadEndMs = 2000; custom.inputQueue = 5000;
@@ -2119,19 +2521,15 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const auto loaded = AfmRunSettings::load();
         QCOMPARE(loaded.callLimitMs, 100); QCOMPARE(loaded.threadEndMs, 2000); QCOMPARE(loaded.inputQueue, 5000);
         QCOMPARE(loaded.outputQueue, 16); QCOMPARE(loaded.downloadIdleS, 10); QCOMPARE(loaded.downloadDeadlineS, 20);
-        QSettings().setValue("AFM/CallLimitMs", 5000); // hand-edited settings are clamped on load
+        QSettings().setValue("AFM/CallLimitMs", -7); // hand-edited settings are clamped on load
         QSettings().setValue("AFM/InputQueue", 0);
-        QCOMPARE(AfmRunSettings::load().callLimitMs, 250);
+        QCOMPARE(AfmRunSettings::load().callLimitMs, 0);
         QCOMPARE(AfmRunSettings::load().inputQueue, 1000);
         custom.save();
 
-        // The run uses them: an output queue of 16 keeps 16 of 100 outputs (as in
-        // outputQueueIsBoundedAndCounted, there set in the Config), the rest is counted as dropped.
-        auto *manager = CANConManager::getInstance();
-        FakeConnection bench(QStringLiteral("virtualcan"), CANCon::SERIALBUS);
-        manager->add(&bench);
-        auto cleanup = qScopeGuard([&] { manager->remove(&bench); });
-        auto panel = panelWith(EchoScript, {}, Input::Live, [](AfmSimPanel::Config &c) { c.loadRun = &AfmRunSettings::load; });
+        // The run uses them (its start record names them). Issue #4 7537201658: a replay, the
+        // development Start that is left; the output queue itself: outputQueueIsBoundedAndCounted.
+        auto panel = panelWith(EchoScript, frames(100), [](AfmSimPanel::Config &c) { c.loadRun = &AfmRunSettings::load; });
         QCOMPARE(panel->mConfig.run.callLimitMs, 150); // the test Config's own until a Start
         const auto startSettings = [&] {
             QJsonObject start;
@@ -2150,21 +2548,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(startSettings().value("inputQueue").toInt(), 5000);
         QCOMPARE(startSettings().value("outputQueue").toInt(), 16);
         QVERIFY(!startSettings().contains("isotpResponseWindowMs")); // only a run on a send session uses it
-        QTest::qWait(50);
-        QVector<CommFrame> live = frames(100);
-        emit manager->framesReceived(&bench, live);
-        QElapsedTimer t; // the GUI thread does not run its event loop meanwhile
-        t.start();
-        while (processed(*panel) < 100 && t.elapsed() < 5000) QThread::msleep(5);
-        QThread::msleep(50);
-        QCOMPARE(processed(*panel), quint64(100));
-        QTRY_COMPARE(bench.sends.load(), 16);
-        QTest::qWait(100);
-        QCOMPARE(bench.sends.load(), 16);
+        QTRY_COMPARE(processed(*panel), quint64(100));
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
-        const QJsonObject out = lastStop(*panel)["output"].toObject();
-        QCOMPARE(out["queueDropped"].toInt(), 84);
+        QCOMPARE(lastStop(*panel)["output"]["produced"].toInt(), 100);
 
         // A change applies from the next Start.
         AfmRunSettings next = AfmRunSettings::load();
@@ -2298,7 +2685,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     {
         auto *original = window->afmPanel;
         QVERIFY(original);
-        QCOMPARE(original->title(), QStringLiteral("AFM Simulation"));
+        QCOMPARE(original->title(), QStringLiteral("Send Logic")); // renamed (maintainer 7535439840)
         QVERIFY(window->ui->rightPanelWidget->isAncestorOf(original));
         QVERIFY(original->versionLabel->text().contains("none installed")); // no trusted key is built in
         auto *manager = CANConManager::getInstance();
@@ -2306,44 +2693,40 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         capture.capture.supported = true;
         manager->add(&capture);
         auto cleanup = qScopeGuard([&] { manager->remove(&capture); });
-        auto panel = panelWith(EchoScript, frames(3), Input::Live);
+        auto panel = panelWith(EchoScript, frames(3));
         panel->withCaptureBox->setChecked(false); // capture only: this test is the exclusion path
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
-        const QString scenario = window->ui->cbCaptureScenario->currentText();
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
+        const QString scenario = window->ui->leVehicleState->text();
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
 
+        // Issue #4 7537201658: the development Start is a replay (the panel's own live session is
+        // gone); a replay and a capture still exclude each other.
         emit window->ui->btnTraceCapture->clicked();
         QVERIFY(window->readinessPanel->checking());
         panel->startButton->click();
         QTRY_VERIFY(!window->readinessPanel->checking());
         QCOMPARE(capture.captureStarts, 0); // the preflight callback rechecks AFM ownership
         QVERIFY(panel->isBusy());
-        QCOMPARE(capture.liveStarts, 1); // the run owns the backend's live-input session
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
-        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("AFM Live Input"));
-        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("AFM simulation running")));
-        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("no TRC recorded")));
-        QCOMPARE(window->ui->cbCaptureScenario->currentText(), scenario); // not replaced by the session
+        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("Send Logic running")));
+        QCOMPARE(window->ui->leVehicleState->text(), scenario);
         emit window->ui->btnTraceCapture->clicked(); // the click handler refuses on its own as well
         QCOMPARE(capture.captureStarts, 0);
-        QCOMPARE(capture.captureStops, 0); // nor does it end the simulation's session
-        QVERIFY(capture.capture.active);
+        QVERIFY(!capture.capture.active);
+        QTRY_COMPARE(processed(*panel), quint64(3)); // the replayed frames
         QVector<CommFrame> live = frames(4, 20);
-        emit manager->framesReceived(&capture, live); // its display copy: not simulation input
-        capture.offer(live);                          // the session's sink: the simulation input
-        QTRY_COMPARE(processed(*panel), quint64(4));
+        emit manager->framesReceived(&capture, live); // not simulation input
         QTest::qWait(100);
-        QCOMPARE(processed(*panel), quint64(4));
+        QCOMPARE(processed(*panel), quint64(3));
         QCOMPARE(window->model->rowCount(), 0); // the frame list is not refreshed during a run
         QVERIFY(window->model->getListReference()->isEmpty());
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
-        QCOMPARE(capture.captureStops, 1);
-        QVERIFY(!capture.capture.active);
+        QCOMPARE(capture.captureStops, 0);
         emit manager->framesReceived(&capture, live);
         QTRY_VERIFY(window->model->rowCount() > 0);
 
@@ -2377,19 +2760,18 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         capture.capture.supported = true;
         manager->add(&capture);
         auto cleanup = qScopeGuard([&] { manager->remove(&capture); });
-        auto panel = panelWith(EchoScript, frames(3), Input::Live);
+        auto panel = panelWith(EchoScript, frames(3));
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
         QVERIFY(panel->withCaptureBox->isChecked());
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
 
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_COMPARE(capture.jsCaptureStarts, 1);
         QCOMPARE(capture.captureStarts, 1); // a normal capture: Trace ON
-        QCOMPARE(capture.liveStarts, 0);    // no Trace-off live session
         QVERIFY(capture.capture.jsInput);
         QVERIFY(panel->isBusy());
         QVERIFY(panel->runsWithCapture());
@@ -2440,15 +2822,15 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         capture.capture.supported = true;
         manager->add(&capture);
         auto cleanup = qScopeGuard([&] { manager->remove(&capture); });
-        auto panel = panelWith(EchoScript, frames(3), Input::Live);
-        for (QWidget *hidden : std::initializer_list<QWidget *>{panel->modeLabel, panel->inputBox, panel->activeBenchBox,
-                                                                panel->withCaptureBox, panel->startButton, panel->stopButton})
+        auto panel = panelWith(EchoScript, frames(3));
+        for (QWidget *hidden : std::initializer_list<QWidget *>{panel->modeLabel, panel->withCaptureBox,
+                                                                panel->startButton, panel->stopButton})
             QVERIFY2(hidden->isHidden(), qPrintable(hidden->metaObject()->className()));
         for (QWidget *shown : std::initializer_list<QWidget *>{panel->versionLabel, panel->updateButton, panel->statusLabel})
             QVERIFY(!shown->isHidden());
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_COMPARE(capture.jsCaptureStarts, 1);
@@ -2487,10 +2869,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         window->afmPanel = panel.get();
 
         // The development and bench entry shows the run controls again.
-        auto dev = panelWith(EchoScript, {}, Input::Live, [](AfmSimPanel::Config &c) { c.developerControls = true; });
-        for (QWidget *w : std::initializer_list<QWidget *>{dev->modeLabel, dev->inputBox, dev->withCaptureBox,
+        auto dev = panelWith(EchoScript, {}, [](AfmSimPanel::Config &c) { c.developerControls = true; });
+        for (QWidget *w : std::initializer_list<QWidget *>{dev->modeLabel, dev->withCaptureBox,
                                                            dev->startButton, dev->stopButton})
             QVERIFY(!w->isHidden());
+        QVERIFY(dev->modeLabel->text().startsWith(QStringLiteral("REPLAY"))); // 7537201658: Start replays
     }
 
     // Issue #4 7525872004: the AFM logic question at Start Capture is modal, and the connection
@@ -2525,7 +2908,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         });
         const auto status = [&] { return window->ui->lblTraceCaptureStatus->text(); };
         const auto starts = [&] { return capture.captureStarts + capture.jsCaptureStarts + other.captureStarts + other.jsCaptureStarts; };
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
 
         // No verified logic: the question is whether to capture only. While it is open the
         // connection is removed and another one added.
@@ -2552,7 +2935,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         // A verified logic with a newer one still downloading: the question names the current
         // version. While it is open the connection is replaced again: the JS run prepared for the
         // chosen one ends as not started.
-        panel = panelWith(EchoScript, frames(3), Input::Live); // v1.0.0
+        panel = panelWith(EchoScript, frames(3)); // v1.0.0
         window->afmPanel = panel.get();
         holdFetch = true;
         panel->updateLogic();
@@ -2581,205 +2964,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     }
 
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
-    void pcanActiveBench_data()
-    {
-        QTest::addColumn<QString>("scenario");
-        for (const auto* name : {"normal", "gui-busy", "write-failure", "stop-during-write", "write-timeout",
-                                 "disconnect", "release-unknown"})
-            QTest::newRow(name) << QString::fromLatin1(name);
-    }
-
-    void pcanActiveBench()
-    {
-        QFETCH(QString, scenario);
-        class ActiveApi : public FakeApi
-        {
-        public:
-            bool supportsWrite() const override { return true; }
-            TPCANStatus write(TPCANHandle channel, TPCANMsg* message) override
-            {
-                checkThread();
-                lastChannel = channel;
-                sent.append(*message);
-                ++writes;
-                writeObserved.release();
-                if (holdWrite && !releaseWrite.tryAcquire(1, 6000)) return PCAN_ERROR_RESOURCE;
-                if (result != PCAN_ERROR_OK) return result;
-                Record echo;
-                echo.msg = *message;
-                echo.msg.MSGTYPE |= PCAN_MESSAGE_ECHO;
-                records.push_back(echo);
-                return PCAN_ERROR_OK;
-            }
-            TPCANStatus read(TPCANHandle channel, TPCANMsg* message, TPCANTimestamp* stamp) override
-            {
-                const auto status = FakeApi::read(channel, message, stamp);
-                if (status == PCAN_ERROR_OK && (message->MSGTYPE & PCAN_MESSAGE_ECHO)) ++echoesRead;
-                return status;
-            }
-            TPCANStatus uninitialize(TPCANHandle channel) override
-            {
-                if (holdRelease) {
-                    holdRelease = false;
-                    releaseObserved.release();
-                    (void)releaseDevice.tryAcquire(1, 6000);
-                }
-                const auto status = FakeApi::uninitialize(channel);
-                if (status == PCAN_ERROR_OK) records.clear(); // the driver frees this session's receive queue
-                return status;
-            }
-            QList<TPCANMsg> sent;
-            TPCANHandle lastChannel = PCAN_NONEBUS;
-            std::atomic<int> writes{0}, echoesRead{0};
-            QSemaphore writeObserved, releaseWrite, releaseObserved, releaseDevice;
-            bool holdWrite = false, holdRelease = false;
-            TPCANStatus result = PCAN_ERROR_OK;
-        };
-
-        const auto api = std::make_shared<ActiveApi>();
-        api->holdWrite = scenario == "stop-during-write" || scenario == "write-timeout";
-        if (scenario == "write-failure") {
-            api->result = PCAN_ERROR_QXMTFULL;
-            api->holdRelease = true;
-        }
-        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("active-pcan"), api);
-        auto *manager = CANConManager::getInstance();
-        manager->add(&capture);
-        const auto cleanup = qScopeGuard([&] {
-            api->releaseWrite.release();
-            api->releaseDevice.release();
-            QMetaObject::invokeMethod(&capture, [&] { api->uninitResult = PCAN_ERROR_OK; },
-                                      Qt::BlockingQueuedConnection);
-            (void)QTest::qWaitFor([&] {
-                const auto s = capture.captureControlState();
-                return !s.startInFlight && !s.stopInFlight;
-            }, 7000);
-            manager->remove(&capture);
-            capture.prepareForDestruction();
-        });
-        const QString script = QStringLiteral(
-            "function onFrame(f) { sim.output(0x123,[f.data[1]]); sim.output(0x12345,[],true); }"
-            "function onStop() { sim.output(0x234,[0x99]); }");
-        auto panel = panelWith(script, frames(20), Input::Live, [&](AfmSimPanel::Config &config) {
-            if (scenario == "write-timeout" || scenario == "write-failure")
-                config.pcanWriteTimeoutMs = 300;
-        });
-        auto* original = window->afmPanel;
-        window->afmPanel = panel.get();
-        const auto restore = qScopeGuard([&] {
-            window->afmPanel = original;
-            window->mCloseAfterAfm = false;
-        });
-        QVERIFY(!panel->activeBenchBox->isChecked());
-        panel->activeBenchBox->setChecked(true);
-        panel->startButton->click();
-        QVERIFY(panel->isBusy());
-        QVERIFY(!panel->activeBenchBox->isChecked());
-        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().startSucceeded, 4000);
-        QVERIFY(panel->modeLabel->text().startsWith("ACTIVE PCAN"));
-        QCOMPARE(capture.captureControlState().traceClosure, CANConnection::TraceClosure::NotStarted);
-        QVERIFY(!capture.startCapture("excluded by active bench"));
-        CommFrame unrelated;
-        QVERIFY(!capture.sendFrame(unrelated));
-        QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
-
-        if (scenario == "gui-busy") capture.suspend(true);
-        QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection));
-        if (scenario == "gui-busy") {
-            // No GUI events are processed while the device thread receives both writes.
-            QVERIFY(api->writeObserved.tryAcquire(2, 3000));
-            capture.suspend(false);
-        }
-        const int expectedWrites = (api->holdWrite || scenario == "write-failure") ? 1 : 2;
-        QTRY_COMPARE(api->writes.load(), expectedWrites);
-        if (expectedWrites == 2) QTRY_COMPARE(api->echoesRead.load(), 2);
-        if (api->holdWrite) {
-            if (scenario == "stop-during-write") panel->stopButton->click();
-            else QTRY_VERIFY(panel->statusLabel->text().contains("result UNKNOWN"));
-            QTRY_VERIFY(panel->mStopAwaitingActiveOutput.has_value());
-            QVERIFY(panel->isBusy());
-            QVERIFY(!panel->startButton->isEnabled());
-            QCOMPARE(api->uninitializes.load(), 0);
-            QVERIFY(!capture.startCapture("excluded while driver write is in progress"));
-            if (scenario == "write-timeout") {
-                const auto log = records(*panel);
-                QVERIFY(std::any_of(log.cbegin(), log.cend(), [](const QJsonObject &entry) {
-                    return entry["event"] == QStringLiteral("pcan-write-timeout") &&
-                           entry["result"] == QStringLiteral("UNKNOWN");
-                }));
-                QCloseEvent close;
-                QApplication::sendEvent(window, &close);
-                QVERIFY(!close.isAccepted());
-                QVERIFY(panel->isBusy());
-            }
-            api->releaseWrite.release();
-        } else if (scenario == "write-failure") {
-            QVERIFY(api->releaseObserved.tryAcquire(1, 3000));
-            QTest::qWait(450); // An uninitialize delay must not be reported as an in-flight write.
-            QVERIFY(panel->isBusy());
-            QVERIFY(!panel->mActiveWriteTimedOut);
-            api->releaseDevice.release();
-        } else if (scenario == "normal" || scenario == "gui-busy" || scenario == "release-unknown") {
-            if (scenario == "release-unknown")
-                QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->uninitResult = PCAN_ERROR_RESOURCE; },
-                                                  Qt::BlockingQueuedConnection));
-            panel->stopButton->click();
-            if (scenario == "release-unknown") {
-                QTRY_VERIFY(capture.captureControlState().releaseUnknown);
-                QVERIFY(panel->isBusy());
-                QVERIFY(!capture.startCapture("excluded until device release is confirmed"));
-                QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->uninitResult = PCAN_ERROR_OK; },
-                                                  Qt::BlockingQueuedConnection));
-            }
-        } else if (scenario == "disconnect") {
-            QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->currentStatus = PCAN_ERROR_ILLHW; },
-                                              Qt::BlockingQueuedConnection));
-        }
-        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
-        const auto state = capture.captureControlState();
-        QVERIFY(state.deviceReleased && !state.active);
-        QVERIFY(QDir(state.directory).entryList({QStringLiteral("*.trc")}, QDir::Files).isEmpty());
-        QVERIFY(!api->listenBeforeInit);
-        QVERIFY(!api->wrongThread.load());
-        QCOMPARE(api->lastChannel, TPCANHandle(PCAN_USBBUS1));
-        QCOMPARE(api->writes.load(), expectedWrites);
-        QCOMPARE(api->sent.first().ID, DWORD(0x123));
-        QCOMPARE(api->sent.first().MSGTYPE, BYTE(PCAN_MESSAGE_STANDARD));
-        QCOMPARE(api->sent.first().LEN, BYTE(1));
-        QCOMPARE(api->sent.first().DATA[0], BYTE(0x55));
-        if (expectedWrites == 2) {
-            QCOMPARE(api->sent.last().ID, DWORD(0x12345));
-            QCOMPARE(api->sent.last().MSGTYPE, BYTE(PCAN_MESSAGE_EXTENDED));
-            QCOMPARE(api->sent.last().LEN, BYTE(0));
-        }
-        const QJsonObject stop = lastStop(*panel);
-        QCOMPARE(stop["mode"].toString(), QStringLiteral("bench-pcan-active"));
-        QCOMPARE(stop["input"]["processed"].toInt(), 1); // neither loaded input nor driver echo
-        const int failures = scenario == "write-failure" ? 1 : 0;
-        QCOMPARE(stop["output"]["sent"].toInt(), expectedWrites - failures);
-        QCOMPARE(stop["output"]["sendFailed"].toInt(), failures);
-        QCOMPARE(stop["output"]["produced"].toInt(), expectedWrites + stop["output"]["notSent"].toInt());
-
-        // Starting again without re-arming goes back to the listen-only mode.
-        QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->currentStatus = PCAN_ERROR_OK; },
-                                          Qt::BlockingQueuedConnection));
-        panel->startButton->click();
-        QVERIFY(panel->isBusy());
-        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().startSucceeded, 4000);
-        QVERIFY(panel->modeLabel->text().startsWith("SHADOW ONLY"));
-        QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection));
-        QTRY_COMPARE(processed(*panel), quint64(1));
-        panel->stopButton->click();
-        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
-        QVERIFY(api->listenBeforeInit);
-        QCOMPARE(api->writes.load(), expectedWrites);
-    }
-
-    // Maintainer 2026-12-08: active vehicle diagnostics by the logic. With an authorized vehicle
-    // send session running, Start runs the logic on that session: its
-    // received frames in, its outputs to the session, whose read-only policy refuses the write.
-    // The run's Stop leaves the session open; the session's Stop ends the run.
-    void sendSessionVehicleDiagnostics()
+    // Maintainer 2026-12-08: diagnostics by the logic. With a send session running, Start runs the
+    // logic on that session: its received frames in, its outputs to the session, which sends any
+    // valid Classic CAN frame (issue #4 7535146172: no read-only list any more, the write goes out
+    // too). The run's Stop leaves the session open; the session's Stop ends the run.
+    void sendSessionDiagnostics()
     {
         class WriteApi : public FakeApi
         {
@@ -2813,16 +3002,16 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             manager->remove(&capture);
             capture.prepareForDestruction();
         });
-        // Per received frame: UDS ReadDataByIdentifier F190 (read-only) and WriteDataByIdentifier F190.
+        // Per received frame: UDS ReadDataByIdentifier F190 and WriteDataByIdentifier F190.
         const QString script = QStringLiteral(
             "function onFrame(f) { sim.output(0x7E0,[0x03,0x22,0xF1,0x90]); sim.output(0x7E0,[0x04,0x2E,0xF1,0x90,f.data[0]]); }");
-        auto panel = panelWith(script, {}, Input::Live);
+        auto panel = panelWith(script, {});
         QVERIFY(panel->startButton->isHidden()); // daily view, no send session: no run controls
 
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, PcanSendSink::Settings());
         QVERIFY(capture.startSendSession(sink));
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
-        QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (vehicle-diagnostics-read-only)")));
+        QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (send)")));
         // Issue #4 7533294804: no Start Sending in the daily view; Start Capture starts the run with
         // the session (mainWindowStartCaptureSendSession). Its slots are what the main window uses.
         QVERIFY(panel->startButton->isHidden() && panel->stopButton->isHidden());
@@ -2834,12 +3023,13 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
             QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection));
             QTRY_COMPARE(processed(*panel), quint64(1));
-            QTRY_COMPARE(api->writes.load(), before + 1);
+            QTRY_COMPARE(api->writes.load(), before + 2); // the read and the write both go out
             QTest::qWait(200);
-            QCOMPARE(api->writes.load(), before + 1); // the write request was refused, never sent
+            QCOMPARE(api->writes.load(), before + 2);
+            QCOMPARE(api->sent.at(api->sent.size() - 2).DATA[1], BYTE(0x22));
             QCOMPARE(api->sent.last().ID, DWORD(0x7E0));
-            QCOMPARE(api->sent.last().LEN, BYTE(4));
-            QCOMPARE(api->sent.last().DATA[1], BYTE(0x22));
+            QCOMPARE(api->sent.last().LEN, BYTE(5));
+            QCOMPARE(api->sent.last().DATA[1], BYTE(0x2E));
             if (run == 0) {
                 panel->stopButton->click(); // the run ends; the session stays open
                 QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
@@ -2854,11 +3044,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QCOMPARE(stop["mode"].toString(), QStringLiteral("send-session"));
             QCOMPARE(stop["input"]["processed"].toInt(), 1);
             QCOMPARE(stop["output"]["produced"].toInt(), 2);
-            QCOMPARE(stop["output"]["sent"].toInt(), 1);
-            QCOMPARE(stop["output"]["sendFailed"].toInt(), 1);
-            QCOMPARE(stop["output"]["sendSessionMode"].toString(), QStringLiteral("vehicle-diagnostics-read-only"));
-            QVERIFY2(stop["output"]["lastRefusal"].toString().contains(QStringLiteral("not a read-only service")),
-                     qPrintable(stop["output"]["lastRefusal"].toString()));
+            QCOMPARE(stop["output"]["sent"].toInt(), 2);
+            QCOMPARE(stop["output"]["sendFailed"].toInt(), 0);
+            QCOMPARE(stop["output"]["sendSessionMode"].toString(), QStringLiteral("send"));
             if (run == 1) QVERIFY2(stop["reason"].toString().contains(QStringLiteral("send session ended")),
                                    qPrintable(stop["reason"].toString()));
         }
@@ -2866,12 +3054,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY(!panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION"))); // the session ended
     }
 
-    // Issue #4 7533294804: one Start Capture / Stop Capture in the main window (Fake PCAN API, not a
-    // device). Passive (the default): a capture with the logic passive on it, nothing written. A
-    // sending mode with its conditions not confirmed: nothing starts. Confirmed (isolated bench):
-    // the same Start starts the send session (Trace ON, the capture's scenario) and then the logic
-    // on it, whose output is written; Stop Capture ends the logic and the session, nothing is
-    // written after it, and the confirmations are cleared for the next session.
+    // Issue #4 7534909702: one Start / Stop in the main window and "Send frames" (Fake PCAN API, not
+    // a device). Checked (the default, no modes or confirmations): Start starts the send session
+    // (Trace ON, the capture's scenario) and then the logic on it, whose output is written; Stop ends
+    // the logic and the session, nothing is written after it. Unchecked: Start only captures
+    // (listen-only), the logic passive on it, nothing written.
     void mainWindowStartCaptureSendSession()
     {
         class WriteApi : public FakeApi
@@ -2906,12 +3093,12 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                 const auto s = capture.captureControlState();
                 return !s.active && !s.startInFlight && !s.stopInFlight;
             }, 7000);
-            send->findChild<QRadioButton *>("modePassive")->setChecked(true);
+            send->findChild<QCheckBox *>("sendFrames")->setChecked(false); // back to the capture-only path
             manager->remove(&capture);
             capture.prepareForDestruction();
         });
         auto *original = window->afmPanel;
-        auto panel = panelWith(QStringLiteral("function onFrame(f) { sim.output(0x123,[f.data[0]]); }"), {}, Input::Live);
+        auto panel = panelWith(QStringLiteral("function onFrame(f) { sim.output(0x123,[f.data[0]]); }"), {});
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
         auto *button = window->ui->btnTraceCapture;
@@ -2922,70 +3109,48 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             const auto s = capture.captureControlState();
             return !s.active && !s.startInFlight && !s.stopInFlight;
         };
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
-        const QString scenario = window->ui->cbCaptureScenario->currentText().simplified();
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
+        const QString scenario = window->ui->leVehicleState->text().simplified();
         QVERIFY(!scenario.isEmpty());
 
-        // The send session panel is in the capture controls, without its own Start/Stop; the old
-        // Send Frames entry is gone.
+        // The send session panel is in the capture controls: "Send frames", checked by default, and no
+        // modes, confirmations, own Start/Stop or Send Frames entry.
         QVERIFY(!send->isWindow());
         QVERIFY(window->ui->rightPanelWidget->isAncestorOf(send));
-        QVERIFY(send->findChild<QPushButton *>("startButton")->isHidden());
-        QVERIFY(send->findChild<QPushButton *>("stopButton")->isHidden());
+        auto *sendFrames = send->findChild<QCheckBox *>("sendFrames");
+        QVERIFY(sendFramesCheckedAtStart); // the default (initTestCase unchecks it for the capture-only tests)
+        QVERIFY(sendFrames);
+        sendFrames->setChecked(true);
+        QVERIFY(sendFrames->isChecked() && sendFrames->isVisibleTo(window));
+        for (const char *name : {"modePassive", "modeBench", "modeVehicle", "confirmBench", "confirmAuthorized",
+                                 "confirmStationary", "confirmRisk", "startButton", "stopButton"})
+            QVERIFY2(!send->findChild<QWidget *>(QLatin1String(name)), name);
         QVERIFY(!window->findChild<QAction *>("actionPcanSendSession"));
-        QVERIFY(send->findChild<QRadioButton *>("modePassive")->isChecked()); // the default
+        // The controls refresh on the window's timer: a "Stop" left from the previous test's
+        // session is enabled too, so wait for the text itself (CI 48197324547).
+        QTRY_COMPARE(button->text(), QStringLiteral("Start"));
+        QTRY_VERIFY(button->isEnabled());
 
-        // 1. Passive: a capture (Trace ON) with the logic passive on it; nothing is written.
-        QTRY_VERIFY(button->isEnabled());
-        QTest::mouseClick(button, Qt::LeftButton);
-        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight, 7000);
-        QVERIFY(capture.captureControlState().jsInput);
-        QVERIFY(!capture.captureControlState().liveInput);
-        QVERIFY(!send->running());
-        QVERIFY(panel->runsWithCapture());
-        QVERIFY(receive(2));
-        QTRY_COMPARE(processed(*panel), quint64(2));
-        QTest::qWait(200);
-        QCOMPARE(api->writes.load(), 0);
-        QTRY_VERIFY(button->isEnabled());
-        QTest::mouseClick(button, Qt::LeftButton); // Stop Capture
-        QTRY_VERIFY_WITH_TIMEOUT(idle(), 7000);
-        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
-        QCOMPARE(api->writes.load(), 0);
-
-        // 2. Isolated bench, not confirmed: Start Capture starts nothing.
-        send->findChild<QRadioButton *>("modeBench")->setChecked(true);
-        QTRY_VERIFY(button->isEnabled());
-        QTest::mouseClick(button, Qt::LeftButton);
-        QTRY_VERIFY2(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("confirm every condition")),
-                     qPrintable(window->ui->lblTraceCaptureStatus->text()));
-        QTest::qWait(300);
-        QVERIFY(idle());
-        QVERIFY(!send->running());
-        QVERIFY(!panel->isBusy());
-
-        // 3. Confirmed: one Start Capture starts the send session and the logic on it.
-        send->findChild<QCheckBox *>("confirmBench")->setChecked(true);
-        send->findChild<QCheckBox *>("confirmRisk")->setChecked(true);
-        QTRY_VERIFY(button->isEnabled());
+        // 1. Send frames (the default): one Start starts the send session and the logic on it.
         QTest::mouseClick(button, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(panel->isBusy(), 7000);
         QVERIFY(send->running());
+        QVERIFY(!sendFrames->isEnabled()); // fixed while the session runs
         QVERIFY(capture.sendSession() && capture.sendSession() == send->session());
         QCOMPARE(send->session()->mode(), PcanSendSink::Mode::IsolatedBench);
         auto state = capture.captureControlState();
         QVERIFY(state.active && state.liveInput);
         QCOMPARE(state.scenario, scenario); // the capture's scenario names its TRC files
         QTRY_COMPARE(capture.captureControlState().traceClosure, CANConnection::TraceClosure::Active);
-        QVERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (isolated-bench)")));
+        QVERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (send)")));
         QTRY_VERIFY(button->isEnabled());
-        QCOMPARE(button->text(), QStringLiteral("Stop Capture"));
+        QCOMPARE(button->text(), QStringLiteral("Stop"));
         QVERIFY(receive(1));
         QTRY_COMPARE(processed(*panel), quint64(1));
         QTRY_COMPARE(api->writes.load(), 1);
         QCOMPARE(api->sent.last().ID, DWORD(0x123));
 
-        // 4. One Stop Capture ends the logic and the session; nothing is written after it.
+        // 2. One Stop ends the logic and the session; nothing is written after it.
         QTest::mouseClick(button, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
         QTRY_VERIFY_WITH_TIMEOUT(!send->running(), 7000);
@@ -2994,18 +3159,38 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const QJsonObject stop = lastStop(*panel);
         QCOMPARE(stop["mode"].toString(), QStringLiteral("send-session"));
         QCOMPARE(stop["output"]["sent"].toInt(), 1);
-        const int written = api->writes.load();
+        int written = api->writes.load();
         QVERIFY(receive(2));
         QTest::qWait(300);
         QCOMPARE(api->writes.load(), written);
-        QTRY_VERIFY(!send->findChild<QCheckBox *>("confirmBench")->isChecked()); // confirmed again next time
-        QVERIFY(!send->findChild<QCheckBox *>("confirmRisk")->isChecked());
+        QTRY_VERIFY(sendFrames->isEnabled());
+
+        // 3. Unchecked: Start only captures (Trace ON, listen-only), the logic passive on it.
+        sendFrames->setChecked(false);
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight, 7000);
+        QVERIFY(capture.captureControlState().jsInput);
+        QVERIFY(!capture.captureControlState().liveInput);
+        QVERIFY(!send->running());
+        QVERIFY(panel->runsWithCapture());
+        written = api->writes.load();
+        QVERIFY(receive(2));
+        QTRY_COMPARE(processed(*panel), quint64(2));
+        QTest::qWait(200);
+        QCOMPARE(api->writes.load(), written);
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton); // Stop
+        QTRY_VERIFY_WITH_TIMEOUT(idle(), 7000);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        QCOMPARE(api->writes.load(), written);
     }
 
     // Issue #4 7528165437: isotp/uds in the logic, on the C++ ISO-TP and UDS handlers and the
-    // vehicle send session (Fake PCAN). Single-frame request, multi-frame VIN answer (flow
-    // control sent by the handler), a write request refused by the read-only session, a request
-    // without an answer (timeout), an exception in a callback (FAULT), and Stop with a request open.
+    // send session (Fake PCAN). Single-frame request, multi-frame VIN answer (flow control sent by
+    // the handler), a write request sent and answered (no read-only list since 7535146172), a
+    // request without an answer (timeout), an exception in a callback (FAULT), and Stop with a
+    // request open.
     void sendSessionDiagnosticProtocols()
     {
         class WriteApi : public FakeApi
@@ -3063,8 +3248,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                          + " " + info.request + " " + String.fromCharCode.apply(null, data.slice(3)));
             }
         )JS");
-        auto panel = panelWith(script, {}, Input::Live);
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        auto panel = panelWith(script, {});
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, PcanSendSink::Settings());
         QVERIFY(capture.startSendSession(sink));
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
         QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION")));
@@ -3113,15 +3298,16 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(notes().contains(QStringLiteral("isotp 7e8 20 matched 1")));
         QVERIFY(notes().contains(QStringLiteral("request 1")));
         QVERIFY(notes().contains(QStringLiteral("send 1 uds queued")));
-        // 2: a write request: the read-only session refuses it, nothing goes out.
+        // 2: a write request: sent (no read-only list since 7535146172) and answered.
         before = api->writes.load();
         QVERIFY(frame());
-        QTRY_VERIFY2(notes().contains(QStringLiteral("send 2 isotp refused")), qPrintable(notes().join('|')));
-        QTest::qWait(200);
-        QCOMPARE(api->writes.load(), before);
+        QTRY_COMPARE(api->writes.load(), before + 1);
+        QCOMPARE(api->sent.last().DATA[1], BYTE(0x2E));
+        QVERIFY(answer({0x03, 0x6E, 0xF1, 0x90}));
+        QTRY_VERIFY2(notes().contains(QStringLiteral("isotp 7e8 3 matched 2")), qPrintable(notes().join('|')));
         // 3: a read nobody answers: timeout when the handler's response window (1000 ms, above) ends.
         QVERIFY(frame());
-        QTRY_COMPARE(api->writes.load(), before + 1);
+        QTRY_COMPARE(api->writes.load(), before + 2);
         QElapsedTimer unanswered;
         unanswered.start();
         QCOMPARE(api->sent.last().DATA[1], BYTE(0x22));
@@ -3130,7 +3316,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                  qPrintable(QString::number(unanswered.elapsed())));
         // 4: tester present; the answer's callback throws: FAULT, the run ends.
         QVERIFY(frame());
-        QTRY_COMPARE(api->writes.load(), before + 2);
+        QTRY_COMPARE(api->writes.load(), before + 3);
         QVERIFY(answer({0x02, 0x7E, 0x00}));
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
         const QJsonObject stop = lastStop(*panel);
@@ -3138,8 +3324,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(stop["fault"].toString().contains(QStringLiteral("boom")));
         QVERIFY(stop["notes"].toArray().contains(QStringLiteral("isotp 7e8 2 matched 4")));
         QCOMPARE(stop["diag"]["requests"].toInt(), 4);
-        QCOMPARE(stop["diag"]["refused"].toInt(), 1);
-        QCOMPARE(stop["diag"]["answered"].toInt(), 2);
+        QCOMPARE(stop["diag"]["refused"].toInt(), 0);
+        QCOMPARE(stop["diag"]["answered"].toInt(), 3);
         QCOMPARE(stop["diag"]["timeouts"].toInt(), 1);
         QVERIFY(!sink->isClosed()); // the run's end leaves the session open
 
@@ -3208,9 +3394,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     void pcanCaptureAndSimulationExclusive()
     {
         // Production PCAN reader and capture controls with the injected SDK API (Fake PCAN,
-        // not a device). 【Claude Code（Opus 5.5）】Issue #4 plan 2: Start opens a Trace-off
-        // live-input session whose frames reach the simulation and Stop releases it; capture
-        // works after a run and still excludes the next one.
+        // not a device). Issue #4 7537201658: the development Start is a replay (the Trace-off
+        // live session it opened is gone); it opens nothing on the PCAN connection, and a run and
+        // the capture still exclude each other.
         auto api = std::make_shared<FakeApi>();
         PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("pcan"), api);
         auto *manager = CANConManager::getInstance();
@@ -3221,75 +3407,37 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             capture.prepareForDestruction();
         });
         auto worker = [&](const std::function<void()> &f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
-        auto traceTouched = [&] {
-            bool touched = true;
-            worker([&] {
-                touched = false;
-                for (auto p : api->sets)
-                    touched |= p == PCAN_TRACE_LOCATION || p == PCAN_TRACE_SIZE || p == PCAN_TRACE_CONFIGURE || p == PCAN_TRACE_STATUS;
-            });
-            return touched;
-        };
         auto *original = window->afmPanel;
-        auto panel = panelWith(EchoScript, frames(20), Input::Live);
+        auto panel = panelWith(EchoScript, frames(20));
         panel->withCaptureBox->setChecked(false); // capture only: this test is the exclusion path
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
 
-        QVERIFY(!panel->activeBenchBox->isEnabled()); // the legacy SDK seam has no write capability
         panel->startButton->click();
-        QVERIFY(panel->isBusy());
-        QVERIFY(panel->modeLabel->text().startsWith("SHADOW ONLY"));
-        QVERIFY(panel->modeLabel->text().contains("PCAN live input: Start opens"));
-        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight, 4000);
-        auto state = capture.captureControlState();
-        QVERIFY2(state.active && state.startSucceeded, qPrintable(state.health));
-        QVERIFY(state.liveInput);
-        QCOMPARE(state.traceClosure, CANConnection::TraceClosure::NotStarted);
-        QCOMPARE(api->initializes.load(), 1);
+        QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
+        QVERIFY(panel->modeLabel->text().startsWith("REPLAY"));
+        QTRY_COMPARE(processed(*panel), quint64(20)); // the loaded frames
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
-        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("AFM Live Input"));
-        emit window->ui->btnTraceCapture->clicked(); // refused: the simulation owns the session
-        QVERIFY(capture.captureControlState().active);
+        emit window->ui->btnTraceCapture->clicked(); // refused: the logic is running
         QTest::qWait(100);
-        QCOMPARE(processed(*panel), quint64(0)); // the 20 loaded frames are not live input
-        QVERIFY(worker([&] { api->data(8); }));
-        QTRY_COMPARE(processed(*panel), quint64(8)); // Fake PCAN frames reach the simulation
-        capture.suspend(true); // display paused (queued to the reader before the frames below)
-        QVERIFY(worker([&] { api->data(6); }));
-        QTRY_COMPARE(processed(*panel), quint64(14));
-        capture.suspend(false);
-        QCOMPARE(window->model->rowCount(), 0);        // and not the frame list during a run
+        QVERIFY(!capture.captureControlState().active);
+        QCOMPARE(api->initializes.load(), 0); // the device is not opened by a replay
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
-        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
-        state = capture.captureControlState();
-        QVERIFY(state.deviceReleased); QVERIFY(!state.stopPending); QVERIFY(!state.failed);
-        QCOMPARE(api->uninitializes.load(), 1);
-        QVERIFY(!traceTouched()); // Trace was never written
-        QVERIFY(QDir(state.directory).entryList({QStringLiteral("*.trc")}, QDir::Files).isEmpty());
-        const QJsonObject stop = lastStop(*panel);
-        QCOMPARE(stop["output"]["sent"].toInt(), 0);
-        QCOMPARE(stop["input"]["liveFrames"].toInt(), 14);
-        QCOMPARE(stop["input"]["processed"].toInt(), 14);
-        QCOMPARE(stop["input"]["dropped"].toInt(), 0);
-        QVERIFY(stop["pcan"]["displayDropped"].toInt() >= 6); // display only
-        QVERIFY(!stop["pcan"]["failed"].toBool());
-        QVERIFY(stop["input"]["verdict"].toString().startsWith("UNKNOWN: PCAN live input"));
+        QCOMPARE(lastStop(*panel)["output"]["sent"].toInt(), 0);
+        QCOMPARE(api->initializes.load(), 0);
 
-        QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
-        window->model->clearFrames();
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight, 4000);
         QVERIFY(!capture.captureControlState().liveInput);
-        QCOMPARE(api->initializes.load(), 2);
+        QCOMPARE(api->initializes.load(), 1);
         QVERIFY(worker([&] { api->data(8); }));
-        QTRY_VERIFY(window->model->rowCount() >= 8); // the frame list refreshes again
+        QTRY_VERIFY(window->model->rowCount() >= 8); // the frame list refreshes
         panel->startButton->click();
         QVERIFY(!panel->isBusy());
         QVERIFY(panel->statusLabel->text().contains("capture is running"));
@@ -3297,22 +3445,19 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY(!capture.captureControlState().stopInFlight);
         QTRY_VERIFY(capture.captureControlState().traceClosure == CANConnection::TraceClosure::ConfirmedOff);
-        QCOMPARE(api->uninitializes.load(), 2);
+        QCOMPARE(api->uninitializes.load(), 1);
         panel->startButton->click();
         QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
-        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
-        QVERIFY(capture.captureControlState().liveInput);
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
-        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
-        QCOMPARE(api->uninitializes.load(), 3);
+        QCOMPARE(api->initializes.load(), 1);
         QVERIFY(!api->wrongThread.load());
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
     }
 
-    // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: Shadow with the production PCAN
-    // reader (Fake PCAN API, not a device) and an onFrameFilter. The filter acts only inside the
+    // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: a run with Trace Capture (7537201658)
+    // on the production PCAN reader (Fake PCAN API, not a device) and an onFrameFilter. The filter acts only inside the
     // simulation: CAN_Read, the reader's counts and the session's diagnostic files
     // (session.json, events.txt, health.jsonl) see every frame; onFrame sees the matching ones.
     void onFrameFilterPcanSessionRecordsEveryFrame()
@@ -3329,10 +3474,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         auto worker = [&](const std::function<void()> &f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
         auto *original = window->afmPanel;
         auto panel = panelWith(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x7E8', type: 11, dlc: 8}]};\n")
-                                   + EchoScript, {}, Input::Live);
+                                   + EchoScript, {});
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
-        panel->startButton->click();
+        QVERIFY(startLive(*panel, capture));
         QVERIFY(panel->isBusy());
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight, 4000);
         QVERIFY2(capture.captureControlState().active, qPrintable(capture.captureControlState().health));
@@ -3357,8 +3502,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             wakeReader();
         }));
         QTRY_COMPARE(processed(*panel) + panel->mShared->filtered.load(), quint64(10));
-        panel->stopButton->click();
+        panel->stopButton->click(); // the run ends; the capture goes on until its own Stop
         QTRY_VERIFY(!panel->isBusy());
+        QVERIFY(capture.captureControlState().active);
+        QVERIFY(capture.requestCaptureStop());
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
         const auto state = capture.captureControlState();
         QVERIFY(state.deviceReleased);
@@ -3374,7 +3521,6 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const QDir session(state.directory);
         for (const QString &name : {QStringLiteral("session.json"), QStringLiteral("events.txt"), QStringLiteral("health.jsonl")})
             QVERIFY2(session.exists(name), qPrintable(session.filePath(name)));
-        QVERIFY(session.entryList({QStringLiteral("*.trc")}, QDir::Files).isEmpty());
         QFile sessionJson(session.filePath(QStringLiteral("session.json"))); // final_state lives here, not in health.jsonl
         QVERIFY(sessionJson.open(QIODevice::ReadOnly));
         const QJsonObject finalState = QJsonDocument::fromJson(sessionJson.readAll()).object()["final_state"].toObject();
@@ -3396,7 +3542,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             manager->remove(&capture);
             capture.prepareForDestruction();
         });
-        auto panel = panelWith(EchoScript, {}, Input::Replay); // v1.0.0
+        auto panel = panelWith(EchoScript, {}); // v1.0.0
         QStringList asked;
         bool finishWhileAsking = false;
         const auto previous = AfmSimPanel::answerForTest;
@@ -3452,7 +3598,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         };
         auto *original = window->afmPanel;
         auto panel = panelWith(QStringLiteral("var onFrameFilter = {mode: 'INCLUDE', rules: [{id: '0x7E8', type: 11, dlc: 8}]};\n")
-                                   + EchoScript, {}, Input::Replay); // the capture overrides the input choice
+                                   + EchoScript, {});
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
         QVERIFY(panel->withCaptureBox->isChecked()); // default: capture + JS when a logic is installed
@@ -3504,6 +3650,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(sessionJson.open(QIODevice::ReadOnly));
         const QJsonObject meta = QJsonDocument::fromJson(sessionJson.readAll()).object();
         QCOMPARE(meta["capture_scenario"].toString(), QStringLiteral("baseline-A"));
+        QCOMPARE(meta["vehicle_state"].toString(), QStringLiteral("baseline-A"));
         QVERIFY(meta["js_input"].toString().contains(QStringLiteral("never the TRC")));
         QCOMPARE(meta["final_state"].toObject()["received"].toInt(), 12); // every frame, filtered or not
         QCOMPARE(api->values[PCAN_LISTEN_ONLY], DWORD(PCAN_PARAMETER_ON)); // passive: nothing can be sent
@@ -3512,16 +3659,17 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     // 【Claude Code（Opus 5.5）】Issue #4 audit item 7: sustained live input through the
     // production PCAN reader (Fake PCAN API, not a device or the native SDK): 8000 frames/s
     // for 5 s while the display is paused for 2 s and the GUI thread is blocked three times
-    // for 300 ms, every frame producing an output (Shadow: counted, not sent); then Stop under
-    // the same load. Required: no simulation input lost, all frames of the load processed,
-    // Stop (logic ended, thread ended, device release confirmed) in under 2 s. Latency,
+    // for 300 ms, every frame producing an output (a run with Trace Capture, issue #4 7537201658:
+    // counted, not sent); then Stop under the same load. Required: no simulation input lost, all
+    // frames of the load processed, the run's Stop (logic ended, thread ended) in under 2 s, then
+    // the capture's own Stop releases the device. Latency,
     // backlog, CPU and memory are measured and printed as an AFM-LOAD line, not judged.
     //
     // BLUEV8_AFM_SOAK_SECONDS (at least 60; the opt-in SoakAfm stage of tools/ci, never a normal
     // run): the same load and checks for that many seconds, the 5 s disturbance pattern at the
     // start of every minute, an AFM-SOAK sample line every 10 s (counts, waiting input, latency
-    // buckets of those 10 s, CPU, private memory, and the display's frame-list rows, which stay
-    // 0 because the list is not refreshed during a run).
+    // buckets of those 10 s, CPU, private memory, and the display's frame-list rows; a run with
+    // Trace Capture refreshes the list as the capture does).
     void sustainedLiveLoad()
     {
         static constexpr int Rate = 8000;
@@ -3580,12 +3728,12 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             "function onTick(ms) { ticks++; }\n"
             "function onStop() { sim.note('frames ' + n + ', ticks ' + ticks); }\n");
         auto *original = window->afmPanel;
-        auto panel = panelWith(script, {}, Input::Live);
+        auto panel = panelWith(script, {});
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
         const qint64 memoryBefore = privateBytes(), cpuBefore = cpuMs();
 
-        panel->startButton->click();
+        QVERIFY(startLive(*panel, capture));
         QVERIFY(panel->isBusy());
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
         wall.start();
@@ -3680,9 +3828,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(stop["tickGaps"].toInt(), 0);
         QVERIFY(stop["pcan"]["displayDropped"].toInteger() > 0); // the paused display lost frames; the simulation did not
         QCOMPARE(stop["notes"].toArray().size(), 1);
-        const QJsonObject release = records(*panel).last();
-        QCOMPARE(release["event"].toString(), QStringLiteral("pcan-release"));
-        QCOMPARE(release["result"].toString(), QStringLiteral("confirmed"));
+        QCOMPARE(records(*panel).last()["event"].toString(), QStringLiteral("stop"));
+        QVERIFY(capture.captureControlState().active); // the run's Stop leaves the capture running
+        QVERIFY(capture.requestCaptureStop());
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
         const auto state = capture.captureControlState();
         QVERIFY(!state.active && state.deviceReleased && !state.releaseUnknown);
         QVERIFY(!api->wrongThread.load());

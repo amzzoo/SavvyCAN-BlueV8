@@ -38,22 +38,17 @@ const Item* find(const QList<Item>& items, const QString& key)
     return nullptr;
 }
 
+bool ready(const QList<Item>& items)
+{
+    for (const auto& item : items)
+        if (item.level >= Level::Warning) return false;
+    return true;
+}
+
 QString summary(const QList<Item>& items)
 {
-    int action = 0, warning = 0;
-    for (const auto& item : items) {
-        if (item.level == Level::ActionRequired) ++action;
-        else if (item.level == Level::Warning || item.level == Level::Severe) ++warning;
-    }
-    if (items.isEmpty()) return QStringLiteral("System readiness: checking…");
-    if (!action && !warning) return QStringLiteral("System readiness: OK");
-    QStringList parts;
-    if (action) parts << QStringLiteral("%1 action required").arg(action);
-    if (warning) parts << QStringLiteral("%1 warning%2").arg(warning).arg(warning == 1 ? "" : "s");
-    QStringList titles;
-    for (const auto& item : items)
-        if (item.level >= Level::Warning) titles << item.title;
-    return QStringLiteral("System readiness: %1 (%2)").arg(parts.join(QStringLiteral(", ")), titles.join(QStringLiteral(", ")));
+    if (items.isEmpty()) return QStringLiteral("Ready: checking…");
+    return ready(items) ? QStringLiteral("Ready: Yes") : QStringLiteral("Ready: No");
 }
 
 QString plainText(const QList<Item>& items)
@@ -237,6 +232,8 @@ Item powerItem(const Power& power)
     if (power.ac == 0 && power.percent >= 0 && power.percent < batteryCriticalPercent) {
         item.level = Level::Severe;
         item.action = QStringLiteral("Battery below 15% and not charging: connect the AC adapter now. The laptop may shut down during the capture.");
+    } else if (power.ac == 0 && power.percent >= batteryNoAlertPercent) {
+        item.level = Level::Ok; // issue #4 7552123787: 60% or more never alerts
     } else if (power.ac == 0) {
         item.level = Level::Warning;
         item.action = QStringLiteral("The laptop is running on battery: connect the AC adapter, or confirm the battery will last for the whole capture.");

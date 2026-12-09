@@ -59,7 +59,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     blfhandler.cpp blfhandler.h
     croplogdialog.cpp croplogdialog.h
     bus_protocols/isotp_handler.cpp bus_protocols/isotp_handler.h bus_protocols/diagnosticnotes.h
-    bus_protocols/diagnosticsettings.h
+    bus_protocols/diagnosticsettings.h bus_protocols/diagnosticids.h
     bus_protocols/handler_factory.cpp bus_protocols/handler_factory.h
     bus_protocols/isotp_message.h
     bus_protocols/j1939_handler.cpp bus_protocols/j1939_handler.h
@@ -80,7 +80,9 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     connections/canconmanager.cpp connections/canconmanager.h
     connections/canconnection.cpp connections/canconnection.h connections/sendticket.h
     connections/pcansendsink.cpp connections/pcansendsink.h
-    connections/diagnosticslog.cpp connections/diagnosticslog.h
+    connections/capturesettings.h
+    connections/capturenaming.h
+    connections/jsonllog.cpp connections/jsonllog.h
     connections/canconnectionmodel.cpp connections/canconnectionmodel.h
     connections/canlogserver.cpp connections/canlogserver.h
     connections/canserver.cpp connections/canserver.h
@@ -129,9 +131,11 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     mainwindow.cpp mainwindow.h captureerrorslot.h
     readinesspanel.cpp readinesspanel.h systemreadiness.cpp systemreadiness.h connections/capturelocation.h
     systemload.cpp systemload.h systemloadstate.h
+    leftstatspanel.cpp leftstatspanel.h # issue #4 7538044052: main-window left-side statistics
+    vehiclestate.cpp vehiclestate.h # issue #4 7552123787: Vehicle State dropdowns
     sendsessionwindow.cpp sendsessionwindow.h
     bluev8settingsdialog.cpp bluev8settingsdialog.h
-    acceptancepanel.cpp acceptancepanel.h sessionacceptance.cpp sessionacceptance.h
+    capturesessionspanel.cpp capturesessionspanel.h sessionacceptance.cpp sessionacceptance.h
     sessionzip.cpp sessionzip.h third_party/miniz/miniz.c third_party/miniz/miniz.h
     r2client.cpp r2client.h r2upload.cpp r2upload.h r2dialogs.cpp r2dialogs.h
     motorcontrollerconfigwindow.cpp motorcontrollerconfigwindow.h

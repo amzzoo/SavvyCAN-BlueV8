@@ -15,7 +15,9 @@
 #include "ui_mainwindow.h"
 #include "readinesspanel.h"
 #include "systemload.h"
-#include "acceptancepanel.h"
+#include "leftstatspanel.h"
+#include "capturesessionspanel.h"
+#include "vehiclestate.h"
 #include "connections/capturelocation.h"
 #include "can_structs.h"
 #include <QDateTime>
@@ -112,11 +114,11 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     const bool displayControl = count == 0 || otherConnections;
     ui->btnCaptureToggle->setVisible(displayControl);
     ui->btnCaptureToggle->setEnabled(displayControl);
-    ui->btnCaptureToggle->setToolTip(count ? QObject::tr("Pauses the display of other connections only; use Start/Stop Capture for PCAN") : QString());
+    ui->btnCaptureToggle->setToolTip(count ? QObject::tr("Pauses the display of other connections only; use Start/Stop for PCAN") : QString());
     ui->btnTraceCapture->setEnabled(connection != nullptr);
     if (!connection) {
-        ui->cbCaptureScenario->setEnabled(count == 0);
-        ui->btnTraceCapture->setText(QObject::tr("Start Capture"));
+        ui->leVehicleState->setEnabled(count == 0);
+        ui->btnTraceCapture->setText(QObject::tr("Start"));
         ui->lblTraceCaptureStatus->setText(count ? QObject::tr("Keep only one PCAN connection") : QObject::tr("Set up a PCAN connection first"));
         ui->lblTraceCaptureDirectory->clear(); return;
     }
@@ -137,20 +139,21 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     // Issue #4: an open AFM live-input session records nothing and belongs to the simulation;
     // the AFM panel ends it. A failed release still shows the usual retry below.
     const bool liveOpen = info.liveInput && (info.active || starting) && !info.stopInFlight;
-    // Issue #4 7533294804: a send session is started and ended by Start/Stop Capture.
+    // Issue #4 7534909702: with "Send frames" checked, Start starts a send session and Stop ends it.
     const auto send = connection->sendSession();
     const bool sendOpen = liveOpen && send && !send->isClosed();
-    ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
-    if ((info.active || stopping || starting) && !info.liveInput) ui->cbCaptureScenario->setCurrentText(info.scenario);
-    ui->btnTraceCapture->setText(liveOpen && !sendOpen ? QObject::tr("AFM Live Input") : starting ? QObject::tr("Starting…") :
+    ui->leVehicleState->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
+    if ((info.active || stopping || starting) && !info.liveInput && ui->leVehicleState->text() != info.scenario)
+        ui->leVehicleState->setText(info.scenario);
+    ui->btnTraceCapture->setText(liveOpen && !sendOpen ? QObject::tr("Send Logic Live Input") : starting ? QObject::tr("Starting…") :
         info.stopInFlight ? QObject::tr("Stopping…") : stopping ? QObject::tr("Retry Stop") :
-        info.active ? QObject::tr("Stop Capture") : QObject::tr("Start Capture"));
+        info.active ? QObject::tr("Stop") : QObject::tr("Start"));
     if (liveOpen && !sendOpen) ui->btnTraceCapture->setEnabled(false);
     // A latched non-fatal failure (error frame, bus warning, overrun) does not stop the capture:
     // the headline must say whether Trace is still confirmed ON, so a valid capture is not abandoned.
     QString failed;
     if (info.failed) {
-        failed = (info.liveInput && !info.active) ? QObject::tr("AFM live input ended with an error; not recording") :
+        failed = (info.liveInput && !info.active) ? QObject::tr("Send Logic live input ended with an error; not recording") :
                  info.traceOn ? QObject::tr("Capture continues; an error occurred") :
                  info.active ? QObject::tr("Capture error; Trace state UNKNOWN/stale") : QObject::tr("Capture error; not recording");
         if (info.storageSuspect) failed += QObject::tr("; storage suspect");
@@ -159,7 +162,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     QString status = starting ? QObject::tr("Starting; not recording yet") :
                      stopping ? QObject::tr("Stop not complete; please retry Stop") : info.failed ? failed :
                      (info.startCompleted && !info.startSucceeded) ? (info.liveInput ?
-                         QObject::tr("AFM live input failed to start; see the diagnostics log") : QObject::tr("Start failed; see the diagnostics log, then retry")) :
+                         QObject::tr("Send Logic live input failed to start; see the diagnostics log") : QObject::tr("Start failed; see the diagnostics log, then retry")) :
                      (info.active && info.storageSuspect) ? QObject::tr("Capturing; storage suspect (details below), recording reliability not confirmed") :
                      info.traceReady ? QObject::tr("Trace Ready, recording; integrity not verified") :
                      info.active ? QObject::tr("Capturing; Trace state UNKNOWN/stale") :
@@ -171,11 +174,11 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     // input runs without Trace.
     const bool noTrace = info.liveInput && info.traceClosure == CANConnection::TraceClosure::NotStarted;
     if (liveOpen && noTrace) {
-        status = (starting ? QObject::tr("AFM live input starting") : QObject::tr("AFM simulation running: PCAN live input")) +
-                 QObject::tr(" (Trace not used, no TRC recorded; stop it in the AFM panel)");
+        status = (starting ? QObject::tr("Send Logic live input starting") : QObject::tr("Send Logic running: PCAN live input")) +
+                 QObject::tr(" (Trace not used, no TRC recorded; stop it in the Send Logic panel)");
         if (info.failed) status += QObject::tr("; an error occurred (details below), input integrity not confirmed");
     } else if (liveOpen && !starting && !info.failed) {
-        status = QObject::tr("Send session running: ") + status + QObject::tr(" (Stop Capture ends it and the logic)");
+        status = QObject::tr("Capturing and sending (Send frames): ") + status + QObject::tr(" (Stop ends it and the logic)");
     }
     if (info.jsInput && info.active && !info.stopInFlight)
         status += QObject::tr("; logic running on this capture (passive JS; Trace records every frame)");
@@ -208,7 +211,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     }
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
-    if (simulationBlocks) status = QObject::tr("AFM simulation running; capture cannot start; ") + status;
+    if (simulationBlocks) status = QObject::tr("Send Logic running; capture cannot start; ") + status;
     ui->lblTraceCaptureStatus->setText(status);
     const QString folderLink = QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped();
     const bool previousSession = !starting && !info.directory.isEmpty() && info.directory == state.priorDirectory;
@@ -226,8 +229,9 @@ MainWindow *MainWindow::getReference()
 }
 
 namespace {
-// Issue #2: the optional trial/video fields follow the scenario box (editable only while no
-// capture is starting, running or stopping) without touching the capture-control logic.
+// Issue #2: the optional trial/video fields (and the Vehicle State dropdowns, issue #4 7552123787)
+// follow the Vehicle State box (editable only while no capture is starting, running or stopping)
+// without touching the capture-control logic.
 class EnabledMirror final : public QObject
 {
 public:
@@ -259,14 +263,19 @@ MainWindow::MainWindow(QWidget *parent) :
     ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
-    // Health/Stop progress must remain readable at the normal window width.
-    ui->verticalLayout->removeWidget(ui->lblTraceCaptureStatus);
-    ui->verticalLayout_2->insertWidget(0, ui->lblTraceCaptureStatus);
+    // The PCAN connection and capture status wraps (Stop/health text); the right panel scrolls
+    // instead of squeezing it (issue #4 7538044052 put it back in the right panel).
     QSizePolicy captureStatusPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     captureStatusPolicy.setHeightForWidth(true);
     ui->lblTraceCaptureStatus->setSizePolicy(captureStatusPolicy);
     ui->lblTraceCaptureStatus->setTextFormat(Qt::PlainText);
-    ui->cbCaptureScenario->lineEdit()->setMaxLength(80);
+    // Issue #4 7552123787: Vehicle State replaced the capture scenario. The box's final text is the
+    // capture's scenario (folder, ZIP and R2 names, session.json); the four dropdowns above it write
+    // the checked options into it. 80 characters, as the capture accepts.
+    ui->leVehicleState->setMaxLength(VehicleState::maxLength);
+    auto* vehicleStatePicker = new VehicleStatePicker(ui->leVehicleState, this);
+    if (auto* row = layoutHolding(ui->centralWidget, ui->leVehicleState))
+        row->insertWidget(row->indexOf(ui->leVehicleState), vehicleStatePicker);
     {
         // Issue #2 session metadata: optional trial number and related video file name, written to
         // session.json as typed (UNKNOWN when empty); never uploaded or published by themselves.
@@ -280,32 +289,32 @@ MainWindow::MainWindow(QWidget *parent) :
         video->setPlaceholderText(tr("Related video file name (optional)"));
         video->setMaxLength(200);
         video->setToolTip(tr("Optional name of a video recorded alongside, saved in session.json. The video itself is not copied or uploaded."));
-        if (auto* row = layoutHolding(ui->centralWidget, ui->cbCaptureScenario)) {
-            const int at = row->indexOf(ui->cbCaptureScenario);
+        if (auto* row = layoutHolding(ui->centralWidget, ui->leVehicleState)) {
+            const int at = row->indexOf(ui->leVehicleState);
             row->insertWidget(at + 1, trial);
             row->insertWidget(at + 2, video);
         }
-        new EnabledMirror(ui->cbCaptureScenario, {trial, video});
+        new EnabledMirror(ui->leVehicleState, {vehicleStatePicker, trial, video});
     }
-    // Issue #2: readiness summary and capture folder; checked at startup without blocking.
+    // Issue #2: readiness summary; checked at startup without blocking. Placed in the right panel below.
     readinessPanel = new ReadinessPanel(this);
-    ui->verticalLayout_2->insertWidget(1, readinessPanel);
     readinessPanel->refresh();
     // Issue #4 7533130257: the capture folder is changed from File > BlueV8 Settings, Capture, by the
-    // readiness panel's own folder check; its Change... opens that page.
+    // readiness panel's own folder check (7538044052 removed the separate Capture Folder row).
     BlueV8SettingsDialog::changeCaptureFolder = [this] { readinessPanel->chooseCaptureFolder(); };
-    connect(readinessPanel, &ReadinessPanel::captureFolderSettingsRequested, this,
-            [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Capture); });
-    // Issue #2: each stopped session is checked once, in the background, after its files are final.
-    acceptancePanel = new AcceptancePanel(this);
-    ui->verticalLayout_2->insertWidget(2, acceptancePanel);
-    // Issue #2: System Load beside the capture controls; its own low-priority sampler thread.
+    // Issue #4 7538044052: Capture Status (was Capture Sessions: check after Stop, Upload, Delete); on
+    // the left above Send Logic (7552123787). Issue #2: each stopped session is checked once, in the background.
+    sessionsPanel = new CaptureSessionsPanel(this);
+    // Issue #2: System Load, its own low-priority sampler thread; at the top (issue #4 7538044052).
     systemLoadBar = new SystemLoadBar(this);
-    ui->verticalLayout_2->insertWidget(2, systemLoadBar);
+    ui->verticalLayout_2->insertWidget(0, systemLoadBar);
+    // Issue #4 7534491302: the height the status panels above do not need goes to the frame list
+    // and the capture controls (Start, AFM, Send frames), not to empty space between panels.
+    ui->verticalLayout_2->setStretchFactor(ui->splitterMain, 1);
     {
-        // Issue #2: the panels above the splitter (wrapped Stop/health text, readiness, System Load,
-        // acceptance) can need more height than the screen has; the right panel then scrolls instead
-        // of being squeezed until the capture button is 0 px high and can no longer be clicked.
+        // Issue #2: the capture controls (wrapped Stop/health text, readiness, capture sessions) can
+        // need more height than the screen has; the right panel then scrolls instead of being
+        // squeezed until the capture button is 0 px high and can no longer be clicked.
         auto* scroll = new QScrollArea;
         scroll->setObjectName(QStringLiteral("rightPanelScroll"));
         scroll->setWidgetResizable(true);
@@ -313,7 +322,6 @@ MainWindow::MainWindow(QWidget *parent) :
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         QWidget* panel = ui->splitterMain->replaceWidget(ui->splitterMain->indexOf(ui->rightPanelWidget), scroll);
         scroll->setWidget(panel);
-        scroll->setMinimumWidth(panel->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
     }
     // The session link is opened here so a failure is reported with the real path.
     connect(ui->lblTraceCaptureDirectory, &QLabel::linkActivated, this, [this](const QString& link) {
@@ -369,13 +377,13 @@ MainWindow::MainWindow(QWidget *parent) :
                                    : (captureBusy && !fixedRoot.isEmpty()) ? fixedRoot : savedRoot;
         systemLoadBar->setCaptureFolder(loadFolder);
         systemLoadBar->setCapture(load);
-        acceptancePanel->setLiveBusy(captureBusy); // file checks and ZIPs stop for any live session
+        sessionsPanel->setLiveBusy(captureBusy); // file checks and ZIPs stop for any live session
         // Codex 7489070158: observed every tick, with or without a connection, so a connection
         // removed right after its retirement cannot leave the panel's busy state latched.
-        acceptancePanel->observe(observed, haveConnection && checkSession);
+        sessionsPanel->observe(observed, haveConnection && checkSession);
         R2UploadDialog::setCaptureBusy(captureBusy); // capture first: uploads pause, resume after Stop
-        // Issue #4 7533294804: the logic of a Start Capture in a sending mode starts once its session
-        // runs. If it cannot, the session is ended too (as a capture does not start without its logic).
+        // Issue #4 7533294804 / 7534909702: the logic of a Start with "Send frames" starts once its
+        // session runs. If it cannot, the session is ended too (as a capture does not start without its logic).
         if (captureUi->sessionLogic.isValid()) {
             CANConnection* session = captureUi->logicSession.data();
             const bool sessionOpen = session && sendSessionWindow && sendSessionWindow->running();
@@ -402,7 +410,7 @@ MainWindow::MainWindow(QWidget *parent) :
         if (captureUi->owner != connection) { captureUi->owner = connection; captureUi->error.clear(); }
         const auto info = connection->captureControlState();
         if (info.stopInFlight || info.startInFlight) return;
-        // Issue #4 7533294804: a send session (started by Start Capture) is ended by Stop Capture.
+        // Issue #4 7533294804 / 7534909702: a send session (started by Start) is ended by Stop.
         const bool sendSession = sendSessionWindow && sendSessionWindow->running();
         if (info.liveInput && info.active && !sendSession) { // the AFM simulation owns this session
             captureUi->error.clear(); // AFM already supplies the live session status and Stop guidance.
@@ -410,14 +418,15 @@ MainWindow::MainWindow(QWidget *parent) :
         }
         const bool stopping = info.active || info.releaseUnknown || info.stopPending;
         if (!stopping && !preflightPassed) captureUi->priorDirectory = info.directory;
-        const QString scenario = ui->cbCaptureScenario->currentText().simplified();
+        const QString scenario = ui->leVehicleState->text().simplified();
         if (!stopping && afmPanel && afmPanel->isBusy()) {
-            captureUi->error = tr("AFM simulation running; stop the simulation first"); refreshCaptureControls(ui, *captureUi, true); return;
+            captureUi->error = tr("Send Logic running; stop it first"); refreshCaptureControls(ui, *captureUi, true); return;
         }
         if (!stopping && scenario.isEmpty()) {
-            captureUi->error = tr("Enter a capture scenario"); refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
+            captureUi->error = tr("Choose or type a Vehicle State"); refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
         }
-        // Issue #4 7533294804: a sending mode starts only with every condition confirmed for this session.
+        // Issue #4 7534909702: with "Send frames", Start needs the one PCAN connection that can transmit
+        // and the last send session's records closed (readyToStart says which is missing).
         QString sendRefused;
         if (!stopping && sendSessionWindow && sendSessionWindow->sendingChosen() && !sendSessionWindow->readyToStart(&sendRefused)) {
             captureUi->error = tr("Not started: %1").arg(sendRefused);
@@ -426,11 +435,11 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!stopping && !preflightPassed) {
             // Capture first (issue #2 audit): any upload, file check or ZIP stops now, before the check.
             R2UploadDialog::setCaptureBusy(true);
-            acceptancePanel->setLiveBusy(true);
+            sessionsPanel->setLiveBusy(true);
             // Issue #2: capture folder, disk, power and PCAN runtime/adapter before any session
             // folder is made. Read-only on the PCAN side; Stop is never delayed by this.
             captureUi->busy = true; captureUi->error = tr("Checking the PC and the PCAN adapter before Start…");
-            ui->btnTraceCapture->setEnabled(false); ui->cbCaptureScenario->setEnabled(false);
+            ui->btnTraceCapture->setEnabled(false); ui->leVehicleState->setEnabled(false);
             ui->lblTraceCaptureStatus->setText(captureUi->error);
             readinessPanel->checkBeforeStart(connection, [this, captureUi, again, checked = QPointer<CANConnection>(connection)](bool go) {
                 captureUi->busy = false; captureUi->error.clear();
@@ -446,7 +455,7 @@ MainWindow::MainWindow(QWidget *parent) :
         // A new session starts with no backend errors; Stop keeps them visible. The GUI never
         // writes the slot: it only moves its own baseline.
         if (!stopping) captureUi->errorBase = captureUi->backend->count.load();
-        ui->btnTraceCapture->setEnabled(false); ui->cbCaptureScenario->setEnabled(false);
+        ui->btnTraceCapture->setEnabled(false); ui->leVehicleState->setEnabled(false);
         ui->lblTraceCaptureStatus->setText(stopping ? tr("Stopping…") : tr("Starting…"));
         // The GUI owns queue consumption; discard only old published display
         // records before starting a new session, never the producer's index.
@@ -460,9 +469,9 @@ MainWindow::MainWindow(QWidget *parent) :
             static_cast<PCANBasicConnection*>(connection)->setNextSessionRoot(readinessPanel->sessionRoot());
         }
 #endif
-        // Issue #4 7533294804: in a sending mode (the send session panel in the capture controls)
-        // Start Capture starts the send session (Trace ON, the capture's scenario and labels) and,
-        // once it runs, the logic on it; Stop Capture ends the logic first, then the session.
+        // Issue #4 7534909702: with "Send frames" checked (the default) Start starts the send session
+        // (Trace ON, the capture's scenario and labels) and, once it runs, the logic on it; Stop ends
+        // the logic first, then the session. Unchecked: the capture below, listen-only.
         if (stopping && sendSession) {
             captureUi->logicSession.clear();
             captureUi->sessionLogic = AfmLogicPackage();
@@ -526,24 +535,70 @@ MainWindow::MainWindow(QWidget *parent) :
     afmPanel = new AfmSimPanel(AfmSimPanel::defaultConfig([this] { return *model->getListReference(); }),
                                ui->rightPanelWidget);
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), afmPanel);
-    // Issue #4 7533294804: the sending mode of the next Start Capture (passive by default) and its
-    // confirmations sit with the capture controls; Start/Stop Capture start and end the session with
-    // the logic, so the window's own Start/Stop are not shown. (It was Send Frames > PCAN Send and
-    // Diagnostics Session..., issue #4 7511654223.)
+    // Issue #4 7534909702: "Send frames" (checked by default) sits with the capture controls; the
+    // main window's Start/Stop start and end the capture, the send session and the logic.
     sendSessionWindow = new SendSessionWindow(ui->rightPanelWidget);
     sendSessionWindow->setWindowFlags(Qt::Widget);
-    for (const char* name : {"startButton", "stopButton"})
-        if (auto* own = sendSessionWindow->findChild<QPushButton*>(QLatin1String(name))) own->hide();
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), sendSessionWindow);
     connect(sendSessionWindow, &SendSessionWindow::openSettings, this,
             [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Send); });
+    {
+        // Issue #4 7538044052: the right panel, top to bottom: Vehicle State (its dropdowns and box,
+        // 7552123787), trial number, video file name, Send Logic, Send frames, PCAN connection and
+        // capture status, system readiness, Start/Stop, then SavvyCAN's display controls and filters.
+        // Capture Status (the capture sessions) is on the left (7552123787).
+        QWidget* const order[] = {ui->lblVehicleState, vehicleStatePicker,
+                                  ui->leVehicleState,
+                                  findChild<QLineEdit*>(QStringLiteral("leCaptureTrialId")),
+                                  findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName")),
+                                  afmPanel, sendSessionWindow, ui->lblTraceCaptureStatus,
+                                  ui->lblTraceCaptureDirectory, readinessPanel, ui->btnTraceCapture};
+        int at = ui->verticalLayout->indexOf(ui->lblVehicleState);
+        for (QWidget* w : order) {
+            if (auto* from = layoutHolding(ui->centralWidget, w)) from->removeWidget(w);
+            ui->verticalLayout->insertWidget(at++, w);
+        }
+        // SavvyCAN's logging message goes with its display controls, below.
+        ui->verticalLayout->removeWidget(ui->lblContMsg);
+        ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), ui->lblContMsg);
+        // The frame table's own statistics are not shown (SavvyCAN's counters stay, hidden).
+        for (QWidget* w : {ui->label, ui->lbNumFrames, ui->label_6, ui->lbFPS}) w->hide();
+        // Wide enough for every control placed above; it scrolls vertically, never horizontally.
+        auto* scroll = findChild<QScrollArea*>(QStringLiteral("rightPanelScroll"));
+        scroll->setMinimumWidth(ui->rightPanelWidget->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
+    }
+    {
+        // Issue #4 7538044052, left side: the PCAN driver's read counts above the frame table, the
+        // Send Logic counters (JS Received, Filtered, Dropped, input filter) below it. Both show
+        // existing counters, read on the GUI tick. 7552123787: Capture Status (the capture sessions:
+        // check, ZIP, upload, delete) between the frame table and Send Logic.
+        leftStats = new LeftStatsPanel(this);
+        QWidget* pcan = leftStats->pcanBox();
+        leftStats->layout()->removeWidget(pcan);
+        auto* column = new QWidget;
+        column->setObjectName(QStringLiteral("leftFramesColumn"));
+        auto* columnLayout = new QVBoxLayout(column);
+        columnLayout->setContentsMargins(0, 0, 0, 0);
+        ui->splitterLeft->replaceWidget(ui->splitterLeft->indexOf(ui->canFramesView), column);
+        columnLayout->addWidget(pcan);
+        columnLayout->addWidget(ui->canFramesView, 1);
+        columnLayout->addWidget(sessionsPanel);
+        columnLayout->addWidget(leftStats);
+        connect(&updateTimer, &QTimer::timeout, this, [this] {
+            int count = 0;
+            CANConnection* connection = captureConnection(count);
+            const auto state = connection ? connection->captureControlState() : CANConnection::CaptureControlState{};
+            leftStats->updatePcan(connection ? &state : nullptr);
+            leftStats->updateLogic(afmPanel->logicStats());
+        });
+    }
     // Issue #4 7516969432: its records are checked and can be packed like any session once final.
-    connect(sendSessionWindow, &SendSessionWindow::sessionRecorded, acceptancePanel, &AcceptancePanel::sessionRecorded);
+    connect(sendSessionWindow, &SendSessionWindow::sessionRecorded, sessionsPanel, &CaptureSessionsPanel::sessionRecorded);
     // Issue #4 audit: file work and uploads stop before the AFM run opens anything, and come back as
     // soon as it is refused or has ended (not only on the next UI tick).
     connect(afmPanel, &AfmSimPanel::liveStarting, this, [this, afmStarting, captureTick](bool starting) {
         *afmStarting = starting;
-        if (starting) { acceptancePanel->setLiveBusy(true); R2UploadDialog::setCaptureBusy(true); }
+        if (starting) { sessionsPanel->setLiveBusy(true); R2UploadDialog::setCaptureBusy(true); }
         else (*captureTick)();
     });
     connect(afmPanel, &AfmSimPanel::busyChanged, this, [this, captureUi, afmStarting, captureTick](bool busy) {
@@ -568,7 +623,8 @@ MainWindow::MainWindow(QWidget *parent) :
 
     model = new CommFrameModel(this); // set parent to mainwindow to prevent canframemodel to change thread (might be done by setModel but just in case)
 
-    QSortFilterProxyModel* proxyModel = new QSortFilterProxyModel;
+    // Issue #4 7552123787 item 6: live, the table shows the newest 50 rows; the model keeps every frame.
+    CommFrameLiveView* proxyModel = new CommFrameLiveView;
     proxyModel->setSourceModel(model);
 
     ui->canFramesView->setModel(proxyModel);
@@ -669,28 +725,39 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->actionScripting_INterface, &QAction::triggered, this, &MainWindow::showScriptingWindow);
     connect(ui->actionPreferences, &QAction::triggered, this, &MainWindow::showSettingsDialog);
     {
-        // Issue #2: capture upload to the private R2 bucket (r2dialogs.h).
-        auto* uploadAction = new QAction(tr("Upload a capture ZIP to R2…"), this);
-        uploadAction->setObjectName(QStringLiteral("actionUploadCaptureZip"));
+        // Issue #2: upload to the private R2 bucket (r2dialogs.h). Issue #4 7552123787: "Upload to R2",
+        // a folder (packed into a ZIP, then uploaded) or any ZIP (uploaded as it is).
+        auto* uploadMenu = new QMenu(tr("Upload to R2"), this);
+        uploadMenu->menuAction()->setObjectName(QStringLiteral("actionUploadToR2"));
+        auto* uploadFolderAction = uploadMenu->addAction(tr("Folder…"));
+        uploadFolderAction->setObjectName(QStringLiteral("actionUploadFolderToR2"));
+        auto* uploadZipAction = uploadMenu->addAction(tr("ZIP…"));
+        uploadZipAction->setObjectName(QStringLiteral("actionUploadZipToR2"));
         // Issue #4 7533130257: the one entry for BlueV8's own settings (R2, capture folder, send and
         // diagnostic parameters, with SavvyCAN's GitHub account beside R2). SavvyCAN's own entries
         // (Preferences, GitHub Account) stay as they are.
         auto* settingsAction = new QAction(tr("BlueV8 Settings…"), this);
         settingsAction->setObjectName(QStringLiteral("actionBlueV8Settings"));
-        ui->menuFile->insertAction(ui->actionGitHub_Account, uploadAction);
+        ui->menuFile->insertMenu(ui->actionGitHub_Account, uploadMenu);
         ui->menuFile->insertAction(ui->actionGitHub_Account, settingsAction);
         connect(settingsAction, &QAction::triggered, this,
                 [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Accounts); });
         R2UploadDialog::openSettings = [this](QWidget*) {
             BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Accounts);
         };
-        connect(uploadAction, &QAction::triggered, this, [this] {
-            const QString zip = QFileDialog::getOpenFileName(this, tr("Choose a capture ZIP to upload"), CaptureLocation::root(),
-                                                             tr("Capture ZIP (*.zip)"));
-            if (zip.isEmpty()) return;
-            auto* dialog = new R2UploadDialog(zip, QFileInfo(zip).completeBaseName(), this);
+        const auto openUpload = [this](R2UploadDialog::Manual kind, const QString& path) {
+            if (path.isEmpty()) return;
+            auto* dialog = new R2UploadDialog(kind, path, this);
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             dialog->show();
+        };
+        connect(uploadFolderAction, &QAction::triggered, this, [this, openUpload] {
+            openUpload(R2UploadDialog::Manual::Folder,
+                       QFileDialog::getExistingDirectory(this, tr("Choose a folder to upload"), CaptureLocation::root()));
+        });
+        connect(uploadZipAction, &QAction::triggered, this, [this, openUpload] {
+            openUpload(R2UploadDialog::Manual::Zip, QFileDialog::getOpenFileName(this, tr("Choose a ZIP to upload"),
+                                                                                 CaptureLocation::root(), tr("ZIP (*.zip)")));
         });
     }
     connect(ui->actionUDS_Firmware_Update, &QAction::triggered, this, &MainWindow::showUDSFirmwareUploaderWindow);
@@ -1683,7 +1750,11 @@ void MainWindow::gridDoubleClicked(QModelIndex idx)
 {
     qDebug() << "Grid double clicked";
     //grab ID and timestamp and send them away
-    CommFrame frame = model->getListReference()->at(idx.row());
+    // Issue #4 7552123787 item 6: the table's row is not the model's row while it shows the newest rows.
+    auto* proxy = qobject_cast<QAbstractProxyModel*>(ui->canFramesView->model());
+    const QModelIndex source = proxy ? proxy->mapToSource(idx) : idx;
+    if (!source.isValid()) return;
+    CommFrame frame = model->getListReference()->at(source.row());
     emit sendCenterTimeID(frame.frameId(), frame.timeStamp().microSeconds() / 1000000.0);
 }
 
@@ -2174,7 +2245,10 @@ void MainWindow::gotCenterTimeID(uint32_t ID, double timestamp)
     int idx = model->getIndexFromTimeID(ID, timestamp);
     if (idx > -1)
     {
-        ui->canFramesView->selectRow(idx);
+        // Issue #4 7552123787 item 6: a model row the live table does not show is not selected.
+        auto* proxy = qobject_cast<QAbstractProxyModel*>(ui->canFramesView->model());
+        const QModelIndex row = proxy ? proxy->mapFromSource(model->index(idx, 0)) : model->index(idx, 0);
+        if (row.isValid()) ui->canFramesView->selectRow(row.row());
     }
 }
 

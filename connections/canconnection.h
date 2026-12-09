@@ -68,6 +68,9 @@ public:
         CANBus busSettings;
         QString scenario, directory;
         quint64 displayDropped = 0;
+        // Issue #4 7538044052: frames read from the driver in the latest session, the health
+        // "Received" count (a send session's local echoes are not counted). 0 for other backends.
+        quint64 received = 0;
         // Issue #4: the latest session (or the accepted Start) is a live-input session for the
         // AFM simulation: same listen-only session and reader, Trace never enabled, no TRC file.
         bool liveInput = false;
@@ -78,6 +81,16 @@ public:
         // Issue #2 System Load: the existing receive overrun counters and receive queue backlog.
         qint64 rxOverruns = -1, rxQueueOverruns = -1;
         int queueDepth = -1, queueCapacity = -1;
+
+        // Issue #4 7552123787 item 5: the latest session's counters for the main window's
+        // statistics (0 before the first session). -1: the driver cannot report it (N/A).
+        struct FrameStats {
+            quint64 session = 0; // changes when a new session's counters begin (0: none yet)
+            qint64 diagnosticRx = -1, diagnosticTx = -1, remote = -1, error = -1, overload = -1,
+                   echo = -1, invalid = -1, status = -1, overrun = -1, queueOverrun = -1,
+                   readError = -1, writeError = -1;
+        };
+        FrameStats stats;
     };
     virtual CaptureControlState captureControlState() const { return {}; }
     // True means the asynchronous Start request was accepted; captureStartFinished reports its outcome.
@@ -133,6 +146,9 @@ public:
     virtual bool startSendSession(std::shared_ptr<class PcanSendSink> sink) { (void)sink; return false; }
     // The send session started last (null: none); it may have ended (PcanSendSink::isClosed).
     virtual std::shared_ptr<class PcanSendSink> sendSession() const { return {}; }
+    // Issue #4 7540360218: the send session's window has finished its records (send-session.jsonl,
+    // diagnostics.jsonl) in the session folder, which may now get its name after Stop.
+    virtual void releaseSessionFolder(std::shared_ptr<class PcanSendSink> sink) { (void)sink; }
     virtual bool supportsActiveLiveInput() const { return false; }
     virtual bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink>) { return false; }
     // Device worker only. The queued notification belongs to this Start ID.

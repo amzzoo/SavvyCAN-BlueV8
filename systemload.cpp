@@ -355,6 +355,15 @@ QString span(const Metric& m, const QString& number, const Thresholds* t)
 QString mbps(double bytes) { return QString::number(bytes / (1024.0 * 1024.0), 'f', 1); }
 }
 
+QString BlueV8Load::driveShown(const QString& disk)
+{
+    QString shown = disk;
+    const qsizetype at = shown.lastIndexOf(QStringLiteral(" (PhysicalDisk "));
+    if (at >= 0) shown.truncate(at);
+    if (shown.size() == 2 && shown[0].isLetter() && shown[1] == QLatin1Char(':')) shown.chop(1);
+    return shown;
+}
+
 QString BlueV8Load::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now, const Capture& capture, bool uploadActive)
 {
     Snapshot v = s;
@@ -369,12 +378,14 @@ QString BlueV8Load::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now
     QStringList parts;
     parts << QObject::tr("CPU %1").arg(span(v.cpu, QString::number(v.cpu.value, 'f', 0) + '%', &cpuT));
     parts << QObject::tr("Memory %1").arg(span(v.memory, QString::number(v.memory.value, 'f', 0) + '%', &memT));
-    const QString disk = v.disk.isEmpty() ? QStringLiteral("UNKNOWN") : v.disk;
-    parts << QObject::tr("Capture disk %1 active %2").arg(disk.toHtmlEscaped(),
+    // Issue #4 7552123787: the capture folder's drive letter (C, D) and no Read / Write words; the
+    // tool tip says which is which.
+    const QString disk = v.disk.isEmpty() ? QStringLiteral("Disk UNKNOWN") : driveShown(v.disk);
+    parts << QObject::tr("%1 active %2").arg(disk.toHtmlEscaped(),
         span(v.diskActive, QString::number(v.diskActive.value, 'f', 0) + '%', &diskT));
-    parts << QObject::tr("Read/write latency %1 / %2 ms").arg(span(v.readLatencyMs, QString::number(v.readLatencyMs.value, 'f', 1), nullptr),
+    parts << QObject::tr("Latency %1 / %2 ms").arg(span(v.readLatencyMs, QString::number(v.readLatencyMs.value, 'f', 1), nullptr),
         span(v.writeLatencyMs, QString::number(v.writeLatencyMs.value, 'f', 1), &wlT));
-    parts << QObject::tr("Read/write %1 / %2 MB/s").arg(span(v.readBytesPerSec, mbps(v.readBytesPerSec.value), nullptr),
+    parts << QObject::tr("%1 / %2 MB/s").arg(span(v.readBytesPerSec, mbps(v.readBytesPerSec.value), nullptr),
         span(v.writeBytesPerSec, mbps(v.writeBytesPerSec.value), nullptr));
     parts << QObject::tr("Queue %1").arg(span(v.queueLength, QString::number(v.queueLength.value, 'f', 1), nullptr));
     if (capture.valid) {
@@ -401,7 +412,8 @@ SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent),
     mText->setToolTip(tr(
         "Whole-machine load, sampled every %1 s on a low-priority thread; the capture never waits for it.\n"
         "Colors are hints only: CPU 60/85%, memory 70/90%, disk activity 70/90%, write latency 15/50 ms.\n"
-        "Disk: the physical disk holding the capture folder. Queue length is for reference only.\n"
+        "C, D: the drive holding the capture folder, measured on its physical disk.\n"
+        "Latency and MB/s: read / write. Queue length is for reference only.\n"
         "N/A: no I/O in that direction. UNKNOWN: not measured (no counter, disk not mapped, stale).\n"
         "Neither means the system is fine.").arg(intervalMs / 1000.0));
     layout->addWidget(mToggle);

@@ -1,12 +1,69 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：main bf32af4（#4 统一设置窗口、一次 Start/Stop；公开安装包 installer-bf32af4）（2026-12-09）
+## 当前 Checkpoint：#4 7552123787（八项）分支 `codex/d2-windows-claude-issue4-batch-20261209`（2026-12-09）
 
-- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f。BlueV8 开发归 job 1434a78f（AGENTS.md「整个项目由一个会话做」）；8a 会话受托做 #4 [7533156359](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533156359) ISO-TP 审计（分支 `codex/d2-windows-claude-issue4-isotp-20261208`）。
-- main：`bf32af4`。
-- 最新公开安装包：Releases [installer-bf32af4](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-bf32af4)。**带内置凭据**（AFM 渠道只读 token、R2 key；在 File → BlueV8 Settings… 自己设的优先）。SHA256 `3bab8f25e04eddfcf30f3f61d05c60127797d9fb4980f552f9a6f38b061b7064`，19,658,626 字节，不登录下载核对一致。发法见 `scripts/README.md`「安装包发到 Releases」。
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（三个开发子代理 vstate / stats / r2settings，合成一条分支）。
+- main：`b56cfe0`（规则同步：防误操作的保护不算需求外的限制，规则源 616f8f5，#14 已关）。最新公开安装包仍是 installer-c5daa10。
+- 进行中：[7552123787](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7552123787)（认领 7552168775）：
+  - 1 Vehicle State：`vehiclestate.*` 四组多选下拉 + 可编辑框，以框内文字为准进目录名/ZIP/R2/session.json；session.json 保留 `capture_scenario`，加 `vehicle_state`。
+  - 2 Settings：输入框旁实时红字 + 允许范围；逐项保存，不合规的保留原值，不挡其他项。
+  - 3 电池：用电池且 ≥60% 不报警（`batteryNoAlertPercent`）；60% 以下原有保护不变。
+  - 4 主界面：Capture Sessions 改名 Capture Status，移到左侧 Send Logic 上方；System Load 只显示盘符、去掉 Read/Write 字样；Ready: Yes/No（No 带警报图标）+ Details；f/s。
+  - 5 报文统计：各项数量/f/s，每秒刷新；PCAN 拿不到的（Overload）显示 N/A；新计数只在内存。
+  - 6 报文显示：错误/远程/无效灰色，诊断 ID（ISO 15765-4，`bus_protocols/diagnosticids.h`）红色；实时表格只显示最近 50 行（`CommFrameLiveView` 只映射行，模型、保存、图表、TRC、JS、诊断、日志拿到的仍是全部帧；加载文件显示全部）。
+  - 7 Clear：只改界面起点，不动底层计数、验收、日志。
+  - 8 Upload to R2：File → Upload to R2 → Folder… / ZIP…；手动路径不再要求采集 ZIP 的清单；文件夹打包到同级 `<文件夹>.zip`（保留，续传记录在旁）；SHA-256、续传、远端核对、防覆盖不变；Capture Status 的上传流程不变。
+- 本机测试（MSVC Release，合成后）：P1 afm/ui/logging/isolation/afm_isolation 5/5 过；D2 r2 28 过；d2_fake 297 过 1 败（`diagnosticsRecoverySkipsLinks`：本机没有建目录符号链接的权限，与本批无关，看 CI）。
+- 未做（不宣称）：真实 PCAN、台架、实车都没验收过。
+
+## 当前 Checkpoint：#4 7540360218（采集目录、ZIP、R2 统一命名）已合并 main c5daa10（installer-c5daa10，回报 7542013190）（2026-12-09）
+
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（一个开发子代理：命名）。
+- main：`c5daa10`（CI 48236198030）。最新公开安装包：Releases [installer-c5daa10](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-c5daa10)。
+- 已合并 [7539704374](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7539704374)：Upload 链丢掉的 ZIP 逐个写进采集文件夹的 `capture-sessions.log`（main `b01ce67`，回报 [7540237632](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7540237632)）；检查中的会话不能删，按维护者保留（#13 已关）。
+- 已合并 [7540360218](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7540360218)：采集目录 Start 时叫 `本地时间_send|listen_Snn`，所有写入方关闭后改名为 `本地时间_场景_send|listen_Snn_N秒`；ZIP、R2 对象同名；同名加 `-2`…，不覆盖；`session.json` 加 `app_started_utc`、`capture_sequence`、`session_folder_at_start`；旧目录、ZIP、续传记录照旧可用；上传记录保存遇 Windows 占用短暂重试。回报 [7542013190](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7542013190)（列了 7 项保护待审计）。
+- 等维护者：7542013190 里「中文场景名在 R2 对象名里变 `_`」要不要改。
+- 未验收：真实 PCAN、台架、实车。
+
+## 当前 Checkpoint：#4 7538044052（主界面改版）已合并 main 88637d8（installer-88637d8，回报 7539605255）（2026-12-09）
+
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理：会话列表、左侧统计；用户 2026-12-09 要求独立任务开子代理）。
+- main：`b64e88a`（7537201658 九项已合并，CI 48214913356）。最新公开安装包：Releases [installer-b64e88a](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-b64e88a)。
+- 进行中：[7539704374](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7539704374)，分支 `codex/d2-windows-claude-issue4-ziplog-20261209`：Upload 链丢掉的 ZIP（续传的 ZIP 核对不上、已完成的 ZIP 坏了或过时、`.zip.partial`）逐个写进采集文件夹的 `capture-sessions.log`（时间、ERROR/INFO、会话、文件、原因；续传的还写 R2 分段上传 ID）；会话文件夹里的文件不写。检查中的会话不能删 = 防误操作，保留（#13 已关）。
+- 进行中：[7540360218](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7540360218)，分支 `codex/d2-windows-claude-issue4-naming-20261209`（子代理，本地提交未推送）：采集文件夹 Start 时叫 `本地时间_send|listen_Snn`，所有写入方关闭后改名为 `本地时间_场景_send|listen_Snn_N秒`（同名加 `-2`…，改名失败保留原名并写 `capture-sessions.log`），ZIP 与 R2 对象同名（R2 已有不同内容加 `-2`…，不覆盖）；`session.json` 增加 `app_started_utc`、`capture_sequence`、`session_folder_at_start`；旧目录、ZIP、续传记录照旧可用。
+- 已合并：[7538044052](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7538044052)（main 88637d8，CI 48220898683），原分支 `codex/d2-windows-claude-issue4-mainui-20261209`：
+  - 顶部 System Load；左侧表格上方 PCAN 读取总数/每秒（`CaptureControlState.received`），下方 Send Logic 统计（JS Received / Filtered / Dropped>0 红 / 只读过滤规则，默认折叠；`AfmSimPanel::logicStats()`）；表格自身统计隐藏（上游控件不删）。
+  - 右侧顺序：场景、Trial、视频名、Send Logic、Send frames、PCAN 状态、准备情况、Start/Stop、Capture Sessions、原显示控制与过滤器；删 readiness 的 Capture Folder 行（文件夹在 BlueV8 Settings 的 Capture 页改）。
+  - Capture Sessions（`capturesessionspanel.*`，替换 AcceptancePanel）：每次采集一行、重启恢复；Upload 自动 Check→ZIP→上传（PASS 按 SHA-256 复核不重查，FAIL/中断重查，ZIP 验证复用或经 `.zip.partial` 重打包，续传只补缺失/不一致分段，远端核验后才标已上传）；Delete 先确认，采集/上传/检查中不可删，不删 R2。
+  - 测试：tst_afm `mainWindowLayoutOrder`、`leftStats*`；tst_pcan `captureStateReceivedCount`、`captureSessions*`（已进 CI 必跑清单）。
+- 经验：复用分支合并 main 后再开发，推送跑 CI 前先 `git merge origin/main`（`scripts/README.md`）；本机可编译测试（MSVC + Qt 6.8.3），测试用 ctest 跑。
+- 未做（不宣称）：真实 PCAN、台架、实车都没验收过。
+
+## Checkpoint：#4 7537201658（九项）已合并 main b64e88a（installer-b64e88a，回报 7538687775）（2026-12-09）
+
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f。
+- main：`c6636ae`（7536403933 已合并，CI 48204584341）。最新公开安装包：Releases [installer-c6636ae](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-c6636ae)。
+- 进行中：[7537201658](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7537201658)，分支 `codex/d2-windows-claude-issue4-limits-20261209`：
+  - JS `sim.setTickMs(ms)`；onTick 周期最小 1 ms（默认 1 ms）；
+  - 逻辑包/脚本默认 32 MiB，拒绝时写明大小；记录关闭等待默认 5000 ms、最多 30000 ms；
+  - 帧队列（发送、JS 输入、JS 输出、诊断交付、显示）最多 1000000；notes / insufficient 最多 10000；每批读取最多 65536；
+  - ZIP 剩余空间检查固定开启（删开关）；TRC 分段大小改设置 `Capture/TraceSegmentMb`（默认、最大 100 MB）；
+  - Send Logic 开发模式删 ACTIVE PCAN 台架、Shadow（面板自己的 Trace-off 实时会话）、Virtual bus 和「Bench CAN_Write timeout」设置；留 Replay。开发 Start 只回放（有发送会话时跑在会话上）；实时输入只来自 Trace Capture 或发送会话。
+- 未做（不宣称）：真实 PCAN、台架、实车都没验收过。
+
+## 当前 Checkpoint：main f7ee723（#4 ISO-TP 审计三项；公开安装包 installer-f7ee723）（2026-12-09）
+
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f。BlueV8 开发归 job 1434a78f（AGENTS.md「整个项目由一个会话做」）；8a 会话受托做的 #4 [7533156359](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533156359) ISO-TP 审计已合并（本条由 8a 会话写）。
+- main：`f7ee723`。
+- 最新公开安装包：Releases [installer-f7ee723](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-f7ee723)。**带内置凭据**（AFM 渠道只读 token、R2 key；在 File → BlueV8 Settings… 自己设的优先）。SHA256 `9def10518a0a0ad2928b9047ce5da67fe81a95cca9d1caefff5b376e8ef17b31`，19,663,954 字节，不登录下载核对一致。发法见 `scripts/README.md`「安装包发到 Releases」。
 - 已合并：
+  - ISO-TP 审计三项（[7533156359](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533156359)）：
+    - 回答要回显请求的 PID/DID/子功能才算 matched，被新请求替换、还在窗口里的旧请求的迟到回答记 uncertain；
+    - 响应窗口从驱动接受请求（或 UNKNOWN）时开始算，Failed/not sent 不再等回答；
+    - 多帧请求按 ISO 15765-2 等流控（N_Bs 1000 ms，超时/溢出/无效流控就中止，不再 200 ms 后照发；新请求打断没发完的旧传输）。
+    - main `f7ee723`（分支提交 309d389），CI [48184845173](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48184845173)，Fake 测试 isotpLateAnswerOfReplacedRequest、isotpResponseWindowFromDriverResult、isotpFlowControlWaitTimeoutAndAbort。回报 [7534852250](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7534852250)。
+    - JS 发多帧请求要让过滤包含回答 ID。实际设备影响未验证。
   - BlueV8 Settings 统一设置窗口（[7533130257](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533130257)）+ 删 BlueV8 人工发送快捷入口（[7533210212](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533210212)）+ 日常只点 Start/Stop Capture（[7533294804](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7533294804)：发送模式和确认项在采集控制区，确认后同一个 Start 启动发送会话 + Trace + 已验签 JS，Stop 先停 JS 再停会话；默认 Passive 不发）。main `bf32af4`（分支提交 5fe977d、83dab52），CI [48181468157](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48181468157)，Fake PCAN 测试 mainWindowStartCaptureSendSession。上游 SavvyCAN 的 Preferences、GitHub Account...、Frame Sender/OBD-II Poller/UDS Scanner 菜单保留。
   - JS 诊断协议接口（`isotp.*` / `uds.*`，见 `afm/API.md`）：main `4ee9b45`，安装包 installer-4ee9b45，#4 [7531101752](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7531101752)。
   - 车辆发送速率参数：车辆会话用自己的「Vehicle rate limit」（默认 50/s，1–50）和「Vehicle burst」（默认 10，1–10），按设置生效。main `99d51cc`，CI [48161412440](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48161412440)，#4 [7531687789](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7531687789)。
@@ -41,7 +98,7 @@
 - 本批（分支 `codex/d2-windows-claude-issue4-prefilter-20261208` 头 8078565（代码在 99e1ee3，8078565 只加报告 §3.1），普通 merge 9ef6559 进 main）：
   - 逻辑脚本可选声明 `onFrameFilter = {mode, rules}`：`ALL`（默认，旧包不受影响）、`INCLUDE`、`EXCLUDE`；条件只有 CAN ID（精确值、列表、范围、掩码、十六进制通配）、ID 类型（11/29 位）和 DLC（值或范围）；同一条规则内 AND，规则之间 OR。规则写在逻辑脚本里，受包签名保护；加载时检查并预计算，非法规则（未知字段、超过 29 位、范围反了等）一律拒绝，运行报 fault。新文件 `afm/afmframefilter.{h,cpp}`。
   - 只决定是否调用 onFrame：帧照常接收、记录、显示，照常推进逻辑时钟，onTick 时序不变。`filtered` 和 `dropped` 分开计数。适用于离线回放和被动 Shadow。
-  - `tools/ci/check_macro_directives.py`：宏参数里有 `#ifdef` 等指令就报错（GCC 不报、MSVC C2121），D2 Windows CI 编译前先跑；今天出过两次（CI 48027718709、48088863667）。用法在 `scripts/README.md`。
+  - `tools/ci/check_macro_directives.py`：宏参数里有 `#ifdef` 等指令就报错（GCC 不报、MSVC C2121）；2026-12-09 起也挡 Windows 头里的小写宏当名字（`small` 等，CI 48195137632），D2 Windows CI 编译前先跑；今天出过两次（CI 48027718709、48088863667）。用法在 `scripts/README.md`。
   - Profile 工具：实时阶段追平时把被筛掉的帧也算上（原来白等 30 秒超时），每帧 CPU 按注入帧数平均。
 - 验证：Windows CI [Run 48091778581](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48091778581)（99e1ee3；新的宏检查一步也跑了）通过。本机 Linux（Qt 6.8.3）`bluev8_p1_afm` 78 过 / 1 跳过，`bluev8_p1_afm_isolation` 88 过 / 2 跳过。
 - 收益（本机 Linux 实测各一次，见 `reports/Development/AFM_Send_Profile_2026-12-08.md` §3.1 和 #4 留言 7521509966）：200000 帧里只有 15000 帧是逻辑要的 3 个 ID 时，离线回放 worker CPU 4.64 → 0.46 µs/帧；实时 8000 帧/秒时 worker 7.59 → 2.59 µs/帧、整个进程 10.03 → 5.38 µs/帧；输出和 onTick 次数不变，丢帧 0。

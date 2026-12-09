@@ -10,8 +10,9 @@
 #include <map>
 #include <atomic>
 #include "connections/pcanbasicconnection.h"
+#include "connections/capturenaming.h"
 #include "connections/pcansendsink.h"
-#include "connections/diagnosticslog.h"
+#include "connections/jsonllog.h"
 #include "bus_protocols/diagnosticnotes.h"
 #include <QJsonArray>
 #include <QJsonObject>
@@ -45,7 +46,10 @@
 #include "systemreadiness.h"
 #include "readinesspanel.h"
 #include "sessionacceptance.h"
-#include "acceptancepanel.h"
+#include "capturesessionspanel.h"
+#include "fake_s3.h"
+#include <QLockFile>
+#include <QRandomGenerator>
 #include "sessionzip.h"
 #include "third_party/miniz/miniz.h"
 #include "r2dialogs.h"
@@ -230,6 +234,38 @@ static QList<Readiness::Item> pcanItems(Readiness::Level runtime, Readiness::Lev
 {
     return {item("pcan_runtime", runtime), item("pcan_driver", Readiness::Level::Ok), item("pcan_device", device)};
 }
+
+// Issue #4 7538044052: R2 for the Capture Sessions tests. The in-process FakeS3 is the bucket set
+// now; its key is in a store of this test only (never the PC's Credential Manager); small parts.
+struct SessionsR2 {
+    FakeS3 s3;
+    QMap<QString, R2::Credentials> store;
+    R2::CredentialStore::Backend backend;
+    explicit SessionsR2(qint64 part = 64 * 1024) {
+        backend.save = [this](const QString& t, const R2::Credentials& c, QString*) { store.insert(t, c); return true; };
+        backend.load = [this](const QString& t, QString*) -> std::optional<R2::Credentials> {
+            if (!store.contains(t)) return std::nullopt;
+            return store.value(t);
+        };
+        backend.remove = [this](const QString& t, QString*) { store.remove(t); return true; };
+        R2::CredentialStore::setBackendForTest(&backend);
+        s3.settings().save();
+        R2::CredentialStore::save(s3.settings().credentialTarget(), s3.credentials());
+        R2UploadDialog::optionsForTest = [part] {
+            R2::Uploader::Options o;
+            o.partSize = o.singleRequestMax = part;
+            o.parallel = 2; o.backoffBaseMs = 10; o.backoffMaxMs = 40; o.maxAttempts = 4; o.transferTimeoutMs = 5000;
+            return o;
+        };
+        R2UploadDialog::setCaptureBusy(false);
+    }
+    ~SessionsR2() {
+        R2UploadDialog::setCaptureBusy(false);
+        R2UploadDialog::optionsForTest = {};
+        R2::CredentialStore::setBackendForTest(nullptr);
+        QSettings().remove("R2");
+    }
+};
 
 class PcanTest : public QObject
 {
@@ -457,6 +493,27 @@ private slots:
         const auto normal=sessionPath(root.path()); auto o=recoverable(normal); o["closed_normally"]=true;
         QVERIFY(metadata(normal,o)); QVERIFY(!d.recoverSession(QFileInfo(normal)));
     }
+    void diagnosticsRecoveryStartName() {
+        // Issue #4 7540360218: a session that crashed keeps its folder's name at Start; its
+        // session.json names that folder (session_folder_at_start), so it is recovered as before.
+        // A session.json naming another folder is not this folder's.
+        QTemporaryDir root;
+        const auto scanner=sessionPath(root.path()); auto state=std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(scanner,{},state,[] { return 0; },3);
+        const QString id="20261209T034425000-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto crashed=QDir(root.path()).filePath("20261209_11-44-25_listen_S01"); QVERIFY(QDir().mkpath(crashed));
+        auto o=recoverable(crashed); o["session_id"]=id; o["session_folder_at_start"]=QFileInfo(crashed).fileName();
+        QVERIFY(metadata(crashed,o));
+        const auto other=QDir(root.path()).filePath("20261209_11-44-27_send_S02"); QVERIFY(QDir().mkpath(other));
+        QVERIFY(metadata(other,o)); // names the first folder
+        const auto before=contents(QDir(other).filePath("session.json"));
+        QVERIFY(!d.recoverSession(QFileInfo(other))); QCOMPARE(contents(QDir(other).filePath("session.json")),before);
+        QVERIFY(d.recoverSession(QFileInfo(crashed)));
+        const auto recovered=QJsonDocument::fromJson(contents(QDir(crashed).filePath("session.json"))).object();
+        QCOMPARE(recovered["recovery_status"].toString(),QString("recovered_interrupted"));
+        QCOMPARE(recovered["session_id"].toString(),id);
+        QVERIFY(QFileInfo(crashed).isDir()); // recovery never renames
+    }
     void diagnosticsRecoverySkipsLinks() {
         QTemporaryDir root, outside;
         const auto target=sessionPath(outside.path()), scanner=sessionPath(root.path());
@@ -569,7 +626,7 @@ private slots:
         QVERIFY(!final["first_end_evidence"].toObject()["last_failure"].toString().isEmpty());
         QCOMPARE(final["ended_utc"],first["ended_utc"]);
         QCOMPARE(final["end_reason"],first["end_reason"]);
-        QCOMPARE(contents(QDir(session).filePath("health.jsonl")),healthBefore);
+        QCOMPARE(contents(QDir(renamed(session)).filePath("health.jsonl")),healthBefore);
         QVERIFY(final["final_state"].toObject()["capture_failure"].toBool());
         QVERIFY(c.prepareForDestruction()); QVERIFY(!api->wrongThread.load());
     }
@@ -730,7 +787,220 @@ private slots:
         QVERIFY(startAndWait(c,"third"));
         const QString third=c.sessionDirectory();
         QVERIFY(!third.isEmpty()); QVERIFY(third!=first); QCOMPARE(c.captureControlState().directory,third);
+        // Issue #4 7540360218: a Start that never got a folder takes no session number.
+        QCOMPARE(QJsonDocument::fromJson(contents(QDir(third).filePath("session.json"))).object()["capture_sequence"].toInt(),
+                 QJsonDocument::fromJson(firstJournal).object()["capture_sequence"].toInt()+1);
         QVERIFY(c.stopCapture()); QVERIFY(QDir(first).exists()); QVERIFY(!api->wrongThread.load());
+    }
+    // ---- Issue #4 7540360218: session folders are named
+    // <local yyyyMMdd_HH-mm-ss>_<scenario>_<send|listen>_S<nn>_<seconds>s (capturenaming.h).
+    // Where a session folder known by its name at Start is now (renamed after Stop).
+    static QString renamed(const QString& atStart) { return CaptureNaming::currentPath(atStart); }
+    static QJsonObject sessionJson(const QString& folder) {
+        return QJsonDocument::fromJson(contents(QDir(folder).filePath("session.json"))).object();
+    }
+    static void restartSessionNumbers() { // as a program just started
+        QMutexLocker lock(&CaptureNaming::state().mutex);
+        CaptureNaming::state().lastSequence=0;
+    }
+    // The first Start and every later Start/Stop of a run give the same files and the same naming;
+    // the number counts the sessions since the program started. Each way a session ends renames it:
+    // synchronous Stop, the main window's Stop request, the connection removed while capturing.
+    void sessionFolderNames() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        restartSessionNumbers();
+        auto api=std::make_shared<FakeApi>(); api->continuousData=true; // a TRC file in every session
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        QString appStarted;
+        QList<QStringList> layouts;
+        for (int i=1;i<=3;++i) {
+            QElapsedTimer elapsed; elapsed.start();
+            QVERIFY(startAndWait(c,"  Cruise restart  both "));
+            const QString atStart=c.sessionDirectory(), startName=QFileInfo(atStart).fileName();
+            QVERIFY2(QRegularExpression(QStringLiteral("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_listen_S0%1$").arg(i)).match(startName).hasMatch(),
+                     qPrintable(startName));
+            QCOMPARE(c.captureControlState().directory,atStart);
+            QVERIFY(CaptureNaming::renamePending(atStart));
+            QTest::qWait(i==2 ? 1700 : 300);
+            if (i==1) QVERIFY(c.stopCapture());
+            else if (i==2) {
+                QVERIFY(c.requestCaptureStop());
+                QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,6000);
+            } else QVERIFY(c.prepareForDestruction());
+            const qint64 ms=elapsed.elapsed();
+            bool pending=true;
+            const QString folder=CaptureNaming::currentPath(atStart,&pending), name=QFileInfo(folder).fileName();
+            QVERIFY(!pending); QVERIFY(!QFileInfo::exists(atStart)); QVERIFY(QFileInfo(folder).isDir());
+            if (i<3) {
+                QCOMPARE(c.sessionDirectory(),folder);
+                const auto state=c.captureControlState();
+                QCOMPARE(state.directory,folder); QVERIFY(state.namingComplete); QVERIFY(!state.stopPending);
+            }
+            const auto o=sessionJson(folder);
+            QCOMPARE(o["capture_sequence"].toInt(),i);
+            QCOMPARE(o["session_folder_at_start"].toString(),startName);
+            if (i==1) appStarted=o["app_started_utc"].toString();
+            QVERIFY(QDateTime::fromString(appStarted,Qt::ISODateWithMs).isValid());
+            QCOMPARE(o["app_started_utc"].toString(),appStarted); // one run, one start time
+            const auto m=QRegularExpression(QStringLiteral("^(\\d{8}_\\d{2}-\\d{2}-\\d{2})_Cruise_restart_both_listen_S(\\d{2})_(\\d+)s$")).match(name);
+            QVERIFY2(m.hasMatch(),qPrintable(name));
+            QCOMPARE(m.captured(1),QDateTime::fromString(o["started_utc"].toString(),Qt::ISODateWithMs).toLocalTime().toString("yyyyMMdd_HH-mm-ss"));
+            QCOMPARE(m.captured(2).toInt(),i);
+            const qint64 seconds=m.captured(3).toLongLong(); // the session's own duration, within the measured interval
+            QVERIFY2(seconds*1000<=ms+500 && seconds*1000>=ms-1500,qPrintable(QString("%1 s, measured %2 ms").arg(seconds).arg(ms)));
+            const QString uuid=o["session_id"].toString().right(36);
+            QVERIFY(!QUuid(uuid).isNull()); QVERIFY(!name.contains(uuid)); // the UUID stays inside
+            QVERIFY(!QFile::exists(QDir(folder).filePath("active.lock")));
+            QVERIFY(o["closed_normally"].toBool());
+            QStringList files=QDir(folder).entryList(QDir::Files,QDir::Name);
+            const QString prefix=o["trace_filename_prefix"].toString();
+            QVERIFY(prefix.startsWith(o["session_id"].toString().section('-',0,0)+"_Cruise restart both_"));
+            QVERIFY2(files.contains(prefix+"PCAN_USBBUS1.trc"),qPrintable(files.join(", ")));
+            files.replaceInStrings(prefix,"<prefix>");
+            layouts<<files;
+            QCOMPARE(layouts.last(),layouts.first()); // the same files as the first session
+        }
+        // A restarted program counts from S01 again; a name in use beside it is never shared.
+        restartSessionNumbers();
+        auto api2=std::make_shared<FakeApi>();
+        PCANBasicConnection d("PCAN_USBBUS1",500000,dir.path(),api2);
+        QVERIFY(startAndWait(d,"Cruise restart both"));
+        QCOMPARE(sessionJson(d.sessionDirectory())["capture_sequence"].toInt(),1);
+        QVERIFY(d.stopCapture());
+        QVERIFY2(QFileInfo(d.sessionDirectory()).fileName().contains("_Cruise_restart_both_listen_S01_"),qPrintable(d.sessionDirectory()));
+        QVERIFY(d.prepareForDestruction());
+    }
+    void sessionFolderNameTaken() {
+        // A name in use (a folder, a ZIP, its .partial or upload record: SessionZip::targetPath
+        // numbers ZIPs <name>_N.zip) is never shared; the session gets -2. Nothing there is touched.
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        QVERIFY(startAndWait(c,"Taken"));
+        const QString atStart=c.sessionDirectory();
+        const auto o=sessionJson(atStart);
+        const QDateTime local=QDateTime::fromString(o["started_utc"].toString(),Qt::ISODateWithMs).toLocalTime();
+        const int number=o["capture_sequence"].toInt();
+        QStringList taken;
+        for (int s=0;s<=5;++s) { // every name a session of 0 to 5 s would get
+            const QString name=CaptureNaming::finalName(local,"Taken",false,number,s*1000);
+            taken<<name;
+            const QStringList beside{QString(),name+".zip",name+"_2.zip.partial",name+".zip.r2upload.json"};
+            if (s%4==0) QVERIFY(QDir(dir.path()).mkdir(name));
+            else writeFile(QDir(dir.path()).filePath(beside[s%4]),"not this session's");
+        }
+        QVERIFY(c.stopCapture());
+        const QString folder=c.sessionDirectory(), name=QFileInfo(folder).fileName();
+        QVERIFY2(name.endsWith("s-2") && taken.contains(name.chopped(2)),qPrintable(name));
+        QVERIFY(QFile::exists(QDir(folder).filePath("session.json")));
+        QVERIFY(QDir(QDir(dir.path()).filePath(taken[0])).isEmpty());
+        QCOMPARE(contents(QDir(dir.path()).filePath(taken[1]+".zip")),QByteArray("not this session's"));
+        // The name at Start too: the next session's (any start second in the next few) is taken.
+        const QDateTime now=QDateTime::currentDateTime();
+        for (int s=0;s<=4;++s) QVERIFY(QDir(dir.path()).mkdir(CaptureNaming::startName(now.addSecs(s),false,number+1)));
+        QVERIFY(startAndWait(c,"Taken"));
+        QVERIFY2(QFileInfo(c.sessionDirectory()).fileName().endsWith(QStringLiteral("_listen_S%1-2").arg(number+1,2,10,QLatin1Char('0'))),
+                 qPrintable(c.sessionDirectory()));
+        QVERIFY(c.stopCapture());
+        QVERIFY2(QRegularExpression("_Taken_listen_S\\d{2,}_\\d+s$").match(c.sessionDirectory()).hasMatch(),qPrintable(c.sessionDirectory()));
+        QVERIFY(c.prepareForDestruction());
+    }
+    void sessionFolderRenameFailureKeepsName() {
+#ifndef Q_OS_WIN
+        QSKIP("uses Windows' refusal to rename a folder with an open file");
+#else
+        // The folder cannot be renamed (a file in it is open elsewhere): it keeps its name at Start,
+        // complete; why is reported and logged beside the sessions. The next session is named as usual.
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        QVERIFY(startAndWait(c,"Held open"));
+        const QString atStart=c.sessionDirectory();
+        QFile holder(QDir(atStart).filePath("opened-elsewhere.txt"));
+        QVERIFY(holder.open(QIODevice::WriteOnly));
+        QSignalSpy errors(&c,&CANConnection::error);
+        QVERIFY(c.stopCapture());
+        holder.close();
+        QCOMPARE(c.sessionDirectory(),atStart); QVERIFY(QFileInfo(atStart).isDir());
+        bool pending=true;
+        QCOMPARE(CaptureNaming::currentPath(atStart,&pending),atStart); QVERIFY(!pending);
+        QVERIFY(sessionJson(atStart)["closed_normally"].toBool());
+        QStringList messages;
+        for (const auto& e : std::as_const(errors)) messages<<e.at(0).toString();
+        QVERIFY2(messages.join('\n').contains("not renamed"),qPrintable(messages.join('\n')));
+        const QByteArray log=contents(QDir(dir.path()).filePath("capture-sessions.log"));
+        QVERIFY2(log.contains(QFileInfo(atStart).fileName().toUtf8()+" ") && log.contains("not renamed") && log.contains("ERROR"),log.constData());
+        QVERIFY(startAndWait(c,"Held open")); QVERIFY(c.stopCapture());
+        QVERIFY2(QFileInfo(c.sessionDirectory()).fileName().contains("_Held_open_listen_S"),qPrintable(c.sessionDirectory()));
+        QVERIFY(c.prepareForDestruction());
+#endif
+    }
+    void sendSessionFolderWaitsForItsRecords() {
+        // A send session's window writes its records after Stop: the folder is renamed once the
+        // window released it, with "send" and the session's scenario. A folder never released (its
+        // connection removed first) keeps its name at Start.
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api=std::make_shared<WriteApi>(); api->continuousData=true; // a TRC file
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench,fastRetry());
+        sink->setScenario("Bench check");
+        QVERIFY(sendStartAndWait(c,sink));
+        const QString atStart=c.sessionDirectory();
+        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_send_S\\d{2,}$").match(QFileInfo(atStart).fileName()).hasMatch(),qPrintable(atStart));
+        QVERIFY(stopAndWait(c));
+        QTest::qWait(100);
+        QCOMPARE(c.sessionDirectory(),atStart); QVERIFY(CaptureNaming::renamePending(atStart));
+        c.releaseSessionFolder(std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench,fastRetry())); // another session's
+        QTest::qWait(100);
+        QVERIFY(CaptureNaming::renamePending(atStart)); QVERIFY(QFileInfo(atStart).isDir());
+        c.releaseSessionFolder(sink);
+        QTRY_VERIFY_WITH_TIMEOUT(!CaptureNaming::renamePending(atStart),3000);
+        const QString folder=CaptureNaming::currentPath(atStart);
+        QCOMPARE(c.sessionDirectory(),folder);
+        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_Bench_check_send_S\\d{2,}_\\d+s$").match(QFileInfo(folder).fileName()).hasMatch(),
+                 qPrintable(folder));
+        const auto o=sessionJson(folder);
+        QVERIFY(QFile::exists(QDir(folder).filePath(o["trace_filename_prefix"].toString()+"PCAN_USBBUS1.trc")));
+        QString kept;
+        {
+            auto api2=std::make_shared<WriteApi>();
+            PCANBasicConnection d("PCAN_USBBUS1",500000,dir.path(),api2,16);
+            QVERIFY(sendStartAndWait(d,std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench,fastRetry())));
+            kept=d.sessionDirectory();
+            QVERIFY(stopAndWait(d)); QVERIFY(d.prepareForDestruction());
+            QVERIFY(CaptureNaming::renamePending(kept));
+        }
+        QCOMPARE(CaptureNaming::currentPath(kept),kept); QVERIFY(!CaptureNaming::renamePending(kept));
+        QVERIFY(QFile::exists(QDir(kept).filePath("session.json")));
+    }
+    void captureSessionsListOldAndNewNames() {
+        // The list has the folders named before and after, by start time; a folder still to be
+        // renamed (a send session's waiting for its records) is neither uploaded nor deleted.
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026,12,9),QTime(1,0),QTimeZone::UTC);
+        const QString old1=makeCheckedSession(root.path(),sessionName(t0));
+        const QString new1=makeCheckedSession(root.path(),CaptureNaming::finalName(t0.addSecs(60).toLocalTime(),"Cruise restart both",true,1,120000));
+        const QString old2=makeCheckedSession(root.path(),sessionName(t0.addSecs(120)));
+        const QString new2=makeCheckedSession(root.path(),CaptureNaming::copyName(CaptureNaming::finalName(t0.addSecs(180).toLocalTime(),"",false,2,4400),2));
+        const QString crashed=makeCheckedSession(root.path(),CaptureNaming::startName(t0.addSecs(240).toLocalTime(),false,3));
+        QVERIFY(QDir(root.path()).mkdir("20261209_not-a-session"));
+        QCOMPARE(QFileInfo(new1).fileName(),QFileInfo(new1).fileName().left(17)+"_Cruise_restart_both_send_S01_120s");
+        CaptureSessionsPanel panel;
+        QCOMPARE(panel.sessions(),(QStringList{old1,new1,old2,new2,crashed}));
+        QCOMPARE(panel.cellText(new1,CaptureSessionsPanel::DateTimeColumn),when(t0.addSecs(60)));
+        QCOMPARE(panel.cellText(new2,CaptureSessionsPanel::DateTimeColumn),when(t0.addSecs(180)));
+        QCOMPARE(panel.cellText(crashed,CaptureSessionsPanel::DateTimeColumn),when(t0.addSecs(240)));
+        QVERIFY(panel.uploadButton(new1)->isEnabled()); QVERIFY(panel.deleteButton(new1)->isEnabled());
+        int number=0;
+        const QString pending=CaptureNaming::createSessionFolder(QDir(root.path()),t0.addSecs(300).toLocalTime(),true,&number,nullptr);
+        QVERIFY(!pending.isEmpty()); QVERIFY(CaptureNaming::renamePending(pending));
+        panel.refresh();
+        QVERIFY(panel.sessions().contains(QDir::cleanPath(pending)));
+        QVERIFY(!panel.uploadButton(pending)->isEnabled()); QVERIFY(!panel.deleteButton(pending)->isEnabled());
+        QVERIFY(!panel.upload(pending));
+        CaptureNaming::settle(pending,pending);
+        panel.refresh();
+        QVERIFY(panel.deleteButton(pending)->isEnabled());
     }
     void startCaptureAsyncLifecycle() {
         QTemporaryDir dir; auto api = std::make_shared<FakeApi>();
@@ -768,87 +1038,130 @@ private slots:
     // 【Claude Code（Opus 5.5）】Issue #4 plan 2: the same listen-only session and sole reader,
     // with Trace never touched, nothing recorded, a clean release, and capture still usable.
     // ---- Issue #4 7511654223: manual sending / diagnostics through the active PCAN session ----
-    void sendVehicleReadOnlyPolicy_data() {
-        QTest::addColumn<quint32>("id"); QTest::addColumn<bool>("extended");
-        QTest::addColumn<QByteArray>("data"); QTest::addColumn<bool>("allowed");
-        QTest::newRow("obd-01-functional") << 0x7DFu << false << QByteArray::fromHex("02010C0000000000") << true;
-        QTest::newRow("obd-09-vin") << 0x7E0u << false << QByteArray::fromHex("0209020000000000") << true;
-        QTest::newRow("obd-03-dtc") << 0x7E0u << false << QByteArray::fromHex("0103") << true;
-        QTest::newRow("uds-22-read") << 0x7E0u << false << QByteArray::fromHex("0322F19000000000") << true;
-        QTest::newRow("uds-19-dtc") << 0x7E1u << false << QByteArray::fromHex("031902FF00000000") << true;
-        QTest::newRow("uds-3e-80") << 0x7DFu << false << QByteArray::fromHex("023E80") << true;
-        QTest::newRow("uds-10-01") << 0x7E0u << false << QByteArray::fromHex("021001") << true;
-        QTest::newRow("isotp-flow-control") << 0x7E0u << false << QByteArray::fromHex("3000000000000000") << true;
-        QTest::newRow("29bit-functional") << 0x18DB33F1u << true << QByteArray::fromHex("02010D") << true;
-        QTest::newRow("29bit-physical") << 0x18DA10F1u << true << QByteArray::fromHex("0322F190") << true;
-        QTest::newRow("obd-04-clear") << 0x7DFu << false << QByteArray::fromHex("0104000000000000") << false;
-        QTest::newRow("uds-14-clear") << 0x7E0u << false << QByteArray::fromHex("0414FFFFFF") << false;
-        QTest::newRow("uds-27-security") << 0x7E0u << false << QByteArray::fromHex("022701") << false;
-        QTest::newRow("uds-2e-write") << 0x7E0u << false << QByteArray::fromHex("052EF19001020000") << false;
-        QTest::newRow("uds-31-routine") << 0x7E0u << false << QByteArray::fromHex("043101FF00") << false;
-        QTest::newRow("uds-2f-io") << 0x7E0u << false << QByteArray::fromHex("042F010203") << false;
-        QTest::newRow("uds-28-comm") << 0x7E0u << false << QByteArray::fromHex("03280301") << false;
-        QTest::newRow("uds-11-reset") << 0x7E0u << false << QByteArray::fromHex("021101") << false;
-        QTest::newRow("uds-10-03-extended") << 0x7E0u << false << QByteArray::fromHex("021003") << false;
-        QTest::newRow("uds-3e-bad-sub") << 0x7E0u << false << QByteArray::fromHex("023E01") << false;
-        QTest::newRow("isotp-first-frame") << 0x7E0u << false << QByteArray::fromHex("100A2EF190010203") << false;
-        QTest::newRow("isotp-consecutive") << 0x7E0u << false << QByteArray::fromHex("2104050607080900") << false;
-        QTest::newRow("bad-sf-length") << 0x7E0u << false << QByteArray::fromHex("0822F190") << false;
-        QTest::newRow("raw-id") << 0x123u << false << QByteArray::fromHex("0201") << false;
-        QTest::newRow("response-id") << 0x7E8u << false << QByteArray::fromHex("0241") << false;
-        QTest::newRow("29bit-other-source") << 0x18DA10F2u << true << QByteArray::fromHex("0322F190") << false;
+    // Issue #4 7536403933: the lines of a JSON-lines record (header, entries, overflow, final).
+    static QList<QJsonObject> jsonLines(const QString& path)
+    {
+        QList<QJsonObject> lines;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return lines;
+        for (const QByteArray& line : f.readAll().split('\n'))
+            if (!line.trimmed().isEmpty()) lines.append(QJsonDocument::fromJson(line).object());
+        return lines;
     }
-    void sendVehicleReadOnlyPolicy() {
-        QFETCH(quint32, id); QFETCH(bool, extended); QFETCH(QByteArray, data); QFETCH(bool, allowed);
-        const CommFrame frame = canFrame(id, data, extended);
-        QCOMPARE(PcanSendSink::vehicleRejection(frame).isEmpty(), allowed);
-        PcanSendSink vehicle(PcanSendSink::Mode::VehicleReadOnly, {});
-        QCOMPARE(vehicle.submit(frame) == PcanSendSink::Submit::Queued, allowed);
-        if (!allowed) { QCOMPARE(vehicle.counters().rejected, quint64(1)); QVERIFY(!vehicle.counters().lastRejection.isEmpty()); }
-        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
-        QCOMPARE(bench.submit(frame), PcanSendSink::Submit::Queued); // the bench sends any valid Classic CAN frame
+    // The record lines of the sink's send-session.jsonl in folder (opened there first if it was
+    // not), after it is closed.
+    static QList<QJsonObject> closedSendRecords(PcanSendSink& sink, const QString& folder)
+    {
+        if (!sink.record().counters().opened && !sink.openRecord(folder)) return {};
+        sink.finishRecord(QStringLiteral("test"));
+        if (!sink.record().waitFinished(10000)) return {};
+        return ofType(jsonLines(QDir(folder).filePath(PcanSendSink::recordFileName())), QStringLiteral("record"));
     }
-    // 【Claude Code（Opus 5.5）】Issue #4 7522881382: the noteworthy-frame records are bounded per
-    // session at 1000; later ones are only counted, and the counters still see every frame.
-    void sendRecordsBoundedAt1000() {
-        QCOMPARE(PcanSendSink::MaxRecords, 1000);
-        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
+    static QList<QJsonObject> ofType(const QList<QJsonObject>& lines, const QString& type)
+    {
+        QList<QJsonObject> out;
+        for (const QJsonObject& o : lines) if (o.value("type").toString() == type) out.append(o);
+        return out;
+    }
+    // Issue #4 7536403933: the noteworthy-frame records are appended to send-session.jsonl by its
+    // own writer thread (only new lines, never the whole file again; no count limit): a header,
+    // one record line each in seq order (records made before the folder is known wait in the
+    // queue), and a final line with the counters. A full queue (default 10000, a setting) drops
+    // records without waiting for the disk and says how many (an overflow line, the final line);
+    // the counters still see every frame.
+    void sendRecordsAppendedToJsonl() {
+        QCOMPARE(PcanSendSink::Settings().recordQueue, 10000);
+        QCOMPARE(JsonlLog::DefaultQueueCapacity, 10000);
+        QCOMPARE(PcanSendSink::recordFileName(), QStringLiteral("send-session.jsonl"));
         const CommFrame invalid = canFrame(0x800, QByteArray(1, 0x01), false); // over 11 bits: refused
+        QTemporaryDir dir;
+        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
+        for (int i = 0; i < 1005; ++i) QCOMPARE(bench.submit(invalid), PcanSendSink::Submit::Rejected); // before the folder
+        QString error;
+        QVERIFY2(bench.openRecord(dir.path(), &error), qPrintable(error));
+        QVERIFY(!bench.openRecord(dir.path(), &error)); // once
         for (int i = 0; i < 1005; ++i) QCOMPARE(bench.submit(invalid), PcanSendSink::Submit::Rejected);
-        QCOMPARE(bench.records().size(), 1000);
-        QCOMPARE(bench.counters().rejected, quint64(1005));
-        const QJsonObject report = bench.report();
-        QCOMPARE(report["records"].toArray().size(), 1000);
-        QCOMPARE(report["records_dropped"].toInt(), 5);
+        bench.finishRecord(QStringLiteral("test end"), QJsonObject{{"file", "diagnostics.jsonl"}});
+        QVERIFY(bench.record().waitFinished(10000));
+        const QList<QJsonObject> lines = jsonLines(QDir(dir.path()).filePath("send-session.jsonl"));
+        QCOMPARE(lines.size(), 1 + 2010 + 1);
+        QCOMPARE(lines.first()["type"].toString(), QStringLiteral("header"));
+        QCOMPARE(lines.first()["mode"].toString(), QStringLiteral("send"));
+        QCOMPARE(lines.first()["settings"].toObject()["record_queue"].toInt(), 10000);
+        QCOMPARE(lines.first()["queue_capacity"].toInt(), 10000);
+        const QList<QJsonObject> records = ofType(lines, QStringLiteral("record"));
+        QCOMPARE(records.size(), 2010);
+        QCOMPARE(records.first()["id"].toString(), QStringLiteral("0x800"));
+        QCOMPARE(records.first()["seq"].toInt(), 1);
+        QCOMPARE(records.last()["seq"].toInt(), 2010);
+        const QJsonObject fin = lines.last();
+        QCOMPARE(fin["type"].toString(), QStringLiteral("final"));
+        QCOMPARE(fin["reason"].toString(), QStringLiteral("test end"));
+        QVERIFY(fin["complete"].toBool());
+        QCOMPARE(fin["entries_written"].toInt(), 2010);
+        QCOMPARE(fin["counters"].toObject()["refused"].toInt(), 2010);
+        QCOMPARE(fin["diagnostics"].toObject()["file"].toString(), QStringLiteral("diagnostics.jsonl"));
+        QCOMPARE(bench.counters().rejected, quint64(2010));
+
+        // The writer is held (a disk that does not keep up): 16 wait, 4 are dropped and said so.
+        PcanSendSink::Settings few; few.recordQueue = 16;
+        PcanSendSink limited(PcanSendSink::Mode::IsolatedBench, few); // not "small": a macro in the Windows headers
+        limited.record().holdWriterForTest = true;
+        QTemporaryDir second;
+        QVERIFY2(limited.openRecord(second.path(), &error), qPrintable(error));
+        for (int i = 0; i < 20; ++i) QCOMPARE(limited.submit(invalid), PcanSendSink::Submit::Rejected); // never waits
+        QCOMPARE(limited.record().counters().dropped, quint64(4));
+        limited.record().holdWriterForTest = false;
+        limited.finishRecord(QStringLiteral("test end"));
+        QVERIFY(limited.record().waitFinished(10000));
+        const QList<QJsonObject> held = jsonLines(QDir(second.path()).filePath("send-session.jsonl"));
+        QCOMPARE(ofType(held, QStringLiteral("record")).size(), 16);
+        const QList<QJsonObject> overflow = ofType(held, QStringLiteral("overflow"));
+        QCOMPARE(overflow.size(), 1);
+        QCOMPARE(overflow.first()["dropped"].toInt(), 4);
+        QCOMPARE(held.last()["type"].toString(), QStringLiteral("final"));
+        QVERIFY(!held.last()["complete"].toBool());
+        QCOMPARE(held.last()["dropped_queue_full"].toInt(), 4);
+        QCOMPARE(limited.counters().rejected, quint64(20));
     }
+    // Issue #4 7535146172: lower bounds only, no upper limits; the send rate 0 = unlimited (the
+    // default); the vehicle rate and burst are gone (an older build's saved keys are ignored).
+    // Issue #4 7536403933: the send rate is at most 10000; the record queue (default 10000) replaces
+    // the "Send records kept" limit.
     void sendSettingsRangesAndPersistence() {
         PcanSendSink::Settings defaults;
         QCOMPARE(defaults.retries, 3); QCOMPARE(defaults.backoffMs, 10); QCOMPARE(defaults.writeTimeoutMs, 500);
-        QCOMPARE(defaults.queueCapacity, 256); QCOMPARE(defaults.maxFramesPerSecond, 200);
-        QCOMPARE(defaults.vehicleFramesPerSecond, 50); QCOMPARE(defaults.vehicleBurst, 10);
-        PcanSendSink::Settings wild; wild.retries = 99; wild.backoffMs = 0; wild.writeTimeoutMs = 1;
-        wild.queueCapacity = 1000000; wild.maxFramesPerSecond = 0; wild.vehicleFramesPerSecond = 500; wild.vehicleBurst = 0;
-        const auto c = wild.clamped();
-        QCOMPARE(c.retries, 5); QCOMPARE(c.backoffMs, 1); QCOMPARE(c.writeTimeoutMs, 50);
-        QCOMPARE(c.queueCapacity, 4096); QCOMPARE(c.maxFramesPerSecond, 1);
-        QCOMPARE(c.vehicleFramesPerSecond, 50); QCOMPARE(c.vehicleBurst, 1);
-        PcanSendSink::Settings wild2; wild2.vehicleFramesPerSecond = 0; wild2.vehicleBurst = 99;
-        QCOMPARE(wild2.clamped().vehicleFramesPerSecond, 1); QCOMPARE(wild2.clamped().vehicleBurst, 10);
+        QCOMPARE(defaults.queueCapacity, 256); QCOMPARE(defaults.maxFramesPerSecond, 0);
+        PcanSendSink::Settings low; low.retries = -1; low.backoffMs = 0; low.writeTimeoutMs = 1;
+        low.queueCapacity = 1; low.maxFramesPerSecond = -5;
+        const auto l = low.clamped();
+        QCOMPARE(l.retries, 0); QCOMPARE(l.backoffMs, 1); QCOMPARE(l.writeTimeoutMs, 50);
+        QCOMPARE(l.queueCapacity, 16); QCOMPARE(l.maxFramesPerSecond, 0);
+        PcanSendSink::Settings high; high.retries = 99; high.backoffMs = 60000; high.writeTimeoutMs = 600000;
+        high.queueCapacity = 5000000; high.maxFramesPerSecond = 100000; high.recordQueue = 1000000;
+        high.deliveryBuffer = 5000000;
+        const auto h = high.clamped(); // kept as set, but the rate and the two frame queues (7537201658)
+        QCOMPARE(h.retries, 99); QCOMPARE(h.backoffMs, 60000); QCOMPARE(h.writeTimeoutMs, 600000);
+        QCOMPARE(h.queueCapacity, 1000000); QCOMPARE(h.maxFramesPerSecond, 10000); QCOMPARE(h.recordQueue, 1000000);
+        QCOMPARE(h.deliveryBuffer, 1000000);
+        QCOMPARE(PcanSendSink::Settings::MaxRate, 10000);
+        PcanSendSink::Settings few; few.recordQueue = 1;
+        QCOMPARE(few.clamped().recordQueue, 16);
         QSettings().remove("ActiveSend");
         QCOMPARE(PcanSendSink::Settings::load().retries, 3);
         PcanSendSink::Settings custom; custom.retries = 0; custom.backoffMs = 50; custom.writeTimeoutMs = 2000;
-        custom.queueCapacity = 64; custom.maxFramesPerSecond = 20; custom.vehicleFramesPerSecond = 25; custom.vehicleBurst = 4;
+        custom.queueCapacity = 64; custom.maxFramesPerSecond = 20; custom.recordQueue = 500;
         custom.save();
         const auto loaded = PcanSendSink::Settings::load();
         QCOMPARE(loaded.retries, 0); QCOMPARE(loaded.backoffMs, 50); QCOMPARE(loaded.writeTimeoutMs, 2000);
-        QCOMPARE(loaded.queueCapacity, 64); QCOMPARE(loaded.maxFramesPerSecond, 20);
-        QCOMPARE(loaded.vehicleFramesPerSecond, 25); QCOMPARE(loaded.vehicleBurst, 4);
-        QSettings().setValue("ActiveSend/Retries", 42); // hand-edited settings are clamped on load
-        QCOMPARE(PcanSendSink::Settings::load().retries, 5);
-        QSettings().setValue("ActiveSend/VehicleFramesPerSecond", 400);
-        QSettings().setValue("ActiveSend/VehicleBurst", 0);
-        QCOMPARE(PcanSendSink::Settings::load().vehicleFramesPerSecond, 50);
-        QCOMPARE(PcanSendSink::Settings::load().vehicleBurst, 1);
+        QCOMPARE(loaded.queueCapacity, 64); QCOMPARE(loaded.maxFramesPerSecond, 20); QCOMPARE(loaded.recordQueue, 500);
+        QCOMPARE(QSettings().value("ActiveSend/RecordQueue").toInt(), 500);
+        QSettings().setValue("ActiveSend/MaxFramesPerSecond", 50000); // hand-edited over the maximum: lowered to it
+        QCOMPARE(PcanSendSink::Settings::load().maxFramesPerSecond, 10000);
+        QSettings().setValue("ActiveSend/Retries", 42); // hand-edited: no upper limit
+        QSettings().setValue("ActiveSend/BackoffMs", 0); // under the lower bound: raised to it
+        QCOMPARE(PcanSendSink::Settings::load().retries, 42);
+        QCOMPARE(PcanSendSink::Settings::load().backoffMs, 1);
         QSettings().remove("ActiveSend");
     }
     // Issue #4 7526447639: the diagnostic timing settings (File > BlueV8 Settings, Diagnostics).
@@ -861,16 +1174,25 @@ private slots:
         const DiagnosticSettings d;
         QCOMPARE(d.isotpResponseWindowMs, 5000); QCOMPARE(d.obdReplyTimeoutMs, 50); QCOMPARE(d.obdPendingTimeoutMs, 5000);
         QCOMPARE(d.obdSendTimeoutMs, 1000); QCOMPARE(d.udsSendTimeoutMs, 5000);
+        // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
+        QCOMPARE(d.isotpFlowControlMs, 1000); QCOMPARE(d.recordCloseWaitMs, 5000); // 5 s: issue #4 7537201658
+        QCOMPARE(d.recordQueue, 10000); // issue #4 7536403933 (was 4096)
         DiagnosticSettings low; low.isotpResponseWindowMs = 0; low.obdReplyTimeoutMs = 1; low.obdPendingTimeoutMs = -1;
         low.obdSendTimeoutMs = 49; low.udsSendTimeoutMs = 0;
+        low.isotpFlowControlMs = 0; low.recordQueue = 1; low.recordCloseWaitMs = -1;
         const auto l = low.clamped();
+        QCOMPARE(l.isotpFlowControlMs, 50); QCOMPARE(l.recordQueue, 16); QCOMPARE(l.recordCloseWaitMs, 0);
         QCOMPARE(l.isotpResponseWindowMs, 50); QCOMPARE(l.obdReplyTimeoutMs, 50); QCOMPARE(l.obdPendingTimeoutMs, 50);
         QCOMPARE(l.obdSendTimeoutMs, 50); QCOMPARE(l.udsSendTimeoutMs, 50);
         DiagnosticSettings high; high.isotpResponseWindowMs = 60000; high.obdReplyTimeoutMs = 5001; high.obdPendingTimeoutMs = 99999;
         high.obdSendTimeoutMs = 10000; high.udsSendTimeoutMs = 1 << 30;
+        high.recordCloseWaitMs = 30001;
         const auto h = high.clamped();
-        QCOMPARE(h.isotpResponseWindowMs, 5000); QCOMPARE(h.obdReplyTimeoutMs, 5000); QCOMPARE(h.obdPendingTimeoutMs, 5000);
-        QCOMPARE(h.obdSendTimeoutMs, 5000); QCOMPARE(h.udsSendTimeoutMs, 5000);
+        QCOMPARE(h.recordCloseWaitMs, 30000); // issue #4 7536403933: the close wait is at most 30 s
+        QCOMPARE(DiagnosticSettings::MaxCloseWaitMs, 30000);
+        // Issue #4 7535146172: no upper limits (the timeouts).
+        QCOMPARE(h.isotpResponseWindowMs, 60000); QCOMPARE(h.obdReplyTimeoutMs, 5001); QCOMPARE(h.obdPendingTimeoutMs, 99999);
+        QCOMPARE(h.obdSendTimeoutMs, 10000); QCOMPARE(h.udsSendTimeoutMs, 1 << 30);
         QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 50); // nothing saved: the defaults
         QCOMPARE(DiagnosticSettings::load().isotpResponseWindowMs, 5000);
         DiagnosticSettings custom; custom.isotpResponseWindowMs = 1000; custom.obdReplyTimeoutMs = 300;
@@ -879,9 +1201,9 @@ private slots:
         const auto loaded = DiagnosticSettings::load();
         QCOMPARE(loaded.isotpResponseWindowMs, 1000); QCOMPARE(loaded.obdReplyTimeoutMs, 300);
         QCOMPARE(loaded.obdPendingTimeoutMs, 800); QCOMPARE(loaded.obdSendTimeoutMs, 2000); QCOMPARE(loaded.udsSendTimeoutMs, 3000);
-        QSettings().setValue("Diagnostics/Obd2ReplyTimeoutMs", 20000); // hand-edited settings are clamped on load
-        QSettings().setValue("Diagnostics/UdsScanDriverResultMs", 1);
-        QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 5000);
+        QSettings().setValue("Diagnostics/Obd2ReplyTimeoutMs", 20000); // hand-edited: kept (no upper limit)
+        QSettings().setValue("Diagnostics/UdsScanDriverResultMs", 1); // below the minimum: clamped on load
+        QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 20000);
         QCOMPARE(DiagnosticSettings::load().udsSendTimeoutMs, 50);
         custom.save();
 
@@ -922,7 +1244,9 @@ private slots:
         now += 1500; poller.service(); QVERIFY(notSent.isEmpty());
         now += 501; poller.service();
         QCOMPARE(notSent.size(), 1); QVERIFY2(notSent[0].contains("within 2000 ms"), qPrintable(notSent[0]));
-        // ISO-TP response window: an answer is tied to the request for 1000 ms (real time), not 5000 ms.
+        // ISO-TP response window: an answer is tied to the request for 1000 ms (real time), not 5000 ms,
+        // from the driver result (7533156359 item 2).
+        accepted(unanswered);
         QVERIFY(isotp.awaitingAnswer(unanswered));
         QTest::qWait(1100);
         QVERIFY(!isotp.awaitingAnswer(unanswered));
@@ -1004,75 +1328,71 @@ private slots:
         QCOMPARE(rate.submit(canFrame(0x800, "a")), PcanSendSink::Submit::Rejected); // 11-bit ID out of range
         QCOMPARE(rate.submit(canFrame(0x100, QByteArray(9, 'a'))), PcanSendSink::Submit::Rejected);
     }
-    // Issue #4 7522363555 item 5, 7530183624: a vehicle session uses its own rate and burst
-    // settings as set (default 50 frames a second, 10 at once); the bench rate setting does not
-    // reach it, and the vehicle settings do not reach the bench (1 s burst). Passive capture is
-    // not touched (no sink).
-    void sendVehicleRateBound() {
+    // Issue #4 7535146172: one send rate for the session ("Send rate limit"), 1 s burst; 0 (the
+    // default) = unlimited: only the queue bounds what is waiting.
+    void sendRateLimit() {
         const auto burst = [](PcanSendSink& sink, qint64& now) {
             sink.nowMs = [&now] { return now; };
             int queued = 0;
             while (sink.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))) == PcanSendSink::Submit::Queued) ++queued;
             return queued;
         };
-        PcanSendSink::Settings fast; fast.maxFramesPerSecond = 2000; fast.queueCapacity = 4096;
-        PcanSendSink vehicle(PcanSendSink::Mode::VehicleReadOnly, fast);
-        QCOMPARE(vehicle.effectiveRate(), 50); QCOMPARE(vehicle.effectiveBurst(), 10);
+        PcanSendSink::Settings unlimited; unlimited.queueCapacity = 300;
+        PcanSendSink open(PcanSendSink::Mode::IsolatedBench, unlimited);
+        QCOMPARE(open.effectiveRate(), 0); QCOMPARE(open.effectiveBurst(), 0);
         qint64 now = 1000;
-        QCOMPARE(burst(vehicle, now), 10);
-        now += 100; // 100 ms at 50 frames/s: 5 more
-        QCOMPARE(burst(vehicle, now), 5);
-        now += 10000; // a long pause refills only the burst
-        QCOMPARE(burst(vehicle, now), 10);
-        int second = 0; // over one second, paced: 50
-        for (int ms = 0; ms < 1000; ms += 20) { now += 20; second += burst(vehicle, now); }
-        QVERIFY2(second >= 49 && second <= 51, qPrintable(QString::number(second)));
-        const QJsonObject settings = vehicle.report().value("settings").toObject();
-        QCOMPARE(settings.value("max_frames_per_second").toInt(), 2000);
-        QCOMPARE(settings.value("effective_frames_per_second").toInt(), 50);
-        QCOMPARE(settings.value("effective_burst").toInt(), 10);
-        QCOMPARE(settings.value("vehicle_frames_per_second").toInt(), 50);
-        QCOMPARE(settings.value("vehicle_burst").toInt(), 10);
-        // Set lower: used as set, shown as set, and the bench setting does not lower it.
-        PcanSendSink::Settings set; set.maxFramesPerSecond = 5; set.vehicleFramesPerSecond = 20; set.vehicleBurst = 5;
-        PcanSendSink setVehicle(PcanSendSink::Mode::VehicleReadOnly, set);
-        QCOMPARE(setVehicle.effectiveRate(), 20); QCOMPARE(setVehicle.effectiveBurst(), 5);
+        QCOMPARE(burst(open, now), 300); // the whole queue at once
+        QCOMPARE(open.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))), PcanSendSink::Submit::QueueFull);
+        QCOMPARE(open.counters().rateLimited, quint64(0));
+        int calls = 0;
+        open.setWake([](int) {});
+        open.flushOutputs([&](const CommFrame& f) {
+            ++calls;
+            CANConnection::LiveWriteOutcome o; o.result = CANConnection::LiveWriteResult::Accepted; o.attempts = 1;
+            open.writeFinished(f, o);
+            return CANConnection::LiveWriteResult::Accepted;
+        });
+        QCOMPARE(calls, 300); // and to the driver at once
+        QCOMPARE(open.counters().writeWaits, quint64(0));
+        QJsonObject settings = open.header().value("settings").toObject();
+        QCOMPARE(settings.value("max_frames_per_second").toInt(), 0);
+        QCOMPARE(settings.value("effective_frames_per_second").toInt(), 0);
+        QVERIFY(!settings.contains("vehicle_frames_per_second") && !settings.contains("vehicle_burst"));
+
+        PcanSendSink::Settings set; set.maxFramesPerSecond = 20;
+        PcanSendSink limited(PcanSendSink::Mode::IsolatedBench, set);
+        QCOMPARE(limited.effectiveRate(), 20); QCOMPARE(limited.effectiveBurst(), 20);
         now = 1000;
-        QCOMPARE(burst(setVehicle, now), 5); // at most 5 at once, then RateLimited
-        QCOMPARE(setVehicle.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))), PcanSendSink::Submit::RateLimited);
+        QCOMPARE(burst(limited, now), 20); // a 1 s burst, then RateLimited
+        QCOMPARE(limited.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))), PcanSendSink::Submit::RateLimited);
         now += 100; // 100 ms at 20 frames/s: 2 more
-        QCOMPARE(burst(setVehicle, now), 2);
-        const QJsonObject setReport = setVehicle.report().value("settings").toObject();
-        QCOMPARE(setReport.value("vehicle_frames_per_second").toInt(), 20);
-        QCOMPARE(setReport.value("vehicle_burst").toInt(), 5);
-        QCOMPARE(setReport.value("effective_frames_per_second").toInt(), 20);
-        QCOMPARE(setReport.value("effective_burst").toInt(), 5);
-        // The burst is used as set even when it is larger than one second's worth of the rate.
-        PcanSendSink::Settings slowRate; slowRate.vehicleFramesPerSecond = 3; slowRate.vehicleBurst = 10;
-        PcanSendSink slowVehicle(PcanSendSink::Mode::VehicleReadOnly, slowRate);
-        QCOMPARE(slowVehicle.effectiveRate(), 3); QCOMPARE(slowVehicle.effectiveBurst(), 10);
-        // The bench keeps its own setting; the vehicle settings do not reach it.
-        PcanSendSink::Settings benchSet = fast; benchSet.vehicleFramesPerSecond = 1; benchSet.vehicleBurst = 1;
-        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, benchSet);
-        QCOMPARE(bench.effectiveRate(), 2000); QCOMPARE(bench.effectiveBurst(), 2000);
-        now = 1000; QCOMPARE(burst(bench, now), 2000);
+        QCOMPARE(burst(limited, now), 2);
+        now += 10000; // a long pause refills only the burst
+        QCOMPARE(burst(limited, now), 20);
+        settings = limited.header().value("settings").toObject();
+        QCOMPARE(settings.value("max_frames_per_second").toInt(), 20);
+        QCOMPARE(settings.value("effective_frames_per_second").toInt(), 20);
+        QCOMPARE(settings.value("effective_burst").toInt(), 20);
+        QCOMPARE(limited.header().value("mode").toString(), QStringLiteral("send"));
     }
-    // Issue #10: the vehicle limit holds for the driver calls, not only for admission. Frames
-    // admitted over 2 s while the device worker was away go to the driver at most 10 at once,
-    // then 50 a second; a driver call that ran long leaves no tokens behind; Stop still settles
+    // Issue #10: a set rate holds for the driver calls, not only for admission. Frames admitted
+    // over 2 s while the device worker was away go to the driver at most 20 at once, then 20 a
+    // second (rate 20 here; 0 = unlimited is in sendRateLimit); a driver call that ran long leaves no tokens behind; Stop still settles
     // a frame held back as not sent.
     void sendWritesPacedAfterBacklog() {
         using R = CANConnection::LiveWriteResult;
         const CommFrame request = canFrame(0x7DF, QByteArray::fromHex("02010C"));
         qint64 now = 1000;
-        PcanSendSink sink(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        PcanSendSink::Settings paced; paced.maxFramesPerSecond = 20;
+        const int rate = paced.maxFramesPerSecond, burstSize = paced.maxFramesPerSecond;
+        PcanSendSink sink(PcanSendSink::Mode::IsolatedBench, paced);
         sink.nowMs = [&now] { return now; };
         QList<int> wakes;
         sink.setWake([&](int delayMs) { wakes.append(delayMs); });
         int queued = 0;
         for (int ms = 0; ms <= 2000; ms += 5, now += 5)
             if (sink.submit(request) == PcanSendSink::Submit::Queued) ++queued;
-        QVERIFY2(queued >= 105 && queued <= 111, qPrintable(QString::number(queued))); // 10 + 2 s at 50/s
+        QVERIFY2(queued >= 59 && queued <= 61, qPrintable(QString::number(queued))); // 20 + 2 s at 20/s
         QCOMPARE(wakes, QList<int>{0}); // one wake for the batch; the worker did not come
         QList<qint64> at;
         const auto accept = [&](PcanSendSink& s, const CommFrame& f) {
@@ -1082,7 +1402,7 @@ private slots:
         };
         const auto write = [&](const CommFrame& f) { at.append(now); return accept(sink, f); };
         sink.flushOutputs(write);
-        QCOMPARE(at.size(), PcanSendSink::Settings().vehicleBurst); // not the whole backlog at once
+        QCOMPARE(at.size(), burstSize); // not the whole backlog at once
         for (int guard = 0; at.size() < queued && guard < 1000; ++guard) {
             QVERIFY(wakes.size() > 1 && wakes.last() > 0);
             now += wakes.last(); // the owner's timer
@@ -1091,35 +1411,35 @@ private slots:
         QCOMPARE(at.size(), queued);
         for (int i = 0; i < at.size(); ++i)
             for (int j = i; j < at.size(); ++j)
-                QVERIFY2(j - i + 1 <= PcanSendSink::Settings().vehicleBurst + PcanSendSink::Settings().vehicleFramesPerSecond * (at[j] - at[i]) / 1000.0 + 1e-9,
+                QVERIFY2(j - i + 1 <= burstSize + rate * (at[j] - at[i]) / 1000.0 + 1e-9,
                          qPrintable(QString("%1 frames in %2 ms").arg(j - i + 1).arg(at[j] - at[i])));
         QVERIFY(sink.counters().writeWaits > 0);
         QCOMPARE(sink.counters().accepted, quint64(queued));
-        QCOMPARE(sink.report().value("counters").toObject().value("write_waits").toInt(), int(sink.counters().writeWaits));
+        QCOMPARE(sink.summary().value("counters").toObject().value("write_waits").toInt(), int(sink.counters().writeWaits));
 
-        PcanSendSink slow(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        PcanSendSink slow(PcanSendSink::Mode::IsolatedBench, paced);
         slow.nowMs = [&now] { return now; };
         slow.setWake([](int) {});
         now = 1000;
         int behind = 0;
         while (slow.submit(request) == PcanSendSink::Submit::Queued) ++behind;
-        now += 40;
+        now += 100;
         while (slow.submit(request) == PcanSendSink::Submit::Queued) ++behind;
-        QCOMPARE(behind, 12);
+        QCOMPARE(behind, 22);
         int calls = 0;
         slow.flushOutputs([&](const CommFrame& f) {
             if (++calls == 1) now += 1000; // the first CAN_Write returns after 1 s
             return accept(slow, f);
         });
-        QCOMPARE(calls, PcanSendSink::Settings().vehicleBurst); // the slow one and 9 right after it, not 11
+        QCOMPARE(calls, burstSize); // the slow one and 19 right after it, not 21
         slow.close("stopped by the operator");
         QCOMPARE(slow.counters().notSent, quint64(2));
         now += 1000;
         slow.flushOutputs([&](const CommFrame& f) { ++calls; return accept(slow, f); });
-        QCOMPARE(calls, PcanSendSink::Settings().vehicleBurst);
+        QCOMPARE(calls, burstSize);
     }
     // Issue #10, through the device worker and the Fake PCAN: a backlog that built up during a
-    // CAN_Write held for 1 s reaches the driver within the vehicle limit, then all of it.
+    // CAN_Write held for 1 s reaches the driver within the set rate (20/s here), then all of it.
     void sendBacklogPacedOnTheBus() {
         QElapsedTimer clock; clock.start();
         QList<qint64> at; // when the fake driver took each frame (device thread, under api->mutex)
@@ -1128,7 +1448,9 @@ private slots:
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
         auto finish=qScopeGuard([&] { api->heldCall.release(); (void)stopAndWait(c); c.prepareForDestruction(); });
         PcanSendSink::Settings s; s.writeTimeoutMs = 5000; // a slow driver call here, not UNKNOWN
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, s);
+        s.maxFramesPerSecond = 20;
+        const int rate = s.maxFramesPerSecond, burstSize = s.maxFramesPerSecond;
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, s);
         QVERIFY(sendStartAndWait(c, sink));
         const CommFrame request = canFrame(0x7DF, QByteArray::fromHex("02010C"));
         api->holdCall = true;
@@ -1140,7 +1462,7 @@ private slots:
             if (sink->submit(request) == PcanSendSink::Submit::Queued) ++queued;
             QTest::qWait(5);
         }
-        QVERIFY2(queued > 3 * PcanSendSink::Settings().vehicleBurst, qPrintable(QString::number(queued))); // a real backlog
+        QVERIFY2(queued > burstSize + rate / 2, qPrintable(QString::number(queued))); // more than one burst
         api->heldCall.release();
         QTRY_COMPARE_WITH_TIMEOUT(api->sentCount(), queued, 8000);
         QList<qint64> times;
@@ -1148,7 +1470,7 @@ private slots:
         // In any stretch of time at most the burst and the rate's share of it (+1: ms clock).
         for (int i = 0; i < times.size(); ++i)
             for (int j = i; j < times.size(); ++j)
-                QVERIFY2(j - i + 1 <= PcanSendSink::Settings().vehicleBurst + PcanSendSink::Settings().vehicleFramesPerSecond * (times[j] - times[i]) / 1000.0 + 1,
+                QVERIFY2(j - i + 1 <= burstSize + rate * (times[j] - times[i]) / 1000.0 + 1,
                          qPrintable(QString("%1 frames in %2 ms").arg(j - i + 1).arg(times[j] - times[i])));
         QVERIFY(sink->counters().writeWaits > 0);
         QCOMPARE(sink->counters().accepted, quint64(queued));
@@ -1202,21 +1524,19 @@ private slots:
         QCOMPARE(n.lastResult, QStringLiteral("accepted after 3 attempts"));
         QVERIFY(c.captureControlState().active); QVERIFY(!c.captureControlState().failed);
         QVERIFY(stopAndWait(c));
-        const auto records = sink->records();
+        QVERIFY(sessionEvents(c).contains("session begin; active Classic CAN send session: the frames the JS logic sends"));
+        const QString folder = c.captureControlState().directory;
+        const auto records = closedSendRecords(*sink, folder);
         QCOMPARE(records.size(), 1);
-        QCOMPARE(records[0].id, 0x321u); QCOMPARE(records[0].attempts, 3); QCOMPARE(records[0].status, quint32(PCAN_ERROR_OK));
-        QVERIFY(sessionEvents(c).contains("session begin; active Classic CAN send session: isolated non-vehicle bench"));
-        QString error;
-        QVERIFY2(sink->writeReport(c.captureControlState().directory, &error), qPrintable(error));
-        QFile file(QDir(c.captureControlState().directory).filePath("send-session.json"));
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        const auto report = QJsonDocument::fromJson(file.readAll()).object();
-        QCOMPARE(report.value("mode").toString(), QStringLiteral("isolated-bench"));
-        QCOMPARE(report.value("settings").toObject().value("retries").toInt(), 3);
-        const auto counts = report.value("counters").toObject();
+        QCOMPARE(records[0]["id"].toString(), QStringLiteral("0x321")); QCOMPARE(records[0]["attempts"].toInt(), 3);
+        QCOMPARE(records[0]["status"].toString(), QStringLiteral("0x0"));
+        const auto lines = jsonLines(QDir(folder).filePath("send-session.jsonl"));
+        QCOMPARE(lines.first().value("mode").toString(), QStringLiteral("send"));
+        QCOMPARE(lines.first().value("settings").toObject().value("retries").toInt(), 3);
+        const auto counts = lines.last().value("counters").toObject();
         QCOMPARE(counts.value("accepted").toInt(), 1); QCOMPARE(counts.value("retries").toInt(), 2);
         QCOMPARE(counts.value("accepted_after_retry").toInt(), 1);
-        QCOMPARE(report.value("records").toArray().size(), 1);
+        QVERIFY(lines.last().value("complete").toBool());
     }
     void sendRetryLimitAndHardErrors_data() {
         QTest::addColumn<int>("status"); QTest::addColumn<int>("retries"); QTest::addColumn<int>("calls");
@@ -1280,11 +1600,46 @@ private slots:
         QCOMPARE(n.lateFailed, quint64(late == PCAN_ERROR_OK ? 0 : 1));
         QCOMPARE(n.accepted, quint64(0)); QCOMPARE(n.retries, quint64(0));
         QVERIFY(n.lastResult.startsWith("UNKNOWN resolved late"));
-        const auto records = sink->records();
+        const auto records = closedSendRecords(*sink, c.captureControlState().directory);
         QCOMPARE(records.size(), 2);
-        QVERIFY(records[0].result.startsWith("UNKNOWN: CAN_Write did not return within 50 ms"));
-        QVERIFY(records[1].result.startsWith("UNKNOWN resolved late"));
-        QCOMPARE(records[1].id, 0x321u); QCOMPARE(records[1].attempts, 1); QCOMPARE(records[1].status, quint32(late));
+        QVERIFY(records[0]["result"].toString().startsWith("UNKNOWN: CAN_Write did not return within 50 ms"));
+        QVERIFY(records[1]["result"].toString().startsWith("UNKNOWN resolved late"));
+        QCOMPARE(records[1]["id"].toString(), QStringLiteral("0x321")); QCOMPARE(records[1]["attempts"].toInt(), 1);
+        QCOMPARE(records[1]["status"].toString(), QStringLiteral("0x%1").arg(quint32(late), 0, 16));
+    }
+    // Issue #4 7535146172 part 2: "Stop sending after UNKNOWN" off. The overdue call is UNKNOWN
+    // (recorded, its ticket UNKNOWN, never resent) but the session goes on: the frame behind it is
+    // written once the call returns, and the late result is recorded.
+    void sendUnknownGoesOnWhenStopOff() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        api->holdCall = true;
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { api->heldCall.release(); (void)stopAndWait(c); c.prepareForDestruction(); });
+        PcanSendSink::Settings s = fastRetry(3, 1); s.writeTimeoutMs = 50; s.stopOnUnknown = false;
+        QVERIFY(PcanSendSink::Settings().stopOnUnknown); // the default stops
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, s);
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(c.sendFrames({canFrame(0x321, "a"), canFrame(0x322, "b")}));
+        QVERIFY(api->writeEntered.tryAcquire(1, 3000));
+        QTRY_VERIFY_WITH_TIMEOUT([&] { (void)sink->markUnknownIfOverdue(c.captureControlState()); return sink->counters().unknown == 1; }(), 3000);
+        QVERIFY(!sink->isClosed()); QVERIFY(!sink->unknownRecorded());
+        QVERIFY(sink->counters().lastResult.contains("sending goes on"));
+        QVERIFY(!sink->markUnknownIfOverdue(c.captureControlState())); // once per call, and never a stop
+        QCOMPARE(sink->counters().unknown, quint64(1));
+        api->heldCall.release(); // the call returns late; the second frame follows
+        QTRY_COMPARE_WITH_TIMEOUT(api->sentCount(), 2, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(1), 3000);
+        const auto n = sink->counters();
+        QCOMPARE(api->calls.load(), 2); // the UNKNOWN frame was not resent
+        QCOMPARE(n.lateAccepted, quint64(1));
+        QVERIFY(c.captureControlState().active);
+        QCOMPARE(sink->submit(canFrame(0x323, "c")), PcanSendSink::Submit::Queued);
+        QTRY_COMPARE_WITH_TIMEOUT(api->sentCount(), 3, 3000);
+        QCOMPARE(sink->header()["settings"].toObject()["stop_on_unknown"].toBool(), false);
+        const auto records = closedSendRecords(*sink, c.captureControlState().directory);
+        QVERIFY(records.size() >= 2);
+        QVERIFY(records[0]["result"].toString().startsWith("UNKNOWN: CAN_Write did not return within 50 ms"));
+        QVERIFY(records[1]["result"].toString().startsWith("UNKNOWN resolved late"));
     }
     // ---- Issue #4 audit 7514603428: diagnostic answers and send results ----
     void sendDiagnosticAnswersBypassDisplay() {
@@ -1301,7 +1656,7 @@ private slots:
         connect(manager, &CANConManager::framesReceived, &ctx, [&](CANConnection*, QVector<CommFrame>& f) { display += answers(f); });
         connect(manager, &CANConManager::protocolFramesReceived, &ctx, [&](CANConnection*, const QVector<CommFrame>& f) { protocol += answers(f); });
         connect(manager, &CANConManager::frameTransmitResult, &ctx, [&](const SendTicket& r) { results.append(r); });
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry());
         QVERIFY(sendStartAndWait(c, sink));
         QVERIFY(manager->protocolFramesBySession(&c));
         c.suspend(true); // display paused: the answer still reaches the diagnostic handlers
@@ -1327,33 +1682,37 @@ private slots:
         PcanSendSink sink(PcanSendSink::Mode::IsolatedBench, fastRetry());
         int wakes = 0;
         sink.setDeliveryWake([&] { ++wakes; });
-        for (int i = 0; i < PcanSendSink::MaxReceived + 5; ++i) sink.offer(canFrame(0x7E8, "ab")); // the GUI is not taking them
+        const int buffer = PcanSendSink::Settings().deliveryBuffer;
+        QCOMPARE(buffer, 8192); // the default of the setting (issue #4 7535146172 part 2)
+        for (int i = 0; i < buffer + 5; ++i) sink.offer(canFrame(0x7E8, "ab")); // the GUI is not taking them
         QCOMPARE(wakes, 1); // one wake until the owner takes the delivery
         const auto n = sink.counters();
-        QCOMPARE(n.received, quint64(PcanSendSink::MaxReceived + 5));
+        QCOMPARE(n.received, quint64(buffer + 5));
         QCOMPARE(n.receiveDropped, quint64(5));
-        QVERIFY(!sink.records().isEmpty() && sink.records().constLast().result.startsWith("receive delivery full"));
-        QCOMPARE(sink.takeDelivery().frames.size(), PcanSendSink::MaxReceived);
+        QCOMPARE(sink.takeDelivery().frames.size(), buffer);
         sink.offer(canFrame(0x7E8, "cd"));
         QCOMPARE(wakes, 2);
         QCOMPARE(sink.takeDelivery().frames.size(), 1);
-        QCOMPARE(sink.report().value("counters").toObject().value("receive_dropped").toInt(), 5);
+        QCOMPARE(sink.summary().value("counters").toObject().value("receive_dropped").toInt(), 5);
+        QTemporaryDir dir;
+        const auto records = closedSendRecords(sink, dir.path());
+        QVERIFY(!records.isEmpty() && records.constLast()["result"].toString().startsWith("receive delivery full"));
     }
     void sendTicketsCarryFinalState() {
         auto* manager = CANConManager::getInstance();
         QMap<quint64, QList<TransmitState>> results;
         QObject ctx;
         connect(manager, &CANConManager::frameTransmitResult, &ctx, [&](const SendTicket& r) { results[r.id].append(r.state); });
-        {   // refused without a session, refused by the vehicle policy, then a driver failure
+        {   // refused without a session, refused as not a valid frame, then a driver failure
             QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
             PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
             manager->add(&c);
             auto finish=qScopeGuard([&] { (void)stopAndWait(c); manager->remove(&c); c.prepareForDestruction(); });
             SendTicket t = manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("02010C")));
             QCOMPARE(t.state, TransmitState::Refused); QCOMPARE(t.id, quint64(0)); QVERIFY(t.detail.contains("send session"));
-            auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
+            auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry());
             QVERIFY(sendStartAndWait(c, sink));
-            t = manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("032E010255555555")));
+            t = manager->submitFrame(canFrame(0x800, QByteArray::fromHex("01"))); // over 11 bits: not a valid frame
             QCOMPARE(t.state, TransmitState::Refused); QVERIFY(t.detail.startsWith("refused:"));
             { QMutexLocker lock(&api->mutex); api->script = {PCAN_ERROR_BUSOFF}; }
             t = manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("02010C5555555555")));
@@ -1449,7 +1808,7 @@ private slots:
                                                         [h](CANConnection*, const QVector<CommFrame>& f) { h->rapidFrames(f); });
                             }, 0);
         connect(manager, &CANConManager::frameTransmitResult, &isotp, &ISOTP_HANDLER::transmitResult);
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry());
         QVERIFY(sendStartAndWait(c, sink));
         c.suspend(true); // display paused for the whole exchange
         Obd2Poller poller(&isotp);
@@ -1485,25 +1844,6 @@ private slots:
         QCOMPARE(n.failed, quint64(0)); QCOMPARE(n.accepted, quint64(0)); QCOMPARE(n.notSent, quint64(1));
         QVERIFY(!c.captureControlState().failed);
     }
-    void sendVehicleModeRefusesWriteServices() {
-        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
-        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
-        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
-        QVERIFY(sendStartAndWait(c, sink));
-        QVERIFY(!c.sendFrame(canFrame(0x7E0, QByteArray::fromHex("0204000000000000"))));
-        QVERIFY(!c.sendFrame(canFrame(0x123, QByteArray::fromHex("01"))));
-        QVERIFY(c.sendFrame(canFrame(0x7DF, QByteArray::fromHex("02010C0000000000"))));
-        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(1), 3000);
-        QCOMPARE(sink->counters().rejected, quint64(2));
-        QCOMPARE(api->calls.load(), 1);
-        const auto records = sink->records();
-        QCOMPARE(records.size(), 2);
-        QVERIFY(records[0].result.startsWith("refused: service 0x04 is not a read-only service"));
-        QCOMPARE(records[1].id, 0x123u); QVERIFY(records[1].result.contains("not a diagnostic request ID"));
-        QVERIFY(sessionEvents(c).contains("authorized vehicle diagnostics, read-only requests only"));
-        { QMutexLocker lock(&api->mutex); QCOMPARE(quint32(api->sent[0].ID), 0x7DFu); }
-    }
 
     // Issue #4 7526447639 / 7533130257: the send, AFM and diagnostic parameters are set in File >
     // BlueV8 Settings (tested in p1/tst_ui.cpp, bluev8SettingsWindow); this window only opens it.
@@ -1517,11 +1857,13 @@ private slots:
             QSettings().remove("ActiveSend");
         });
         SendSessionWindow window;
-        auto* start = window.findChild<QPushButton*>("startButton");
-        auto* stop = window.findChild<QPushButton*>("stopButton");
-        auto* vehicle = window.findChild<QRadioButton*>("modeVehicle");
-        auto* bench = window.findChild<QRadioButton*>("modeBench");
-        QVERIFY(start && stop && vehicle && bench);
+        // Issue #4 7534909702: "Send frames", checked by default, is the only choice: no modes,
+        // confirmations or Start/Stop of its own (the main window's Start/Stop start and end it).
+        auto* sendFrames = window.findChild<QCheckBox*>("sendFrames");
+        QVERIFY(sendFrames && sendFrames->isChecked() && window.sendingChosen());
+        for (const char* name : {"startButton", "stopButton", "modePassive", "modeBench", "modeVehicle",
+                                 "confirmBench", "confirmAuthorized", "confirmStationary", "confirmRisk"})
+            QVERIFY2(!window.findChild<QWidget*>(QLatin1String(name)), name);
         // Issue #4 7522385094 / 7523539011: this (BlueV8) window has no OBD-II button; daily
         // diagnostics go through JS. SavvyCAN's own OBD-II Poller (Send Frames menu) is kept.
         QStringList tools;
@@ -1533,30 +1875,25 @@ private slots:
         QSignalSpy settingsAsked(&window, &SendSessionWindow::openSettings);
         window.findChild<QPushButton*>("openSettings")->click();
         QCOMPARE(settingsAsked.count(), 1);
-        QVERIFY(window.findChild<QRadioButton*>("modePassive")->isChecked()); // passive is the default
-        QVERIFY(!start->isEnabled());
         QCOMPARE(SendSessionWindow::sendConnection(), static_cast<CANConnection*>(c));
-        vehicle->setChecked(true);
-        window.findChild<QCheckBox*>("confirmAuthorized")->setChecked(true);
-        window.findChild<QCheckBox*>("confirmStationary")->setChecked(true);
-        QVERIFY(!start->isEnabled()); // every condition, not most of them
-        window.findChild<QCheckBox*>("confirmRisk")->setChecked(true);
-        QVERIFY(start->isEnabled());
+        QString why;
+        QVERIFY2(window.readyToStart(&why), qPrintable(why));
         {
             PcanSendSink::Settings saved; // as File > BlueV8 Settings saves them
             saved.writeTimeoutMs = 50;
             saved.retries = 2;
             saved.save();
         }
-        start->click();
+        QVERIFY(window.startSession(QStringLiteral("bench")));
         QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().active && !c->captureControlState().startInFlight, 4000);
-        QVERIFY(window.running()); QVERIFY(!start->isEnabled()); QVERIFY(stop->isEnabled());
-        QVERIFY(!bench->isEnabled()); // the mode is fixed while sending
-        QCOMPARE(window.session()->mode(), PcanSendSink::Mode::VehicleReadOnly);
+        QVERIFY(window.running());
+        QVERIFY(!sendFrames->isEnabled()); // fixed while sending
+        QVERIFY(!window.readyToStart()); // one session at a time
+        QCOMPARE(window.session()->mode(), PcanSendSink::Mode::IsolatedBench);
         QCOMPARE(window.session()->settings().writeTimeoutMs, 50); // the saved settings, read at Start
-        QVERIFY(!c->sendFrame(canFrame(0x7E0, QByteArray::fromHex("0414FFFFFF")))); // clear DTCs: refused
         api->holdCall = true;
-        QVERIFY(c->sendFrame(canFrame(0x7DF, QByteArray::fromHex("02010C"))));
+        // Any valid Classic CAN frame goes out (no read-only list), a clear-DTC request included.
+        QVERIFY(c->sendFrame(canFrame(0x7E0, QByteArray::fromHex("0414FFFFFF"))));
         QVERIFY(api->writeEntered.tryAcquire(1, 3000));
         // The window's watchdog marks UNKNOWN and requests Stop by itself.
         QTRY_VERIFY_WITH_TIMEOUT(window.session()->unknownRecorded(), 3000);
@@ -1565,17 +1902,15 @@ private slots:
         api->heldCall.release();
         QTRY_VERIFY_WITH_TIMEOUT(!window.running(), 6000);
         QCOMPARE(api->calls.load(), 1);
-        QFile report(QDir(c->captureControlState().directory).filePath("send-session.json"));
-        QVERIFY(report.open(QIODevice::ReadOnly));
-        const auto json = QJsonDocument::fromJson(report.readAll()).object();
-        QCOMPARE(json.value("mode").toString(), QStringLiteral("vehicle-diagnostics-read-only"));
-        const auto counts = json.value("counters").toObject();
+        // send-session.jsonl is closed after the session (and its diagnostics record) ends.
+        const QString sendPath = QDir(c->captureControlState().directory).filePath("send-session.jsonl");
+        auto lastLine = [&] { const auto l = jsonLines(sendPath); return l.isEmpty() ? QJsonObject() : l.constLast(); };
+        QTRY_COMPARE_WITH_TIMEOUT(lastLine().value("type").toString(), QStringLiteral("final"), 6000);
+        QCOMPARE(jsonLines(sendPath).constFirst().value("mode").toString(), QStringLiteral("send"));
+        const auto counts = lastLine().value("counters").toObject();
         QCOMPARE(counts.value("unknown").toInt(), 1); QCOMPARE(counts.value("late_accepted").toInt(), 1);
-        QCOMPARE(counts.value("refused").toInt(), 1);
         QVERIFY(window.findChild<QLabel*>("statusLabel")->text().contains("UNKNOWN"));
-        QVERIFY(!start->isEnabled()); // a new session needs every condition confirmed again
-        QVERIFY(!window.findChild<QCheckBox*>("confirmAuthorized")->isChecked());
-        QVERIFY(vehicle->isEnabled());
+        QTRY_VERIFY(sendFrames->isEnabled());
         QCOMPARE(c->captureControlState().active, false);
     }
     // Issue #4 7516969432: the send session's diagnostics record.
@@ -1597,10 +1932,10 @@ private slots:
         QString error;
         {
             const QString folder = folderFor("ok");
-            DiagnosticsLog log;
+            JsonlLog log(DiagnosticsRecord::fileName());
             log.add(QJsonObject{{"event", "early"}}); // before the session folder is known
-            QVERIFY2(log.open(folder, "isolated-bench", &error), qPrintable(error));
-            QVERIFY(!log.open(folder, "isolated-bench", &error)); // one record per session
+            QVERIFY2(log.open(folder, DiagnosticsRecord::header("send"), &error), qPrintable(error));
+            QVERIFY(!log.open(folder, DiagnosticsRecord::header("send"), &error)); // one record per session
             for (int i = 0; i < 100; ++i) log.add(QJsonObject{{"event", "e"}, {"n", i}});
             QVERIFY(!log.finished());
             log.finish("test done");
@@ -1609,7 +1944,7 @@ private slots:
             const auto all = diagnosticsLines(folder);
             QCOMPARE(all.size(), 103); // header, 101 entries, final
             QCOMPARE(all.first().value("type").toString(), QStringLiteral("header"));
-            QCOMPARE(all.first().value("mode").toString(), QStringLiteral("isolated-bench"));
+            QCOMPARE(all.first().value("mode").toString(), QStringLiteral("send"));
             QCOMPARE(all.first().value("session_folder").toString(), QStringLiteral("ok"));
             QCOMPARE(all[1].value("event").toString(), QStringLiteral("early"));
             for (int i = 1; i <= 101; ++i) QCOMPARE(all[i].value("seq").toInt(), i);
@@ -1627,10 +1962,13 @@ private slots:
             // The queue is bounded. With the writer held back, what does not fit is counted and
             // marked in the file; the gap in seq shows which entries are missing.
             const QString folder = folderFor("full");
-            const int capacity = DiagnosticsLog::MaxQueued, extra = 10;
-            DiagnosticsLog log;
+            // Issue #4 7535146172 part 2: the capacity is a setting (default 10000 since issue #4
+            // 7536403933, was 4096); here 64.
+            QCOMPARE(JsonlLog::DefaultQueueCapacity, 10000);
+            const int capacity = 64, extra = 10;
+            JsonlLog log(DiagnosticsRecord::fileName(), capacity);
             log.holdWriterForTest = true;
-            QVERIFY2(log.open(folder, "isolated-bench", &error), qPrintable(error));
+            QVERIFY2(log.open(folder, DiagnosticsRecord::header("send"), &error), qPrintable(error));
             for (int i = 0; i < capacity + extra; ++i) log.add(QJsonObject{{"n", i}});
             QCOMPARE(log.counters().dropped, quint64(extra));
             QCOMPARE(log.counters().written, quint64(0));
@@ -1657,8 +1995,8 @@ private slots:
         {
             // A write failure: what follows is counted as lost and no final line claims the rest.
             const QString folder = folderFor("fail");
-            DiagnosticsLog log;
-            QVERIFY2(log.open(folder, "isolated-bench", &error), qPrintable(error));
+            JsonlLog log(DiagnosticsRecord::fileName());
+            QVERIFY2(log.open(folder, DiagnosticsRecord::header("send"), &error), qPrintable(error));
             log.failAfterLinesForTest = 3; // the header and two entries
             for (int i = 0; i < 5; ++i) log.add(QJsonObject{{"n", i}});
             log.finish("fail test");
@@ -1675,7 +2013,7 @@ private slots:
         }
         {
             // No session folder was ever known: nothing is written, and the summary says so.
-            DiagnosticsLog log;
+            JsonlLog log(DiagnosticsRecord::fileName());
             log.add(QJsonObject{{"n", 1}});
             log.finish("never opened");
             QVERIFY(log.finished());
@@ -1683,8 +2021,8 @@ private slots:
             QVERIFY(!sum.value("opened").toBool()); QVERIFY(!sum.value("complete").toBool());
             QCOMPARE(sum.value("entries_added").toInt(), 1); QCOMPARE(sum.value("entries_written").toInt(), 0);
             // An existing record is never overwritten.
-            DiagnosticsLog second;
-            QVERIFY(!second.open(folderFor("ok"), "isolated-bench", &error));
+            JsonlLog second(DiagnosticsRecord::fileName());
+            QVERIFY(!second.open(folderFor("ok"), DiagnosticsRecord::header("send"), &error));
             QVERIFY2(error.contains("cannot create"), qPrintable(error));
             QVERIFY(second.counters().writeFailed);
             QCOMPARE(diagnosticsLines(folderFor("ok")).size(), 103);
@@ -1720,30 +2058,35 @@ private slots:
         QCOMPARE(DiagnosticNotes::hexId(0x7E8), QStringLiteral("0x7E8"));
         QCOMPARE(DiagnosticNotes::hexByte(0x0C), QStringLiteral("0x0C"));
     }
-    // A send session (Trace off) is judged by its records: no TRC file is expected, and the
-    // send report and the diagnostics record are checked, hashed and packed with the session.
+    // A send session (Trace off) is judged by its records: no TRC file is expected, and
+    // send-session.jsonl and diagnostics.jsonl are checked, hashed and packed with the session.
     void acceptanceSendSessionRecords() {
         QTemporaryDir root; QVERIFY(root.isValid());
         const QString folder = QDir(root.path()).filePath("send-a"); QVERIFY(QDir().mkpath(folder));
         const QJsonObject session{{"session_id", "send-a"}, {"trace_filename_prefix", "20261208T100000000_"},
-            {"mode", "active Classic CAN send session: isolated non-vehicle bench, raw frames and diagnostics"},
+            {"mode", "active Classic CAN send session: the frames the JS logic sends (Send frames)"},
             {"trace", "not used: Trace never enabled; no TRC file is recorded"}};
         writeFile(QDir(folder).filePath("session.json"), QJsonDocument(session).toJson());
         writeFile(QDir(folder).filePath("health.jsonl"), "{}\n");
-        const QString sendPath = QDir(folder).filePath("send-session.json"), recordPath = QDir(folder).filePath("diagnostics.jsonl");
+        const QString sendPath = QDir(folder).filePath("send-session.jsonl"), recordPath = QDir(folder).filePath("diagnostics.jsonl");
         const QByteArray header = "{\"type\":\"header\",\"schema\":1}\n";
         const QByteArray entry = "{\"seq\":1,\"source\":\"isotp\",\"event\":\"request\"}\n";
         auto finalLine = [](bool complete, int written, int dropped) {
             return QJsonDocument(QJsonObject{{"type", "final"}, {"reason", "session ended"}, {"entries_written", written},
                 {"dropped_queue_full", dropped}, {"lost_write_failed", 0}, {"complete", complete}}).toJson(QJsonDocument::Compact) + '\n';
         };
-        auto sendReport = [](const QJsonObject& diagnostics, qint64 receiveDropped = 0, qint64 resultsDropped = 0, bool counters = true) {
-            QJsonArray records; records.append(QJsonObject{{"id", 291}});
-            QJsonObject o{{"schema", 1}, {"mode", "isolated-bench"}};
-            o.insert("records", records);
-            if (counters) o.insert("counters", QJsonObject{{"received", 10}, {"receive_dropped", receiveDropped}, {"results_dropped", resultsDropped}});
-            if (!diagnostics.isEmpty()) o.insert("diagnostics", diagnostics);
-            return QJsonDocument(o).toJson();
+        // send-session.jsonl (issue #4 7536403933): a header, one record line, and (closed) a final
+        // line with the counters and the summary of diagnostics.jsonl.
+        auto sendReport = [](const QJsonObject& diagnostics, qint64 receiveDropped = 0, qint64 resultsDropped = 0,
+                             bool counters = true, bool closed = true, int dropped = 0) {
+            QByteArray out = QJsonDocument(QJsonObject{{"type", "header"}, {"schema", 2}, {"mode", "send"}}).toJson(QJsonDocument::Compact) + '\n';
+            out += QJsonDocument(QJsonObject{{"type", "record"}, {"seq", 1}, {"id", "0x123"}}).toJson(QJsonDocument::Compact) + '\n';
+            if (!closed) return out;
+            QJsonObject fin{{"type", "final"}, {"reason", "session ended"}, {"entries_written", 1}, {"dropped_queue_full", dropped},
+                            {"lost_write_failed", 0}, {"complete", dropped == 0}};
+            if (counters) fin.insert("counters", QJsonObject{{"received", 10}, {"receive_dropped", receiveDropped}, {"results_dropped", resultsDropped}});
+            if (!diagnostics.isEmpty()) fin.insert("diagnostics", diagnostics);
+            return out + QJsonDocument(fin).toJson(QJsonDocument::Compact) + '\n';
         };
         // The session says it sent, but neither record is there: UNKNOWN, not a pass.
         auto r = Acceptance::checkSession(folder);
@@ -1760,19 +2103,19 @@ private slots:
         QVERIFY2(row(r, "Send session record")->detail.contains("1 frame record"), qPrintable(row(r, "Send session record")->detail));
         QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Pass);
         QStringList inputs; for (const auto& in : r.inputs) inputs << in.name;
-        QVERIFY(inputs.contains("send-session.json")); QVERIFY(inputs.contains("diagnostics.jsonl"));
+        QVERIFY(inputs.contains("send-session.jsonl")); QVERIFY(inputs.contains("diagnostics.jsonl"));
         // Packed with the session, in the manifest, and the acceptance result covers them.
         QString error; QVERIFY2(Acceptance::save(r, &error), qPrintable(error));
         auto zip = SessionZip::pack(folder);
         QVERIFY2(zip.ok, qPrintable(zip.error));
         QStringList names; for (const auto& e : zip.entries) names << e.name;
-        for (const char* name : {"session.json", "health.jsonl", "acceptance.json", "send-session.json", "diagnostics.jsonl"})
+        for (const char* name : {"session.json", "health.jsonl", "acceptance.json", "send-session.jsonl", "diagnostics.jsonl"})
             QVERIFY2(names.contains(QLatin1String(name)), name);
         QVERIFY2(zip.acceptance == QStringLiteral("current"), qPrintable(zip.acceptance + ": " + zip.acceptanceDetail));
         QList<SessionZip::Entry> listed;
         QVERIFY2(SessionZip::verify(zip.zipPath, &error, &listed), qPrintable(error));
         QStringList listedNames; for (const auto& e : listed) listedNames << e.name;
-        QVERIFY(listedNames.contains("send-session.json")); QVERIFY(listedNames.contains("diagnostics.jsonl"));
+        QVERIFY(listedNames.contains("send-session.jsonl")); QVERIFY(listedNames.contains("diagnostics.jsonl"));
         QVERIFY(SessionZip::isFinalZip(zip.zipPath));
         // A record changed after the check is not what was checked, and the ZIP says so.
         writeFile(recordPath, header + entry + entry + finalLine(true, 2, 0));
@@ -1817,10 +2160,19 @@ private slots:
         r = Acceptance::checkSession(folder);
         QCOMPARE(row(r, "Diagnostics record")->mark, Acceptance::Mark::Fail);
         QVERIFY(row(r, "Diagnostics record")->detail.contains("disk full"));
-        // A send report that cannot be read is a failure.
+        // A send record that cannot be read is a failure; one without its final line (cut off, or
+        // still being written) is UNKNOWN; one closed with records missing (queue full) fails.
         writeFile(sendPath, "not json");
         r = Acceptance::checkSession(folder);
         QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Fail);
+        writeFile(sendPath, sendReport(QJsonObject(), 0, 0, true, false));
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Unknown);
+        QVERIFY2(row(r, "Send session record")->detail.contains("no final line"), qPrintable(row(r, "Send session record")->detail));
+        writeFile(sendPath, sendReport(QJsonObject(), 0, 0, true, true, 7));
+        r = Acceptance::checkSession(folder);
+        QCOMPARE(row(r, "Send session record")->mark, Acceptance::Mark::Fail);
+        QVERIFY2(row(r, "Send session record")->detail.contains("7 not recorded (queue full)"), qPrintable(row(r, "Send session record")->detail));
         // A Trace session is judged as before: received frames without any TRC file fail.
         QJsonObject traced = session; traced.remove("trace"); traced.remove("mode");
         traced["final_state"] = QJsonObject{{"received_frame_count", 5}};
@@ -1854,21 +2206,16 @@ private slots:
                                                         [h](CANConnection*, const QVector<CommFrame>& f) { h->rapidFrames(f); });
                             }, 0);
         connect(manager, &CANConManager::frameTransmitResult, &isotp, &ISOTP_HANDLER::transmitResult);
-        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked);
+        SessionsR2 r2; // issue #4 7538044052: the ZIP is made by Upload
+        CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
         SendSessionWindow window;
         QObject ctx; QStringList recorded;
         connect(&window, &SendSessionWindow::sessionRecorded, &ctx, [&](const QString& f) { recorded << f; });
-        connect(&window, &SendSessionWindow::sessionRecorded, &panel, &AcceptancePanel::sessionRecorded); // as the main window
-        auto* start = window.findChild<QPushButton*>("startButton");
-        window.findChild<QRadioButton*>("modeVehicle")->setChecked(true);
-        window.findChild<QCheckBox*>("confirmAuthorized")->setChecked(true);
-        window.findChild<QCheckBox*>("confirmStationary")->setChecked(true);
-        window.findChild<QCheckBox*>("confirmRisk")->setChecked(true);
-        QVERIFY(start->isEnabled());
-        start->click();
+        connect(&window, &SendSessionWindow::sessionRecorded, &panel, &CaptureSessionsPanel::sessionRecorded); // as the main window
+        QVERIFY(window.startSession(QString())); // Send frames is checked by default (7534909702)
         QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().active && !c->captureControlState().startInFlight, 4000);
         QVERIFY(window.running());
-        const QString folder = c->captureControlState().directory;
+        QString folder = c->captureControlState().directory;
         // The window opens the record as soon as it knows the session folder.
         QVERIFY(window.diagnostics());
         QTRY_VERIFY_WITH_TIMEOUT(window.diagnostics()->counters().opened, 3000);
@@ -1886,15 +2233,20 @@ private slots:
         QVERIFY(poller.request(0x7E9, QByteArray::fromHex("010D"))); // this ECU never answers
         QTRY_VERIFY_WITH_TIMEOUT((poller.service(), timedOut == 1), 4000);
         QVERIFY(recorded.isEmpty()); // not before the session has ended
-        window.findChild<QPushButton*>("stopButton")->click();
+        window.stop();
         QTRY_COMPARE_WITH_TIMEOUT(recorded.size(), 1, 8000);
         QCOMPARE(recorded[0], folder);
+        // Issue #4 7540360218: the folder gets its name once the window has finished its records.
+        QTRY_VERIFY_WITH_TIMEOUT(!CaptureNaming::renamePending(folder), 3000);
+        folder = CaptureNaming::currentPath(folder);
+        QVERIFY2(QFileInfo(folder).fileName().contains(QStringLiteral("_SendSession_send_S")), qPrintable(folder));
+        QCOMPARE(c->captureControlState().directory, folder);
         QVERIFY(!window.running()); QVERIFY(window.diagnostics()->finished());
 
         const auto all = diagnosticsLines(folder);
         QVERIFY(all.size() >= 8);
         QCOMPARE(all.first().value("type").toString(), QStringLiteral("header"));
-        QCOMPARE(all.first().value("mode").toString(), QStringLiteral("vehicle-diagnostics-read-only"));
+        QCOMPARE(all.first().value("mode").toString(), QStringLiteral("send"));
         qint64 ticket = 0, lastSeq = 0;
         bool sent = false, answered = false, parsed = false, timeout = false, ordered = true;
         for (int i = 1; i + 1 < all.size(); ++i) {
@@ -1924,11 +2276,13 @@ private slots:
         QVERIFY(fin.value("complete").toBool());
         QCOMPARE(fin.value("entries_written").toInteger(), qint64(all.size() - 2));
 
-        // send-session.json points at the record and repeats none of its entries.
-        QFile report(QDir(folder).filePath("send-session.json"));
-        QVERIFY(report.open(QIODevice::ReadOnly));
-        const QJsonObject summary = QJsonDocument::fromJson(report.readAll()).object().value("diagnostics").toObject();
-        report.close();
+        // send-session.jsonl's final line (written after diagnostics.jsonl is closed) points at the
+        // record and repeats none of its entries.
+        const QString sendPath = QDir(folder).filePath("send-session.jsonl");
+        auto sendLast = [&] { const auto l = jsonLines(sendPath); return l.isEmpty() ? QJsonObject() : l.constLast(); };
+        QTRY_COMPARE_WITH_TIMEOUT(sendLast().value("type").toString(), QStringLiteral("final"), 6000);
+        QVERIFY(sendLast().value("complete").toBool());
+        const QJsonObject summary = sendLast().value("diagnostics").toObject();
         QCOMPARE(summary.value("file").toString(), QStringLiteral("diagnostics.jsonl"));
         QVERIFY(summary.value("complete").toBool()); QVERIFY(summary.value("finalized").toBool());
         QCOMPARE(summary.value("entries_written").toInteger(), fin.value("entries_written").toInteger());
@@ -1943,6 +2297,7 @@ private slots:
         sessionJson.close();
         QVERIFY2(meta.value("trace").toString().startsWith("PEAK segmented TRC 1.1"), qPrintable(meta.value("trace").toString()));
         QCOMPARE(meta.value("capture_scenario").toString(), QStringLiteral("SendSession"));
+        QCOMPARE(meta.value("vehicle_state").toString(), QStringLiteral("SendSession"));
         worker(*c, [&] { QVERIFY(!c->mTrace); });
         QCOMPARE(c->captureControlState().traceClosure, CANConnection::TraceClosure::ConfirmedOff);
         QVERIFY(!QDir(folder).entryList({"*.trc"}, QDir::Files).isEmpty());
@@ -1960,14 +2315,16 @@ private slots:
         QVERIFY2(failed.isEmpty(), qPrintable(failed.join("; ")));
         panel.observe(c->captureControlState(), false); QTest::qWait(100);
         QCOMPARE(checked.count(), 1); // once per session
-        QSignalSpy packed(&panel, &AcceptancePanel::packed);
-        panel.packZip();
-        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000);
-        QVERIFY2(packed.at(0).at(0).toBool(), qPrintable(panel.zipResult().error));
+        // Issue #4 7538044052: Upload packs it with the check made above (verified by SHA-256, not made again).
+        QSignalSpy uploaded(&panel, &CaptureSessionsPanel::uploadFinished);
+        QVERIFY(panel.upload(folder));
+        QTRY_COMPARE_WITH_TIMEOUT(uploaded.count(), 1, 30000);
+        QVERIFY2(uploaded.at(0).at(1).toBool(), qPrintable(panel.error(folder)));
+        QCOMPARE(checked.count(), 1);
         const auto zip = panel.zipResult();
         QStringList names; for (const auto& e : zip.entries) names << e.name;
         QVERIFY(names.contains("session.json")); QVERIFY(names.contains("acceptance.json"));
-        QVERIFY(names.contains("send-session.json")); QVERIFY(names.contains("diagnostics.jsonl"));
+        QVERIFY(names.contains("send-session.jsonl")); QVERIFY(names.contains("diagnostics.jsonl"));
         QVERIFY2(zip.acceptance == QStringLiteral("current"), qPrintable(zip.acceptance + ": " + zip.acceptanceDetail));
         QVERIFY(SessionZip::verify(zip.zipPath)); QVERIFY(SessionZip::isFinalZip(zip.zipPath));
     }
@@ -1977,8 +2334,8 @@ private slots:
     void diagnosticsRecordStuckDiskBoundedClose() {
         QTemporaryDir dir; QSemaphore entered, resume;
         auto release = qScopeGuard([&] { resume.release(100); });
-        auto log = std::make_unique<DiagnosticsLog>();
-        QVERIFY(log->open(dir.path(), "isolated-bench"));
+        auto log = std::make_unique<JsonlLog>(DiagnosticsRecord::fileName());
+        QVERIFY(log->open(dir.path(), DiagnosticsRecord::header("send")));
         log->setWriteHookForTest([&] { entered.release(); resume.acquire(); });
         log->add(QJsonObject{{"n", 1}});
         QVERIFY(entered.tryAcquire(1, 2000)); // the writer is in the disk now
@@ -1986,8 +2343,8 @@ private slots:
         QVERIFY(!summary.value("finalized").toBool()); QVERIFY(!summary.value("complete").toBool());
         QElapsedTimer closing; closing.start();
         log.reset();
-        QVERIFY2(closing.elapsed() < DiagnosticsLog::CloseWaitMs + 1500, qPrintable(QString::number(closing.elapsed())));
-        QVERIFY(closing.elapsed() >= DiagnosticsLog::CloseWaitMs - 100);
+        QVERIFY2(closing.elapsed() < JsonlLog::DefaultCloseWaitMs + 1500, qPrintable(QString::number(closing.elapsed())));
+        QVERIFY(closing.elapsed() >= JsonlLog::DefaultCloseWaitMs - 100);
         auto lines = diagnosticsLines(dir.path());
         QVERIFY(!lines.isEmpty()); QVERIFY(lines.last().value("type").toString() != QStringLiteral("final"));
         resume.release(100); // the disk returns: the writer writes what it had and the final line
@@ -2111,6 +2468,245 @@ private slots:
         DiagnosticNotes::setSink([&](QJsonObject e) { got << e; });
         QCOMPARE(got.size(), before);
     }
+    // Issue #4 7533156359 item 1: two requests of one service, the first unanswered when the second
+    // goes out. The first one's late answer is not the second's: the PID, DID or sub-function the
+    // answer repeats tells them apart; when nothing does (a negative answer, the same request
+    // twice, an answer too short to show it) the answer is uncertain, never matched.
+    void isotpLateAnswerOfReplacedRequest() {
+        QVector<CommFrame> model; quint64 nextTicket = 0;
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame&) {
+                SendTicket t; t.id = ++nextTicket; t.state = TransmitState::Accepted; return t; }),
+            [] { return 1; }, {}, 0);
+        isotp.setProcessAll(true);
+        QList<ISOTP_MESSAGE> got;
+        QObject ctx;
+        connect(&isotp, &ISOTP_HANDLER::newISOMessage, &ctx, [&](const ISOTP_MESSAGE& m) { got << m; });
+        const auto answer = [&](const char* hex) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(0); f.setFrameId(0x7E8); f.setReceived(true);
+            QByteArray p = QByteArray::fromHex(hex); p.prepend(char(p.size())); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            const int before = got.size();
+            isotp.rapidFrames({f});
+            return got.size() == before + 1 ? got.last() : ISOTP_MESSAGE();
+        };
+        using A = ISOTP_MESSAGE::Attribution;
+        const auto send = [&](const char* hex) { return isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex(hex)); };
+        // Answered before the next request: matched, as before.
+        const SendTicket t0 = send("22F187");
+        QCOMPARE(answer("62F18731").attribution, A::Matched); QCOMPARE(got.last().requestTicket, t0.id);
+        // OBD-II 01 0C, then 01 0D before the 0C answer.
+        send("010C");
+        const SendTicket t2 = send("010D");
+        ISOTP_MESSAGE m = answer("410C1AF8");
+        QCOMPARE(m.attribution, A::Uncertain); QCOMPARE(m.requestTicket, quint64(0));
+        m = answer("410D20");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t2.id);
+        // UDS 22 F190, then 22 F18C.
+        send("22F190");
+        const SendTicket t4 = send("22F18C");
+        QCOMPARE(answer("62F19031").attribution, A::Uncertain);
+        m = answer("62F18C31");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t4.id);
+        // A negative answer repeats only the service: either request may have it.
+        send("220105");
+        const SendTicket t6 = send("220106");
+        QCOMPARE(answer("7F2231").attribution, A::Uncertain);
+        m = answer("620106BB");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t6.id);
+        // Sub-function: 10 03, then 10 01.
+        send("1003");
+        const SendTicket t8 = send("1001");
+        QCOMPARE(answer("5003003201F4").attribution, A::Uncertain);
+        m = answer("5001003201F4");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t8.id);
+        // The same request twice: its answer may be either one's.
+        send("220107");
+        send("220107");
+        QCOMPARE(answer("620107CC").attribution, A::Uncertain);
+        // An answer too short to show the DID it repeats.
+        isotp.setResponseWindow(100);
+        send("22F186");
+        QCOMPARE(answer("62F1").attribution, A::Uncertain);
+        // A replaced request whose window ended is not kept.
+        isotp.setResponseWindow(5000);
+        QTest::qWait(200); // the 22 F186 above: its 100 ms window ends
+        const SendTicket t12 = send("22F186");
+        m = answer("62F18601");
+        QVERIFY2(m.attribution == A::Matched, "the replaced 22 F186 had ended");
+        QCOMPARE(m.requestTicket, t12.id);
+    }
+    // Issue #4 7533156359 item 2: the response window starts when the driver took the request (or its
+    // call went UNKNOWN), not while it waits in the send queue; a request the driver failed or that
+    // was not sent waits for nothing, and an answer is not its. Nothing is resent.
+    void isotpResponseWindowFromDriverResult() {
+        QVector<CommFrame> model; quint64 nextTicket = 0; int sends = 0;
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame&) {
+                ++sends; SendTicket t; t.id = ++nextTicket; t.state = TransmitState::Queued; return t; }),
+            [] { return 1; }, {}, 0);
+        isotp.setProcessAll(true);
+        isotp.setResponseWindow(200);
+        QList<ISOTP_MESSAGE> got; QList<SendTicket> results;
+        QObject ctx;
+        connect(&isotp, &ISOTP_HANDLER::newISOMessage, &ctx, [&](const ISOTP_MESSAGE& m) { got << m; });
+        connect(&isotp, &ISOTP_HANDLER::sendResult, &ctx, [&](const SendTicket& r) { results << r; });
+        const auto result = [&](quint64 id, TransmitState state) {
+            SendTicket r; r.id = id; r.state = state; r.detail = "test"; isotp.transmitResult(r); };
+        const auto answer = [&](const char* hex) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(0); f.setFrameId(0x7E8); f.setReceived(true);
+            QByteArray p = QByteArray::fromHex(hex); p.prepend(char(p.size())); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            isotp.rapidFrames({f});
+            return got.last();
+        };
+        using A = ISOTP_MESSAGE::Attribution;
+        const auto send = [&](const char* hex) { return isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex(hex)); };
+        // Queued longer than the window: the driver has not taken it, it is still waiting.
+        const SendTicket t1 = send("220105");
+        QCOMPARE(t1.state, TransmitState::Queued);
+        QTest::qWait(350);
+        QVERIFY(isotp.awaitingAnswer(t1.id));
+        result(t1.id, TransmitState::Accepted); // the window starts
+        QVERIFY(isotp.awaitingAnswer(t1.id));
+        ISOTP_MESSAGE m = answer("620105AA");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t1.id);
+        // From the driver result the window runs; without an answer the request ends.
+        const SendTicket t2 = send("220106");
+        result(t2.id, TransmitState::Accepted);
+        QTest::qWait(350);
+        QVERIFY(!isotp.awaitingAnswer(t2.id));
+        QCOMPARE(answer("620106BB").attribution, A::Unrelated);
+        // An answer before its driver result is delivered: it was sent, the answer is its own.
+        const SendTicket t3 = send("220107");
+        m = answer("620107CC");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t3.id);
+        result(t3.id, TransmitState::Accepted);
+        // The driver failed it, or it was not sent: it waits for nothing.
+        for (const TransmitState end : {TransmitState::Failed, TransmitState::NotSent}) {
+            const SendTicket t = send("220108");
+            result(t.id, end);
+            QVERIFY(!isotp.awaitingAnswer(t.id));
+            QCOMPARE(answer("620108DD").attribution, A::Unrelated);
+        }
+        // UNKNOWN: it may be on the bus. The window starts, its answer is its own.
+        const SendTicket t6 = send("220109");
+        result(t6.id, TransmitState::Unknown);
+        QVERIFY(isotp.awaitingAnswer(t6.id));
+        m = answer("620109EE");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t6.id);
+        // UNKNOWN, then the late failure: it waits for nothing.
+        const SendTicket t7 = send("22010A");
+        result(t7.id, TransmitState::Unknown);
+        result(t7.id, TransmitState::LateFailed);
+        QVERIFY(!isotp.awaitingAnswer(t7.id));
+        // UNKNOWN and no answer: the window from the UNKNOWN result ends it.
+        const SendTicket t8 = send("22010B");
+        result(t8.id, TransmitState::Unknown);
+        QTest::qWait(350);
+        QVERIFY(!isotp.awaitingAnswer(t8.id));
+        // One frame per request, every driver result passed on.
+        QCOMPARE(sends, 8);
+        QCOMPARE(results.size(), 9);
+    }
+    // Issue #4 7533156359 item 3 (ISO 15765-2): a multi-frame request sends its consecutive frames
+    // only after the receiver's flow control. Without one within N_Bs (1000 ms), after an overflow
+    // or an invalid flow status, the rest is not sent and the request ends (reported with id 0;
+    // SavvyCAN sent the rest anyway after 200 ms). A wait restarts N_Bs, and so does each block. A
+    // new request ends an unfinished transfer: only its own frames go out.
+    void isotpFlowControlWaitTimeoutAndAbort() {
+        QVector<CommFrame> model; quint64 nextTicket = 0;
+        QList<QByteArray> sent;
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame& f) {
+                sent << f.payload(); SendTicket t; t.id = ++nextTicket; t.state = TransmitState::Accepted; return t; }),
+            [] { return 1; }, {}, 0);
+        isotp.setProcessAll(true);
+        QList<SendTicket> aborted;
+        QObject ctx;
+        connect(&isotp, &ISOTP_HANDLER::sendResult, &ctx, [&](const SendTicket& r) { if (!r.id) aborted << r; });
+        const auto flow = [&](const char* hex) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(0); f.setFrameId(0x7E8); f.setReceived(true);
+            QByteArray p = QByteArray::fromHex(hex); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            isotp.rapidFrames({f});
+        };
+        // 20 bytes: a first frame and two consecutive frames.
+        const auto request = [](int tag) {
+            QByteArray r = QByteArray::fromHex("2E0105");
+            for (int i = 0; i < 17; ++i) r.append(char(tag + i));
+            return r;
+        };
+        const auto send = [&](int tag) { return isotp.sendISOTPFrame(0, 0x7E0, request(tag)); };
+        // No flow control: after N_Bs the rest is not sent.
+        const SendTicket t1 = send(0x00);
+        QCOMPARE(sent.size(), 1); QCOMPARE(quint8(sent[0][0]), quint8(0x10));
+        QTest::qWait(700);
+        QCOMPARE(sent.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(aborted.size(), 1, 2000);
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(aborted[0].state, TransmitState::Failed);
+        QVERIFY2(aborted[0].detail.contains(QStringLiteral("no flow control within 1000 ms")), qPrintable(aborted[0].detail));
+        QVERIFY(!isotp.awaitingAnswer(t1.id));
+        // Clear to send: both consecutive frames follow; a complete transfer is not aborted.
+        sent.clear();
+        const SendTicket t2 = send(0x20);
+        flow("300000");
+        QTRY_COMPARE(sent.size(), 3);
+        QCOMPARE(sent[1], QByteArray(1, char(0x21)).append(request(0x20).mid(6, 7)));
+        QCOMPARE(sent[2], QByteArray(1, char(0x22)).append(request(0x20).mid(13, 7)));
+        QTest::qWait(1200);
+        QCOMPARE(aborted.size(), 1);
+        QVERIFY(isotp.awaitingAnswer(t2.id));
+        // Wait (flow status 1) restarts N_Bs; clear to send then sends the rest.
+        sent.clear();
+        send(0x40);
+        QTest::qWait(600);
+        flow("310000");
+        QTest::qWait(600); // 1200 ms after the first frame, 600 ms after the wait
+        QCOMPARE(sent.size(), 1); QCOMPARE(aborted.size(), 1);
+        flow("300000");
+        QTRY_COMPARE(sent.size(), 3);
+        // Wait, then nothing: N_Bs after the wait the rest is not sent.
+        sent.clear();
+        send(0x60);
+        flow("310000");
+        QTRY_COMPARE_WITH_TIMEOUT(aborted.size(), 2, 2500);
+        QCOMPARE(sent.size(), 1);
+        // A block of one frame (block size 1), then nothing: the block is sent, the rest is not.
+        sent.clear();
+        send(0x80);
+        flow("300100");
+        QTRY_COMPARE(sent.size(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(aborted.size(), 3, 2500);
+        QCOMPARE(sent.size(), 2);
+        // Overflow, and an invalid flow status: ended at once, nothing more sent.
+        for (const char* status : {"320000", "370000"}) {
+            sent.clear();
+            const SendTicket t = send(0xA0);
+            const qsizetype before = aborted.size();
+            flow(status);
+            QCOMPARE(aborted.size(), before + 1);
+            QCOMPARE(aborted.last().state, TransmitState::Failed);
+            QVERIFY2(aborted.last().detail.startsWith(QStringLiteral("ISO-TP transfer aborted")), qPrintable(aborted.last().detail));
+            QVERIFY(!isotp.awaitingAnswer(t.id));
+            QTest::qWait(300);
+            QCOMPARE(sent.size(), 1);
+        }
+        // A flow control nobody waits for is ignored.
+        flow("300000");
+        QTest::qWait(100);
+        QCOMPARE(sent.size(), 1);
+        // A new request ends the unfinished transfer: only its own consecutive frames go out.
+        sent.clear();
+        const qsizetype before = aborted.size();
+        send(0xC0);
+        send(0xD0);
+        flow("300000");
+        QTRY_COMPARE(sent.size(), 4);
+        QCOMPARE(sent[2], QByteArray(1, char(0x21)).append(request(0xD0).mid(6, 7)));
+        QCOMPARE(sent[3], QByteArray(1, char(0x22)).append(request(0xD0).mid(13, 7)));
+        QTest::qWait(1200);
+        QCOMPARE(sent.size(), 4);
+        QCOMPARE(aborted.size(), before);
+    }
     // Issue #4 7522363555 item 2: what the record redacts. By content (also a DID not first in a
     // read of several), by the request an answer was matched to (also truncated), and every
     // answer not matched to a request. Negative answers and other answers stay as hex.
@@ -2196,6 +2792,7 @@ private slots:
         QVERIFY(meta.value("mode").toString().contains("live input"));
         QVERIFY(meta.value("trace").toString().startsWith("not used"));
         QVERIFY(!meta.contains("trace_filename_prefix")); QVERIFY(!meta.contains("capture_scenario"));
+        QVERIFY(!meta.contains("vehicle_state"));
         QVERIFY(QDir(directory).entryList({"*.trc"},QDir::Files).isEmpty());
 
         // A capture still works afterwards and is a normal Trace session.
@@ -2342,9 +2939,10 @@ private slots:
         QCOMPARE(sink->taken().size(),5); // nothing after Stop
         const auto meta = QJsonDocument::fromJson(journal(c)).object();
         QCOMPARE(meta.value("capture_scenario").toString(),QString("baseline-A"));
+        QCOMPARE(meta.value("vehicle_state").toString(),QString("baseline-A")); // issue #4 7552123787
         QVERIFY(meta.value("trace").toString().startsWith("PEAK segmented TRC 1.1"));
         QVERIFY(meta.value("js_input").toString().contains("never the TRC"));
-        QVERIFY(!QDir(directory).entryList({"*.trc"},QDir::Files).isEmpty());
+        QVERIFY(!QDir(renamed(directory)).entryList({"*.trc"},QDir::Files).isEmpty());
 
         // The next plain capture has no sink and no JS flag.
         QVERIFY(startAndWait(c,"capture-only"));
@@ -2589,7 +3187,8 @@ private slots:
         QVERIFY(c.mHealth->storageInProgress.load());
         const QString session=c.sessionDirectory();
         const QString raw=QDir(session).filePath("PCAN_USBBUS1.trc");
-        const QString target=QDir(session).filePath(QFileInfo(session).fileName().section('-',0,0)+"_Cruise_PCAN_USBBUS1.trc");
+        const QString named=c.mTracePrefix+"PCAN_USBBUS1.trc"; // from the session's ID, not its folder's name
+        const QString target=QDir(session).filePath(named);
         QVERIFY(QFileInfo::exists(raw));
         if (fatal) {
             QVERIFY(QMetaObject::invokeMethod(&c,[&] {
@@ -2608,9 +3207,12 @@ private slots:
         if (fatal) QTRY_COMPARE_WITH_TIMEOUT(c.getStatus(),CANCon::NOT_CONNECTED,2000);
         else QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3000);
         QVERIFY(c.mDiagnostics->wait(2500));
-        QVERIFY(!QFileInfo::exists(raw)); QVERIFY(QFileInfo::exists(target));
-        const auto final=QJsonDocument::fromJson(contents(QDir(session).filePath("session.json"))).object();
+        const QDir now(renamed(session)); // issue #4 7540360218: renamed after a Stop, kept after a failure
+        QCOMPARE(now.path()==session,fatal);
+        QVERIFY(!QFileInfo::exists(now.filePath("PCAN_USBBUS1.trc"))); QVERIFY(QFileInfo::exists(now.filePath(named)));
+        const auto final=QJsonDocument::fromJson(contents(now.filePath("session.json"))).object();
         QVERIFY(final["closed_normally"].toBool());
+        QCOMPARE(named,final["session_id"].toString().section('-',0,0)+"_Cruise_PCAN_USBBUS1.trc");
         const auto state=final["final_state"].toObject();
         QCOMPARE(state["storage_file_state"].toInt(),1);
         QCOMPARE(state["trace_volume_count"].toInteger(),qint64(1));
@@ -2884,7 +3486,7 @@ private slots:
         if (fault!="no-data") QTRY_VERIFY_WITH_TIMEOUT(c.mHealth->received.load()>=1,1000);
         const QString session=c.sessionDirectory();
         const QString original=QDir(session).filePath("PCAN_USBBUS1.trc");
-        const QString prefix=QFileInfo(session).fileName().section('-',0,0)+"_Cruise_";
+        const QString prefix=c.mTracePrefix; // from the session's ID (issue #4 7540360218: not its folder's name)
         const QString target=QDir(session).filePath(prefix+"PCAN_USBBUS1.trc");
         auto write=[&](const QString& path,const QByteArray& data) {
             QFile f(path); return f.open(QIODevice::WriteOnly|QIODevice::Truncate) && f.write(data)==data.size();
@@ -2897,7 +3499,7 @@ private slots:
         if (fault=="no-data") {
             QVERIFY(first); QVERIFY(!c.hasCaptureFailure());
         } else if (fault=="normal") {
-            QVERIFY(first); QVERIFY(QFileInfo::exists(target));
+            QVERIFY(first); QVERIFY(QFileInfo::exists(QDir(renamed(session)).filePath(prefix+"PCAN_USBBUS1.trc")));
         } else {
             QVERIFY(!first); QVERIFY(c.captureControlState().stopPending);
             QVERIFY(c.hasCaptureFailure());
@@ -2916,6 +3518,8 @@ private slots:
             QVERIFY(!c.captureControlState().stopPending);
         }
         QVERIFY(c.prepareForDestruction());
+        const auto o=sessionJson(renamed(session));
+        QCOMPARE(o["trace_filename_prefix"].toString(),prefix); QCOMPARE(prefix,o["session_id"].toString().section('-',0,0)+"_Cruise_");
         QVERIFY(!api->wrongThread.load());
     }
     void diagnosticsDiskFailure_data() {
@@ -2944,7 +3548,7 @@ private slots:
         QVERIFY(c.mDiagnostics->history().last()["diagnostic_incomplete"].toBool());
         const auto session=c.sessionDirectory();
         c.stop(); QVERIFY(c.prepareForDestruction());
-        QFile metadata(QDir(session).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
+        QFile metadata(QDir(renamed(session)).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
         const auto final=QJsonDocument::fromJson(metadata.readAll()).object();
         QVERIFY(final["diagnostic_incomplete"].toBool());
         QVERIFY(final["closed_normally"].toBool());
@@ -3079,7 +3683,7 @@ private slots:
         QVERIFY(c.mDiagnostics->wait(2000));
         c.start(); QVERIFY(c.sessionDirectory()!=original); QCOMPARE(api->initializes.load(),2);
         c.stop(); QVERIFY(c.prepareForDestruction()); unblock.dismiss();
-        QFile metadata(QDir(original).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
+        QFile metadata(QDir(renamed(original)).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
         const auto final=QJsonDocument::fromJson(metadata.readAll()).object();
         QVERIFY(final["startup_timed_out"].toBool()); QVERIFY(final["diagnostic_incomplete"].toBool());
     }
@@ -3127,10 +3731,12 @@ private slots:
           const auto initialMetadata=QJsonDocument::fromJson(initial.readAll()).object();
           QVERIFY(!initialMetadata["closed_normally"].toBool());
           sessionIdentity=initialMetadata["session_id"].toString();
-          QCOMPARE(sessionIdentity,QFileInfo(old).fileName()); QVERIFY(!QUuid(sessionIdentity.right(36)).isNull()); }
+          // Issue #4 7540360218: the folder has its own name; session.json keeps the session's ID (UUID).
+          QCOMPARE(initialMetadata["session_folder_at_start"].toString(),QFileInfo(old).fileName());
+          QVERIFY(!QUuid(sessionIdentity.right(36)).isNull()); }
         c.stop(); c.start(); const auto next=c.sessionDirectory();
         QVERIFY(old!=next);
-        QFile oldHealth(QDir(old).filePath("health.jsonl")); QVERIFY(oldHealth.open(QIODevice::ReadOnly));
+        QFile oldHealth(QDir(renamed(old)).filePath("health.jsonl")); QVERIFY(oldHealth.open(QIODevice::ReadOnly));
         const auto oldBytes=oldHealth.readAll();
         for (const auto& line : oldBytes.trimmed().split('\n')) {
             QJsonParseError error; const auto doc=QJsonDocument::fromJson(line,&error); QCOMPARE(error.error,QJsonParseError::NoError);
@@ -3139,7 +3745,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics->history().size()>=2,2000);
         oldHealth.seek(0); QCOMPARE(oldHealth.readAll(),oldBytes);
         c.stop(); QVERIFY(c.prepareForDestruction());
-        QVERIFY(QFile::exists(QDir(next).filePath("health.jsonl")));
+        QVERIFY(QFile::exists(QDir(renamed(next)).filePath("health.jsonl")));
     }
     void guiCreationAndReset_data() {
         QTest::addColumn<QString>("fault");
@@ -3785,7 +4391,7 @@ private slots:
                 QVERIFY(c.mHealth->lastFailure.contains("actual=<unterminated>"));
         }
     }
-    // ---- Issue #2 session check (sessionacceptance.*, acceptancepanel.*). Synthetic data only.
+    // ---- Issue #2 session check (sessionacceptance.*, capturesessionspanel.*). Synthetic data only.
     static QByteArray trcHeader(const QByteArray& start = "46363.5") {
         return ";$FILEVERSION=1.1\r\n;$STARTTIME=" + start + "\r\n;\r\n;   Message Number\r\n"
                ";---+--   ----+----  --+--  ----+---  +  -+ -- -- -- -- -- -- --\r\n";
@@ -3837,6 +4443,12 @@ private slots:
         QCOMPARE(v.timeBackwards, qint64(1)); QVERIFY(!v.lastLineComplete); QCOMPARE(v.records, qint64(5));
         QList<qint64> lines; for (const auto& i : v.issues) lines << i.line;
         QCOMPARE(lines, (QList<qint64>{7, 8, 9, 10, 11, 12}));
+        {   // Issue #4 7535146172 part 2: problems listed per volume is a setting (default 20); all are counted.
+            QSettings().setValue("Capture/AcceptanceIssuesPerVolume", 2);
+            auto restore = qScopeGuard([] { QSettings().remove("Capture/AcceptanceIssuesPerVolume"); });
+            const auto two = Acceptance::checkVolume(path);
+            QCOMPARE(two.issues.size(), 2); QCOMPARE(two.issueCount, v.issueCount);
+        }
         // Headers missing entirely.
         const QString bare = dir.filePath("bare.trc"); writeFile(bare, trcRecord(1, 0.0));
         const auto b = Acceptance::checkVolume(bare);
@@ -4009,41 +4621,49 @@ private slots:
     }
     void acceptancePanelAfterStop() {
         // End to end with the Fake backend: the panel checks a session once, only after it has fully ended.
+        // Issue #4 7538044052: its row is there from the start; Upload reuses the check and sends the ZIP.
+        SessionsR2 r2;
         QTemporaryDir dir; QVERIFY(dir.isValid()); auto api = std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1", 500000, dir.path(), api);
-        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked);
+        CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
         QVERIFY(startAndWait(c, "panel"));
         panel.observe(c.captureControlState());
         QVERIFY(!panel.checking()); QCOMPARE(checked.count(), 0);
         const QString session = c.sessionDirectory();
+        QVERIFY(panel.sessions().contains(QDir::cleanPath(session))); // listed while it is captured
+        QVERIFY(!panel.uploadButton(session)->isEnabled()); QVERIFY(!panel.deleteButton(session)->isEnabled());
         writeFile(QDir(session).filePath("PCAN_USBBUS1_1.trc"), trcHeader() + trcRecord(1, 0.0));
         QVERIFY(c.stopCapture());
+        // Issue #4 7540360218: renamed at Stop; the ZIP and the R2 object have the same name.
+        const QString folder = c.sessionDirectory(), name = QFileInfo(folder).fileName();
+        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_panel_listen_S\\d{2,}_\\d+s$").match(name).hasMatch(), qPrintable(name));
+        QVERIFY(!QFileInfo::exists(session));
         panel.observe(c.captureControlState());
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 5000);
-        QCOMPARE(checked.at(0).at(0).toString(), session);
-        QVERIFY(QFile::exists(QDir(session).filePath("acceptance.json")));
+        QCOMPARE(checked.at(0).at(0).toString(), folder);
+        QVERIFY(QFile::exists(QDir(folder).filePath("acceptance.json")));
         QCOMPARE(panel.report().trace.volumes.size(), 1);
         QVERIFY(panel.report().trace.volumes[0].name.endsWith("PCAN_USBBUS1_1.trc")); // renamed at Stop
         panel.observe(c.captureControlState()); QTest::qWait(100);
-        QCOMPARE(checked.count(), 1); // once per session
-        panel.chooseFolderForTest = [&] { return session; };
-        panel.chooseFolder();
-        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 5000);
-        auto* upload = panel.findChild<QPushButton*>("btnSessionUpload");
-        QVERIFY(upload && !upload->isEnabled()); // no verified ZIP yet
-        QSignalSpy packed(&panel, &AcceptancePanel::packed);
-        panel.packZip();
-        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000);
-        QVERIFY2(packed.at(0).at(0).toBool(), qPrintable(panel.zipResult().error));
-        QVERIFY(SessionZip::verify(panel.zipResult().zipPath));
-        // Issue #2 R2: the verified ZIP can be uploaded; opening the window sends nothing by itself.
-        QVERIFY(upload->isEnabled());
+        QCOMPARE(checked.count(), 1); // once per folder
+        const QString check = panel.cellText(folder, CaptureSessionsPanel::CheckColumn);
+        QVERIFY2(check == "PASS", qPrintable(check));
+        QCOMPARE(panel.cellText(folder, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
+        QCOMPARE(panel.cellText(folder, CaptureSessionsPanel::ActionColumn), QString("Upload / Delete"));
+        auto* upload = panel.uploadButton(folder);
+        QVERIFY(upload && upload->isEnabled());
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
         upload->click();
-        QVERIFY(panel.uploadDialog() && panel.uploadDialog()->isVisible() && !panel.uploadDialog()->running());
-        QVERIFY(!QFile::exists(panel.zipResult().zipPath + ".r2upload.json"));
-        panel.uploadDialog()->close();
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 30000);
+        QVERIFY2(done.at(0).at(1).toBool(), qPrintable(panel.error(folder)));
+        QCOMPARE(checked.count(), 1); // the check above was reused
+        QVERIFY(SessionZip::verify(panel.zipResult().zipPath));
+        QCOMPARE(panel.cellText(folder, CaptureSessionsPanel::ZipColumn), QString("Done"));
+        QCOMPARE(panel.cellText(folder, CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
         QStringList names; for (const auto& e : panel.zipResult().entries) names << e.name;
         QVERIFY(names.contains("acceptance.json")); QVERIFY(names.contains("session.json"));
+        QCOMPARE(QFileInfo(panel.zipResult().zipPath).fileName(), name + ".zip");
+        QVERIFY(r2.s3.objects.contains(R2::objectKeyFor(r2.s3.settings(), name + ".zip")));
         QVERIFY(!api->wrongThread.load());
     }
     static QString makeZipSession(const QString& root, const QString& name) {
@@ -4100,6 +4720,12 @@ private slots:
         auto noZip = [&] { return QDir(root.path()).entryList({"*.zip", "*.partial"}, QDir::Files).isEmpty(); };
         auto r = SessionZip::pack(folder, {}, nullptr, [](const QString&) { return qint64(1024); });
         QVERIFY(!r.ok); QVERIFY(r.error.contains("free space")); QVERIFY(noZip());
+        {   // Issue #4 7537201658: the check is always on; the switch an earlier build saved is ignored.
+            QSettings().setValue("Capture/ZipCheckFreeSpace", false);
+            auto on = qScopeGuard([] { QSettings().remove("Capture/ZipCheckFreeSpace"); });
+            const auto unchecked = SessionZip::pack(folder, {}, nullptr, [](const QString&) { return qint64(1024); });
+            QVERIFY(!unchecked.ok); QVERIFY(unchecked.error.contains("free space")); QVERIFY(noZip());
+        }
         std::atomic_bool cancel{true};
         r = SessionZip::pack(folder, {}, &cancel);
         QVERIFY(!r.ok); QVERIFY(r.canceled); QVERIFY(noZip());
@@ -4225,34 +4851,96 @@ private slots:
         QVERIFY2(SessionZip::isFinalZip(z, &why), qPrintable(why));
         QVERIFY(!SessionZip::verify(z, &why));
     }
-    // The panel: the new report comes before the buttons, a ZIP of another folder is not this
-    // report's ZIP, and a new session is still checked when an earlier ZIP was winding down.
+private:
+    // ---- Issue #4 7538044052: Capture Sessions (capturesessionspanel.*).
+    // The tests list a capture root of their own; the setting is restored afterwards.
+    struct RootGuard {
+        QString before;
+        explicit RootGuard(const QString& root) : before(QSettings().value(CaptureLocation::settingKey()).toString()) {
+            CaptureLocation::setRoot(root);
+        }
+        ~RootGuard() { CaptureLocation::setRoot(before); }
+    };
+    // As PCANBasicConnection names a session folder: UTC start, then a UUID.
+    static QString sessionName(const QDateTime& utc) {
+        return utc.toString("yyyyMMddTHHmmsszzz") + "-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    }
+    static QString when(const QDateTime& utc) { return utc.toLocalTime().toString("MM-dd HH:mm:ss"); }
+    static bool saveCheck(const QString& folder, bool pass = true) {
+        const auto r = Acceptance::checkSession(folder);
+        return Acceptance::save(r) && (r.failures() == 0) == pass;
+    }
+    static QString rowText(const CaptureSessionsPanel& panel, const QString& folder) {
+        QStringList cells;
+        for (auto column : {CaptureSessionsPanel::DateTimeColumn, CaptureSessionsPanel::CheckColumn, CaptureSessionsPanel::ZipColumn,
+                            CaptureSessionsPanel::UploadColumn, CaptureSessionsPanel::ActionColumn})
+            cells << panel.cellText(folder, column);
+        return cells.join(" | ");
+    }
+    static bool uploadAndWait(CaptureSessionsPanel& panel, const QString& folder) {
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+        if (!panel.upload(folder) || !done.wait(30000)) return false;
+        return done.first().at(1).toBool();
+    }
+    // A TRC volume whose ZIP stays large (random data bytes): several upload parts.
+    static QByteArray noisyTrc(int records, quint32 seed) {
+        QRandomGenerator random(seed);
+        QByteArray out = trcHeader();
+        for (int i = 1; i <= records; ++i) {
+            QByteArrayList bytes;
+            for (int k = 0; k < 8; ++k) bytes << QByteArray::number(random.bounded(256), 16).rightJustified(2, '0').toUpper();
+            out += trcRecord(i, i * 0.1, "Rx         0123  8  " + bytes.join(' '));
+        }
+        return out;
+    }
+    static QStringList besideZips(const QString& folder) { // the session's files beside its folder
+        const QString name = QFileInfo(folder).fileName();
+        return QDir(QFileInfo(folder).absolutePath()).entryList({name + "*"}, QDir::Files, QDir::Name);
+    }
+
+private slots:
+    // The panel: each row has its own ZIP (one session's ZIP is not another's), and a new session is
+    // still checked when an earlier ZIP was winding down. Issue #4 7538044052: ZIPs are made by
+    // Upload, so the ZIP stage of an Upload stands in for the former ZIP button.
     void acceptancePanelZipOwnership() {
+        SessionsR2 r2;
         QTemporaryDir root; QVERIFY(root.isValid());
-        const QString a = makeCheckedSession(root.path(), "a"), b = makeCheckedSession(root.path(), "b");
-        AcceptancePanel panel; QSignalSpy checked(&panel, &AcceptancePanel::checked), packed(&panel, &AcceptancePanel::packed);
-        auto* zip = panel.findChild<QPushButton*>("btnSessionZip"); auto* upload = panel.findChild<QPushButton*>("btnSessionUpload");
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(1, 0), QTimeZone::UTC);
+        const QString a = makeCheckedSession(root.path(), sessionName(t0)), b = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        CaptureSessionsPanel panel;
+        QSignalSpy checked(&panel, &CaptureSessionsPanel::checked), finished(&panel, &CaptureSessionsPanel::uploadFinished);
         QVERIFY(panel.checkFolder(a));
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 5000);
-        QVERIFY(zip->isEnabled()); // enabled with the report it acts on, not one tick later
-        panel.packZip();
-        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 1, 10000); QVERIFY(packed.at(0).at(0).toBool());
+        QCOMPARE(panel.cellText(a, CaptureSessionsPanel::CheckColumn), QString("PASS")); // with the check, not one tick later
+        QVERIFY(panel.uploadButton(a)->isEnabled());
+        QVERIFY(panel.upload(a));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
+        QVERIFY2(finished.at(0).at(1).toBool(), qPrintable(panel.error(a)));
         QCOMPARE(panel.zipResult().acceptance, QString("current"));
-        QVERIFY(panel.headline().contains("matches the packed files"));
-        QVERIFY(upload->isEnabled());
+        QCOMPARE(checked.count(), 1);
+        QCOMPARE(rowText(panel, a), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QCOMPARE(rowText(panel, b), when(t0.addSecs(60)) + " | Not checked | \u2014 | \u2014 | Upload / Delete"); // a's ZIP is not b's
         QVERIFY(panel.checkFolder(b));
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 5000);
-        QVERIFY(!panel.zipResult().ok); QVERIFY(!upload->isEnabled()); // a's ZIP is not b's
+        QCOMPARE(rowText(panel, b), when(t0.addSecs(60)) + " | PASS | \u2014 | \u2014 | Upload / Delete");
         // A ZIP canceled by a new capture may still be winding down when that capture ends:
         // the new session's automatic check must not be skipped.
-        const QString big = makeZipSession(root.path(), "big");
-        QVERIFY(panel.checkFolder(big)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 3, 10000);
-        panel.packZip(); QVERIFY(panel.packing());
+        const QString big = makeZipSession(root.path(), sessionName(t0.addSecs(120)));
+        panel.refresh(); // a new folder on the disk
+        const auto zipStage = [&] {
+            const QString z = panel.cellText(big, CaptureSessionsPanel::ZipColumn);
+            return z.startsWith("Packing") || z == QString("Verifying\u2026");
+        };
+        QVERIFY(panel.upload(big)); QTRY_VERIFY_WITH_TIMEOUT(zipStage(), 30000);
         CANConnection::CaptureControlState busy; busy.supported = busy.active = true;
         panel.observe(busy);
         CANConnection::CaptureControlState idle; idle.supported = true; idle.directory = a;
         panel.observe(idle);
-        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 2, 10000); QVERIFY(!packed.at(1).at(0).toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 10000); QVERIFY(!finished.at(1).at(1).toBool());
+        QVERIFY2(panel.error(big).contains("capture has priority"), qPrintable(panel.error(big)));
+        QVERIFY(QDir(root.path()).entryList({"*.zip*"}, QDir::Files).filter(QFileInfo(big).fileName()).isEmpty()); // nothing half-made
+        QCOMPARE(checked.count(), 3); // big's own check had finished before its ZIP was canceled
         panel.observe(idle);
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 4, 5000);
         QCOMPARE(checked.at(3).at(0).toString(), a);
@@ -4260,32 +4948,435 @@ private slots:
         // Issue #4 audit 7488364927: live work the capture state does not show yet (an AFM run
         // starting, the pre-Start check) stops a ZIP at once and blocks new file work; a Trace-off
         // live session is never checked as a TRC session, while its busy state still applies.
-        QVERIFY(panel.checkFolder(big)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 5, 10000);
-        panel.packZip(); QVERIFY(panel.packing());
+        QVERIFY(panel.upload(big)); QTRY_VERIFY_WITH_TIMEOUT(zipStage(), 30000);
         panel.setLiveBusy(true);
         QVERIFY(panel.captureBusy());
-        QTRY_COMPARE_WITH_TIMEOUT(packed.count(), 3, 10000); QVERIFY(!packed.at(2).at(0).toBool());
-        QTRY_VERIFY_WITH_TIMEOUT(!panel.packing(), 10000);
-        QVERIFY(!panel.checkFolder(b)); panel.packZip(); QVERIFY(!panel.packing());
-        QVERIFY(!zip->isEnabled()); QVERIFY(!upload->isEnabled());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 3, 10000); QVERIFY(!finished.at(2).at(1).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.working(), 10000);
+        QVERIFY(!panel.checkFolder(b)); QVERIFY(!panel.upload(b)); QVERIFY(!panel.working());
+        QVERIFY(!panel.uploadButton(b)->isEnabled()); QVERIFY(!panel.uploadButton(big)->isEnabled());
         CANConnection::CaptureControlState live; live.supported = live.active = live.liveInput = true; live.directory = b;
         panel.setLiveBusy(false);
         panel.observe(live, false);
         QVERIFY(panel.captureBusy()); // the live session itself is busy even though it is not checked
+        QVERIFY(!panel.deleteButton(b)->isEnabled());
         live.active = false;
         panel.observe(live, false); QVERIFY(!panel.captureBusy());
-        QTest::qWait(300); QCOMPARE(checked.count(), 5); // the Trace-off session was not checked
+        QTest::qWait(300); QCOMPARE(checked.count(), 4); // the Trace-off session was not checked
         idle.directory = b;
-        panel.observe(idle); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 6, 5000); // a TRC session still is
+        panel.observe(idle); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 5, 5000); // a TRC session still is
         // Codex 7489070158: the only PCAN connection is removed right after its retirement was seen
         // busy. The main window then observes an empty state (no connection): busy clears at once
-        // and an earlier session can be checked and packed again.
-        panel.observe(busy); QVERIFY(panel.captureBusy()); QVERIFY(!zip->isEnabled());
+        // and an earlier session can be checked and uploaded again.
+        panel.observe(busy); QVERIFY(panel.captureBusy()); QVERIFY(!panel.uploadButton(b)->isEnabled());
         panel.observe(CANConnection::CaptureControlState(), false);
         QVERIFY(!panel.captureBusy());
-        QTest::qWait(100); QCOMPARE(checked.count(), 6); // nothing auto-checked without a connection
-        QVERIFY(panel.checkFolder(a)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 7, 5000);
-        QTRY_VERIFY_WITH_TIMEOUT(zip->isEnabled(), 5000); // file work allowed again
+        QTest::qWait(100); QCOMPARE(checked.count(), 5); // nothing auto-checked without a connection
+        QVERIFY(panel.checkFolder(a)); QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 6, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(panel.uploadButton(b)->isEnabled(), 5000); // file work allowed again
+    }
+    // Section 3: one row per session, rebuilt from the disk (so also after a restart), oldest first.
+    void captureSessionsRestoreAfterRestart() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(1, 10, 25), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_";
+        const QString uploaded = makeCheckedSession(root.path(), sessionName(t0));
+        const QString interrupted = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        const QString failed = makeCheckedSession(root.path(), sessionName(t0.addSecs(120)));
+        const QString unchecked = makeCheckedSession(root.path(), sessionName(t0.addSecs(180)));
+        QVERIFY(QFile::rename(QDir(failed).filePath(prefix + "PCAN_USBBUS1_2.trc"), QDir(failed).filePath(prefix + "PCAN_USBBUS1_3.trc")));
+        QVERIFY(saveCheck(uploaded)); QVERIFY(saveCheck(interrupted)); QVERIFY(saveCheck(failed, false));
+        const auto zu = SessionZip::pack(uploaded), zi = SessionZip::pack(interrupted);
+        QVERIFY2(zu.ok && zi.ok, qPrintable(zu.error + zi.error));
+        const R2::Settings r2 = R2::Settings::load();
+        R2::UploadState done; done.fileName = QFileInfo(zu.zipPath).fileName(); done.bytes = zu.zipBytes;
+        done.endpoint = r2.endpoint; done.bucket = r2.bucket; done.completeSent = true; done.completedUtc = "2026-12-09T01:20:00Z";
+        QVERIFY(done.save(zu.zipPath));
+        R2::UploadState partial; partial.fileName = QFileInfo(zi.zipPath).fileName(); partial.bytes = 1000;
+        partial.endpoint = r2.endpoint; partial.bucket = r2.bucket; partial.uploadId = "u1";
+        partial.parts.insert(1, {1, "\"e1\"", 320});
+        QVERIFY(partial.save(zi.zipPath));
+        const QString half = QDir(root.path()).filePath(QFileInfo(unchecked).fileName() + ".zip.partial");
+        writeFile(half, "PK\x03\x04 cut off"); // a crash while packing
+        QVERIFY(QDir(root.path()).mkpath("notes")); writeFile(QDir(root.path()).filePath("readme.txt"), "x");
+        QStringList before;
+        {
+            CaptureSessionsPanel panel;
+            QCOMPARE(panel.sessions(), (QStringList{QDir::cleanPath(uploaded), QDir::cleanPath(interrupted), QDir::cleanPath(failed),
+                                                    QDir::cleanPath(unchecked)}));
+            QCOMPARE(rowText(panel, uploaded), when(t0) + " | PASS | Done | Uploaded | Delete");
+            QCOMPARE(rowText(panel, interrupted), when(t0.addSecs(60)) + " | PASS | Done | Interrupted 32% | Resume Upload / Delete");
+            const QString check = panel.cellText(failed, CaptureSessionsPanel::CheckColumn);
+            QVERIFY2(check.startsWith("FAIL\n") && check.contains("Volume sequence"), qPrintable(check)); // the failed item itself
+            QCOMPARE(panel.cellText(failed, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
+            QCOMPARE(panel.cellText(failed, CaptureSessionsPanel::UploadColumn), QString("\u2014"));
+            QCOMPARE(panel.cellText(failed, CaptureSessionsPanel::ActionColumn), QString("Upload / Delete"));
+            QCOMPARE(rowText(panel, unchecked), when(t0.addSecs(180)) + " | Not checked | \u2014 | \u2014 | Upload / Delete"); // .partial is never Done
+            for (const QString& f : panel.sessions()) before << rowText(panel, f);
+        }
+        CaptureSessionsPanel restarted; // BlueV8 started again
+        QStringList after;
+        for (const QString& f : restarted.sessions()) after << rowText(restarted, f);
+        QCOMPARE(after, before);
+    }
+    // Section 4: one click runs Check, ZIP and Upload. A PASS check is reused once its SHA-256 list
+    // matches the files; files changed since are checked again.
+    void captureSessionsUploadChain() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(2, 0), QTimeZone::UTC);
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        QVERIFY(saveCheck(s));
+        const QByteArray savedCheck = contents(QDir(s).filePath("acceptance.json"));
+        CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | \u2014 | \u2014 | Upload / Delete");
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+        panel.uploadButton(s)->click();
+        QCOMPARE(panel.uploadButton(s)->text(), QString("Uploading")); QVERIFY(!panel.uploadButton(s)->isEnabled());
+        QVERIFY(!panel.deleteButton(s)->isEnabled());
+        QVERIFY(done.wait(30000)); QVERIFY2(done.first().at(1).toBool(), qPrintable(panel.error(s)));
+        QCOMPARE(checked.count(), 0); // verified against its SHA-256 list, not checked again
+        QCOMPARE(contents(QDir(s).filePath("acceptance.json")), savedCheck);
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        const QString zip = QDir(root.path()).filePath(QFileInfo(s).fileName() + ".zip");
+        QCOMPARE(panel.zipResult().zipPath, zip); QCOMPARE(panel.zipResult().acceptance, QString("current"));
+        bool ok = false; const auto state = R2::UploadState::load(zip, &ok);
+        QVERIFY(ok && !state.completedUtc.isEmpty());
+        QCOMPARE(r2.s3.objects.value(state.key).data, contents(zip));
+        // Same size, other bytes since the check: the SHA-256 list no longer matches, so it is checked again.
+        const QString t = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        QVERIFY(saveCheck(t));
+        const QString volume = QDir(t).filePath("20261207T130000000_cruise_PCAN_USBBUS1_1.trc");
+        QByteArray bytes = contents(volume);
+        const int at = bytes.lastIndexOf("77"); QVERIFY(at > 0); bytes.replace(at, 2, "78");
+        writeFile(volume, bytes);
+        panel.refresh();
+        QVERIFY2(uploadAndWait(panel, t), qPrintable(panel.error(t)));
+        QCOMPARE(checked.count(), 1); QCOMPARE(checked.at(0).at(0).toString(), t);
+        bool found = false;
+        for (const auto& e : panel.zipResult().entries)
+            if (e.name == QFileInfo(volume).fileName()) found = e.sha256 == sha(volume).toHex();
+        QVERIFY(found); // the ZIP holds the bytes checked now
+        QCOMPARE(rowText(panel, t), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // Section 4: a failed or interrupted check is made again; a FAIL stops the Upload with its error.
+    void captureSessionsRecheckAfterFail() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(3, 0), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_";
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        const QString two = QDir(s).filePath(prefix + "PCAN_USBBUS1_2.trc"), three = QDir(s).filePath(prefix + "PCAN_USBBUS1_3.trc");
+        QVERIFY(QFile::rename(two, three));
+        QVERIFY(saveCheck(s, false));
+        CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
+        QVERIFY(!uploadAndWait(panel, s));
+        QCOMPARE(checked.count(), 1); // checked again, not taken from the saved FAIL
+        const QString check = panel.cellText(s, CaptureSessionsPanel::CheckColumn);
+        QVERIFY2(check.startsWith("FAIL\n") && check.contains("Volume sequence"), qPrintable(check));
+        QVERIFY(panel.error(s).contains("Volume sequence"));
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::UploadColumn), QString("\u2014"));
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ActionColumn), QString("Upload / Delete"));
+        QVERIFY(besideZips(s).isEmpty()); QVERIFY(r2.s3.log.isEmpty()); // stopped before the ZIP
+        QVERIFY(QFile::rename(three, two)); // repaired by the operator
+        QVERIFY(uploadAndWait(panel, s));
+        QCOMPARE(checked.count(), 2);
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QVERIFY(panel.error(s).isEmpty());
+        // An interrupted check (canceled) counts as not checked and is made again.
+        const QString u = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        QVERIFY(saveCheck(u));
+        auto o = QJsonDocument::fromJson(contents(QDir(u).filePath("acceptance.json"))).object();
+        o["canceled"] = true;
+        writeFile(QDir(u).filePath("acceptance.json"), QJsonDocument(o).toJson());
+        panel.refresh();
+        QCOMPARE(panel.cellText(u, CaptureSessionsPanel::CheckColumn), QString("Not checked"));
+        QVERIFY(uploadAndWait(panel, u));
+        QCOMPARE(checked.count(), 3); QCOMPARE(checked.at(2).at(0).toString(), u);
+        QCOMPARE(rowText(panel, u), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // Sections 4 and 5: a .zip.partial left by a crash is never Done and is packed again; a valid ZIP
+    // of the session as it is now is reused; one that no longer matches is replaced. One ZIP per session.
+    void captureSessionsRepackPartial() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(4, 0), QTimeZone::UTC);
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        QVERIFY(saveCheck(s));
+        const QString name = QFileInfo(s).fileName();
+        writeFile(QDir(root.path()).filePath(name + ".zip.partial"), "PK\x03\x04 cut off");
+        CaptureSessionsPanel panel;
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
+        QVERIFY2(uploadAndWait(panel, s), qPrintable(panel.error(s)));
+        QCOMPARE(besideZips(s), (QStringList{name + ".zip", name + ".zip.r2upload.json"}));
+        QVERIFY(SessionZip::verify(QDir(root.path()).filePath(name + ".zip")));
+        // A finished ZIP that verifies and holds the session as it is now: reused as it is.
+        const QString t = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        QVERIFY(saveCheck(t));
+        const auto packed = SessionZip::pack(t); QVERIFY2(packed.ok, qPrintable(packed.error));
+        const QByteArray zipBytes = contents(packed.zipPath);
+        const QDateTime modified = QFileInfo(packed.zipPath).lastModified();
+        panel.refresh();
+        QCOMPARE(panel.cellText(t, CaptureSessionsPanel::ZipColumn), QString("Done"));
+        QVERIFY2(uploadAndWait(panel, t), qPrintable(panel.error(t)));
+        QCOMPARE(contents(packed.zipPath), zipBytes); QCOMPARE(QFileInfo(packed.zipPath).lastModified(), modified);
+        QCOMPARE(besideZips(t), (QStringList{QFileInfo(t).fileName() + ".zip", QFileInfo(t).fileName() + ".zip.r2upload.json"}));
+        // A ZIP made before a record was added, and a broken second one: packed again, one ZIP left.
+        const QString u = makeCheckedSession(root.path(), sessionName(t0.addSecs(120)));
+        QVERIFY(saveCheck(u));
+        const QString uName = QFileInfo(u).fileName();
+        QVERIFY(SessionZip::pack(u).ok);
+        writeFile(QDir(u).filePath("events.txt"), "note added after the ZIP\n");
+        writeFile(QDir(root.path()).filePath(uName + "_2.zip"), "not a ZIP");
+        panel.refresh();
+        QVERIFY2(uploadAndWait(panel, u), qPrintable(panel.error(u)));
+        QCOMPARE(besideZips(u), (QStringList{uName + ".zip", uName + ".zip.r2upload.json"}));
+        QStringList names; for (const auto& e : panel.zipResult().entries) names << e.name;
+        QVERIFY(names.contains("events.txt"));
+        QCOMPARE(rowText(panel, u), when(t0.addSecs(120)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // Section 6: an interrupted upload keeps its ZIP and record; Resume Upload sends only the parts
+    // R2 does not have, and the ZIP is never packed again. A capture pauses it; Stop continues it.
+    void captureSessionsResumeUpload() {
+        const qint64 part = 64 * 1024;
+        SessionsR2 r2(part);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(5, 0), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_";
+        const QString a = makeCheckedSession(root.path(), sessionName(t0)), b = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        for (const QString& f : {a, b}) {
+            writeFile(QDir(f).filePath(prefix + "PCAN_USBBUS1_1.trc"), noisyTrc(40000, f == a ? 1 : 2));
+            QVERIFY(saveCheck(f));
+        }
+        const auto stallFromPart3 = [](const FakeS3::Request& r) {
+            return r.kind == "PART" && r.part >= 3 ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{};
+        };
+        const auto sentParts = [&r2](const QString& key) {
+            QList<int> parts;
+            for (const auto& line : r2.s3.log)
+                if (line.startsWith("PART " + key.toUtf8() + ' ')) parts << line.mid(line.lastIndexOf(' ') + 1).toInt();
+            std::sort(parts.begin(), parts.end());
+            return parts;
+        };
+        const QRegularExpression percent("^\\d+%$");
+        // a: a capture starts while it is uploaded (the main window pauses uploads), then stops.
+        const QString zipA = QDir(root.path()).filePath(QFileInfo(a).fileName() + ".zip");
+        {
+            r2.s3.fault = stallFromPart3;
+            CaptureSessionsPanel panel; QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+            QVERIFY(panel.upload(a));
+            QTRY_VERIFY2_WITH_TIMEOUT(R2::UploadState::load(zipA).parts.size() == 2,
+                                      qPrintable(rowText(panel, a) + " | " + panel.error(a) + " | " + r2.s3.log.join(',')), 30000);
+            QTRY_VERIFY_WITH_TIMEOUT(percent.match(panel.cellText(a, CaptureSessionsPanel::UploadColumn)).hasMatch(), 5000);
+            QCOMPARE(panel.cellText(a, CaptureSessionsPanel::ActionColumn), QString("Uploading / Delete"));
+            R2UploadDialog::setCaptureBusy(true);
+            QTRY_VERIFY_WITH_TIMEOUT(panel.cellText(a, CaptureSessionsPanel::UploadColumn).startsWith("Interrupted "), 10000);
+            QCOMPARE(panel.cellText(a, CaptureSessionsPanel::ActionColumn), QString("Uploading / Delete")); // waits for Stop
+            QCOMPARE(done.count(), 0);
+            const QByteArray zipBytes = contents(zipA);
+            const auto kept = R2::UploadState::load(zipA);
+            r2.s3.fault = {}; r2.s3.log.clear();
+            R2UploadDialog::setCaptureBusy(false);
+            QVERIFY(done.wait(30000)); QVERIFY2(done.first().at(1).toBool(), qPrintable(panel.error(a)));
+            QCOMPARE(r2.s3.count("CREATE"), 0);
+            const int parts = int((zipBytes.size() + part - 1) / part); QVERIFY2(parts >= 5, qPrintable(QString::number(parts)));
+            QList<int> missing; for (int n = 3; n <= parts; ++n) missing << n;
+            QCOMPARE(sentParts(kept.key), missing);
+            QCOMPARE(contents(zipA), zipBytes);
+            QCOMPARE(r2.s3.objects.value(kept.key).data, zipBytes);
+            QCOMPARE(rowText(panel, a), when(t0) + " | PASS | Done | Uploaded | Delete");
+        }
+        // b: BlueV8 is closed while it is uploaded; started again, the row offers Resume Upload.
+        const QString zipB = QDir(root.path()).filePath(QFileInfo(b).fileName() + ".zip");
+        {
+            r2.s3.fault = stallFromPart3;
+            CaptureSessionsPanel panel;
+            QVERIFY(panel.upload(b));
+            QTRY_VERIFY2_WITH_TIMEOUT(R2::UploadState::load(zipB).parts.size() == 2,
+                                      qPrintable(rowText(panel, b) + " | " + panel.error(b) + " | " + r2.s3.log.join(',')), 30000);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(R2UploadDialog::networkBusyReason(nullptr).isEmpty(), 10000);
+        bool ok = false; const auto kept = R2::UploadState::load(zipB, &ok);
+        QVERIFY(ok && !kept.uploadId.isEmpty()); QCOMPARE(kept.parts.keys(), (QList<int>{1, 2}));
+        const QByteArray zipBytes = contents(zipB);
+        r2.s3.fault = {}; r2.s3.log.clear();
+        CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
+        const int shown = int(qMin<qint64>(1000, (kept.parts[1].bytes + kept.parts[2].bytes) * 1000 / kept.bytes)) / 10;
+        QCOMPARE(rowText(panel, b), when(t0.addSecs(60)) + QString(" | PASS | Done | Interrupted %1% | Resume Upload / Delete").arg(shown));
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+        panel.uploadButton(b)->click();
+        QCOMPARE(panel.uploadButton(b)->text(), QString("Uploading"));
+        QVERIFY(done.wait(30000)); QVERIFY2(done.first().at(1).toBool(), qPrintable(panel.error(b)));
+        QCOMPARE(checked.count(), 0);
+        QCOMPARE(contents(zipB), zipBytes); // resumed, never packed again
+        QCOMPARE(besideZips(b), (QStringList{QFileInfo(b).fileName() + ".zip", QFileInfo(b).fileName() + ".zip.r2upload.json"}));
+        QCOMPARE(r2.s3.count("CREATE"), 0); QVERIFY(r2.s3.count("LIST") >= 1);
+        const int parts = int((zipBytes.size() + part - 1) / part);
+        QList<int> missing; for (int n = 3; n <= parts; ++n) missing << n;
+        QCOMPARE(sentParts(kept.key), missing);
+        QCOMPARE(r2.s3.objects.value(kept.key).data, zipBytes);
+        QCOMPARE(rowText(panel, b), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // 7539704374: a ZIP whose upload was interrupted and that no longer verifies (cut short since)
+    // is packed and uploaded again; capture-sessions.log in the capture folder says which ZIP was
+    // dropped and why, as it does for a broken or outdated finished ZIP and a .zip.partial.
+    void captureSessionsLogsDroppedZip() {
+        const qint64 part = 64 * 1024;
+        SessionsR2 r2(part);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(7, 0), QTimeZone::UTC);
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        writeFile(QDir(s).filePath("20261207T130000000_cruise_PCAN_USBBUS1_1.trc"), noisyTrc(40000, 3));
+        QVERIFY(saveCheck(s));
+        const QString name = QFileInfo(s).fileName();
+        const QString zip = QDir(root.path()).filePath(name + ".zip");
+        const QString logPath = QDir(root.path()).filePath("capture-sessions.log");
+        const auto logLines = [&logPath] { return QString::fromUtf8(contents(logPath)).split('\n', Qt::SkipEmptyParts); };
+        r2.s3.fault = [](const FakeS3::Request& r) {
+            return r.kind == "PART" && r.part >= 3 ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{};
+        };
+        {
+            CaptureSessionsPanel panel;
+            QVERIFY(panel.upload(s));
+            QTRY_VERIFY2_WITH_TIMEOUT(R2::UploadState::load(zip).parts.size() == 2, qPrintable(panel.error(s)), 30000);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(R2UploadDialog::networkBusyReason(nullptr).isEmpty(), 10000);
+        const auto kept = R2::UploadState::load(zip);
+        QVERIFY(!kept.uploadId.isEmpty());
+        QVERIFY(!QFileInfo::exists(logPath));
+        const QByteArray zipBytes = contents(zip);
+        writeFile(zip, zipBytes.left(zipBytes.size() / 2)); // cut short after the upload stopped
+        r2.s3.fault = {}; r2.s3.log.clear();
+        CaptureSessionsPanel panel;
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ActionColumn), QString("Resume Upload / Delete"));
+        QVERIFY2(uploadAndWait(panel, s), qPrintable(panel.error(s)));
+        QCOMPARE(besideZips(s), (QStringList{name + ".zip", name + ".zip.r2upload.json"}));
+        QVERIFY(SessionZip::verify(zip));
+        QCOMPARE(r2.s3.count("CREATE"), 1); // the new ZIP is a new upload
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QStringList lines = logLines();
+        QCOMPARE(lines.size(), 1);
+        QVERIFY2(lines[0].contains(" ERROR " + name + " " + name + ".zip: the ZIP of an unfinished upload no longer verifies (") &&
+                     lines[0].contains(kept.uploadId),
+                 qPrintable(lines[0]));
+        // A ZIP made before a record changed, a broken second one and a .zip.partial: logged in turn.
+        const QString u = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        QVERIFY(saveCheck(u));
+        const QString uName = QFileInfo(u).fileName();
+        QVERIFY(SessionZip::pack(u).ok);
+        writeFile(QDir(u).filePath("events.txt"), "note added after the ZIP\n");
+        writeFile(QDir(root.path()).filePath(uName + "_2.zip"), "not a ZIP");
+        writeFile(QDir(root.path()).filePath(uName + "_3.zip.partial"), "PK\x03\x04 cut off");
+        panel.refresh();
+        QVERIFY2(uploadAndWait(panel, u), qPrintable(panel.error(u)));
+        QCOMPARE(besideZips(u), (QStringList{uName + ".zip", uName + ".zip.r2upload.json"}));
+        lines = logLines();
+        QCOMPARE(lines.size(), 4);
+        QVERIFY2(lines[1].contains(" INFO " + uName + " " + uName + ".zip: it does not hold the session files as they are now"), qPrintable(lines[1]));
+        QVERIFY2(lines[2].contains(" ERROR " + uName + " " + uName + "_2.zip: it does not verify ("), qPrintable(lines[2]));
+        QVERIFY2(lines[3].contains(" INFO " + uName + " " + uName + "_3.zip.partial: left by an interrupted pack"), qPrintable(lines[3]));
+    }
+    // Section 6: Uploaded only after R2 has confirmed the object (HEAD: size and SHA-256).
+    void captureSessionsUploadedOnlyAfterVerify() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(6, 0), QTimeZone::UTC);
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        QVERIFY(saveCheck(s));
+        // The bytes arrive, but the check of the object afterwards fails.
+        r2.s3.fault = [&s3 = r2.s3](const FakeS3::Request& r) {
+            return r.kind == "HEAD" && s3.objects.contains(r.key) ? FakeS3::Fault{FakeS3::FaultKind::Status, 500} : FakeS3::Fault{};
+        };
+        CaptureSessionsPanel panel;
+        QVERIFY(!uploadAndWait(panel, s));
+        QCOMPARE(r2.s3.objects.size(), 1);
+        const QString zip = QDir(root.path()).filePath(QFileInfo(s).fileName() + ".zip");
+        bool ok = false; const auto state = R2::UploadState::load(zip, &ok);
+        QVERIFY(ok && state.completeSent && state.completedUtc.isEmpty());
+        const QString upload = panel.cellText(s, CaptureSessionsPanel::UploadColumn);
+        QVERIFY2(upload.startsWith("Interrupted 100%\n"), qPrintable(upload)); // not Uploaded, with the reason
+        QVERIFY(!panel.error(s).isEmpty());
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ActionColumn), QString("Resume Upload / Delete"));
+        // The check succeeds now: Uploaded, without sending the ZIP again.
+        r2.s3.fault = {}; r2.s3.log.clear();
+        QVERIFY2(uploadAndWait(panel, s), qPrintable(panel.error(s)));
+        QCOMPARE(r2.s3.count("PUT"), 0); QCOMPARE(r2.s3.count("PART"), 0); QVERIFY(r2.s3.count("HEAD") >= 1);
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QVERIFY(panel.error(s).isEmpty());
+    }
+    // Section 7: Delete asks first; a session being captured or uploaded is not deleted; the folder,
+    // its ZIP(s), .zip.partial and .r2upload.json go, nothing else, and nothing on R2.
+    void captureSessionsDelete() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(7, 0), QTimeZone::UTC);
+        const QString a = makeCheckedSession(root.path(), sessionName(t0)), b = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        const QString c = makeCheckedSession(root.path(), sessionName(t0.addSecs(120))), d = makeCheckedSession(root.path(), sessionName(t0.addSecs(180)));
+        for (const QString& f : {a, b, d}) QVERIFY(saveCheck(f));
+        QVERIFY(SessionZip::pack(b).ok);
+        const QString aName = QFileInfo(a).fileName();
+        writeFile(QDir(root.path()).filePath("notes.txt"), "kept");
+        QStringList asked; bool answer = false;
+        CaptureSessionsPanel::answerForTest = [&](const QString& q) { asked << q; return answer; };
+        const auto resetAnswer = qScopeGuard([] { CaptureSessionsPanel::answerForTest = {}; });
+        CaptureSessionsPanel panel;
+        QVERIFY(uploadAndWait(panel, a));
+        writeFile(QDir(root.path()).filePath(aName + ".zip.partial"), "PK\x03\x04 cut off");
+        writeFile(QDir(root.path()).filePath(aName + "_2.zip"), "older ZIP");
+        QVERIFY(QDir(a).mkpath("extra")); writeFile(QDir(a).filePath("extra/inner.txt"), "x");
+        panel.refresh();
+        QCOMPARE(besideZips(a), (QStringList{aName + ".zip", aName + ".zip.partial", aName + ".zip.r2upload.json", aName + "_2.zip"}));
+        QCOMPARE(r2.s3.objects.size(), 1);
+        // No: nothing is deleted.
+        QVERIFY(!panel.deleteSession(a));
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked[0].contains(when(t0)) && asked[0].contains("R2 are not deleted"), qPrintable(asked[0]));
+        QVERIFY(QFileInfo::exists(a)); QCOMPARE(besideZips(a).size(), 4);
+        // Yes: the folder and its ZIPs, .partial and record; the other sessions, files and R2 stay.
+        answer = true;
+        panel.deleteButton(a)->click();
+        QCOMPARE(asked.size(), 2);
+        QVERIFY(!QFileInfo::exists(a)); QVERIFY(besideZips(a).isEmpty());
+        QVERIFY(!panel.sessions().contains(QDir::cleanPath(a)));
+        QVERIFY(QFileInfo::exists(b)); QVERIFY(QFile::exists(QDir(root.path()).filePath(QFileInfo(b).fileName() + ".zip")));
+        QVERIFY(QFile::exists(QDir(root.path()).filePath("notes.txt")));
+        QCOMPARE(r2.s3.objects.size(), 1); QCOMPARE(r2.s3.count("DELETE"), 0); QCOMPARE(r2.s3.count("ABORT"), 0);
+        // Being captured: refused without asking; after Stop it can be deleted.
+        CANConnection::CaptureControlState live; live.supported = live.active = true; live.directory = c;
+        panel.observe(live, false);
+        asked.clear();
+        QVERIFY(!panel.deleteButton(c)->isEnabled());
+        QVERIFY(!panel.deleteSession(c)); QVERIFY(asked.isEmpty());
+        QVERIFY2(panel.error(c).contains("being captured"), qPrintable(panel.error(c))); QVERIFY(QFileInfo::exists(c));
+        CANConnection::CaptureControlState stopped; stopped.supported = true; stopped.directory = c;
+        panel.observe(stopped, false);
+        QVERIFY(panel.deleteButton(c)->isEnabled());
+        QVERIFY(panel.deleteSession(c)); QVERIFY(!QFileInfo::exists(c));
+        // Captured by another BlueV8 (its active.lock is held): refused, not even its ZIP is deleted.
+        {
+            QLockFile other(QDir(b).filePath("active.lock")); QVERIFY(other.tryLock(0));
+            asked.clear();
+            QVERIFY(!panel.deleteSession(b)); QCOMPARE(asked.size(), 1);
+            QVERIFY2(panel.error(b).contains("active.lock"), qPrintable(panel.error(b)));
+            QVERIFY(QFileInfo::exists(b)); QVERIFY(QFile::exists(QDir(root.path()).filePath(QFileInfo(b).fileName() + ".zip")));
+        }
+        // Being uploaded: refused without asking.
+        r2.s3.fault = [](const FakeS3::Request& r) { return r.kind == "PUT" ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{}; };
+        QVERIFY(panel.upload(d));
+        QTRY_VERIFY_WITH_TIMEOUT(r2.s3.count("PUT") == 1, 30000);
+        asked.clear();
+        QVERIFY(!panel.deleteButton(d)->isEnabled());
+        QVERIFY(!panel.deleteSession(d)); QVERIFY(asked.isEmpty());
+        QVERIFY2(panel.error(d).contains("being uploaded"), qPrintable(panel.error(d))); QVERIFY(QFileInfo::exists(d));
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.
@@ -4945,6 +6036,21 @@ private slots:
         label=model.data(model.index(0,5),Qt::DisplayRole).toString(); QVERIFY(label.contains("FAILED/UNKNOWN"));
         c.stop();
     }
+    // Issue #4 7537201658: the TRC file size is the "TRC file size" setting (Capture/TraceSegmentMb,
+    // 1-100 MB, default 100), read when a capture starts.
+    void traceSegmentSizeIsASetting() {
+        QSettings().setValue("Capture/TraceSegmentMb", 20);
+        auto restore = qScopeGuard([] { QSettings().remove("Capture/TraceSegmentMb"); });
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        c.start();
+        worker(c,[&] { QCOMPARE(api->values[PCAN_TRACE_SIZE],DWORD(20)); });
+        c.stop();
+        QSettings().setValue("Capture/TraceSegmentMb", 500); // out of range (saved by hand): the driver's maximum
+        c.start();
+        worker(c,[&] { QCOMPARE(api->values[PCAN_TRACE_SIZE],DWORD(100)); });
+        c.stop();
+    }
     void traceConfigurationAndIndependentSessions() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
@@ -4960,7 +6066,110 @@ private slots:
         c.start(); QCOMPARE(c.sessionDirectory(),first); // idempotent while active
         c.stop(); c.stop(); QCOMPARE(api->uninitializes.load(),1);
         c.start(); QVERIFY(c.sessionDirectory()!=first); c.stop(); QCOMPARE(api->uninitializes.load(),2);
-        QVERIFY(QFile::exists(QDir(first).filePath("events.txt")));
+        QVERIFY(QFile::exists(QDir(renamed(first)).filePath("events.txt")));
+    }
+    // Issue #4 7538044052: captureControlState().received is the health "Received" count shown on the
+    // main window's left side: every frame read from the driver in the latest session, from 0 again in
+    // a new session; a send session's local echoes are not counted.
+    void captureStateReceivedCount() {
+        {
+            QTemporaryDir dir; auto api=std::make_shared<FakeApi>(); api->data(5);
+            PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+            QCOMPARE(c.captureControlState().received,quint64(0));
+            c.start();
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(5),3000);
+            QVERIFY2(c.captureControlState().health.startsWith(QStringLiteral("Received 5;")),qPrintable(c.captureControlState().health));
+            worker(c,[&] { api->data(3); c.drain(); });
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(8),3000);
+            c.stop();
+            QCOMPARE(c.captureControlState().received,quint64(8)); // the latest session's, after it ended
+            api->data(2);
+            c.start(); // a new session counts from 0
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(2),3000);
+            c.stop(); QVERIFY(c.prepareForDestruction());
+        }
+        QTemporaryDir dir; auto api=std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        PcanSendSink::Settings s;
+        auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, s);
+        QVERIFY(sendStartAndWait(c, sink));
+        QCOMPARE(c.captureControlState().received,quint64(0));
+        worker(c,[&] {
+            FakeApi::Record r; r.msg.ID=0x7E8; r.msg.LEN=1; r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD|PCAN_MESSAGE_ECHO;
+            api->records.push_back(r); // a local echo of a frame this session sent
+            r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD; api->records.push_back(r); api->records.push_back(r);
+            c.drain();
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(2),3000);
+        QTest::qWait(100);
+        QCOMPARE(c.captureControlState().received,quint64(2));
+    }
+    // Issue #4 7552123787 item 5: captureControlState().stats, the main window's statistics, from the
+    // reader's counters: diagnostic IDs read and written, remote/error/status/echo/invalid frames,
+    // overruns, CAN_Read and CAN_Write error statuses. Overload is N/A (-1): PCAN-Basic does not
+    // report it. Before the first session all are 0; each session has its own counters.
+    void captureStateFrameStats() {
+        {
+            QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+            PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,64);
+            auto none=c.captureControlState().stats;
+            QCOMPARE(none.session,quint64(0)); QCOMPARE(none.diagnosticRx,qint64(0)); QCOMPARE(none.writeError,qint64(0));
+            QCOMPARE(none.overload,qint64(-1));
+            FakeApi::Record r; r.msg.ID=0x7E8; r.msg.LEN=2; api->records.push_back(r); // diagnostic answer
+            r.msg.ID=0x18DAF110; r.msg.MSGTYPE=PCAN_MESSAGE_EXTENDED; r.msg.LEN=8; api->records.push_back(r); // 29-bit diagnostic
+            r.msg.ID=0x123; r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD; api->records.push_back(r); // not diagnostic
+            r.msg.ID=0x7E0; r.msg.MSGTYPE=PCAN_MESSAGE_RTR; r.msg.LEN=0; api->records.push_back(r); // remote, not diagnostic
+            r={}; r.msg.MSGTYPE=PCAN_MESSAGE_STATUS; r.msg.DATA[3]=PCAN_ERROR_BUSLIGHT; r.result=PCAN_ERROR_BUSLIGHT; api->records.push_back(r);
+            r={}; r.msg.MSGTYPE=PCAN_MESSAGE_ERRFRAME; r.msg.LEN=4; api->records.push_back(r);
+            r={}; r.result=PCAN_ERROR_QOVERRUN; api->records.push_back(r);
+            r={}; r.result=PCAN_ERROR_OVERRUN; api->records.push_back(r);
+            r={}; r.msg.ID=0x7E8; r.msg.LEN=1; r.msg.MSGTYPE=PCAN_MESSAGE_ECHO; api->records.push_back(r); // invalid when passive
+            c.start();
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.invalid,qint64(1),3000);
+            const auto s=c.captureControlState().stats;
+            QVERIFY(s.session!=0);
+            QCOMPARE(s.diagnosticRx,qint64(2)); QCOMPARE(s.diagnosticTx,qint64(0));
+            QCOMPARE(s.remote,qint64(1)); QCOMPARE(s.error,qint64(1)); QCOMPARE(s.status,qint64(1));
+            QCOMPARE(s.echo,qint64(1)); QCOMPARE(s.invalid,qint64(1)); QCOMPARE(s.overload,qint64(-1));
+            QCOMPARE(s.overrun,qint64(1)); QCOMPARE(s.queueOverrun,qint64(1));
+            QCOMPARE(s.readError,qint64(3)); QCOMPARE(s.writeError,qint64(0));
+            // The existing counters these come from, unchanged.
+            QCOMPARE(c.captureControlState().rxOverruns,qint64(1)); QCOMPARE(c.captureControlState().rxQueueOverruns,qint64(1));
+            c.stop();
+            QCOMPARE(c.captureControlState().stats.diagnosticRx,qint64(2)); // the latest session's, after it ended
+            r={}; r.msg.ID=0x7DF; r.msg.LEN=3; api->records.push_back(r);
+            c.start(); // a new session: its own counters
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(1),3000);
+            const auto next=c.captureControlState().stats;
+            QVERIFY(next.session!=0 && next.session!=s.session);
+            QCOMPARE(next.diagnosticRx,qint64(1)); QCOMPARE(next.remote,qint64(0)); QCOMPARE(next.readError,qint64(0));
+            c.stop(); QVERIFY(c.prepareForDestruction());
+        }
+        // A send session: frames the driver took with a diagnostic ID, every CAN_Write error status
+        // (a retried "transmit full" too), and the driver's echoes, which are not frames read.
+        QTemporaryDir dir; auto api=std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry(3, 1));
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(c.sendFrame(canFrame(0x7E0, QByteArray::fromHex("02010C"))));
+        QVERIFY(c.sendFrame(canFrame(0x123, "a")));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(2), 3000);
+        { QMutexLocker lock(&api->mutex); api->script = {PCAN_ERROR_QXMTFULL, PCAN_ERROR_OK}; }
+        QVERIFY(c.sendFrame(canFrame(0x18DA10F1, QByteArray::fromHex("0322F190"), true)));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(3), 3000);
+        worker(c,[&] {
+            FakeApi::Record r; r.msg.ID=0x7E0; r.msg.LEN=3; r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD|PCAN_MESSAGE_ECHO;
+            api->records.push_back(r);
+            c.drain();
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.echo,qint64(1),3000);
+        const auto s=c.captureControlState().stats;
+        QCOMPARE(s.diagnosticTx,qint64(2)); QCOMPARE(s.writeError,qint64(1));
+        QCOMPARE(s.diagnosticRx,qint64(0)); QCOMPARE(s.invalid,qint64(0));
+        QCOMPARE(c.captureControlState().received,quint64(0));
+        QVERIFY(c.captureControlState().active); QVERIFY(!c.captureControlState().failed);
     }
     void transmitRejectedBeforeEcho() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
@@ -5435,8 +6644,16 @@ private slots:
         QCOMPARE(powerItem(power(0, -1, 1)).level, Level::NotApplicable); // desktop: N/A, no error
         QVERIFY(powerItem(power(0, -1, 1)).detail.contains("desktop"));
         QCOMPARE(powerItem(power(1, 100, 1)).level, Level::Ok);
-        QCOMPARE(powerItem(power(1, 80, 0)).level, Level::Warning);  // before Start: on battery asks
+        // Issue #4 7552123787: 60% or more never alerts, also on battery; below that the old rules.
+        QCOMPARE(batteryNoAlertPercent, 60);
+        QCOMPARE(powerItem(power(1, 80, 0)).level, Level::Ok); QVERIFY(powerItem(power(1, 80, 0)).action.isEmpty());
+        QCOMPARE(powerItem(power(1, 60, 0)).level, Level::Ok);
+        QCOMPARE(powerItem(power(1, 100, 0)).level, Level::Ok);
+        QCOMPARE(powerItem(power(1, 59, 0)).level, Level::Warning);  // before Start: on battery asks
+        QCOMPARE(powerItem(power(1, -1, 0)).level, Level::Warning);  // level unknown on battery: asks
+        QCOMPARE(powerItem(power(1, 60, -1)).level, Level::Unknown); // unknown AC alone never warns
         QCOMPARE(powerAlert(power(1, 80, 0)), Level::Ok);            // during capture: only < 30%
+        QCOMPARE(powerAlert(power(1, 60, 0)), Level::Ok); QCOMPARE(powerAlert(power(1, 59, 0)), Level::Ok);
         QCOMPARE(powerItem(power(1, 30, 0)).level, Level::Warning); QCOMPARE(powerAlert(power(1, 30, 0)), Level::Ok);
         QCOMPARE(powerAlert(power(1, 29, 0)), Level::Warning);
         QCOMPARE(powerItem(power(1, 15, 0)).level, Level::Warning); QCOMPARE(powerAlert(power(1, 15, 0)), Level::Warning);
@@ -5479,6 +6696,7 @@ private slots:
         QCOMPARE(start(), 1); QVERIFY(shown.isEmpty());
         pcan = pcanItems(Level::Ok, Level::Ok);
         system[1] = item("disk_space", Level::Warning); system[2] = item("power", Level::Severe);
+        // Maintainer 7535439840 (issue #4): the "Start the capture anyway?" question stays; it is the warning.
         answer = QMessageBox::No;
         QCOMPARE(start(), 0); QCOMPARE(shown.size(), 1); QVERIFY(shown[0].startsWith("Start capture?"));
         QVERIFY(shown[0].contains("fix disk_space")); QVERIFY(shown[0].contains("fix power"));
@@ -5499,8 +6717,31 @@ private slots:
         shown.clear(); panel.refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
         QVERIFY(shown.isEmpty());
-        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("OK"));
-        QVERIFY(panel.findChild<QLabel*>("lblCaptureFolder")->text().contains(QDir::toNativeSeparators(dir.path())));
+        // Issue #4 7552123787: "Ready: Yes" / "Ready: No" with an alert icon; Details lists the items.
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("Ready: Yes"));
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessAlert")->isHidden());
+        QVERIFY(panel.findChild<QPushButton*>("btnReadinessDetails"));
+        system[2] = item("power", Level::Warning);
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("Ready: No"));
+        QVERIFY(!panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("power")); // the item is in Details
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->toolTip().contains("power"));
+        QVERIFY(!panel.findChild<QLabel*>("lblReadinessAlert")->isHidden());
+        QVERIFY(!panel.findChild<QLabel*>("lblReadinessAlert")->pixmap().isNull());
+        QVERIFY(shown.isEmpty());
+        system[2] = item("power", Level::Unknown); // unknown is not a warning
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("Ready: Yes"));
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessAlert")->isHidden());
+        QCOMPARE(Readiness::summary({}), QStringLiteral("Ready: checking…"));
+        QVERIFY(Readiness::ready({})); QVERIFY(!Readiness::ready({item("x", Level::ActionRequired)}));
+        QVERIFY(!Readiness::ready({item("x", Level::Severe)})); QVERIFY(Readiness::ready({item("x", Level::NotApplicable)}));
+        // Issue #4 7538044052: no separate Capture Folder row (the folder is set in BlueV8 Settings).
+        for (const char* gone : {"lblCaptureFolder", "btnOpenCaptureFolder", "btnCopyCaptureFolder",
+                                 "btnChangeCaptureFolder", "btnOpenLegacyCaptures"})
+            QVERIFY2(!panel.findChild<QWidget*>(gone), gone);
     }
     void preflightMonitorAlertsOnlyOnChange() {
         using Readiness::Level;
@@ -5555,8 +6796,7 @@ private slots:
         panel.messageForTest = [&](const QString& title, const QString&, bool) { shown << title; return 0; };
         bool busy = false;
         panel.captureBusyForTest = [&] { return busy; };
-        auto* change = panel.findChild<QPushButton*>("btnChangeCaptureFolder"); QVERIFY(change);
-        panel.updateFolderLock(); QVERIFY(change->isEnabled()); QVERIFY(!panel.captureFolderLocked());
+        QVERIFY(!panel.captureFolderLocked());
         // While the pre-Start check runs, the folder is fixed.
         std::atomic_bool release{false};
         panel.systemChecksForTest = [&](const QString&) {
@@ -5565,14 +6805,14 @@ private slots:
         };
         int result = -1;
         panel.checkBeforeStart(nullptr, [&](bool go) { result = go; busy = go; }); // go: the Start is now in flight
-        QVERIFY(panel.captureFolderLocked()); QVERIFY(!change->isEnabled());
+        QVERIFY(panel.captureFolderLocked());
         panel.chooseCaptureFolder(); // refused before any dialog opens
         QCOMPARE(shown, QStringList{"Capture folder fixed"});
         QCOMPARE(panel.sessionRoot(), checked);
         release = true;
         QTRY_COMPARE_WITH_TIMEOUT(result, 1, 4000);
         // The Start it triggered keeps the folder fixed until the session is finalized.
-        QVERIFY(panel.captureFolderLocked()); QVERIFY(!change->isEnabled());
+        QVERIFY(panel.captureFolderLocked());
         shown.clear(); panel.chooseCaptureFolder(); QCOMPARE(shown, QStringList{"Capture folder fixed"});
         QCOMPARE(CaptureLocation::root(), checked);
         // The space monitor looks at the running session's folder, not the setting.
@@ -5586,9 +6826,9 @@ private slots:
         panel.captureDirectoryForTest = [] { return QString(); }; // not known yet: the checked folder
         panel.monitorTick(); QTRY_VERIFY_WITH_TIMEOUT(!panel.monitoring(), 4000);
         QCOMPARE(watched, checked);
-        // Finalized: the button comes back within one lock tick.
+        // Finalized: the folder can be changed again.
         busy = false;
-        QTRY_VERIFY_WITH_TIMEOUT(change->isEnabled(), 2000); QVERIFY(!panel.captureFolderLocked());
+        QVERIFY(!panel.captureFolderLocked());
         // The real lock condition: a PCAN session that is running locks, a stopped one does not.
         panel.captureBusyForTest = {};
         auto api = std::make_shared<FakeApi>();
@@ -5784,6 +7024,17 @@ private slots:
         QVERIFY(html.contains("UNKNOWN")); QVERIFY(html.contains("N/A"));
         QVERIFY(html.contains("OVERRUN 3")); QVERIFY(html.contains("QOVERRUN 1"));
         QVERIFY(html.contains("5/64")); QVERIFY(html.contains("R2"));
+        // Issue #4 7552123787: the drive letter only, and no Read / Write words.
+        QVERIFY(html.contains("Disk UNKNOWN active")); // not mapped
+        QVERIFY(!html.contains("Read/write")); QVERIFY(!html.contains("Capture disk"));
+        QVERIFY(html.contains("Latency ")); QVERIFY(html.contains(" MB/s"));
+        s.disk = QStringLiteral("D: (PhysicalDisk 1)");
+        const QString mapped = summaryHtml(s, true, nowMs(), capture, false);
+        QVERIFY2(mapped.contains("D active "), qPrintable(mapped));
+        QVERIFY(!mapped.contains("PhysicalDisk")); QVERIFY(!mapped.contains("D:"));
+        QCOMPARE(driveShown(QStringLiteral("C: (PhysicalDisk 0)")), QStringLiteral("C"));
+        QCOMPARE(driveShown(QStringLiteral("C:\\mnt\\data (PhysicalDisk 2)")), QStringLiteral("C:\\mnt\\data")); // mounted in a folder
+        s.disk.clear();
         QVERIFY(!summaryHtml(Snapshot{}, false, nowMs(), {}, false).contains("#2e7d32"));
     }
     void systemLoadSamplerMapsCaptureDisk() {

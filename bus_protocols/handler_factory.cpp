@@ -24,7 +24,9 @@ ISOTP_HANDLER* HandlerFactory::createISOTPHandler()
     QObject::connect(CANConManager::getInstance(), &CANConManager::frameTransmitResult, handler, &ISOTP_HANDLER::transmitResult);
     // Issue #4 7526447639: the saved response window, for the window opened now; the OBD-II Poller
     // and the UDS Scanner set it again at each Start.
-    handler->setResponseWindow(DiagnosticSettings::load().isotpResponseWindowMs);
+    const DiagnosticSettings diagnostics = DiagnosticSettings::load();
+    handler->setResponseWindow(diagnostics.isotpResponseWindowMs);
+    handler->setFlowControlTimeout(diagnostics.isotpFlowControlMs);
     return handler;
 }
 

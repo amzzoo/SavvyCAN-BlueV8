@@ -20,12 +20,13 @@
   - TRC 照旧录下全部帧。`onFrameFilter` 和逻辑出错都只影响逻辑本身，不影响 TRC 和采集；逻辑出错停止后，采集继续进行。
   - 没有已验签的逻辑时只采集，采集状态写明 `capture only, no logic running`。
   - 采集进行中可以 Update Logic，新逻辑从下一次采集开始生效；这次采集的记录仍写实际运行的版本。
-  - 面板日常只显示逻辑版本、状态和 Update Logic。下面的输入选择、单独的 Start/Stop、台架主动发送都是开发和台架测试入口，设置 `AFM/DeveloperControls=true` 才显示，保护和限制不因隐藏而改变。
+  - 面板日常只显示逻辑版本、状态和 Update Logic。模式说明、“Run the logic (passive, nothing sent) with Trace Capture”勾选框和单独的 Start/Stop 是开发入口，设置 `AFM/DeveloperControls=true` 才显示，保护和限制不因隐藏而改变。
 - 单独运行（开发入口）时不刷新帧列表；随采集运行时，帧列表照常刷新。
-- 每次运行只有一种输入，Start 前在面板的输入选择框中指定，运行中不能更改，两种输入从不混合：
-  - **实时（Live，默认）**：只送入本次 Start 之后、Stop 之前收到的帧。帧列表里已有的帧、上一次运行的帧都不会送入。没有任何连接时拒绝 Start。
-  - **回放（Replay）**：只送入 Start 那一刻帧列表的快照，按列表顺序和帧时间戳回放。不开 PCAN 会话，运行期间收到的实时帧不会送入。
+- 每次运行只有一种输入，由运行方式决定，两种输入从不混合：
+  - **实时（live）**：随采集运行，或在 PCAN 发送会话上运行时，只送入本次运行开始之后、Stop 之前收到的帧。帧列表里已有的帧、上一次运行的帧都不会送入。
+  - **回放（Replay）**：开发入口的 Start 一律回放：只送入 Start 那一刻帧列表的快照，按列表顺序和帧时间戳回放。不开 PCAN 会话，运行期间收到的实时帧不会送入。
   - start 记录的 `input` 和 stop 记录的 `input.source` 写明本次是 `live` 还是 `replay`。
+  - #4 7537201658 删除了开发入口的 ACTIVE PCAN 台架、面板自己的 Trace 关实时输入会话（开发入口的 Shadow）和虚拟总线（Virtual bus）；开发入口的 Start 只回放。
 
 ## 回调（全局函数）
 
@@ -74,23 +75,23 @@ var onFrameFilter = {
   - `id`：一项或一个列表。每项可以是数字、`"0x7E8"`（精确值，字符串必须带 `0x`，按十六进制）、`"0x100-0x1FF"` 或 `{from, to}`（闭区间）、`{value, mask}`（`(id & mask) == value`），或十六进制通配 `"0x18DAF1xx"`（`x`、`X`、`?` 代表任意一位十六进制数，等价于 value/mask；没写出的高位为 0，例如 `"0x7Ex"` 只匹配 0x7E0–0x7EF）。
   - `type`：`11`（标准帧）或 `29`（扩展帧）。
   - `dlc`：数据长度 0–8，一项或一个列表；每项可以是数字、`"8"`、`"0-4"` 或 `{from, to}`。
-- **加载时检查：** 规则在脚本加载时解析、预计算一次。写法不合法（未知的键或字段、ID 超过 29 位、`type: 11` 却写了不可能是 11 位的 ID、空列表、区间颠倒、value 有 mask 以外的位、规则超过 256 条或 id/dlc 项超过 4096 个等）时拒绝该逻辑：本次运行以 FAULT 停止，fault 为 `loading the logic: onFrameFilter: …`。
+- **加载时检查：** 规则在脚本加载时解析、预计算一次。写法不合法（未知的键或字段、ID 超过 29 位、`type: 11` 却写了不可能是 11 位的 ID、空列表、区间颠倒、value 有 mask 以外的位等；规则条数和 id/dlc 项数不设上限，#4 7535146172）时拒绝该逻辑：本次运行以 FAULT 停止，fault 为 `loading the logic: onFrameFilter: …`。
 - **只影响 onFrame：** 被筛掉的帧照常被接收（`CAN_Read`、PCAN 会话的 `health.jsonl` 等计数）、显示和记录，诊断收发不受影响；它们同样推进逻辑时钟，`onTick` 的次数和时间与不筛选时相同。
 - **计数分开：** 被筛掉的帧记入 stop 记录的 `input.filtered`，不算 `dropped`、`unprocessed`，也不算 `processed`（`processed` 只算送入 `onFrame` 的帧）。`input.onFrameFilter` 记录本次实际使用的规则（规范化文本，例如 `INCLUDE [id 0x100-0x1ff & type 11 & dlc 8] | [id 0x7e8]`）。所有帧都被筛掉时 verdict 为 `INSUFFICIENT: no input frames passed the logic's onFrameFilter`。
 - 不能按总线或数据内容筛选；需要时在 `onFrame` 里判断。
 
-**PCAN 实时输入**（PCAN-Basic 连接，最多一个；只用于实时输入）：
+**随采集运行的 PCAN 输入**（PCAN-Basic 采集连接，最多一个）：
 
-- Start 时，模拟为它打开一次“实时输入会话”，Stop 时释放。默认按只听（listen-only）初始化并回读校验。会话复用采集的读取者（唯一的 `CAN_Read` 调用方）和释放流程；独立主动台架模式见下文。
-- 与采集的区别：Trace 从不开启，启动时确认 Trace 为 OFF，不写 TRC 文件。会话目录里仍有 `session.json`、`events.txt`、`health.jsonl` 诊断文件。
-- 读取者把会话的每一帧直接交给模拟的有界输入队列（`CANConnection::LiveInputSink`），不经过显示队列。显示暂停或显示队列满时，丢失的只是显示（记入 `pcan.displayDropped`），模拟输入不受影响。模拟输入队列满时丢弃的帧记入 `input.dropped`。同一会话的帧不会经显示路径再送入一次。
-- 会话打开期间，“Start Capture”按钮显示“AFM Live Input”并禁用，状态写明 Trace 未使用、不记录。
-- 会话启动失败、出错释放（例如 BUSOFF、读取错误）或被其他操作结束时，模拟会自动停止。
+- 采集的读取者（唯一的 `CAN_Read` 调用方）把每一帧直接交给模拟的有界输入队列（`CANConnection::LiveInputSink`），不经过显示队列。显示暂停或显示队列满时，丢失的只是显示（记入 `pcan.displayDropped`），模拟输入不受影响。模拟输入队列满时丢弃的帧记入 `input.dropped`。同一采集的帧不会经显示路径再送入一次。
+- 采集启动失败、出错释放（例如 BUSOFF、读取错误）或结束时，模拟会自动停止。
 - 这只是 Fake PCAN 测试过的软件路径。真实设备上的被动接收、实时性能都还没有验证。
+- 面板自己的 Trace 关实时输入会话（“Start Capture”按钮显示“AFM Live Input”）已由 #4 7537201658 删除。
 
 ## 定时
 
-`onTick(ms)` 每 10 ms 调用一次，`ms` 与 `frame.t` 使用同一时钟（毫秒）。
+`onTick(ms)` 按设置 *onTick period*（`AFM/TickUs`，单位 µs）调用：默认每 1 ms，最小 1 ms（1000 µs），没有上限（#4 7536403933、7537201658；原来写死每 10 ms）。`ms` 与 `frame.t` 使用同一时钟（毫秒），周期不是整毫秒时 `ms` 带小数。逻辑可以用 `sim.setTickMs(ms)` 改本次运行的周期（下一条）；每个报文的发送周期由逻辑自己按 `ms` 决定。
+
+- `sim.setTickMs(ms)`（#4 7537201658）：本次运行从此按 `ms` 毫秒调用 `onTick`，不改设置。最小 1 ms，小于 1 按 1；返回实际用的周期。在 `onTick` 里调用，下一个 tick 是这个 tick 加新周期；在别处（`onStart`、`onFrame`）调用，已排好的下一个 tick 跟着提前或推后同样的差值。`ms` 不是大于 0、不超过 2147483647 的数字（字符串、NaN、Infinity、0、负数）是逻辑错误，运行停止。stop 记录的 `tickUs` 是最后用的周期（µs）。
 
 - **实时输入**：模拟线程上的计时器按单调时钟推进 tick，没有帧到达时 tick 照常进行，所以逻辑能及时发现输入中断。帧按到达顺序处理，到达时间不变。有积压时，tick 只推进到已处理帧的到达时间；积压全部处理完（输入队列为空）后，才推进到当前时间。所以逻辑不会收到早于已执行 tick 的帧，模拟线程一时繁忙也不会被误判为输入中断；积压造成的延迟记入 `maxLatencyMs` 和 `latencyMs`。Stop 后不再有 tick。
 - **回放**：按帧时间推进，只由输入帧推进，没有帧就没有 tick；按最快速度执行，不按真实时长等待。
@@ -104,35 +105,33 @@ var onFrameFilter = {
   - `id` 为整数 0..0x1FFFFFFF；大于 0x7FF 时自动按扩展帧处理。
   - `data` 最多 8 个字节。
   - 参数不合法时抛出 RangeError。
-  - 每次回调最多输出 64 帧，超出部分返回 `false`，并计入 overflow。
-- `sim.flagInsufficient(reason)`：报告输入不足。最多 20 条，重复内容只记一次。
-- `sim.note(text)`：写入停止记录的说明。最多 50 条。
+  - 每次回调输出的帧数不设上限（原来 64，#4 7535146172 删掉）；输出队列满了才返回 `false` 并计数。
+- `sim.flagInsufficient(reason)`：报告输入不足。默认最多 20 条（`AFM/MaxInsufficient`，见“运行参数”），重复内容只记一次。
+- `sim.note(text)`：写入停止记录的说明。默认最多 50 条（`AFM/MaxNotes`）。
+- `sim.setTickMs(ms)`：改本次运行的 onTick 周期，见“定时”。
 
 `flagInsufficient` 和 `note` 的内容各截断为 200 字。
 
-输出去向取决于连接，Start 时确定，运行中连接变化会自动停止：
+输出去向取决于运行方式，Start 时确定，运行中连接变化会自动停止：
 
-| 模式 | 条件 | 输出 |
+| 模式（记录的 `mode`） | 运行方式 | 输出 |
 |---|---|---|
-| BENCH（离线） | 没有连接 | 只计数，不发送 |
-| BENCH（虚拟总线） | 只有 Qt virtualcan 连接 | 发送到虚拟总线 0 |
-| SHADOW ONLY | 硬件连接的默认模式 | 只计数，从不发送 |
-| ACTIVE PCAN（隔离台架） | Live、只有一条支持写入的 PCAN-Basic 连接、当次显式勾选 | PCAN 设备线程提交到该通道 |
+| REPLAY（`bench-offline`） | 开发入口的 Start | 只计数，不发送 |
+| WITH TRACE CAPTURE（`shadow`，沿用旧名） | 主窗口的 Trace Capture，逻辑随采集运行 | 只计数，从不发送 |
+| SEND SESSION（`send-session`） | PCAN 发送会话在运行（见下一节） | 交给该会话，由会话的规则决定发送 |
 
 - 只发送逻辑用 `sim.output` 要求的帧，每帧一次，按顺序；输入帧本身从不转发。
 - 只计数的模式下，输出在模拟线程上计数，不交给界面线程。
-- BENCH（虚拟总线）下，输出先进入有界队列（默认 4096 帧，可调 16–4096，见下面的“运行参数”），界面线程取出发送。界面繁忙导致队列满时，超出的帧计入 `queueDropped`；Stop 时队列里尚未发送的帧计入 `notSent`。
+- 发送会话下，输出先进入有界队列（默认 4096 帧，可调，至少 16，见下面的“运行参数”），界面线程取出交给会话。界面繁忙导致队列满时，超出的帧计入 `queueDropped`；Stop 时队列里尚未交出的帧计入 `notSent`。
 - 每次运行都满足：`produced = sent + sendFailed + notSent + queueDropped`，没有不计数的丢失。
 
-**ACTIVE PCAN** 只用于物理隔离且不连接车辆的台架。勾选只授权本次 Start，下一次 Start 默认回到只听。软件无法识别总线是否物理隔离。该模式使用同一有界输出队列，模拟线程直接通知设备线程处理输出，界面调度与显示暂停不影响此路径。启动时回读验证主动配置及 Trace OFF。它仅发送逻辑明确产生的 Classic CAN 数据帧，忽略驱动发送回显，驱动写入出错后停止会话且不重试该帧。回放、被动采集和随采集运行的逻辑都不能向 PCAN 发送。PCAN 发送会话（`docs/pcan-send-session.md`）是另一种会话，与采集和本接口的会话互斥：实车上只允许经授权的只读诊断，台架发送另需当次显式许可；逻辑不能通过它绕过这些准入。CAN FD、远程帧和多通道发送不在此接口范围。
-
-主动模式的 `sent` 表示 `CAN_Write` 接受进入驱动队列，实际总线交付由另一个台架节点验证。Stop 关闭应用提交并等待在途 SDK 调用与设备释放；PEAK 驱动可能在释放期间继续发送已入队的帧。若 SDK 写入超过默认 2 秒，应用请求 Stop、提示结果 UNKNOWN，并写入 `pcan-write-timeout` 记录。仍在运行的 SDK 调用继续持有设备，应用保持响应，设备释放前禁止重新 Start，并延后关闭主窗口。应从释放确认时刻验证总线无该会话的输出。[PEAK Write](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/2fa5aaec-7451-e977-697b-4316bbeeadc8.htm) · [PEAK Uninitialize](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/3bafa30a-5574-a93b-bc7e-3ec6f395c961.htm)
+回放和随采集运行的逻辑都不能向 PCAN 发送；只有 PCAN 发送会话（`docs/pcan-send-session.md`）会发出逻辑的输出。CAN FD、远程帧和多通道发送不在此接口范围。#4 7537201658 删除了 BENCH（虚拟总线，经 Qt virtualcan 发送）和 ACTIVE PCAN 隔离台架（逻辑直接 `CAN_Write`、`pcan-write-timeout` 记录），以及设置 *Bench CAN_Write timeout*（`AFM/BenchWriteTimeoutMs`）。
 
 ## 诊断协议接口（isotp / uds，#4 7528165437）
 
 逻辑可以用 SavvyCAN 原有脚本接口的名字和参数发 ISO-TP / UDS 诊断请求。分帧、组帧、流控（FC）和诊断记录都由程序里现有的 C++ ISO-TP、UDS 处理器完成，JS 不用自己拼帧。原始 CAN 接口（`onFrame`、`sim.output`）不变。
 
-**只在 PCAN 发送会话里发送：** 只有发送会话在运行时（主窗口采集区选了发送模式、勾完当次确认，再按 **Start Capture**，#4 7533294804），逻辑才进入 `send-session` 模式，请求才发到该会话；同一次 Start Capture 先启动会话（Trace 开、TRC 照常记录），会话跑起来后自动在它上面启动逻辑，**Stop Capture** 先停逻辑再停会话。默认是被动（Passive），只采集、不发送；签名或点普通 Start 不会自己变成发送模式。每一帧（含 FC 和连续帧）都像 Frame Sender 那样交给会话，由会话自己的规则决定是否发送（实车：只允许只读诊断请求、车辆速率限制，UNKNOWN 关闭会话且不重发）。其他模式（回放、BENCH、SHADOW、ACTIVE PCAN、随采集运行）下，每个发送请求都回 `onDiagResult` `refused`（`detail` 以 "no PCAN send session" 开头），不建处理器、不收、不发 FC，被动采集行为不变。
+**只在 PCAN 发送会话里发送：** 只有发送会话在运行时（主窗口勾着 **Send frames**（默认勾上）按 **Start**，#4 7534909702），逻辑才进入 `send-session` 模式，请求才发到该会话；同一次 Start 先启动会话（Trace 开、TRC 照常持续存盘），会话跑起来后自动在它上面启动逻辑，**Stop** 先停逻辑再停会话。不勾 Send frames：只采集（只听），逻辑随采集被动运行、不发送。没有模式选择和确认。每一帧（含 FC 和连续帧）都像 Frame Sender 那样交给会话，会话发任何合法的 Classic CAN 数据帧（`isolated-bench` 准入；UNKNOWN 关闭会话且不重发）。其他模式（回放、随采集运行）下，每个发送请求都回 `onDiagResult` `refused`（`detail` 以 "no PCAN send session" 开头），不建处理器、不收、不发 FC，被动采集行为不变。
 
 ### 函数（冻结的全局对象 `isotp`、`uds`）
 
@@ -149,7 +148,7 @@ var onFrameFilter = {
 
 - `bus` 是全局总线号，和 `onFrame` 里 `frame.bus` 一样；不在发送会话上的总线 → `refused`。
 - `id` 大于 0x7FF 时按扩展帧发。参数不合法时抛 RangeError（`setRxCallback` 的参数不是函数或 `null` 时抛 TypeError），和 `sim.output` 一样会让本次运行 FAULT。
-- 预算：每次回调里 `sim.output` 和 isotp/uds 调用合计最多 64 个，超出的返回 `false`，计入 `overflow` / `diag.overflow`。
+- 预算：每次回调里 `sim.output` 和 isotp/uds 调用的个数不设上限（原来合计 64，#4 7535146172 删掉）。
 - 一次回调里的 isotp/uds 调用按调用顺序执行，在本次回调的 `sim.output` 帧之后。
 - 和原 SavvyCAN 的差别：`sendISOTP` / `sendUDS` 返回请求号而不是状态字符串，发送结果和超时异步经 `onDiagResult` 给出；回调多一个参数 `info`。
 
@@ -157,10 +156,17 @@ var onFrameFilter = {
 
 - `gotISOTPMessage(bus, id, length, data, info)`：符合 isotp 过滤的完整 ISO-TP 消息（多帧已组好）。`data` 是整个负载。
 - `gotUDSMessage(bus, id, service, subFunc, length, data, info)`：符合 uds 过滤的消息。`service` 是回答的服务字节（肯定回答为请求服务 + 0x40；否定回答 `7F xx NRC` 时为被拒的服务 `xx`，`subFunc` 为 NRC）；`data` 是整个 ISO-TP 负载（服务字节在最前，和原 SavvyCAN 相同）。
-- `info = {request, attribution}`：`attribution` 为 `"matched"`（总线、ID 对、服务和时间都对得上本次运行的请求，`request` 是它的请求号）、`"uncertain"`（服务和时间对得上，但 ID 对不是已知的诊断地址对，`request` 为 0）或 `"unrelated"`（`request` 为 0）。
+- `info = {request, attribution}`：`attribution` 为 `"matched"`、`"uncertain"` 或 `"unrelated"`。
+  - `"matched"`：总线、ID 对、服务、时间都对得上本次运行的请求，肯定回答回显的请求参数也对得上（OBD-II 的 PID/TID/MID/InfoType，UDS 的子功能、DID、例程 ID；#4 7533156359 第 1 项），而且不会是之前还在响应窗口里的请求的回答。`request` 是它的请求号。
+  - `"uncertain"`：可能是本次运行某个请求的回答，但不能确定，`request` 为 0。例如：ID 对不是已知的诊断地址对；回答太短，看不到回显的参数；之前被新请求替换、还在窗口里的请求也对得上（同一请求发了两次，或者否定回答只回显服务）。
+  - `"unrelated"`：`request` 为 0。
 - `onDiagResult(r)`：
-  - 发送结果 `r = {request, protocol: "isotp"|"uds", event: "send", state, detail}`。`state` 为 `"queued"`（已进会话队列）、`"accepted"`（驱动接受）、`"refused"`（会话、处理器拒绝，或没有发送会话）、`"failed"`、`"not sent"`、`"UNKNOWN"`、`"late accepted"`、`"late failed"`。每个请求先来一次（通常 `queued` 或 `refused`），`queued` 的随后再来最终状态。多帧请求的状态是首帧的；之后有连续帧被会话拒绝时再来一次 `refused`，`detail` 以 "ISO-TP transfer aborted" 开头，剩下的帧不发。
-  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（默认 5000 ms，可调 50–5000 ms，ECU 回 `7F xx 78` 时顺延）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。回答帧本身（如 0x7E8 的首帧、连续帧）也会进 `onFrame`：在 `onFrame` 里发请求的逻辑要先认清触发帧，否则多帧回答收到一半就发了下一个请求，前一个请求按超时结束、回答记为 unrelated。
+  - 发送结果 `r = {request, protocol: "isotp"|"uds", event: "send", state, detail}`。`state` 为 `"queued"`（已进会话队列）、`"accepted"`（驱动接受）、`"refused"`（会话、处理器拒绝，或没有发送会话）、`"failed"`、`"not sent"`、`"UNKNOWN"`、`"late accepted"`、`"late failed"`。每个请求先来一次（通常 `queued` 或 `refused`），`queued` 的随后再来最终状态。多帧请求的状态是首帧的。之后传输中止时再来一次，`detail` 以 "ISO-TP transfer aborted" 开头，剩下的帧不发，这个请求不再等回答：
+    - 有连续帧被会话拒绝时，`state` 为 `refused`。
+    - 对方 1000 ms（ISO 15765-2 的 N_Bs；默认值，`Diagnostics/IsoTpFlowControlMs` 可调）内没回流控（FC）、回了溢出或无效的流控时，`state` 为 `failed`（#4 7533156359 第 3 项；原 SavvyCAN 等 200 ms 后照发）。流控帧在回答 ID 上，发多帧请求时 isotp 或 uds 的过滤要包含回答 ID。
+    - 流控说等待时，再等最多同样的时间（默认 1000 ms）。
+    - 上一个多帧请求还没发完就发下一个请求时，上一个剩下的帧不再发；上一个请求照下面的超时规则结束。
+  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（默认 5000 ms，可调，至少 50 ms，从驱动接受请求或调用 UNKNOWN 时算起，在发送队列里等的时间不算；ECU 回 `7F xx 78` 时顺延；#4 7533156359 第 2 项）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。回答帧本身（如 0x7E8 的首帧、连续帧）也会进 `onFrame`：在 `onFrame` 里发请求的逻辑要先认清触发帧，否则多帧回答收到一半就发了下一个请求，前一个请求按超时结束、回答记为 unrelated。
 - 回调里抛异常和其他回调一样：本次运行 FAULT 并停止。Stop 之后不再调用任何诊断回调，晚到的回答不处理、不发 FC。
 
 ### 记录
@@ -203,41 +209,50 @@ OBD-II 也走 isotp，例如 `isotp.sendISOTP(0, 0x7DF, 2, [0x09, 0x02])`（功�
 - 连接集合变化；
 - 某个连接断开；
 - 采集开始或采集状态 UNKNOWN；
-- PCAN 实时输入未能启动，或会话已结束（含出错释放）。
+- 随采集运行时，采集未能启动或已结束（含出错释放）。
 
-模拟运行期间不能开始采集。采集未确认结束（包括 Trace OFF 或设备释放未确认）时不能 Start；有多个 PCAN 连接时也不能 Start。Stop 后关闭应用发送入口；主动 PCAN 的设备队列和释放语义见上一节。
+模拟运行期间不能开始采集。采集未确认结束（包括 Trace OFF 或设备释放未确认）时不能 Start；有多个 PCAN 连接时也不能 Start。Stop 后关闭应用发送入口。
 
-Stop 之后，只有以下三件事都确认完成，本次运行才算结束，才能再次 Start、开始采集：
+Stop 之后，只有以下两件事都确认完成，本次运行才算结束，才能再次 Start、开始采集：
 
 1. 逻辑已停止（`onStop` 已执行或已中断），stop 记录已写入。Stop 后 2 × 调用上限 + 线程结束等待（默认 5.5 s）逻辑线程仍无应答时不再等它：按当时的计数写入 stop 记录（fault 为 `the logic did not end after Stop`，已接收而未确认送达逻辑的帧全部计入 `unprocessed`），该线程此后报告的任何结果都被忽略；
-2. 模拟线程已结束。超过线程结束等待（默认 5 s）未结束时，状态显示线程尚未结束，继续等待，不会当作已空闲；
-3. 用了 PCAN 实时输入时，该会话的设备释放已确认。释放仍在进行时显示“等待确认”；释放结果为 UNKNOWN 时，最多每秒重新请求一次 Stop（沿用采集的安全重试），直到确认。结果另写一条 `pcan-release` 记录（`confirmed`；会话已被后续会话接替时为 `confirmed (a later session started)`；PCAN 连接被移除时为 UNKNOWN）。
+2. 模拟线程已结束。超过线程结束等待（默认 5 s）未结束时，状态显示线程尚未结束，继续等待，不会当作已空闲。
+
+随采集运行时，采集归主窗口：逻辑停止后采集照常进行，由采集自己的 Stop 结束。原来的第 3 项（等面板自己的 PCAN 会话释放，写 `pcan-release` 记录）随该会话由 #4 7537201658 删除。
 
 
 ## 运行参数
 
-在 **File → BlueV8 Settings…** 的 *Send and diagnostics* 页调（#4 7526447639、7533130257；发送会话窗口的 *Send settings (BlueV8 Settings)…* 也打开这一页）。框里空着就保留现有值（框里灰字是现在用的值、默认值和范围），只有填了的才改；按 *Save* 先检查全部填的值，有一个不是范围内的整数就什么都不存，不会截到范围内，空框也不会当成 0。保存后从下一次 Start（下载的两项：下一次下载）起生效；*Restore defaults* 把默认值填进框里，按 *Save* 才用。上限就是原来写死的值，调不松任何保护；手改 QSettings 超出范围的值读取时也会收回到范围内。
+在 **File → BlueV8 Settings…** 的 *Send and diagnostics* 页调（#4 7526447639、7533130257；发送会话窗口的 *Send settings (BlueV8 Settings)…* 也打开这一页）。框里空着就保留现有值（框里灰字是现在用的值、默认值和下限），只有填了的才改；按 *Save* 先检查全部填的值，有一个不是允许范围内的整数就什么都不存，不会截成别的值，空框也不会当成 0。保存后从下一次 Start（下载的两项：下一次下载）起生效；*Restore defaults* 把默认值填进框里，按 *Save* 才用。#4 7535146172 起没有上限（原来的上限是以前写死的值，已删掉）；7537201658 起维护者批了几项上限：输入、输出队列最多 1000000 帧，`sim.note`、`sim.flagInsufficient` 最多各 10000 条，超过不存。手改 QSettings 超出范围的值读取时提到下限或降到上限。调用上限填 0 表示不中断。
 
-| 参数 | QSettings 键 | 默认 | 范围 |
+| 参数 | QSettings 键 | 默认 | 允许 |
 |---|---|---|---|
-| 调用上限（单次回调） | `AFM/CallLimitMs` | 250 ms | 10–250 ms |
-| 线程结束等待 | `AFM/ThreadEndMs` | 5000 ms | 100–5000 ms |
-| 输入队列 | `AFM/InputQueue` | 100000 帧 | 1000–100000 帧 |
-| 输出队列 | `AFM/OutputQueue` | 4096 帧 | 16–4096 帧 |
-| 下载空闲超时 | `AFM/DownloadIdleTimeoutS` | 30 s | 1–30 s |
-| 下载总时限 | `AFM/DownloadDeadlineS` | 60 s | 1–60 s |
-| isotp / uds 响应窗口 | `Diagnostics/IsoTpResponseWindowMs` | 5000 ms | 50–5000 ms |
+| 调用上限（单次回调） | `AFM/CallLimitMs` | 250 ms | ≥ 0 ms（0 = 不中断） |
+| 线程结束等待 | `AFM/ThreadEndMs` | 5000 ms | ≥ 100 ms |
+| 输入队列 | `AFM/InputQueue` | 100000 帧 | 1000–1000000 帧 |
+| 输出队列 | `AFM/OutputQueue` | 4096 帧 | 16–1000000 帧 |
+| 下载空闲超时 | `AFM/DownloadIdleTimeoutS` | 30 s | ≥ 1 s |
+| 下载总时限 | `AFM/DownloadDeadlineS` | 60 s | ≥ 1 s |
+| isotp / uds 响应窗口 | `Diagnostics/IsoTpResponseWindowMs` | 5000 ms | ≥ 50 ms |
+| isotp 等流控（N_Bs） | `Diagnostics/IsoTpFlowControlMs` | 1000 ms | ≥ 50 ms |
+| `sim.note` 保留条数 | `AFM/MaxNotes` | 50 条 | 0–10000 |
+| `sim.flagInsufficient` 保留条数 | `AFM/MaxInsufficient` | 20 条 | 0–10000 |
+| 逻辑包最大 | `AFM/MaxPackageKiB` | 32768 KiB（32 MiB） | ≥ 1 KiB |
+| 脚本最大 | `AFM/MaxScriptKiB` | 32768 KiB（32 MiB） | ≥ 1 KiB |
+| onTick 周期（onTick period） | `AFM/TickUs` | 1000 µs（1 ms） | ≥ 1000 µs |
 
-tick 间隔（10 ms）和单次回调 64 帧的输出上限不可调。
+逻辑包或脚本超过上限（#4 7537201658 起默认 32 MiB）就拒收，现用的逻辑不变；`sessions.jsonl` 的 update 记录写 `rejected` 和原因，带大小和上限，例如 `Update rejected: package too large (40000 KiB; the limit is 32768 KiB, File > BlueV8 Settings)`。
+
+tick 周期见上表（#4 7536403933 起可调，原来写死 10 ms）。单次回调不再限制输出帧数（#4 7535146172）。
 
 ## 记录
 
-每次运行在 `<AppData>/afm-sim/sessions.jsonl` 写入一条 start 和一条 stop 记录，每次更新写一条 update 记录，不逐帧写入。start 记录的 `settings` 是这次运行实际用的运行参数：`callLimitMs`、`threadEndMs`、`inputQueue`、`outputQueue`，经 PCAN 发送会话运行时还有 `isotpResponseWindowMs`。stop 记录包含：
+每次运行在 `<AppData>/afm-sim/sessions.jsonl` 写入一条 start 和一条 stop 记录，每次更新写一条 update 记录，不逐帧写入。start 记录的 `settings` 是这次运行实际用的运行参数：`callLimitMs`、`threadEndMs`、`inputQueue`、`outputQueue`、`tickUs`（onTick 周期），经 PCAN 发送会话运行时还有 `isotpResponseWindowMs`。stop 记录包含：
 
 - `input`：`source`（live / replay）、`loadedFrames`、`liveFrames`、`processed`、`onFrameFilter`、`filtered`（被 onFrameFilter 筛掉、未送入 onFrame）、`dropped`（输入队列满而丢弃）、`unprocessed`（Stop 或 FAULT 时尚未处理）、`errorFrames`、`remoteFrames`、`invalidFrames`、`maxBacklog`（输入队列最大积压）、`maxLatencyMs`（实时帧从到达到处理的最大延迟）、`latencyMs`（实时帧延迟分布：`counts[i]` 为延迟大于 `bounds[i-1]`、不超过 `bounds[i]` 毫秒的帧数，最后一项为超过 1000 ms 的帧数；`bounds` 为 1、2、5、10、20、50、100、200、500、1000），以及 verdict；
-- `output`：`produced`、`overflow`（单次回调超过 64 帧而拒绝）、`queueDropped`、`sent`、`notSent`、`sendFailed`；
-- `ticks`、`tickGaps`、insufficient、notes、fault、逻辑版本和 SHA-256；
-- 使用了 PCAN 实时输入时另有 `pcan` 段：Start 请求号，以及在模拟停止取帧那一刻、属于本次会话的计数（会话目录、显示队列丢帧、是否出错、健康摘要）。设备释放结果见随后的 `pcan-release` 记录。
+- `output`：`produced`、`overflow`（原来单次回调超过 64 帧而拒绝；7535146172 起不再出现）、`queueDropped`、`sent`、`notSent`、`sendFailed`；
+- `ticks`、`tickGaps`、`tickUs`（最后用的 onTick 周期，µs；#4 7537201658）、insufficient、notes、fault、逻辑版本和 SHA-256；
+- 随采集运行时另有 `pcan` 段：采集的 Start 请求号，以及在模拟停止取帧那一刻、属于这次采集的计数（会话目录、显示队列丢帧、是否出错、健康摘要）。
 
 verdict 不会把输入写成可靠：
 
@@ -254,10 +269,10 @@ verdict 不会把输入写成可靠：
 ```json
 {"script": "x.js", "version": "1.0.0",
  "input": [[ms, "0x100", [bytes]]],
- "expect": {"outputs": [["0x200", [bytes]]], "insufficient": [], "notes": [], "ticks": 80, "fault": ""}}
+ "expect": {"outputs": [["0x200", [bytes]]], "insufficient": [], "notes": [], "ticks": 800, "fault": ""}}
 ```
 
-测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。`fault` 非空时，只断言 FAULT 包含该文本。示例有三组向量：`threshold-example.test.json`（正常判定）、`threshold-example-stale.test.json`（输入中断、恢复）和 `filter-example.test.json`（onFrameFilter；`expect.filtered` 为被筛掉的帧数，不写为 0）。
+测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。向量按默认 onTick 周期（1 ms）回放，`ticks` 写的是 1 ms 时的 tick 数（#4 7536403933 起；原来按 10 ms）。`fault` 非空时，只断言 FAULT 包含该文本。示例有三组向量：`threshold-example.test.json`（正常判定）、`threshold-example-stale.test.json`（输入中断、恢复）和 `filter-example.test.json`（onFrameFilter；`expect.filtered` 为被筛掉的帧数，不写为 0）。
 
 向量在运行时读取，因此修改 `.js` 或 `.test.json` 后不需要重新编译。
 

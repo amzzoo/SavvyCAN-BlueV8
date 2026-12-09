@@ -5,6 +5,7 @@
 #include "can_structs.h"
 #include "connections/canconnection.h"
 
+#include <limits>
 #include <QJSValue>
 #include <QMetaType>
 #include <QMutex>
@@ -20,8 +21,8 @@
 class QJSEngine;
 class QTimer;
 
-// One output from sim.output. Shadow and offline count it. Virtual and active PCAN
-// bench modes consume the same bounded output queue.
+// One output from sim.output. A replay and a run with Trace Capture count it; a run on a PCAN
+// send session takes it from the bounded output queue.
 struct AfmSimOutput
 {
     quint32 id = 0;
@@ -70,7 +71,7 @@ struct AfmSimSummary
     // frames that are not a valid Classic CAN data frame (FD, over 8 bytes, invalid).
     quint64 errorFrames = 0, remoteFrames = 0, invalidFrames = 0;
     quint64 outputs = 0;        // sim.output calls accepted
-    quint64 outputOverflow = 0; // sim.output calls refused: over MaxOutputsPerCall in one call
+    quint64 outputOverflow = 0; // sim.output calls refused: over MaxOutputsPerCall in one call (none since 7535146172)
     quint64 outputDropped = 0;  // accepted for sending, lost because the output queue was full
     quint64 ticks = 0, tickGaps = 0; // tickGaps: clock jumps over MaxTickGapUs, skipped
     quint64 maxBacklog = 0;     // largest live input queue seen
@@ -84,10 +85,15 @@ struct AfmSimSummary
 // State shared by the GUI thread, the simulation thread and (as the live-input sink) a
 // PCAN reader thread. Everything here is atomic or guarded by its own mutex, so neither the
 // GUI nor the reader ever waits for JavaScript.
-class AfmSimShared : public CANConnection::ActiveLiveInputSink
+class AfmSimShared : public CANConnection::LiveInputSink
 {
 public:
-    static constexpr int MaxNotes = 50, MaxInsufficient = 20;
+    // Issue #4 7535146172 part 2: notes / insufficient reasons kept per run are settings
+    // (AFM/MaxNotes, AFM/MaxInsufficient); these are their defaults.
+    static constexpr int DefaultMaxNotes = 50, DefaultMaxInsufficient = 20;
+    // Issue #4 7536403933: the onTick period, µs (the "onTick period" setting): 1 ms by default.
+    // It was a fixed 10 ms. At least 1 ms (issue #4 7537201658), also for sim.setTickMs().
+    static constexpr int DefaultTickUs = 1000, MinTickUs = 1000;
     // Live arrival-to-onFrame delay buckets: up to 1 ms, over 1 up to 2 ms, ... and a last
     // bucket for over 1000 ms.
     static constexpr int LatencyBounds = 10;
@@ -99,7 +105,12 @@ public:
     };
 
     // Created at Start: the run clock starts here.
-    explicit AfmSimShared(int inputCapacity, int outputCapacity = 4096);
+    explicit AfmSimShared(int inputCapacity, int outputCapacity = 4096, int maxNotes = DefaultMaxNotes,
+                          int maxInsufficient = DefaultMaxInsufficient, int tickUs = DefaultTickUs);
+    qint64 tickUs() const { return mTickUs; } // the setting the run started with
+    std::atomic<qint64> tickUsInUse{0};     // set by sim.setTickMs(); 0: the setting
+    int maxNotes() const { return mMaxNotes; }
+    int maxInsufficient() const { return mMaxInsufficient; }
 
     // Any thread: one received live frame of this run (local echoes are not input). It is
     // stamped with the run clock in queue order (so arrival times never go back); what does
@@ -112,14 +123,9 @@ public:
     std::deque<Input> take(int maximum);
     bool hasInput() const;
 
-    // Simulation thread: enqueue the output, counting overflow. The GUI consumes
-    // virtualcan output, and the device worker consumes active PCAN output.
+    // Simulation thread: enqueue the output, counting overflow. The GUI takes it for the send session.
     bool pushOutput(const AfmSimOutput &output);
     QVector<AfmSimOutput> takeOutputs();
-    bool writesAllowed() const override { return !stopping && !mOutputDisarmed; }
-    void flushOutputs(const std::function<CANConnection::LiveWriteResult(const CommFrame&)>& write) override;
-    std::atomic<bool> activeFlushRunning{false};
-    std::atomic<quint64> driverAccepted{0}, driverFailed{0};
 
     // Microseconds since this run started, on a monotonic clock.
     qint64 runUs() const { return nowUs() - mStartUs; }
@@ -180,9 +186,9 @@ private:
     mutable QMutex mOutputMutex;
     QVector<AfmSimOutput> mOutput;
     int mOutputCapacity;
+    const int mMaxNotes, mMaxInsufficient;
+    const qint64 mTickUs;
     quint64 mOutputDropped = 0;
-    std::atomic<bool> mOutputDisarmed{false};
-    std::atomic<bool> mPcanOutputWakePending{false};
 
     mutable QMutex mDiagMutex;
     QVector<AfmDiagCommand> mDiagCommands;
@@ -208,7 +214,7 @@ private:
 // - replay: the frames given to begin(), in order, on their own timestamps (frame clock:
 //   deterministic, no real-time waits). Nothing live is taken.
 // - live: only frames received for this run (AfmSimShared::offer), on the monotonic run
-//   clock: frame.t is the arrival time and onTick runs every TickUs whether or not frames
+//   clock: frame.t is the arrival time and onTick runs every tick period whether or not frames
 //   arrive, so silence is seen when it happens. Ticks follow the input: the clock passes
 //   the present only once every frame received before it has been delivered, so the logic
 //   never gets a frame older than a tick it has already run (a backlog is worked off on
@@ -218,19 +224,23 @@ class AfmSimWorker : public QObject
     Q_OBJECT
 public:
     static constexpr int ChunkFrames = 500;
-    static constexpr int MaxOutputsPerCall = 64;
-    static constexpr qint64 TickUs = 10000;         // onTick every 10 ms
-    static constexpr qint64 MaxTickGapUs = 1000000; // larger gaps are skipped, not filled
+    // Issue #4 7535146172: no per-call cap any more (it was 64); the output queue still counts drops.
+    static constexpr int MaxOutputsPerCall = std::numeric_limits<int>::max();
+    // onTick runs every AfmSimShared::tickUs() of the run's clock, or the period the logic set with
+    // sim.setTickMs() (issue #4 7537201658). Live, a timer (about 1 ms
+    // precision on Windows) runs the ticks that are due, each with its own time: below 1 ms
+    // several run back to back.
+    static constexpr qint64 MaxTickGapUs = 1000000; // larger gaps (or one period, if longer) are skipped, not filled
 
-    explicit AfmSimWorker(std::shared_ptr<AfmSimShared> shared, bool pcanOutput = false);
+    explicit AfmSimWorker(std::shared_ptr<AfmSimShared> shared);
     ~AfmSimWorker() override;
 
     // Thread-safe: asks the simulation thread to process newly offered input.
     void wake();
 
     // Simulation thread only (queued from the GUI). live: take live input on the run
-    // clock, else replay `replay`. transmit: queue outputs for the chosen bench
-    // transport; otherwise outputs are only counted. diagnostics: isotp/uds calls go to
+    // clock, else replay `replay`. transmit: queue outputs for the send
+    // session; otherwise outputs are only counted. diagnostics: isotp/uds calls go to
     // the diagnostics bridge (a PCAN send session runs); otherwise every send is refused.
     void begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit,
                bool diagnostics = false);
@@ -245,6 +255,8 @@ private:
     friend class TestP1Afm;
     void process();
     bool runTicks(qint64 timeUs);
+    void setTickUs(qint64 tickUs);
+    int clockMs() const; // the live timer's interval for the tick period
     bool deliver(const CommFrame &frame, qint64 arrivalUs);
     // Runs body (which may run logic code) and collects what the logic produced, under
     // the watchdog. body returns a string to report an exception, undefined otherwise.
@@ -258,7 +270,6 @@ private:
     void destroyEngine();
 
     std::shared_ptr<AfmSimShared> mShared;
-    const bool mPcanOutput;
     QJSEngine *mEngine = nullptr;
     QTimer *mClock = nullptr; // live: the run clock's tick
     QJSValue mTake, mCall, mDispatch, mOnFrame, mOnTick, mOnStop;
@@ -268,6 +279,8 @@ private:
     int mReplayIndex = 0;
     quint64 mDiscarded = 0;
     qint64 mNextTickUs = -1;
+    qint64 mTickUs = AfmSimShared::DefaultTickUs; // the period in use (begin(): the setting)
+    bool mInTick = false;
     bool mOutputsQueued = false;
     std::atomic<bool> mScheduled{false};
     bool mFaulted = false;

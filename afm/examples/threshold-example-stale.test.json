@@ -1,7 +1,7 @@
 {
  "script": "threshold-example.js",
  "version": "1.1.0",
- "note": "Synthetic input. input: [time ms, id, data]. ACTIVE after the 100 ms hold (at 100 ms); the input then stops (a too-short 0x100 frame and other frames are not valid input) and goes stale after 500 ms: IDLE with [0, 255, 255] at 590 ms, never decided on the old value. Input resumes above the threshold: the hold restarts, ACTIVE again at 1100 ms; it ends stale-free.",
+ "note": "Synthetic input. input: [time ms, id, data]. ACTIVE after the 100 ms hold (at 100 ms); the input then stops (a too-short 0x100 frame and other frames are not valid input) and goes stale after 500 ms: IDLE with [0, 255, 255] at 581 ms (the first 1 ms tick past 500 ms), never decided on the old value. Input resumes above the threshold: the hold restarts, ACTIVE again at 1100 ms; it ends stale-free.",
  "input": [
   [0, "0x100", [13, 172]], [20, "0x100", [13, 172]], [40, "0x100", [13, 172]], [60, "0x100", [13, 172]],
   [80, "0x100", [13, 172]],
@@ -13,7 +13,7 @@
   "outputs": [["0x200", [1, 13, 172]], ["0x200", [0, 255, 255]], ["0x200", [1, 13, 172]]],
   "insufficient": ["input 0x100 missing for more than 500 ms"],
   "notes": ["final state ACTIVE, last value 3500"],
-  "ticks": 110,
+  "ticks": 1100,
   "fault": ""
  }
 }

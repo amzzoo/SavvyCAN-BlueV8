@@ -3,57 +3,30 @@
 #include "bus_protocols/diagnosticnotes.h"
 #include "connections/canconmanager.h"
 #include "connections/canconnection.h"
-#include "connections/diagnosticslog.h"
+#include "bus_protocols/diagnosticsettings.h"
+#include "connections/jsonllog.h"
 #include "connections/pcansendsink.h"
 
-#include <QButtonGroup>
 #include <QCheckBox>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QRadioButton>
 #include <QTimer>
 #include <QVBoxLayout>
-
-namespace {
-QCheckBox* check(QWidget* parent, const char* name, const QString& text)
-{
-    auto* box = new QCheckBox(text, parent);
-    box->setObjectName(QLatin1String(name));
-    return box;
-}
-} // namespace
 
 SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
 {
     setWindowTitle(tr("PCAN Send and Diagnostics Session"));
     auto* layout = new QVBoxLayout(this);
 
-    auto* modes = new QGroupBox(tr("Mode"), this);
-    auto* modeLayout = new QVBoxLayout(modes);
-    mPassive = new QRadioButton(tr("Passive capture (default): listen-only, nothing is sent"), modes);
-    mPassive->setObjectName(QStringLiteral("modePassive"));
-    mBench = new QRadioButton(tr("Isolated bench: raw frames and diagnostic requests, NOT on a vehicle"), modes);
-    mBench->setObjectName(QStringLiteral("modeBench"));
-    mVehicle = new QRadioButton(tr("Vehicle diagnostics: authorized, read-only requests only"), modes);
-    mVehicle->setObjectName(QStringLiteral("modeVehicle"));
-    auto* group = new QButtonGroup(this);
-    for (auto* b : {mPassive, mBench, mVehicle}) { group->addButton(b); modeLayout->addWidget(b); }
-    mPassive->setChecked(true);
-    mRisk = new QLabel(modes);
-    mRisk->setWordWrap(true);
-    modeLayout->addWidget(mRisk);
-    mConfirmBench = check(modes, "confirmBench", tr("This PCAN is connected to an isolated bench, not to a vehicle"));
-    mConfirmAuthorized = check(modes, "confirmAuthorized", tr("I am authorized by the vehicle's owner to run diagnostics on it"));
-    mConfirmStationary = check(modes, "confirmStationary",
-                               tr("The vehicle is stationary and secured (parked, parking brake on), not being driven"));
-    mConfirmRisk = check(modes, "confirmRisk",
-                         tr("I understand the PCAN now transmits and acknowledges frames on this bus, and I will Stop at "
-                            "anything unexpected"));
-    for (auto* b : {mConfirmBench, mConfirmAuthorized, mConfirmStationary, mConfirmRisk}) modeLayout->addWidget(b);
-    layout->addWidget(modes);
-
+    // Issue #4 7534909702 (maintainer): one choice, no modes or confirmations. Checked (the
+    // default): Start also sends what the signed JS logic sends; unchecked: Start only captures.
+    mSendFrames = new QCheckBox(tr("Send frames"), this);
+    mSendFrames->setObjectName(QStringLiteral("sendFrames"));
+    mSendFrames->setChecked(true);
+    mSendFrames->setToolTip(tr("Checked: Start captures and sends the frames of the signed JS logic (the PCAN transmits and "
+                               "acknowledges frames on the bus). Unchecked: Start only captures, listen-only."));
+    layout->addWidget(mSendFrames);
     // Issue #4 7533130257: the send-session settings (with the AFM and diagnostic parameters) are in
     // File > BlueV8 Settings, Send and diagnostics; a session uses the saved ones from its Start.
     auto* settings = new QPushButton(tr("Send settings (BlueV8 Settings)…"), this);
@@ -66,14 +39,6 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     mConnection = new QLabel(this);
     mConnection->setWordWrap(true);
     layout->addWidget(mConnection);
-    auto* buttons = new QHBoxLayout;
-    mStart = new QPushButton(tr("Start send session"), this);
-    mStart->setObjectName(QStringLiteral("startButton"));
-    mStop = new QPushButton(tr("Stop"), this);
-    mStop->setObjectName(QStringLiteral("stopButton"));
-    buttons->addWidget(mStart);
-    buttons->addWidget(mStop);
-    layout->addLayout(buttons);
     mStatus = new QLabel(this);
     mStatus->setObjectName(QStringLiteral("statusLabel"));
     mStatus->setWordWrap(true);
@@ -81,12 +46,6 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     layout->addWidget(mStatus);
 
     connect(settings, &QPushButton::clicked, this, &SendSessionWindow::openSettings);
-    for (auto* b : {mPassive, mBench, mVehicle})
-        connect(b, &QRadioButton::toggled, this, &SendSessionWindow::refresh);
-    for (auto* b : {mConfirmBench, mConfirmAuthorized, mConfirmStationary, mConfirmRisk})
-        connect(b, &QCheckBox::toggled, this, &SendSessionWindow::refresh);
-    connect(mStart, &QPushButton::clicked, this, &SendSessionWindow::start);
-    connect(mStop, &QPushButton::clicked, this, &SendSessionWindow::stop);
     mTimer = new QTimer(this);
     mTimer->setInterval(50); // the UNKNOWN watchdog; the rest is refreshed every 5th tick
     connect(mTimer, &QTimer::timeout, this, &SendSessionWindow::tick);
@@ -99,18 +58,27 @@ SendSessionWindow::~SendSessionWindow()
     // Closing the window never leaves a session sending unattended.
     if (running()) stop();
     if (mLog && !mRecordFinal) {
-        // The record is closed with the window: what is queued and the final line are written
-        // (the writer is given a moment), then the report gets the record's last summary.
+        // The records are closed with the window: what is queued and the final lines are written
+        // (each writer is given the close wait), diagnostics.jsonl first, so send-session.jsonl
+        // gets its last summary.
         endRecord(QStringLiteral("window closed"));
-        mLog->waitFinished(2000);
-        saveReport();
+        mLog->waitFinished(mLog->closeWaitMs()); // BlueV8 Settings, default 2000 ms, at most 30 s (issue #4 7536403933)
+        finishSendRecord();
+        mSink->record().waitFinished(mLog->closeWaitMs());
+        if (mConnectionUsed) mConnectionUsed->releaseSessionFolder(mSink); // issue #4 7540360218
     }
 }
 
 void SendSessionWindow::endRecord(const QString& reason)
 {
     DiagnosticNotes::setSink({});
+    mEndReason = reason;
     if (mLog) mLog->finish(reason);
+}
+
+void SendSessionWindow::finishSendRecord()
+{
+    if (mSink) mSink->finishRecord(mEndReason, mLog ? mLog->summary() : QJsonObject()); // once; later calls do nothing
 }
 
 CANConnection* SendSessionWindow::sendConnection(QString* why)
@@ -135,26 +103,16 @@ bool SendSessionWindow::running() const
     return mSink && !mSessionEnded;
 }
 
-void SendSessionWindow::start()
-{
-    startSession(QString());
-}
-
 bool SendSessionWindow::sendingChosen() const
 {
-    return !mPassive->isChecked();
+    return mSendFrames->isChecked();
 }
 
 bool SendSessionWindow::readyToStart(QString* why) const
 {
     QString reason;
-    const bool vehicle = mVehicle->isChecked();
-    const bool confirmed = vehicle ? (mConfirmAuthorized->isChecked() && mConfirmStationary->isChecked() && mConfirmRisk->isChecked())
-                                   : (mBench->isChecked() && mConfirmBench->isChecked() && mConfirmRisk->isChecked());
     if (running() || !mRecordFinal) // the last session's records are closed first
         reason = tr("The last send session's records are still being closed; Start again in a moment.");
-    else if (mPassive->isChecked() || !confirmed)
-        reason = tr("Choose a sending mode and confirm every condition first.");
     else
         sendConnection(&reason);
     if (why) *why = reason;
@@ -170,11 +128,11 @@ bool SendSessionWindow::startSession(const QString& scenario)
 {
     QString why;
     if (!readyToStart(&why)) { mMessage = why; refresh(); return false; }
-    const bool vehicle = mVehicle->isChecked();
     CANConnection* connection = sendConnection();
     const PcanSendSink::Settings settings = PcanSendSink::Settings::load(); // File > BlueV8 Settings
-    auto sink = std::make_shared<PcanSendSink>(vehicle ? PcanSendSink::Mode::VehicleReadOnly : PcanSendSink::Mode::IsolatedBench,
-                                               settings);
+    const DiagnosticSettings diagnostics = DiagnosticSettings::load();      // File > BlueV8 Settings
+    // Any valid Classic CAN frame the logic sends (no read-only list: 7534909702).
+    auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, settings, diagnostics.recordCloseWaitMs);
     sink->setScenario(scenario);
     if (!connection->startSendSession(sink)) {
         mMessage = tr("Start refused: stop any capture or simulation on this PCAN connection first.");
@@ -188,7 +146,8 @@ bool SendSessionWindow::startSession(const QString& scenario)
     // Issue #4 7516969432: the session's own record of its diagnostic requests and answers.
     // The handlers add to it whether or not a window shows the result; entries wait in its
     // bounded queue until the session folder is known (tick()).
-    mLog = std::make_shared<DiagnosticsLog>();
+    mLog = std::make_shared<JsonlLog>(DiagnosticsRecord::fileName(), diagnostics.recordQueue, diagnostics.recordCloseWaitMs);
+    mEndReason.clear();
     mRecordFinal = false;
     DiagnosticNotes::setSink([log = mLog](QJsonObject entry) { log->add(std::move(entry)); });
     mMessage = tr("Starting…");
@@ -205,14 +164,6 @@ void SendSessionWindow::stop()
     refresh();
 }
 
-void SendSessionWindow::saveReport()
-{
-    if (!mSink || mSessionDirectory.isEmpty()) return;
-    QString error;
-    if (!mSink->writeReport(mSessionDirectory, &error, mLog ? mLog->summary() : QJsonObject()))
-        mMessage = tr("send-session.json not written: %1").arg(error);
-}
-
 void SendSessionWindow::tick()
 {
     if (mSink && !mSessionEnded) {
@@ -226,14 +177,15 @@ void SendSessionWindow::tick()
                 mSessionDirectory = state.directory;
                 mMessage.clear(); // "Starting…" is over
                 QString error;
-                if (mLog && !mLog->open(mSessionDirectory, PcanSendSink::modeName(mSink->mode()), &error))
-                    mMessage = tr("diagnostics.jsonl not written: %1").arg(error);
+                if (!mSink->openRecord(mSessionDirectory, &error))
+                    mMessage = tr("send-session.jsonl not written: %1").arg(error);
+                if (mLog && !mLog->open(mSessionDirectory, DiagnosticsRecord::header(PcanSendSink::modeName(mSink->mode())), &error))
+                    mMessage += (mMessage.isEmpty() ? QString() : QStringLiteral("\n")) + tr("diagnostics.jsonl not written: %1").arg(error);
             }
             if (mSink->markUnknownIfOverdue(state)) {
                 // UNKNOWN: never resend; stop the session (Stop waits for the call to return).
                 mStopRequested = true;
                 mConnectionUsed->requestCaptureStop();
-                saveReport();
                 refresh();
             }
             if (!state.startInFlight && !state.active && !state.stopInFlight) {
@@ -241,56 +193,33 @@ void SendSessionWindow::tick()
                 mSessionEnded = true;
                 // Stop is complete: no more entries, the writer finishes the record (final line).
                 endRecord(mStopRequested ? QStringLiteral("session ended after Stop") : QStringLiteral("session ended"));
-                // Every new session is confirmed again, after a fault or UNKNOWN most of all.
-                for (auto* b : {mConfirmBench, mConfirmAuthorized, mConfirmStationary, mConfirmRisk}) b->setChecked(false);
-                saveReport();
                 refresh();
             }
         }
     }
     if (mLog && !mRecordFinal && mSessionEnded && mLog->finished()) {
-        // diagnostics.jsonl is closed: the report gets the record's last summary, and the
-        // folder can be checked and packed (with its TRC files, see AcceptancePanel).
-        mRecordFinal = true;
-        saveReport();
-        if (!mSessionDirectory.isEmpty()) emit sessionRecorded(mSessionDirectory);
-        refresh();
+        // diagnostics.jsonl is closed: send-session.jsonl gets its summary on its final line;
+        // once that is written the folder can be checked and packed (with its TRC files, see
+        // CaptureSessionsPanel).
+        finishSendRecord();
+        if (mSink->record().finished()) {
+            mRecordFinal = true;
+            // Issue #4 7540360218: the folder may now get its name after Stop; the panel finds it
+            // there (CaptureNaming::currentPath) once it is renamed.
+            if (mConnectionUsed) mConnectionUsed->releaseSessionFolder(mSink);
+            if (!mSessionDirectory.isEmpty()) emit sessionRecorded(mSessionDirectory);
+            refresh();
+        }
     }
-    if (++mTicks % 5 == 0) {
-        if ((mTicks % 20) == 0 && running()) saveReport(); // about once a second while running
-        refresh();
-    }
+    if (++mTicks % 5 == 0) refresh();
 }
 
 void SendSessionWindow::refresh()
 {
-    const bool vehicle = mVehicle->isChecked(), bench = mBench->isChecked();
-    if (vehicle)
-        mRisk->setText(tr("Only read-only diagnostic requests are sent: OBD-II services 01, 02, 03, 06, 07, 09, 0A and UDS 22, "
-                          "19, 3E, 10 01, as ISO-TP single frames to 0x7DF/0x7E0-0x7E7 or 0x18DB33F1/0x18DAxxF1, plus ISO-TP "
-                          "flow control. Raw frames, clearing codes, writes, routines, security access, communication or "
-                          "I/O control and any engine or emission control are refused and recorded. Even reading puts the "
-                          "PCAN on the bus: use it only with authorization, on a stationary vehicle, and within the law."));
-    else if (bench)
-        mRisk->setText(tr("Any valid Classic CAN frame is sent, including diagnostic writes. Only for ECUs or simulators "
-                          "that are not connected to a vehicle."));
-    else
-        mRisk->setText(tr("Capture stays passive and listen-only from the main window. Nothing is sent from here."));
-    mConfirmBench->setVisible(bench);
-    mConfirmAuthorized->setVisible(vehicle);
-    mConfirmStationary->setVisible(vehicle);
-    mConfirmRisk->setVisible(bench || vehicle);
-    const bool confirmed = vehicle ? (mConfirmAuthorized->isChecked() && mConfirmStationary->isChecked() && mConfirmRisk->isChecked())
-                                   : (bench && mConfirmBench->isChecked() && mConfirmRisk->isChecked());
     QString why;
     CANConnection* connection = running() ? mConnectionUsed.data() : sendConnection(&why);
     mConnection->setText(connection ? tr("Connection: %1").arg(connection->getPort()) : why);
-    const bool active = running();
-    mStart->setEnabled(!active && mRecordFinal && confirmed && connection);
-    mStop->setEnabled(active && !mStopRequested);
-    for (QWidget* w : std::initializer_list<QWidget*>{mPassive, mBench, mVehicle, mConfirmBench, mConfirmAuthorized,
-                                                      mConfirmStationary, mConfirmRisk})
-        w->setEnabled(!active);
+    mSendFrames->setEnabled(!running());
     QString text;
     if (mSink) {
         const auto c = mSink->counters();
@@ -304,19 +233,22 @@ void SendSessionWindow::refresh()
         text += tr("\nReceived %1 (not delivered: %2)").arg(c.received).arg(c.receiveDropped);
         text += tr("\nAdmission limit: %1 frames/s, at most %2 at once").arg(mSink->effectiveRate()).arg(mSink->effectiveBurst());
         if (!c.lastRejection.isEmpty()) text += tr("\nLast refused: %1").arg(c.lastRejection);
-        if (!mSessionDirectory.isEmpty()) text += tr("\nRecord: %1/send-session.json").arg(mSessionDirectory);
-        if (mLog) {
-            // Shown so a record that is not complete is never mistaken for a complete one.
-            const auto d = mLog->counters();
+        if (!mSessionDirectory.isEmpty()) text += tr("\nRecords in: %1").arg(mSessionDirectory);
+        // Shown so a record that is not complete is never mistaken for a complete one (a full
+        // queue drops entries and says how many: issue #4 7536403933).
+        const auto describe = [this](const QString& title, const JsonlLog& log) {
+            const auto d = log.counters();
             if (d.opened)
-                text += tr("\nDiagnostics record: diagnostics.jsonl, %1 entries written%2%3%4")
-                            .arg(d.written)
-                            .arg(d.dropped ? tr(", %1 NOT recorded (queue full)").arg(d.dropped) : QString(),
-                                 d.writeFailed ? tr(", WRITE FAILED: %1 (%2 lost)").arg(d.error).arg(d.lost) : QString(),
-                                 d.finished ? tr(", closed") : QString());
-            else if (d.writeFailed)
-                text += tr("\nDiagnostics record NOT written: %1").arg(d.error);
-        }
+                return tr("\n%1: %2, %3 entries written%4%5%6")
+                    .arg(title, log.fileName())
+                    .arg(d.written)
+                    .arg(d.dropped ? tr(", %1 NOT recorded (queue full)").arg(d.dropped) : QString(),
+                         d.writeFailed ? tr(", WRITE FAILED: %1 (%2 lost)").arg(d.error).arg(d.lost) : QString(),
+                         d.finished ? tr(", closed") : QString());
+            return d.writeFailed ? tr("\n%1 NOT written: %2").arg(title, d.error) : QString();
+        };
+        text += describe(tr("Send record"), mSink->record());
+        if (mLog) text += describe(tr("Diagnostics record"), *mLog);
     }
     if (!mMessage.isEmpty())
         text = mMessage + (text.isEmpty() ? QString() : QStringLiteral("\n") + text);

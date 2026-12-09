@@ -56,9 +56,10 @@ SOURCES += main.cpp\
     mainwindow.cpp \
     readinesspanel.cpp \
     systemload.cpp \
+    leftstatspanel.cpp \
     sendsessionwindow.cpp \
     bluev8settingsdialog.cpp \
-    acceptancepanel.cpp \
+    capturesessionspanel.cpp \
     sessionacceptance.cpp \
     sessionzip.cpp \
     r2client.cpp \
@@ -95,7 +96,7 @@ SOURCES += main.cpp\
     motorcontrollerconfigwindow.cpp \
     connections/canconnection.cpp \
     connections/pcansendsink.cpp \
-    connections/diagnosticslog.cpp \
+    connections/jsonllog.cpp \
     connections/serialbusconnection.cpp \
     connections/canconfactory.cpp \
     connections/gvretserial.cpp \
@@ -155,10 +156,11 @@ HEADERS  += mainwindow.h \
     third_party/monocypher/monocypher-ed25519.h \
     readinesspanel.h \
     systemload.h \
+    leftstatspanel.h \
     sendsessionwindow.h \
     bluev8settingsdialog.h \
     systemloadstate.h \
-    acceptancepanel.h \
+    capturesessionspanel.h \
     sessionacceptance.h \
     sessionzip.h \
     r2client.h \
@@ -235,7 +237,9 @@ HEADERS  += mainwindow.h \
     connections/canconnection.h \
     connections/sendticket.h \
     connections/pcansendsink.h \
-    connections/diagnosticslog.h \
+    connections/capturesettings.h \
+    connections/capturenaming.h \
+    connections/jsonllog.h \
     connections/serialbusconnection.h \
     connections/canconconst.h \
     connections/canconfactory.h \
@@ -269,6 +273,7 @@ HEADERS  += mainwindow.h \
     signalviewerwindow.h \
     bus_protocols/isotp_handler.h \
     bus_protocols/diagnosticnotes.h \
+    bus_protocols/diagnosticids.h \
     bus_protocols/diagnosticsettings.h \
     bus_protocols/j1939_handler.h \
     bus_protocols/obd2_pids.h \

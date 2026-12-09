@@ -45,6 +45,9 @@ public:
                                 QString captureRoot = {}, std::shared_ptr<PCANBasicApi> api = {},
                                 int displayQueueSize = 4000);
     ~PCANBasicConnection() override;
+    // Issue #4 7535146172 part 2: CAN_Read calls per batch (CaptureSettings, default 4096);
+    // set before Start.
+    void setReadsPerBatch(int reads) { mReadsPerBatch = reads < 1 ? 1 : reads; }
     CaptureControlState captureControlState() const override;
     bool startCapture(const QString& scenario) override;
     bool startLiveInput(std::shared_ptr<LiveInputSink> sink) override;
@@ -55,6 +58,8 @@ public:
     // sending and diagnostics) through sink. Same Start/Stop and single-session rules.
     bool startSendSession(std::shared_ptr<PcanSendSink> sink) override;
     std::shared_ptr<PcanSendSink> sendSession() const override { return std::atomic_load(&mSendSink); }
+    // Issue #4 7540360218: that send session's window has finished its records in the session folder.
+    void releaseSessionFolder(std::shared_ptr<PcanSendSink> sink) override;
     bool submitActiveFrames(const QList<CommFrame>& frames) override;
     SendTicket submitFrame(const CommFrame& frame) override;
     void flushActiveOutput(quint64 request) override;
@@ -117,6 +122,23 @@ private:
     QString healthSummary(const std::shared_ptr<PcanHealth::State>&) const;
     void accept(const TPCANMsg&, const TPCANTimestamp&, TPCANStatus);
     bool finalizeTraceNames(); // worker only, after verified Trace close and device release
+    // Issue #4 7540360218 (capturenaming.h): a session folder still to get its name after Stop.
+    struct SessionFolder {
+        QString startPath, path, scenario;
+        QDateTime localStart;
+        bool send = false;
+        int sequence = 0;
+        qint64 startedMono = -1, endedMono = -1;
+        bool current = false; // the latest session: renamed only once its writers are all closed
+        std::weak_ptr<PcanSendSink> heldBy; // a send session's, until its window released it
+        bool held = false;
+    };
+    // Renames each folder in mFolders that nothing writes in any more (worker, or the owner while
+    // the worker is idle, as finishDiagnostics()).
+    void nameSessionFolders();
+    QMutex mFolderMutex; // mFolders, and one rename at a time; taken before mCaptureMetadataMutex
+    QList<SessionFolder> mFolders;
+    QString mTracePrefix; // TRC names of the current session; guarded like mCaptureScenario
     std::shared_ptr<PCANBasicApi> mApi;
     std::shared_ptr<PcanHealth::State> mHealth;
     std::unique_ptr<PcanDiagnostics> mDiagnostics;
@@ -164,6 +186,8 @@ private:
     int mLastDrainExit = 0, mLastDrainReads = 0; // worker only; see PcanHealth::State::finalDrainExit
     bool mFinalDrain = false; // piStop's drain is running and its outcome is not yet published
     int mDrainReads = 0;      // CAN_Read calls of the running batch, for a release inside it
+    std::atomic<int> mReadsPerBatch{4096};
+    int mTraceSegmentMb = 100; // worker only: the TRC file size of this session (configureTraceFiles)
     quint64 mGeneration = 0;
     TPCANStatus mLastStatus = PCAN_ERROR_OK;
     quint64 mReportedDisplayDropped = 0;

@@ -2,11 +2,7 @@
 #include <QScopeGuard>
 
 #include <QDateTime>
-#include <QDir>
 #include <QElapsedTimer>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QSaveFile>
 #include <QSettings>
 #include <algorithm>
 #include <cmath>
@@ -18,13 +14,6 @@ qint64 monotonicMs()
     return clock.elapsed();
 }
 
-bool isDiagnosticRequestId(const CommFrame& frame)
-{
-    const quint32 id = frame.frameId();
-    if (!frame.hasExtendedFrameFormat())
-        return id == 0x7DF || (id >= 0x7E0 && id <= 0x7E7); // OBD-II / ISO 15765-4 11-bit requests
-    return id == 0x18DB33F1 || (id & 0xFFFF00FFu) == 0x18DA00F1u; // 29-bit functional / physical from tester F1
-}
 } // namespace
 
 PcanSendSink::Settings PcanSendSink::Settings::clamped() const
@@ -35,8 +24,8 @@ PcanSendSink::Settings PcanSendSink::Settings::clamped() const
     s.writeTimeoutMs = std::clamp(s.writeTimeoutMs, MinWriteTimeoutMs, MaxWriteTimeoutMs);
     s.queueCapacity = std::clamp(s.queueCapacity, MinQueue, MaxQueue);
     s.maxFramesPerSecond = std::clamp(s.maxFramesPerSecond, MinRate, MaxRate);
-    s.vehicleFramesPerSecond = std::clamp(s.vehicleFramesPerSecond, MinVehicleRate, MaxVehicleRate);
-    s.vehicleBurst = std::clamp(s.vehicleBurst, MinVehicleBurst, MaxVehicleBurst);
+    s.recordQueue = std::clamp(s.recordQueue, MinRecordQueue, MaxRecordQueue);
+    s.deliveryBuffer = std::clamp(s.deliveryBuffer, MinDeliveryBuffer, MaxDeliveryBuffer);
     return s;
 }
 
@@ -50,8 +39,9 @@ PcanSendSink::Settings PcanSendSink::Settings::load()
     s.writeTimeoutMs = q.value("ActiveSend/WriteTimeoutMs", d.writeTimeoutMs).toInt();
     s.queueCapacity = q.value("ActiveSend/QueueCapacity", d.queueCapacity).toInt();
     s.maxFramesPerSecond = q.value("ActiveSend/MaxFramesPerSecond", d.maxFramesPerSecond).toInt();
-    s.vehicleFramesPerSecond = q.value("ActiveSend/VehicleFramesPerSecond", d.vehicleFramesPerSecond).toInt();
-    s.vehicleBurst = q.value("ActiveSend/VehicleBurst", d.vehicleBurst).toInt();
+    s.stopOnUnknown = q.value("ActiveSend/StopOnUnknown", d.stopOnUnknown).toBool();
+    s.recordQueue = q.value("ActiveSend/RecordQueue", d.recordQueue).toInt();
+    s.deliveryBuffer = q.value("ActiveSend/DeliveryBuffer", d.deliveryBuffer).toInt();
     return s.clamped();
 }
 
@@ -64,49 +54,15 @@ void PcanSendSink::Settings::save() const
     q.setValue("ActiveSend/WriteTimeoutMs", s.writeTimeoutMs);
     q.setValue("ActiveSend/QueueCapacity", s.queueCapacity);
     q.setValue("ActiveSend/MaxFramesPerSecond", s.maxFramesPerSecond);
-    q.setValue("ActiveSend/VehicleFramesPerSecond", s.vehicleFramesPerSecond);
-    q.setValue("ActiveSend/VehicleBurst", s.vehicleBurst);
+    q.setValue("ActiveSend/StopOnUnknown", s.stopOnUnknown);
+    q.setValue("ActiveSend/RecordQueue", s.recordQueue);
+    q.setValue("ActiveSend/DeliveryBuffer", s.deliveryBuffer);
 }
 
-PcanSendSink::PcanSendSink(Mode mode, const Settings& settings)
-    : nowMs(monotonicMs), mMode(mode), mSettings(settings.clamped())
+PcanSendSink::PcanSendSink(Mode mode, const Settings& settings, int recordCloseWaitMs)
+    : nowMs(monotonicMs), mMode(mode), mSettings(settings.clamped()),
+      mRecord(std::make_unique<JsonlLog>(recordFileName(), mSettings.recordQueue, recordCloseWaitMs))
 {
-}
-
-QString PcanSendSink::vehicleRejection(const CommFrame& frame)
-{
-    if (!frame.isValid() || frame.frameType() != CommFrame::CANDataFrame || frame.hasFlexibleDataRateFormat())
-        return QStringLiteral("not a Classic CAN data frame");
-    if (!isDiagnosticRequestId(frame))
-        return QStringLiteral("ID 0x%1 is not a diagnostic request ID (0x7DF, 0x7E0-0x7E7, 0x18DB33F1, 0x18DAxxF1)")
-            .arg(frame.frameId(), 0, 16);
-    const QByteArray d = frame.payload();
-    if (d.isEmpty() || d.size() > 8) return QStringLiteral("payload must be 1 to 8 bytes");
-    const int type = quint8(d[0]) >> 4;
-    if (type == 3) { // ISO-TP flow control from the tester, needed to read multi-frame answers
-        if ((quint8(d[0]) & 0x0F) > 2) return QStringLiteral("invalid ISO-TP flow control status");
-        return {};
-    }
-    if (type != 0) return QStringLiteral("only single-frame requests are allowed (multi-frame requests are not checked as read-only)");
-    const int length = quint8(d[0]) & 0x0F;
-    if (length < 1 || length > 7 || d.size() < length + 1) return QStringLiteral("invalid ISO-TP single frame length");
-    const quint8 service = quint8(d[1]);
-    const quint8 sub = length >= 2 ? quint8(d[2]) : 0;
-    switch (service) {
-    case 0x01: case 0x02: case 0x03: case 0x06: case 0x07: case 0x09: case 0x0A:
-        return {}; // OBD-II read services (current data, freeze frame, DTCs, tests, vehicle info, permanent DTCs)
-    case 0x22: case 0x19:
-        return {}; // UDS ReadDataByIdentifier, ReadDTCInformation
-    case 0x3E:
-        if (length == 2 && (sub == 0x00 || sub == 0x80)) return {}; // TesterPresent
-        return QStringLiteral("TesterPresent must be 3E 00 or 3E 80");
-    case 0x10:
-        if (length == 2 && (sub == 0x01 || sub == 0x81)) return {}; // default session only
-        return QStringLiteral("only the default diagnostic session (10 01) is allowed");
-    default:
-        return QStringLiteral("service 0x%1 is not a read-only service (clearing, writing, routines, security access, "
-                              "communication or I/O control are refused)").arg(service, 2, 16, QLatin1Char('0'));
-    }
 }
 
 void PcanSendSink::setWake(std::function<void(int)> wake)
@@ -118,16 +74,17 @@ void PcanSendSink::setWake(std::function<void(int)> wake)
 
 int PcanSendSink::effectiveRate() const
 {
-    return mMode == Mode::VehicleReadOnly ? mSettings.vehicleFramesPerSecond : mSettings.maxFramesPerSecond;
+    return mSettings.maxFramesPerSecond;
 }
 
 int PcanSendSink::effectiveBurst() const
 {
-    return mMode == Mode::VehicleReadOnly ? mSettings.vehicleBurst : mSettings.maxFramesPerSecond; // bench: a 1 s burst
+    return mSettings.maxFramesPerSecond; // a 1 s burst
 }
 
 bool PcanSendSink::Bucket::take(qint64 now, int rate, int burst, int* waitMs)
 {
+    if (rate <= 0) { if (waitMs) *waitMs = 0; return true; } // 0: unlimited (issue #4 7535146172)
     if (atMs < 0) tokens = burst;
     else if (now > atMs) tokens = std::min(double(burst), tokens + double(now - atMs) * rate / 1000.0);
     atMs = std::max(atMs, now);
@@ -163,7 +120,7 @@ std::function<void()> PcanSendSink::deliveryWake()
 std::function<void()> PcanSendSink::pushResult(quint64 id, CANConnection::TransmitState state, const QString& detail)
 {
     if (!id) return {};
-    if (mResults.size() >= MaxResults) { ++mCounters.resultsDropped; return {}; }
+    if (mResults.size() >= mSettings.deliveryBuffer) { ++mCounters.resultsDropped; return {}; }
     CANConnection::SendTicket result;
     result.id = id;
     result.state = state;
@@ -188,10 +145,10 @@ void PcanSendSink::offer(const CommFrame& frame)
     {
         QMutexLocker lock(&mMutex);
         ++mCounters.received;
-        if (mReceived.size() >= MaxReceived) {
+        if (mReceived.size() >= mSettings.deliveryBuffer) {
             if (++mCounters.receiveDropped == 1)
                 addRecord(&frame, 0, 0, QStringLiteral("receive delivery full (%1 frames waiting): received frames "
-                                                       "not given to the diagnostic windows are counted as receiveDropped").arg(MaxReceived));
+                                                       "not given to the diagnostic windows are counted as receiveDropped").arg(mSettings.deliveryBuffer));
         } else {
             mReceived.append(frame);
         }
@@ -234,8 +191,6 @@ PcanSendSink::Submit PcanSendSink::submitLocked(const CommFrame& frame, quint64*
         if (!frame.isValid() || frame.frameType() != CommFrame::CANDataFrame || frame.hasFlexibleDataRateFormat()
             || frame.payload().size() > 8 || frame.frameId() > (frame.hasExtendedFrameFormat() ? 0x1FFFFFFFu : 0x7FFu))
             why = QStringLiteral("not a valid Classic CAN data frame");
-        else if (mMode == Mode::VehicleReadOnly)
-            why = vehicleRejection(frame);
         if (!why.isEmpty()) {
             ++mCounters.rejected;
             mCounters.lastRejection = why;
@@ -279,6 +234,24 @@ bool PcanSendSink::markUnknownIfOverdue(const CANConnection::CaptureControlState
 {
     if (mUnknown.load() || !state.activeWriteInFlight || state.operationAgeMs < mSettings.writeTimeoutMs)
         return false;
+    if (!mSettings.stopOnUnknown) {
+        // Issue #4 7535146172 part 2, "Stop sending after UNKNOWN" off: the call is still UNKNOWN
+        // and its frame is never resent, but sending stays open; the frames behind it go out once
+        // the call returns (its late result is recorded as below). Returns false: no stop.
+        std::function<void()> wake;
+        {
+            QMutexLocker lock(&mMutex);
+            if (mInFlight == 0 || mInFlight == mUnknownInFlight) return false; // marked once per call
+            mUnknownInFlight = mInFlight;
+            ++mCounters.unknown;
+            mCounters.lastResult = QStringLiteral("UNKNOWN: CAN_Write did not return within %1 ms; not resent, sending goes on "
+                                                  "(Stop sending after UNKNOWN is off)").arg(mSettings.writeTimeoutMs);
+            addRecord(nullptr, 0, 0, mCounters.lastResult);
+            wake = pushResult(mInFlight, CANConnection::TransmitState::Unknown, mCounters.lastResult);
+        }
+        if (wake) wake();
+        return false;
+    }
     if (mUnknown.exchange(true)) return false;
     std::function<void()> wake;
     {
@@ -367,9 +340,12 @@ void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::Li
     mInFlight = 0;
     if (outcome.attempts > 1) mCounters.retries += quint64(outcome.attempts - 1);
     if (outcome.attempts > 0) mCounters.lastStatus = outcome.lastStatus;
-    if (mUnknown.load() && outcome.attempts > 0) {
-        // UNKNOWN is marked only while a driver call is running and closes sending, so the only
-        // frame finishing after it is the call the watchdog gave up on: record it, send nothing.
+    const bool lateUnknown = mUnknown.load() || (ticket != 0 && ticket == mUnknownInFlight);
+    if (lateUnknown && outcome.attempts > 0) {
+        mUnknownInFlight = 0;
+        // UNKNOWN is marked only while a driver call is running. With the stop on it closes sending,
+        // so the only frame finishing after it is that call; with the stop off, mUnknownInFlight
+        // names it. Either way: record its late result, resend nothing.
         if (outcome.result == R::Accepted) {
             ++mCounters.lateAccepted;
             mCounters.lastResult = QStringLiteral("UNKNOWN resolved late: driver accepted the frame after %1 ms; not resent")
@@ -415,56 +391,53 @@ void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::Li
 
 QString PcanSendSink::modeName(Mode mode)
 {
-    return mode == Mode::VehicleReadOnly ? QStringLiteral("vehicle-diagnostics-read-only") : QStringLiteral("isolated-bench");
+    (void)mode;
+    return QStringLiteral("send");
 }
 
 QString PcanSendSink::sessionMode() const
 {
-    return mMode == Mode::VehicleReadOnly
-        ? QStringLiteral("active Classic CAN send session: authorized vehicle diagnostics, read-only requests only")
-        : QStringLiteral("active Classic CAN send session: isolated non-vehicle bench, raw frames and diagnostics");
+    return QStringLiteral("active Classic CAN send session: the frames the JS logic sends (Send frames)");
 }
 
 void PcanSendSink::addRecord(const CommFrame* frame, int attempts, quint32 status, const QString& result)
 {
-    if (mRecords.size() >= MaxRecords) { ++mDroppedRecords; return; }
-    Record r;
-    r.utc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
-    if (frame) { r.id = frame->frameId(); r.extended = frame->hasExtendedFrameFormat(); r.data = frame->payload(); }
-    r.attempts = attempts;
-    r.status = status;
-    r.result = result;
-    mRecords.append(r);
+    // Into the record's bounded queue; never waits for the disk (issue #4 7536403933).
+    QJsonObject r{{"type", "record"}, {"utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+                  {"attempts", attempts}, {"status", QStringLiteral("0x%1").arg(status, 0, 16)}, {"result", result}};
+    if (frame) {
+        r.insert("id", QStringLiteral("0x%1").arg(frame->frameId(), 0, 16));
+        r.insert("extended", frame->hasExtendedFrameFormat());
+        r.insert("data", QString::fromLatin1(frame->payload().toHex(' ')));
+    }
+    mRecord->add(std::move(r));
 }
 
-QList<PcanSendSink::Record> PcanSendSink::records() const
+QJsonObject PcanSendSink::header() const
 {
-    QMutexLocker lock(&mMutex);
-    return mRecords;
-}
-
-QJsonObject PcanSendSink::report() const
-{
-    QMutexLocker lock(&mMutex);
-    const Counters& c = mCounters;
-    QJsonArray records;
-    for (const Record& r : mRecords)
-        records.append(QJsonObject{{"utc", r.utc}, {"id", QStringLiteral("0x%1").arg(r.id, 0, 16)}, {"extended", r.extended},
-                                   {"data", QString::fromLatin1(r.data.toHex(' '))}, {"attempts", r.attempts},
-                                   {"status", QStringLiteral("0x%1").arg(r.status, 0, 16)}, {"result", r.result}});
     return {
-        {"schema", 1},
-        {"issue", "#4 7511654223"},
+        {"schema", 2},
+        {"tool", "BlueV8 send session record (issue #4 7511654223, 7536403933)"},
         {"mode", modeName(mMode)},
         {"session_mode", sessionMode()},
         {"settings", QJsonObject{{"retries", mSettings.retries}, {"backoff_ms", mSettings.backoffMs},
                                  {"write_timeout_ms", mSettings.writeTimeoutMs}, {"queue_capacity", mSettings.queueCapacity},
                                  {"max_frames_per_second", mSettings.maxFramesPerSecond},
-                                 {"vehicle_frames_per_second", mSettings.vehicleFramesPerSecond},
-                                 {"vehicle_burst", mSettings.vehicleBurst},
+                                 {"stop_on_unknown", mSettings.stopOnUnknown}, {"record_queue", mSettings.recordQueue},
+                                 {"delivery_buffer", mSettings.deliveryBuffer},
                                  {"effective_frames_per_second", effectiveRate()}, {"effective_burst", effectiveBurst()}}},
         {"rate_rule", "the effective rate and burst bound both admission and the CAN_Write calls: a frame admitted while the device worker was busy waits in the queue for its turn (counted as write_waits) and is not sent with the backlog at once"},
         {"retry_rule", "only PCAN_ERROR_QXMTFULL / PCAN_ERROR_XMTFULL (driver did not take the frame); a call that does not return is UNKNOWN and never resent"},
+        {"receive_rule", "every received frame of the session goes to the diagnostic windows through this session, not the display queue (display pause or overflow does not drop it); overflow of the bounded delivery is counted as receive_dropped"},
+        {"note", "one JSON object per line: this header, a record line for each noteworthy frame result (refused, retried, failed, not sent, UNKNOWN) in seq order (a gap in seq is a record dropped because the queue was full; an overflow line says how many), and once the session ended a final line with the send counters and the diagnostics.jsonl summary"},
+    };
+}
+
+QJsonObject PcanSendSink::summary() const
+{
+    QMutexLocker lock(&mMutex);
+    const Counters& c = mCounters;
+    return {
         {"counters", QJsonObject{{"submitted", qint64(c.submitted)}, {"queued", qint64(c.queued)}, {"refused", qint64(c.rejected)},
                                  {"queue_full", qint64(c.queueFull)}, {"rate_limited", qint64(c.rateLimited)},
                                  {"after_close", qint64(c.closed)}, {"accepted", qint64(c.accepted)},
@@ -473,25 +446,21 @@ QJsonObject PcanSendSink::report() const
                                  {"late_accepted", qint64(c.lateAccepted)}, {"late_failed", qint64(c.lateFailed)},
                                  {"received", qint64(c.received)}, {"receive_dropped", qint64(c.receiveDropped)},
                                  {"results_dropped", qint64(c.resultsDropped)}, {"write_waits", qint64(c.writeWaits)}}},
-        {"receive_rule", "every received frame of the session goes to the diagnostic windows through this session, not the display queue (display pause or overflow does not drop it); overflow of the bounded delivery is counted as receive_dropped"},
         {"last_status", QStringLiteral("0x%1").arg(c.lastStatus, 0, 16)},
         {"last_result", c.lastResult},
         {"closed", mClosed.load()},
-        {"records", records},
-        {"records_dropped", qint64(mDroppedRecords)},
     };
 }
 
-bool PcanSendSink::writeReport(const QString& sessionDirectory, QString* error, const QJsonObject& diagnostics) const
+bool PcanSendSink::openRecord(const QString& sessionDirectory, QString* error)
 {
     if (sessionDirectory.isEmpty()) { if (error) *error = QStringLiteral("no session folder"); return false; }
-    QSaveFile file(QDir(sessionDirectory).filePath(QStringLiteral("send-session.json")));
-    QJsonObject content = report();
-    if (!diagnostics.isEmpty()) content.insert("diagnostics", diagnostics);
-    const QByteArray bytes = QJsonDocument(content).toJson();
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-        if (error) *error = file.errorString();
-        return false;
-    }
-    return true;
+    return mRecord->open(sessionDirectory, header(), error);
+}
+
+void PcanSendSink::finishRecord(const QString& reason, const QJsonObject& diagnostics)
+{
+    QJsonObject fields = summary();
+    if (!diagnostics.isEmpty()) fields.insert("diagnostics", diagnostics);
+    mRecord->finish(reason, fields);
 }

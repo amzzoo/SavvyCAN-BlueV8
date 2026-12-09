@@ -23,10 +23,10 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/trc_import.cpp"
     "#include \"framefileio.h\"\n#include <cmath>\n#include <limits>\n${IMPORT_METHODS}")
 set(D2_PRODUCTION_SOURCES
     "${ROOT}/connections/pcandiagnostics.cpp" "${ROOT}/connections/pcandiagnostics.h"
-    "${ROOT}/connections/pcanbasicconnection.cpp" "${ROOT}/connections/pcanbasicconnection.h"
+    "${ROOT}/connections/pcanbasicconnection.cpp" "${ROOT}/connections/pcanbasicconnection.h" "${ROOT}/bus_protocols/diagnosticids.h"
     "${ROOT}/connections/pcansendsink.cpp" "${ROOT}/connections/pcansendsink.h" "${ROOT}/connections/sendticket.h"
     # Issue #4 7516969432: the send session's diagnostics record.
-    "${ROOT}/connections/diagnosticslog.cpp" "${ROOT}/connections/diagnosticslog.h" "${ROOT}/bus_protocols/diagnosticnotes.h"
+    "${ROOT}/connections/jsonllog.cpp" "${ROOT}/connections/jsonllog.h" "${ROOT}/bus_protocols/diagnosticnotes.h"
     # Issue #4 audit 7514603428: ISO-TP and OBD-II over the send session (request/answer loop).
     "${ROOT}/bus_protocols/isotp_handler.cpp" "${ROOT}/bus_protocols/isotp_handler.h"
     "${ROOT}/bus_protocols/obd2_poller.cpp" "${ROOT}/bus_protocols/obd2_poller.h"
@@ -53,7 +53,7 @@ set(D2_PRODUCTION_SOURCES
     "${ROOT}/systemload.cpp" "${ROOT}/systemload.h" "${ROOT}/systemloadstate.h"
     # Issue #2 session check after Stop.
     "${ROOT}/sessionacceptance.cpp" "${ROOT}/sessionacceptance.h"
-    "${ROOT}/acceptancepanel.cpp" "${ROOT}/acceptancepanel.h"
+    "${ROOT}/capturesessionspanel.cpp" "${ROOT}/capturesessionspanel.h"
     "${ROOT}/sessionzip.cpp" "${ROOT}/sessionzip.h"
     "${ROOT}/r2client.cpp" "${ROOT}/r2client.h" "${ROOT}/r2upload.cpp" "${ROOT}/r2upload.h"
     "${ROOT}/r2dialogs.cpp" "${ROOT}/r2dialogs.h"
@@ -77,9 +77,12 @@ add_test(NAME bluev8_d2_fake COMMAND bluev8_d2_fake
 set_tests_properties(bluev8_d2_fake PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180) # System Load on/off runs add ~20 s
 
 # Issue #2 R2 upload: SigV4, credential seam and the uploader against an in-process fake S3.
+# Issue #4 7552123787: the upload window packs a chosen folder (sessionzip), so the ZIP code is linked.
 add_executable(bluev8_d2_r2 tst_r2.cpp fake_s3.h
     "${ROOT}/r2client.cpp" "${ROOT}/r2client.h" "${ROOT}/r2upload.cpp" "${ROOT}/r2upload.h"
-    "${ROOT}/r2dialogs.cpp" "${ROOT}/r2dialogs.h")
+    "${ROOT}/r2dialogs.cpp" "${ROOT}/r2dialogs.h"
+    "${ROOT}/sessionzip.cpp" "${ROOT}/sessionzip.h" "${ROOT}/sessionacceptance.cpp" "${ROOT}/sessionacceptance.h"
+    "${ROOT}/third_party/miniz/miniz.c" "${ROOT}/third_party/miniz/miniz.h")
 target_include_directories(bluev8_d2_r2 PRIVATE "${ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(bluev8_d2_r2 PRIVATE Qt6::Core Qt6::Network Qt6::Test Qt6::Widgets)
 if(BLUEV8_ASAN_UBSAN)
