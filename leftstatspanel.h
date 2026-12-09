@@ -5,7 +5,9 @@
 // driver cannot report it; the numbers change once a second (issue #15 item 7: by default; UI
 // Statistics Refresh in BlueV8 Settings, which the Send Logic counters follow too, 7559491139);
 // Clear starts the counts shown here from 0 (the connection's counters, acceptance and logs are
-// not touched).
+// not touched). Issue #18: in two parts, read and sent: the PCAN box has the frames read (the
+// diagnostic ones as requests and answers) and the send confirmation; the diagnostic frames sent
+// and the Send Logic requests' outcomes are a row under Send Logic, with Clear as before.
 #ifndef LEFTSTATSPANEL_H
 #define LEFTSTATSPANEL_H
 #include "afm/afmsimpanel.h"

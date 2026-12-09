@@ -73,11 +73,12 @@ struct State {
     std::atomic<quint64> writeErrors{0};
     std::atomic<quint64> dataFrames{0}, statusFrames{0}, errorFrames{0}, rtrFrames{0}, errorSequence{0};
     // Issue #4 7552123787 item 5, for the main window's statistics only (not written to
-    // health.jsonl or session.json): frames read with a diagnostic ID (bus_protocols/diagnosticids.h)
-    // and the driver took for sending with one; echo frames the driver delivered; frames refused
-    // as not Classic/passive; CAN_Write calls that returned an error status (writeErrors above
-    // counts failed writes of the diagnostic record, not CAN_Write).
-    std::atomic<quint64> diagnosticRx{0}, diagnosticTx{0}, echoFrames{0}, invalidFrames{0}, canWriteErrors{0};
+    // health.jsonl or session.json): frames read with a diagnostic ID (bus_protocols/diagnosticids.h),
+    // requests and answers apart (issue #18), and the driver took for sending with one; echo frames
+    // the driver delivered; frames refused as not Classic/passive; CAN_Write calls that returned an
+    // error status (writeErrors above counts failed writes of the diagnostic record, not CAN_Write).
+    std::atomic<quint64> diagnosticRequestRx{0}, diagnosticResponseRx{0}, diagnosticTx{0};
+    std::atomic<quint64> echoFrames{0}, invalidFrames{0}, canWriteErrors{0};
     // Issue #17, send sessions (also in health.jsonl): txAccepted, frames CAN_Write took (any ID);
     // txConfirmed, those whose echo (PCAN_ALLOW_ECHO_FRAMES) came back, i.e. sent on the bus;
     // diagResponses / diagTimeouts, diagnostic requests of the Send Logic (isotp/uds) answered /
