@@ -599,7 +599,7 @@ private slots:
         auto *box = window->ui->leVehicleState;
         const QString before = box->text();
         const auto restore = qScopeGuard([&] { box->setText(before); });
-        QCOMPARE(box->maxLength(), 80);
+        QCOMPARE(box->maxLength(), 32767); // issue #16: no limit of its own (QLineEdit's maximum)
         const QStringList titles{"Door", "Key", "Bus", "Engine / Power"};
         const QList<QStringList> options{
             {"DoorLocked", "DoorUnlock"}, {"KeyLock", "KeyAcc", "KeyRun", "KeyStart"}, {"WakeUp", "BusSleep", "ReadySleep"},
@@ -642,24 +642,26 @@ private slots:
         picker->action("DoorLocked")->trigger();
         QCOMPARE(box->text(), QStringLiteral("KeyStart Idle test 3"));
         QCOMPARE(VehicleState::toggled(QStringLiteral("  a   b "), QStringLiteral("HotCrank"), false), QStringLiteral("a b"));
-        // Never cut short: an option that would pass 80 characters stays unchecked, the box unchanged.
-        const QString long75(75, QLatin1Char('x'));
-        box->setText(long75);
-        QSignalSpy refused(picker, &VehicleStatePicker::refused);
-        picker->action("ColdCrank")->trigger();
-        QCOMPARE(refused.size(), 1); QVERIFY(refused[0][0].toString().contains("80"));
-        QVERIFY(!picker->action("ColdCrank")->isChecked()); QCOMPARE(box->text(), long75);
-        picker->action("Idle")->trigger(); // "Idle " and 75 characters: 80 fits
-        QCOMPARE(box->text(), QStringLiteral("Idle ") + long75); QCOMPARE(refused.size(), 1);
-        // Every option clicked: what fits is added, the rest refused, nothing truncated.
+        // Issue #16: no 80-character limit. Every option can be checked together, all go into the box.
         box->clear();
+        QStringList all;
         for (const auto &group : VehicleState::groups())
-            for (const auto &option : group.options) picker->action(option)->trigger();
-        QVERIFY(box->text().size() <= 80);
-        QVERIFY(refused.size() > 1);
-        for (const auto &group : VehicleState::groups())
-            for (const auto &option : group.options)
-                QCOMPARE(picker->action(option)->isChecked(), box->text().split(' ').contains(option));
+            for (const auto &option : group.options) { picker->action(option)->trigger(); all << option; }
+        QCOMPARE(all.size(), 16);
+        QCOMPARE(box->text(), all.join(' '));
+        QVERIFY(box->text().size() > 80);
+        for (const auto &option : all) QVERIFY(picker->action(option)->isChecked());
+        // Long text typed in stays whole, Chinese included, and options still go in beside it.
+        box->clear();
+        box->setFocus();
+        const QString typed = QString(150, QLatin1Char('y'));
+        QTest::keyClicks(box, typed);
+        QCOMPARE(box->text(), typed);
+        const QString chinese = QStringLiteral("车门解锁") + QString(100, QChar(0x95E8));
+        box->setText(chinese + QStringLiteral(" ") + typed);
+        picker->action("ColdCrank")->trigger();
+        QCOMPARE(box->text(), QStringLiteral("ColdCrank ") + chinese + QStringLiteral(" ") + typed);
+        QVERIFY(picker->action("ColdCrank")->isChecked());
         // The dropdowns are locked with the box (while a capture starts, runs or stops).
         const bool enabled = box->isEnabled();
         box->setEnabled(false);

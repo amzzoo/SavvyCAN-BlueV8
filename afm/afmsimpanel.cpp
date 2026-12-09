@@ -493,6 +493,10 @@ void AfmSimPanel::startSending()
     QMetaObject::invokeMethod(worker, [worker, script, replay, live, transmit, diagnostics] {
         worker->begin(script, replay, live, transmit, diagnostics);
     }, Qt::QueuedConnection);
+    // Issue #16: the PCAN session this run takes its input from (the capture it starts with, or the
+    // send session it runs on) names this version in its folder name and session.json.
+    shared->addLogicVersion(logic.version);
+    if (sessionSink) sessionSink->addLogicVersion(logic.version);
     mState = State::Running;
     emit busyChanged(true);
     refresh();

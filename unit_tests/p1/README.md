@@ -173,9 +173,11 @@ The former capture-pause button is labelled Pause Display / Resume Display.
 
 Vehicle State (issue #4 7552123787, formerly the capture scenario) has four multi-select dropdowns
 (Door, Key, Bus, Engine / Power); checked options are written into an editable box, empty at start,
-in group and option order, followed by any words typed there. The box's final text (1–80 characters;
-an option that would pass 80 stays unchecked) is the scenario: it locks during capture, names the
-folder, ZIP and R2 object, and is retained in `session.json` as `capture_scenario` and `vehicle_state`.
+in group and option order, followed by any words typed there. The box's final text (not empty; any
+length and all options together since issue #16) is the scenario: it locks during capture, names the
+folder, ZIP and R2 object (`<time>_<Vehicle State>_jsv<version>_<send|listen>_S<nn>_<seconds>s`, only
+the Vehicle State shortened where Windows' name and path limits need it), and is retained whole in
+`session.json` as `capture_scenario` and `vehicle_state`.
 It does not change CAN settings or filter the recording. The save-folder link opens the session.
 
 The [SDK fixes the Trace basename](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/23dd49ef-09fc-4048-935a-cf6345656ebc.htm).

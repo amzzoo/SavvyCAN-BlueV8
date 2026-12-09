@@ -86,17 +86,21 @@ bool UploadState::save(const QString& filePath, QString* error) const
     }
 }
 
+// Issue #16: the file's name as it is, Chinese and all, at any length; only spaces and what a
+// Windows file name cannot hold (control characters, < > : " / \ | ? *, a lone surrogate) become _,
+// as in the session names (capturenaming.h namePart), so a session's folder, ZIP and object share
+// one name. Leading dots are dropped (no hidden or "." / ".." names).
 static QString safeName(const QString& in, const QString& fallback)
 {
-    QString out;
-    for (const QChar c : in) {
-        const bool ok = (c >= QLatin1Char('A') && c <= QLatin1Char('Z')) || (c >= QLatin1Char('a') && c <= QLatin1Char('z')) ||
-                        (c >= QLatin1Char('0') && c <= QLatin1Char('9')) || c == QLatin1Char('-') || c == QLatin1Char('_') ||
-                        c == QLatin1Char('.');
-        out += ok ? c : QLatin1Char('_');
+    QString out = in;
+    for (qsizetype i = 0; i < out.size(); ++i) {
+        const QChar c = out.at(i);
+        if (c.isHighSurrogate() && i + 1 < out.size() && out.at(i + 1).isLowSurrogate()) { ++i; continue; }
+        if (c == QLatin1Char(' ') || c.unicode() < 32 || c.isSurrogate() || QStringLiteral("<>:\"/\\|?*").contains(c))
+            out[i] = QLatin1Char('_');
     }
     while (out.startsWith(QLatin1Char('.'))) out.remove(0, 1);
-    return out.isEmpty() ? fallback : out.left(120);
+    return out.isEmpty() ? fallback : out;
 }
 
 QString objectKeyFor(const Settings& s, const QString& fileName, int copy)

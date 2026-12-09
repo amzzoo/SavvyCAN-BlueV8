@@ -1,15 +1,21 @@
-// BlueV8 issue #4 7540360218; Claude Code. One name for a capture session's folder, its ZIP and
-// its R2 object:
-//   <local yyyyMMdd_HH-mm-ss>_<scenario>_<send|listen>_S<nn>_<seconds>s
-//   e.g. 20261209_11-44-25_Cruise_restart_both_send_S01_120s(.zip)
-// Start time in local time to the second; the scenario with spaces as _; send when the session
-// sends frames (Send frames checked); S<nn> the session's number since this program started
-// (capture_sequence); the duration from Start to the end of the session, rounded to the second.
+// BlueV8 issue #4 7540360218, issue #16 part 1; Claude Code. One name for a capture session's
+// folder, its ZIP and its R2 object (the ZIP is <name>.zip, the object <key prefix><name>.zip):
+//   <local yyyyMMdd_HH-mm-ss>_<Vehicle State>_jsv<version>_<send|listen>_S<nn>_<seconds>s
+//   e.g. 20261209_11-44-25_DoorUnlock_KeyRun_Idle_jsv1.5_send_S01_120s(.zip)
+// Start time in local time to the second; the Vehicle State (the capture's scenario) with spaces
+// as _, Chinese and any other text as typed (scenarioPart); jsv and the JS Logic version that ran
+// in the session (logicPart; left out when none ran); send when the session sends frames (Send
+// frames checked); S<nn> the session's number since this program started (capture_sequence); the
+// duration from Start to the end of the session, rounded to the second.
 // The duration is known only after Stop, so the folder is made at Start as
 // <time>_<send|listen>_S<nn> (ASCII whatever the scenario: the PCAN SDK takes the Trace location as
 // an ANSI path) and renamed to the full name once nothing writes in it any more. A name already in
 // use (a folder, or a ZIP or upload record of that name beside it) gets -2, -3, ... The session's
 // UUID stays in session.json (session_id) and SHA-256 sums in the check and upload records.
+// Issue #16: the name has no length limit of its own. Only where a real limit would be passed
+// (kMaxNameUnits for one file or folder name, kMaxPathUnits for a whole path) is the Vehicle State
+// part shortened, at a character boundary, to nothing if need be; the time, JS version, send or
+// listen, number and duration always stay.
 #ifndef CAPTURENAMING_H
 #define CAPTURENAMING_H
 #include <QDateTime>
@@ -22,7 +28,9 @@
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
+#include <QTextBoundaryFinder>
 #include <QThread>
+#include <QTimeZone>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
@@ -36,34 +44,130 @@ inline QDateTime appStartedUtc() { return gAppStartedUtc; }
 // Candidates tried for a free name (name, name-2, ... name-<this>); then the folder keeps its name.
 constexpr int kMaxCopies = 99;
 
-inline QString scenarioPart(const QString& scenario)
+// Issue #16, the real limits, in UTF-16 units (Windows names and paths are UTF-16):
+// one file or folder name (NTFS, exFAT and FAT32 long names) takes at most 255;
+constexpr int kMaxNameUnits = 255;
+// a whole path at most 259 (MAX_PATH 260 with its terminating NUL): this program's MoveFileExW
+// rename, Explorer and most tools (PEAK's, unzip) are not long-path aware. R2 takes object keys of
+// up to 1024 bytes of UTF-8: a session name (at most 234 units, maxSessionName) is at most 702 bytes,
+// its key at most 712 bytes and the key prefix, so only a prefix of over 300 bytes could pass it (R2
+// then refuses the upload; no name is shortened for it).
+constexpr int kMaxPathUnits = 259;
+// The longest name beside a session folder: its ZIP's upload record, the ZIP numbered
+// (SessionZip::targetPath): <name>_99.zip.r2upload.json.
+constexpr int kBesideTailUnits = 21; // "_99.zip.r2upload.json"
+// A TRC volume's name: <session_id time, 18>_<Vehicle State>_PCAN_USBBUS1_<volume>.trc (tracePrefix
+// in pcanbasicconnection.cpp), room for a 4-digit volume number.
+constexpr int kTraceFixedUnits = 18 + 1 + 1 + 21; // "_" "_" "PCAN_USBBUS1_9999.trc"
+// The longest record a session folder gets after it is named: the session check's.
+constexpr int kLateRecordUnits = 15; // "acceptance.json"
+// At Start (traceScenarioRoom), room kept for what is known only at Stop: more duration digits, a
+// JS Logic version started on the session after it began, a -N copy.
+constexpr int kStartReserveUnits = 16;
+
+// Spaces and what Windows does not take in a file name (control characters, < > : " / \ | ? *)
+// become _, as does a lone surrogate (half of a character); everything else stays as typed.
+inline QString namePart(QString out)
 {
-    QString out = scenario.simplified();
-    for (QChar& c : out)
-        if (c == QLatin1Char(' ') || c.unicode() < 32 || QStringLiteral("<>:\"/\\|?*").contains(c)) c = QLatin1Char('_');
+    for (qsizetype i = 0; i < out.size(); ++i) {
+        const QChar c = out.at(i);
+        if (c.isHighSurrogate() && i + 1 < out.size() && out.at(i + 1).isLowSurrogate()) { ++i; continue; }
+        if (c == QLatin1Char(' ') || c.unicode() < 32 || c.isSurrogate() || QStringLiteral("<>:\"/\\|?*").contains(c))
+            out[i] = QLatin1Char('_');
+    }
+    return out;
+}
+inline QString scenarioPart(const QString& scenario) { return namePart(scenario.simplified()); }
+// At most units UTF-16 units of text, cut at a character boundary (never inside a surrogate pair,
+// never between a character and its combining marks); a cut text loses its trailing _ and spaces.
+inline QString shortened(const QString& text, int units)
+{
+    if (text.size() <= units) return text;
+    if (units <= 0) return {};
+    QTextBoundaryFinder boundary(QTextBoundaryFinder::Grapheme, text);
+    boundary.setPosition(units);
+    const qsizetype at = boundary.isAtBoundary() ? units : boundary.toPreviousBoundary();
+    QString out = text.left(qMax<qsizetype>(0, at));
+    while (out.endsWith(QLatin1Char('_')) || out.endsWith(QLatin1Char(' '))) out.chop(1);
     return out;
 }
 inline qint64 durationSeconds(qint64 ms) { return ms <= 0 ? 0 : (ms + 500) / 1000; }
 inline QString timePart(const QDateTime& localStart) { return localStart.toString(QStringLiteral("yyyyMMdd_HH-mm-ss")); }
 inline QString sequencePart(int sequence) { return QStringLiteral("S") + QString::number(sequence).rightJustified(2, QLatin1Char('0')); }
 inline QString kindPart(bool send) { return send ? QStringLiteral("send") : QStringLiteral("listen"); }
+// Issue #16: a JS Logic version as the name shows it: only the .0 patch of a major.minor.patch
+// version is left out (1.5.0 -> 1.5); 1.5.2, 1.5 and 1.5.0.1 stay as they are.
+inline QString logicVersionPart(const QString& version)
+{
+    const QStringList parts = version.split(QLatin1Char('.'));
+    if (parts.size() == 3 && !parts[2].isEmpty() && parts[2].count(QLatin1Char('0')) == parts[2].size())
+        return parts[0] + QLatin1Char('.') + parts[1];
+    return version;
+}
+// The versions run in the session, as jsv1.5 (two in one send session: jsv1.5+1.6); empty: none ran.
+inline QString logicPart(const QStringList& versions)
+{
+    QStringList parts;
+    for (const QString& version : versions) {
+        const QString part = logicVersionPart(version.trimmed());
+        if (!part.isEmpty() && !parts.contains(part)) parts << part;
+    }
+    return parts.isEmpty() ? QString() : namePart(QStringLiteral("jsv") + parts.join(QLatin1Char('+')));
+}
+// A time as local time with its UTC offset, e.g. 2026-12-09T11:44:25.123+08:00 (session.json).
+inline QString localIso(const QDateTime& time)
+{
+    const QDateTime local = time.toLocalTime();
+    return QDateTime(local.date(), local.time(), QTimeZone(local.offsetFromUtc())).toString(Qt::ISODateWithMs);
+}
 
 // The folder's name at Start.
 inline QString startName(const QDateTime& localStart, bool send, int sequence)
 {
     return timePart(localStart) + QLatin1Char('_') + kindPart(send) + QLatin1Char('_') + sequencePart(sequence);
 }
-// Its name after Stop. An empty scenario (a Trace-off live session has none) is left out.
-inline QString finalName(const QDateTime& localStart, const QString& scenario, bool send, int sequence, qint64 durationMs)
+// Its name after Stop. An empty scenario (a Trace-off live session has none) and the JS part of a
+// session no logic ran in are left out. Longer than maxUnits: only the Vehicle State is shortened
+// (to nothing if need be; the other parts stay even if they alone are longer).
+inline QString finalName(const QDateTime& localStart, const QString& scenario, const QStringList& logic, bool send,
+                         int sequence, qint64 durationMs, int maxUnits = kMaxNameUnits - kBesideTailUnits)
 {
-    const QString s = scenarioPart(scenario);
-    return timePart(localStart) + QLatin1Char('_') + (s.isEmpty() ? QString() : s + QLatin1Char('_')) + kindPart(send) +
-           QLatin1Char('_') + sequencePart(sequence) + QLatin1Char('_') + QString::number(durationSeconds(durationMs)) +
-           QLatin1Char('s');
+    const QString js = logicPart(logic);
+    const QString head = timePart(localStart) + QLatin1Char('_');
+    const QString tail = (js.isEmpty() ? QString() : js + QLatin1Char('_')) + kindPart(send) + QLatin1Char('_') +
+                         sequencePart(sequence) + QLatin1Char('_') + QString::number(durationSeconds(durationMs)) + QLatin1Char('s');
+    const QString s = shortened(scenarioPart(scenario), maxUnits - int(head.size() + tail.size()) - 1);
+    return head + (s.isEmpty() ? QString() : s + QLatin1Char('_')) + tail;
 }
 inline QString copyName(const QString& name, int copy)
 {
     return copy <= 1 ? name : name + QLatin1Char('-') + QString::number(copy);
+}
+inline int pathUnits(const QString& root) { return int(QDir::toNativeSeparators(QDir(root).absolutePath()).size()); }
+// The longest name a session folder in root may have (with a -N copy of suffixUnits) so that no
+// name or path passes the limits: its files (the longest name of them, longestInside, and at least
+// the session check's record) and its ZIP and upload record beside it.
+inline int maxSessionName(const QString& root, int longestInside, int suffixUnits)
+{
+    const int below = 1 + qMax(longestInside, kLateRecordUnits);
+    const int byPath = kMaxPathUnits - pathUnits(root) - 1 - qMax(below, kBesideTailUnits);
+    return qMin(kMaxNameUnits - kBesideTailUnits, byPath) - suffixUnits;
+}
+// The longest file or folder name in a folder (0 when it cannot be read).
+inline int longestName(const QString& folder)
+{
+    int longest = 0;
+    for (const QString& name : QDir(folder).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System))
+        longest = qMax(longest, int(name.size()));
+    return longest;
+}
+// How much of the Vehicle State the TRC volumes' names may keep: the folder's name comes first.
+// Their paths must fit beside the folder's name after Stop as estimated at Start (estimatedName,
+// with kStartReserveUnits for what only Stop knows); 0: the TRC names have none of it.
+inline int traceScenarioRoom(const QString& root, const QString& estimatedName)
+{
+    const int byPath = kMaxPathUnits - pathUnits(root) - 1 - int(estimatedName.size()) - kStartReserveUnits - 1 - kTraceFixedUnits;
+    return qMax(0, qMin(kMaxNameUnits - kTraceFixedUnits, byPath));
 }
 
 // Local start time of a folder named here (either name, with or without -N); invalid otherwise.

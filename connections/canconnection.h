@@ -4,6 +4,7 @@
 #include <Qt>
 #include <QObject>
 #include <QMutex>
+#include <QStringList>
 #include <memory>
 #include <functional>
 #include "utils/lfqueue.h"
@@ -103,6 +104,18 @@ public:
     public:
         virtual ~LiveInputSink() = default;
         virtual void offer(const CommFrame& frame) = 0;
+        // Issue #16: the JS Logic versions run on this sink's session, in the order they started
+        // (the AFM panel adds each as its run starts); any thread. The session's folder name (jsv)
+        // and session.json (js_logic_versions) give them.
+        void addLogicVersion(const QString& version)
+        {
+            QMutexLocker lock(&mLogicMutex);
+            if (!version.isEmpty() && !mLogicVersions.contains(version)) mLogicVersions << version;
+        }
+        QStringList logicVersions() const { QMutexLocker lock(&mLogicMutex); return mLogicVersions; }
+    private:
+        mutable QMutex mLogicMutex;
+        QStringList mLogicVersions;
     };
     enum class LiveWriteResult { Accepted, Failed, Closed };
     // Issue #4 7511654223: how the device worker treats driver write results for one sink.

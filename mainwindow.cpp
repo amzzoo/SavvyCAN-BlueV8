@@ -316,8 +316,7 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->lblTraceCaptureStatus->setTextFormat(Qt::PlainText);
     // Issue #4 7552123787: Vehicle State replaced the capture scenario. The box's final text is the
     // capture's scenario (folder, ZIP and R2 names, session.json); the four dropdowns above it write
-    // the checked options into it. 80 characters, as the capture accepts.
-    ui->leVehicleState->setMaxLength(VehicleState::maxLength);
+    // the checked options into it. Issue #16: no 80-character limit (QLineEdit's own maximum, 32767).
     auto* vehicleStatePicker = new VehicleStatePicker(ui->leVehicleState, this);
     if (auto* row = layoutHolding(ui->centralWidget, ui->leVehicleState))
         row->insertWidget(row->indexOf(ui->leVehicleState), vehicleStatePicker);
