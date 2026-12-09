@@ -490,9 +490,10 @@ void R2UploadDialog::loadRecord()
     if (sameTarget) {
         mDestination->setText(tr("To bucket <b>%1</b> as <b>%2</b>").arg(s.bucket.toHtmlEscaped(), state.key.toHtmlEscaped()));
     } else {
-        mDestination->setText(tr("To bucket <b>%1</b> under <b>%2%3/</b> (the name ends with the file's SHA-256, so the same "
-                                 "ZIP is never stored twice and nothing is overwritten)")
-                                  .arg(s.bucket.toHtmlEscaped(), s.keyPrefix.toHtmlEscaped(), mSessionId.toHtmlEscaped()));
+        // Issue #4 7540360218: the object has the ZIP's name.
+        mDestination->setText(tr("To bucket <b>%1</b> as <b>%2</b> (if R2 already has a different file of that name, "
+                                 "-2, -3, ... is added; nothing is overwritten)")
+                                  .arg(s.bucket.toHtmlEscaped(), R2::objectKeyFor(s, fi.fileName()).toHtmlEscaped()));
     }
     if (sameTarget && !state.completedUtc.isEmpty()) {
         mUpload->setText(tr("Check again"));
