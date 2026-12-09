@@ -144,6 +144,7 @@ private slots:
     void presistentFiltersToggled(bool state);
     void logReceivedFrame(CANConnection*, QVector<CommFrame>);
     void tickGUIUpdate();
+    void refreshFrameTable(); // issue #15 item 7: the frame table, on frameRefreshTimer
     void toggleCapture();
     void checkPendingCaptureClose();
     void normalizeTiming();
@@ -187,6 +188,8 @@ private:
     DBCHandler *dbcHandler;
     QByteArray inputBuffer;
     QTimer updateTimer;
+    QTimer frameRefreshTimer; // issue #15 item 7: UI Frame Refresh (BlueV8 Settings)
+    void applyDisplaySettings(); // issue #15 item 7: at start and after each BlueV8 Settings Save
     QElapsedTimer *elapsedTime;
     FrameSenderObject *frameSender;
     int framesPerSec;
@@ -197,7 +200,7 @@ private:
     bool useHexAndDec;
     bool allowCapture;
     class ReadinessPanel *readinessPanel = nullptr; // issue #2: System Readiness and capture folder
-    class CaptureSessionsPanel *sessionsPanel = nullptr; // issue #4 7538044052: Capture Sessions (check after Stop, Upload, Delete)
+    class CaptureSessionsPanel *sessionsPanel = nullptr; // issue #4 7538044052: Capture Result (issue #15; check after Stop, Upload, Delete)
     class SystemLoadBar *systemLoadBar = nullptr; // issue #2: System Load (CPU, memory, capture disk)
     bool ignoreDBCColors;
     bool CSVAbsTime;

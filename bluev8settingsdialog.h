@@ -1,8 +1,8 @@
 // BlueV8 issue #4 7533130257; Claude Code. File > BlueV8 Settings: the one window for BlueV8's own
 // long-term settings. Accounts and keys: the GitHub account and the R2 upload key, in the same place.
-// Capture: the capture folder. Send and diagnostics: the send-session, AFM run/download and diagnostic
-// parameters. The existing settings code does the work (GitHubAccountDialog and R2SettingsDialog are
-// shown inside it; the folder is changed by the readiness panel's own check; the parameters use their
+// Capture: the capture folder and (issue #15 item 7) the main window's display. Send and
+// diagnostics: the send-session, AFM run/download and diagnostic parameters. The existing settings
+// code does the work (GitHubAccountDialog and R2SettingsDialog are shown inside it; the folder is changed by the readiness panel's own check; the parameters use their
 // QSettings keys and load/save); nothing is copied. BlueV8's older entries (R2 Upload Settings, the
 // send window's advanced settings, the capture folder's Change...) open this window; SavvyCAN's own
 // File > GitHub Account... and the GitHub windows' account button stay as they are.
@@ -43,6 +43,8 @@ public:
     static BlueV8SettingsDialog* showShared(QWidget* parent, Page page);
     // Set by the main window: the readiness panel's folder change (its lock and folder check).
     static std::function<void()> changeCaptureFolder;
+    // Set by the main window, called after each Save: it applies the display values (issue #15 item 7).
+    static std::function<void()> displaySaved;
 
     void showPage(Page page);
     bool saveAll();         // Save: false (status says which) when a typed value was not allowed

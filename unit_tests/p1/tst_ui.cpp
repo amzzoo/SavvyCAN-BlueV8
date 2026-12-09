@@ -22,6 +22,7 @@
 #include "bus_protocols/diagnosticsettings.h"
 #include "connections/capturesettings.h"
 #include "connections/pcansendsink.h"
+#include "displaysettings.h"
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -188,6 +189,57 @@ private slots:
         model.sendRefresh();
         QCOMPARE(model.getListReference()->size(), 240);
         QCOMPARE(view.rowCount(), 50);
+    }
+
+    // Issue #15 item 7: Live Display Frames sets how many of the newest rows are shown live (at least
+    // 1; more than the model holds: all); the model keeps every frame and a loaded file shows every
+    // row. The model counts new frames for the GUI tick (takeNewFrameCount) apart from the table's
+    // refresh (sendBulkRefresh), which now has its own interval.
+    void liveViewRowsIsASetting() {
+        CommFrameModel model; model.setInterpretMode(false);
+        CommFrameLiveView view; view.setSourceModel(&model);
+        QCOMPARE(view.liveRows(), CommFrameModel::LiveViewRows);
+        QVector<CommFrame> batch;
+        for (int i = 0; i < 120; ++i) batch.append(frame(0x100 + i));
+        const auto id = [](const QAbstractItemModel &m, int row) { return m.index(row, int(Column::FrameId)).data().toString(); };
+        model.addFrames(nullptr, batch);
+        QCOMPARE(model.takeNewFrameCount(), 120); // the GUI tick, before the table is refreshed
+        QCOMPARE(model.takeNewFrameCount(), 0);
+        QCOMPARE(model.sendBulkRefresh(), 120);   // the table keeps its own count
+        QCOMPARE(model.sendBulkRefresh(), 0);
+        QCOMPARE(view.rowCount(), 50);
+        QSignalSpy reset(&view, &QAbstractItemModel::modelReset);
+        view.setLiveRows(10);
+        QCOMPARE(reset.size(), 1);
+        QCOMPARE(view.rowCount(), 10);
+        QCOMPARE(view.firstSourceRow(), 110);
+        QCOMPARE(id(view, 0), id(model, 110));
+        QCOMPARE(id(view, 9), id(model, 119));
+        view.setLiveRows(10); // unchanged: no reset
+        QCOMPARE(reset.size(), 1);
+        view.setLiveRows(0); // at least 1
+        QCOMPARE(view.liveRows(), 1);
+        QCOMPARE(view.rowCount(), 1);
+        view.setLiveRows(1000); // more than the model holds: every row
+        QCOMPARE(view.rowCount(), 120);
+        QCOMPARE(view.firstSourceRow(), 0);
+        QCOMPARE(model.getListReference()->size(), 120);
+        view.setLiveRows(5);
+        model.addFrames(nullptr, batch.mid(0, 3));
+        QCOMPARE(model.takeNewFrameCount(), 3);
+        QCOMPARE(view.rowCount(), 5); // the table changes on its refresh
+        QCOMPARE(id(view, 4), id(model, 119));
+        QCOMPARE(model.sendBulkRefresh(), 3);
+        QCOMPARE(view.rowCount(), 5);
+        QCOMPARE(id(view, 4), id(model, 122));
+        model.addFrames(nullptr, batch.mid(0, 2));
+        model.clearFrames(); // both counts start again
+        QCOMPARE(model.takeNewFrameCount(), 0);
+        QCOMPARE(model.sendBulkRefresh(), 0);
+        model.insertFrames(batch); // a loaded file: every row
+        QCOMPARE(model.takeNewFrameCount(), 120);
+        QCOMPARE(model.sendBulkRefresh(), 120);
+        QCOMPARE(view.rowCount(), 120);
     }
 
     void frameFormattingCost() {
@@ -406,7 +458,8 @@ private slots:
     void bluev8SettingsWindow() {
         const auto clearSaved = [] {
             QSettings q;
-            q.remove("ActiveSend"); q.remove("Diagnostics"); q.remove("R2");
+            q.remove("ActiveSend"); q.remove("Diagnostics"); q.remove("R2"); q.remove("Display");
+            q.remove("Main/MaximumFrames");
             for (const char* key : {"AFM/CallLimitMs", "AFM/ThreadEndMs", "AFM/InputQueue", "AFM/OutputQueue",
                                     "AFM/DownloadIdleTimeoutS", "AFM/DownloadDeadlineS", "AFM/MaxNotes",
                                     "AFM/MaxInsufficient", "AFM/MaxPackageKiB", "AFM/MaxScriptKiB", "AFM/TickUs",
@@ -417,8 +470,8 @@ private slots:
         clearSaved();
         auto restore = qScopeGuard(clearSaved);
         using S = PcanSendSink::Settings; using A = AfmRunSettings; using G = DiagnosticSettings;
-        using C = CaptureSettings;
-        const S s; const A a; const G g; const C c;
+        using C = CaptureSettings; using V = DisplaySettings;
+        const S s; const A a; const G g; const C c; const V v;
         constexpr int NoMax = std::numeric_limits<int>::max();
         // tab 2 = Send and diagnostics, 1 = Capture
         const struct { const char* name; const char* key; int def, min, max, tab = 2; } fields[] = {
@@ -443,6 +496,12 @@ private slots:
             {"acceptanceIssues", "Capture/AcceptanceIssuesPerVolume", c.acceptanceIssues, C::MinAcceptanceIssues,
              C::MaxAcceptanceIssues, 1},
             {"traceSegmentMb", "Capture/TraceSegmentMb", c.traceSegmentMb, C::MinTraceSegmentMb, C::MaxTraceSegmentMb, 1}, // 7537201658
+            // Issue #15 item 7: the main window's display.
+            {"maximumFrames", "Main/MaximumFrames", v.maximumFrames, V::MinMaximumFrames, V::MaxMaximumFrames, 1},
+            {"liveRows", "Display/LiveRows", v.liveRows, V::MinLiveRows, V::MaxLiveRows, 1},
+            {"statisticsRefreshMs", "Display/StatisticsRefreshMs", v.statisticsRefreshMs, V::MinStatisticsRefreshMs,
+             V::MaxStatisticsRefreshMs, 1},
+            {"frameRefreshMs", "Display/FrameRefreshMs", v.frameRefreshMs, V::MinFrameRefreshMs, V::MaxFrameRefreshMs, 1},
             {"afmCallLimitMs", "AFM/CallLimitMs", a.callLimitMs, A::MinCallLimitMs, A::MaxCallLimitMs},
             {"afmThreadEndMs", "AFM/ThreadEndMs", a.threadEndMs, A::MinThreadEndMs, A::MaxThreadEndMs},
             {"afmInputQueue", "AFM/InputQueue", a.inputQueue, A::MinInputQueue, A::MaxInputQueue},
@@ -482,6 +541,15 @@ private slots:
             QCOMPARE(max, 1000000);
         QCOMPARE(A::MaxNotes, 10000); QCOMPARE(A::MaxInsufficient, 10000); QCOMPARE(C::MaxReadsPerBatch, 65536);
         QCOMPARE(c.traceSegmentMb, 100); QCOMPARE(C::MinTraceSegmentMb, 1); QCOMPARE(C::MaxTraceSegmentMb, 100);
+        // Issue #15 item 7: the defaults are the values before: SavvyCAN's Maximum Frames (and its
+        // Preferences range), the newest 50 rows live, statistics every second, the table every 250 ms.
+        QCOMPARE(v.maximumFrames, QSysInfo::WordSize > 32 ? 10000000 : 2000000);
+        QCOMPARE(V::MinMaximumFrames, 100000); QCOMPARE(V::MaxMaximumFrames, 1000000000);
+        QCOMPARE(v.liveRows, CommFrameModel::LiveViewRows); QCOMPARE(v.liveRows, 50);
+        QCOMPARE(v.statisticsRefreshMs, 1000); QCOMPARE(v.frameRefreshMs, 250);
+        QCOMPARE(V::MinLiveRows, 1); QCOMPARE(V::MaxLiveRows, NoMax);
+        QCOMPARE(V::MinStatisticsRefreshMs, 250); QCOMPARE(V::MaxStatisticsRefreshMs, 60000);
+        QCOMPARE(V::MinFrameRefreshMs, 50); QCOMPARE(V::MaxFrameRefreshMs, 60000);
 
         QSettings().setValue("ActiveSend/MaxFramesPerSecond", 30); // saved by an older build
         BlueV8SettingsDialog dialog(BlueV8SettingsDialog::Page::Send);
@@ -492,11 +560,13 @@ private slots:
             QLineEdit* e = edit(f.name);
             QVERIFY2(e, f.name);
             QVERIFY2(e->text().isEmpty(), f.name);
-            // Open-ended but the ones the maintainer bounded (issue #4 7536403933, 7537201658).
-            const bool bounded = f.max < NoMax / 1000;
+            // Open-ended but the ones the maintainer bounded (issue #4 7536403933, 7537201658) and
+            // the display values of issue #15 item 7 but Live Display Frames.
+            const bool bounded = f.max != NoMax && f.max != NoMax / 1000;
             static const QStringList boundedNames{"maxFramesPerSecond", "recordCloseWaitMs", "queueCapacity",
                                                   "deliveryBuffer", "afmMaxNotes", "afmMaxInsufficient", "afmInputQueue",
-                                                  "afmOutputQueue", "displayQueue", "readsPerBatch", "traceSegmentMb"};
+                                                  "afmOutputQueue", "displayQueue", "readsPerBatch", "traceSegmentMb",
+                                                  "maximumFrames", "statisticsRefreshMs", "frameRefreshMs"};
             QCOMPARE(bounded, boundedNames.contains(QLatin1String(f.name)));
             const QString range = bounded ? QStringLiteral("default %1, %2-%3)").arg(f.def).arg(f.min).arg(f.max)
                                           : QStringLiteral("default %1, at least %2)").arg(f.def).arg(f.min);
@@ -640,7 +710,10 @@ private slots:
             {"afmInputQueue", "Input queue", 1000000, 2}, {"afmOutputQueue", "Output queue", 1000000, 2},
             {"afmMaxNotes", "Notes kept", 10000, 2}, {"afmMaxInsufficient", "Insufficient reasons kept", 10000, 2},
             {"displayQueue", "Display queue", 1000000, 1}, {"readsPerBatch", "Reads per batch", 65536, 1},
-            {"traceSegmentMb", "TRC file size", 100, 1}};
+            {"traceSegmentMb", "TRC file size", 100, 1},
+            // Issue #15 item 7
+            {"maximumFrames", "Maximum Frames", 1000000000, 1}, {"statisticsRefreshMs", "UI Statistics Refresh", 60000, 1},
+            {"frameRefreshMs", "UI Frame Refresh", 60000, 1}};
         for (const auto& cap : caps) {
             edit(cap.name)->setText(QString::number(qint64(cap.max) + 1));
             QVERIFY2(!dialog.saveAll(), cap.name);
@@ -658,6 +731,38 @@ private slots:
         edit("traceSegmentMb")->setText("1");
         QVERIFY(dialog.saveAll());
         QCOMPARE(C::load().traceSegmentMb, 1);
+        // Issue #15 item 7: one under each display minimum is refused (the value in use kept); the
+        // minimum is a value; a large Live Display Frames is kept as typed (no upper limit).
+        QCOMPARE(V::load().maximumFrames, 1000000000); QCOMPARE(V::load().statisticsRefreshMs, 60000);
+        QCOMPARE(V::load().frameRefreshMs, 60000);
+        const struct { const char* name; const char* label; int min; } floors[] = {
+            {"maximumFrames", "Maximum Frames", 100000}, {"liveRows", "Live Display Frames", 1},
+            {"statisticsRefreshMs", "UI Statistics Refresh", 250}, {"frameRefreshMs", "UI Frame Refresh", 50}};
+        for (const auto& floor : floors) {
+            edit(floor.name)->setText(QString::number(floor.min - 1));
+            QVERIFY2(!dialog.saveAll(), floor.name);
+            QCOMPARE(pages->currentIndex(), 1);
+            QVERIFY2(dialog.statusText().contains(QLatin1String(floor.label)), qPrintable(dialog.statusText()));
+            QVERIFY(!problem(floor.name)->isHidden());
+            edit(floor.name)->setText(QString::number(floor.min));
+            QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
+        }
+        QCOMPARE(V::load().maximumFrames, 100000); QCOMPARE(V::load().liveRows, 1);
+        QCOMPARE(V::load().statisticsRefreshMs, 250); QCOMPARE(V::load().frameRefreshMs, 50);
+        edit("liveRows")->setText("5000000");
+        QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
+        QCOMPARE(V::load().liveRows, 5000000);
+        // Save tells the main window (its display values apply from Save).
+        int applied = 0;
+        BlueV8SettingsDialog::displaySaved = [&applied] { ++applied; };
+        auto unhook = qScopeGuard([] { BlueV8SettingsDialog::displaySaved = nullptr; });
+        edit("frameRefreshMs")->setText("40");
+        QVERIFY(!dialog.saveAll()); // refused, the others' Save still tells it
+        QCOMPARE(applied, 1);
+        edit("frameRefreshMs")->setText("500");
+        QVERIFY(dialog.saveAll());
+        QCOMPARE(applied, 2);
+        QCOMPARE(V::load().frameRefreshMs, 500);
         pages->setCurrentIndex(2);
 
         // Issue #4 7552123787: a refused value keeps its value in use; the field typed with it is saved.

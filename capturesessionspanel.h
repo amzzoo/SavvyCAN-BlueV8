@@ -1,7 +1,7 @@
-// BlueV8 issue #4 7538044052; Claude Code. Capture Status (titled Capture Sessions until 7552123787,
-// which also moved it to the left above Send Logic): one row per capture session folder
-// under the capture root, rebuilt from disk (so the list comes back after a restart), with its
-// Check, ZIP and upload state and the error of a failed stage. Upload runs Check -> ZIP -> Upload
+// BlueV8 issue #4 7538044052; Claude Code. Capture Result (issue #15; titled Capture Sessions until
+// #4 7552123787, which also moved it to the left above Send Logic, then Capture Status): one row
+// per capture session folder under the capture root, rebuilt from disk (so the list comes back
+// after a restart), with its Check, ZIP and upload state and the error of a failed stage. Upload runs Check -> ZIP -> Upload
 // with the existing modules: the session check (sessionacceptance.h), the verified ZIP via
 // .zip.partial (sessionzip.h) and the R2 upload with its .r2upload.json resume record (r2dialogs.h,
 // r2upload.h). Delete removes the session's local folder, ZIP and upload record after a

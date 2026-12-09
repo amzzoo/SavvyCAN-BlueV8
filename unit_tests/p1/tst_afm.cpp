@@ -37,10 +37,15 @@
 #include <cstdio>
 #include <memory>
 #include "mainwindow.h"
+#include "mainsettingsdialog.h"
+#include <QRegularExpression>
 #include "readinesspanel.h"
 #include "capturesessionspanel.h"
 #include "systemload.h"
 #include "leftstatspanel.h"
+#include "displaysettings.h"
+#include <QLineEdit>
+#include <QSpinBox>
 #include "vehiclestate.h"
 #include <QPlainTextEdit>
 #include <QToolButton>
@@ -146,6 +151,21 @@ protected:
         return true;
     }
 };
+
+// Issue #15 item 6: the count on the main window's Start button, "Start (N)"; -1 when it says something else.
+int startsShown(const QPushButton *button)
+{
+    const auto match = QRegularExpression(QStringLiteral("^Start \\((\\d+)\\)$")).match(button->text());
+    return match.hasMatch() ? match.captured(1).toInt() : -1;
+}
+// Issue #15 item 5: the button's colour as drawn, sampled above its text: green, red or grey.
+QString shadeOf(QPushButton *button)
+{
+    const QImage image = button->grab().toImage();
+    const QColor c = image.pixelColor(image.width() / 2, qRound(4 * image.devicePixelRatio()));
+    if (qAbs(c.red() - c.green()) < 24 && qAbs(c.green() - c.blue()) < 24) return QStringLiteral("grey");
+    return c.green() > c.red() ? QStringLiteral("green") : QStringLiteral("red");
+}
 
 QByteArray fromHex(const char *hex) { return QByteArray::fromHex(hex); }
 const uint8_t *bytes(const QByteArray &data) { return reinterpret_cast<const uint8_t *>(data.constData()); }
@@ -479,9 +499,41 @@ private slots:
                                 .arg(window->ui->splitterMain->height()).arg(others)));
     }
 
+    // Issue #15 items 3, 4: SavvyCAN's simple send table below the frame table is not shown, even with
+    // its setting on (the Preferences box is hidden); no row edited, no record, nothing to send. Send
+    // Frames > Frame Sender stays. The frame table takes its height: maximized (1920 x 1040) about twice
+    // what it had beside the table at SavvyCAN's first-run split (75 % frame column, 25 % send table).
+    void mainWindowFrameTableHeight() {
+        QSettings().setValue("Main/ShowSendPanel", true);
+        const auto unset = qScopeGuard([] { QSettings().remove("Main/ShowSendPanel"); });
+        window->readUpdateableSettings();
+        QVERIFY(window->ui->tableSimpleSender->isHidden());
+        FrameSendData record;
+        QVERIFY(!window->frameSender->getSendRecord(0, record));
+        QVERIFY(window->ui->action_Custom->isVisible() && window->ui->action_Custom->isEnabled());
+        {
+            MainSettingsDialog preferences(window);
+            auto *box = preferences.findChild<QCheckBox *>(QStringLiteral("cbShowSendPanel"));
+            QVERIFY(box && box->isHidden());
+        }
+        const QSize before = window->size();
+        const auto restore = qScopeGuard([&] { window->resize(before); });
+        window->resize(1920, 1040);
+        QTest::qWait(100);
+        auto *splitter = window->ui->splitterLeft;
+        auto *column = window->findChild<QWidget *>(QStringLiteral("leftFramesColumn"));
+        QCOMPARE(column->height(), splitter->height()); // the whole left side
+        const int frames = window->ui->canFramesView->height();
+        const int others = column->height() - frames; // PCAN counts, Capture Result, Send Logic
+        const int old = (splitter->height() - splitter->handleWidth()) * 3 / 4 - others;
+        qInfo("frame table %d px; with the send table at 75 %% / 25 %% it had %d px", frames, old);
+        QVERIFY2(old > 0 && frames * 10 >= old * 19, qPrintable(QStringLiteral("%1 px, was %2 px").arg(frames).arg(old)));
+    }
+
     // Issue #4 7538044052: System Load at the top; the right panel in the maintainer's order, top to
     // bottom; the frame table's own statistics hidden; no separate capture folder row. 7552123787:
-    // Vehicle State (dropdowns, then the box) at the top; Capture Status on the left above Send Logic.
+    // Vehicle State (dropdowns, then the box) at the top; Capture Status on the left above Send Logic
+    // (issue #15: titled Capture Result).
     void mainWindowLayoutOrder() {
         auto *outer = window->ui->verticalLayout_2;
         QCOMPARE(outer->count(), 2); // System Load, then the frame list beside the right panel
@@ -519,10 +571,10 @@ private slots:
         QCOMPARE(window->ui->splitterLeft->indexOf(column), 0);
         QCOMPARE(column->layout()->indexOf(window->leftStats->pcanBox()), 0);
         QCOMPARE(column->layout()->indexOf(window->ui->canFramesView), 1);
-        QCOMPARE(column->layout()->indexOf(window->sessionsPanel), 2); // Capture Status, above Send Logic
+        QCOMPARE(column->layout()->indexOf(window->sessionsPanel), 2); // Capture Result, above Send Logic
         QCOMPARE(column->layout()->indexOf(window->leftStats), 3);
         QCOMPARE(window->sessionsPanel->findChild<QLabel *>(QStringLiteral("lblCaptureSessions"))->text(),
-                 QStringLiteral("<b>Capture Status</b>"));
+                 QStringLiteral("<b>Capture Result</b>"));
         QTRY_VERIFY(!window->findChild<QLabel *>(QStringLiteral("pcanFramesRead"))->text().isEmpty());
         QTRY_COMPARE(window->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(),
                      QString::number(window->afmPanel->logicStats().jsReceived));
@@ -1733,6 +1785,43 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(rate->text(), QStringLiteral("0"));
     }
 
+    // Issue #15 item 7: UI Statistics Refresh sets how often the numbers change (f/s over the time
+    // between two refreshes); the first values and a connection that goes are shown at once as before.
+    void leftStatsRefreshIsASetting()
+    {
+        LeftStatsPanel panel;
+        QCOMPARE(panel.refreshMs(), LeftStatsPanel::RefreshMs);
+        panel.setRefreshMs(2000);
+        QCOMPARE(panel.refreshMs(), qint64(2000));
+        auto *total = panel.findChild<QLabel *>(QStringLiteral("pcanFramesRead"));
+        auto *rate = panel.findChild<QLabel *>(QStringLiteral("pcanFramesPerSecond"));
+        QVERIFY(total && rate);
+        CANConnection::CaptureControlState state;
+        state.supported = true;
+        auto at = [&](qint64 ms, quint64 received) {
+            state.received = received;
+            panel.updatePcan(&state, ms);
+        };
+        at(10000, 0); // the first values at once
+        QCOMPARE(total->text(), QStringLiteral("0"));
+        at(11000, 1000); // a second: not yet
+        at(11750, 1750);
+        QCOMPARE(total->text(), QStringLiteral("0"));
+        at(12000, 2000); // 2000 frames in 2000 ms
+        QCOMPARE(total->text(), QStringLiteral("2000"));
+        QCOMPARE(rate->text(), QStringLiteral("1000"));
+        panel.setRefreshMs(250);
+        at(12250, 2500); // 500 frames in 250 ms
+        QCOMPARE(total->text(), QStringLiteral("2500"));
+        QCOMPARE(rate->text(), QStringLiteral("2000"));
+        panel.setRefreshMs(0); // never 0: no f/s over 0 ms
+        QCOMPARE(panel.refreshMs(), qint64(1));
+        at(12250, 2600);
+        QCOMPARE(total->text(), QStringLiteral("2500"));
+        panel.updatePcan(nullptr); // a connection that goes: at once
+        QCOMPARE(total->text(), QStringLiteral("-"));
+    }
+
     // Issue #4 7552123787 items 5 and 7: every statistic shows its count and f/s; one the driver cannot
     // report (-1) is N/A, never 0; a value of 0 is 0. Clear starts the counts shown from 0 and changes
     // nothing it was given; a new session after Clear shows all of its own counts.
@@ -1827,7 +1916,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             frames.append(f);
         }
         window->model->addFrames(nullptr, frames);
-        window->tickGUIUpdate();
+        window->refreshFrameTable(); // issue #15 item 7: the table's own refresh
         QCOMPARE(window->model->getListReference()->size(), 120);
         QCOMPARE(window->model->getFilteredListReference()->size(), 120);
         QCOMPARE(view->model()->rowCount(), 50);
@@ -1850,9 +1939,98 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
 
         window->model->clearFrames(); // as loading a file
         window->model->insertFrames(frames);
-        window->tickGUIUpdate();
+        window->refreshFrameTable(); // issue #15 item 7: the table's own refresh
         QCOMPARE(view->model()->rowCount(), 120);
         QCOMPARE(id(view->model(), 0), id(window->model, 0));
+    }
+
+    // Issue #15 item 7: BlueV8 Settings' display values apply to the main window on Save, and only
+    // to the display: the GUI tick (the other windows, filters, logging, health) stays at 250 ms and
+    // announces new frames before the table is refreshed. Maximum Frames is the model's at the next
+    // start; a SavvyCAN Preferences window made already shows the saved value and does not write
+    // its older one back when closed.
+    void displaySettingsApplyOnSave()
+    {
+        const QVariant maximumBefore = QSettings().value("Main/MaximumFrames");
+        auto restore = qScopeGuard([&] {
+            QSettings q;
+            q.remove("Display");
+            q.setValue("Main/MaximumFrames", maximumBefore);
+            if (window->settingsDialog)
+                if (auto *spin = window->settingsDialog->findChild<QSpinBox *>(QStringLiteral("spinMaximumFrames"))) {
+                    const QSignalBlocker quiet(spin);
+                    spin->setValue(maximumBefore.toInt());
+                }
+            window->applyDisplaySettings();
+            window->model->clearFrames();
+            window->refreshFrameTable();
+        });
+        auto *view = window->ui->canFramesView;
+        auto *live = qobject_cast<CommFrameLiveView *>(view->model());
+        QVERIFY(live);
+        QCOMPARE(window->updateTimer.interval(), 250); // the defaults: as before
+        QCOMPARE(window->frameRefreshTimer.interval(), 250);
+        QVERIFY(window->frameRefreshTimer.isActive());
+        QCOMPARE(live->liveRows(), 50);
+        QCOMPARE(window->leftStats->refreshMs(), LeftStatsPanel::RefreshMs);
+        QCOMPARE(qint64(DisplaySettings().statisticsRefreshMs), LeftStatsPanel::RefreshMs);
+
+        window->showSettingsDialog(); // SavvyCAN's Preferences, made before the Save below
+        QVERIFY(window->settingsDialog);
+        auto *spin = window->settingsDialog->findChild<QSpinBox *>(QStringLiteral("spinMaximumFrames"));
+        QVERIFY(spin);
+        const int maximum = spin->value() == 300000 ? 400000 : 300000;
+        BlueV8SettingsDialog dialog(BlueV8SettingsDialog::Page::Capture);
+        auto edit = [&dialog](const char *name) { return dialog.findChild<QLineEdit *>(QLatin1String(name)); };
+        edit("maximumFrames")->setText(QString::number(maximum));
+        edit("liveRows")->setText("10");
+        edit("statisticsRefreshMs")->setText("2000");
+        edit("frameRefreshMs")->setText("1000");
+        QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
+        QCOMPARE(live->liveRows(), 10);
+        QCOMPARE(window->leftStats->refreshMs(), qint64(2000));
+        QCOMPARE(window->frameRefreshTimer.interval(), 1000);
+        QVERIFY(window->frameRefreshTimer.isActive());
+        QCOMPARE(window->updateTimer.interval(), 250); // not the GUI tick
+        QCOMPARE(spin->value(), maximum);
+        window->settingsDialog->close(); // writes every Preferences value
+        QCOMPARE(QSettings().value("Main/MaximumFrames").toInt(), maximum);
+        QCOMPARE(DisplaySettings::load().maximumFrames, maximum);
+
+        window->model->clearFrames();
+        window->refreshFrameTable();
+        QSignalSpy updated(window, &MainWindow::framesUpdated);
+        QVector<CommFrame> frames;
+        for (int i = 0; i < 30; ++i) {
+            CommFrame f;
+            f.setFrameId(0x200 + i);
+            f.setBus(0);
+            f.setPayload(QByteArray::fromHex("0102"));
+            f.setTimeStamp(CommFrame::TimeStamp(0, 1000 * (i + 1)));
+            frames.append(f);
+        }
+        // New IDs refresh the filter list on the GUI tick, and with it the table (as before); so the
+        // IDs are seen first.
+        window->model->addFrames(nullptr, frames);
+        window->tickGUIUpdate();
+        window->refreshFrameTable();
+        QCOMPARE(view->model()->rowCount(), 10);
+        QCOMPARE(live->firstSourceRow(), 20);
+        QCOMPARE(updated.size(), 1);
+        QCOMPARE(updated.at(0).at(0).toInt(), 30);
+        window->model->addFrames(nullptr, frames);
+        window->tickGUIUpdate(); // the other windows hear of the 30 new frames now
+        QCOMPARE(updated.size(), 2);
+        QCOMPARE(updated.at(1).at(0).toInt(), 30);
+        QCOMPARE(live->firstSourceRow(), 20); // the table: on its own refresh
+        QCOMPARE(window->ui->lbNumFrames->text(), QStringLiteral("30"));
+        window->refreshFrameTable();
+        QCOMPARE(view->model()->rowCount(), 10);
+        QCOMPARE(live->firstSourceRow(), 50);
+        QCOMPARE(window->ui->lbNumFrames->text(), QStringLiteral("60"));
+        QCOMPARE(window->model->getListReference()->size(), 60);
+        window->tickGUIUpdate(); // nothing new
+        QCOMPARE(updated.size(), 2);
     }
 
     // Issue #4 7538044052: Send Logic on the left side: Dropped is red only above 0; Input Filter
@@ -2810,6 +2988,98 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(!capture.capture.active);
     }
 
+    // Issue #15 items 5, 6: Start is large and green and shows the successful Starts since the
+    // program started ("Start (N)", from 0, +1 for each Start whose session started); Stop and Retry
+    // Stop are red; a disabled button is grey whatever it says. A refused Start, or a click with no
+    // Vehicle State, is not counted. (Real PCAN Starts, failures included: tst_logging; a send
+    // session: mainWindowStartCaptureSendSession.)
+    void mainWindowStartButton()
+    {
+        auto *button = window->ui->btnTraceCapture;
+        auto *original = window->afmPanel;
+        auto *manager = CANConManager::getInstance();
+        FakeConnection capture(QStringLiteral("capture"), CANCon::NONE);
+        capture.capture.supported = true;
+        manager->add(&capture);
+        auto cleanup = qScopeGuard([&] { manager->remove(&capture); });
+        auto panel = panelWith(EchoScript, frames(3)); // the logic runs on the capture (as by default)
+        window->afmPanel = panel.get();
+        auto restore = qScopeGuard([&] { window->afmPanel = original; });
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
+        QTRY_VERIFY(button->isEnabled());
+        QTRY_VERIFY(startsShown(button) >= 0);
+        const int starts = startsShown(button);
+        QCOMPARE(shadeOf(button), QStringLiteral("green"));
+        QVERIFY(button->font().bold());
+        QPushButton plain(QStringLiteral("Start (0)"));
+        qInfo("Start button %dx%d px, %s; a plain button %dx%d px", button->width(), button->height(),
+              qPrintable(button->font().toString()), plain.sizeHint().width(), plain.sizeHint().height());
+        { // wide enough for each of its texts in the larger font (the right panel scrolls only vertically)
+            auto *scroll = window->findChild<QScrollArea *>(QStringLiteral("rightPanelScroll"));
+            QPushButton probe;
+            probe.setStyleSheet(button->styleSheet());
+            for (const char *text : {"Send Logic Live Input", "Starting…", "Stopping…", "Retry Stop", "Stop", "Start (999)"}) {
+                probe.setText(QString::fromUtf8(text));
+                QVERIFY2(probe.sizeHint().width() <= button->minimumWidth(), text);
+            }
+            QVERIFY(scroll->minimumWidth() >= button->minimumWidth());
+        }
+        QVERIFY2(button->height() >= 40 && button->height() >= plain.sizeHint().height() * 3 / 2,
+                 qPrintable(QStringLiteral("%1 px, a plain button %2 px").arg(button->height()).arg(plain.sizeHint().height())));
+        QVERIFY2(button->font().pointSizeF() >= plain.font().pointSizeF() * 1.4, qPrintable(button->font().toString()));
+
+        window->ui->leVehicleState->clear(); // no Vehicle State: nothing starts, nothing counted
+        QTest::mouseClick(button, Qt::LeftButton);
+        QCOMPARE(capture.jsCaptureStarts, 0);
+        QCOMPARE(startsShown(button), starts);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
+
+        for (int i = 1; i <= 2; ++i) {
+            QTest::mouseClick(button, Qt::LeftButton);
+            QTRY_COMPARE(capture.jsCaptureStarts, i);
+            QTRY_COMPARE(button->text(), QStringLiteral("Stop"));
+            QVERIFY(button->isEnabled());
+            QCOMPARE(shadeOf(button), QStringLiteral("red"));
+            QTest::mouseClick(button, Qt::LeftButton); // Stop
+            QCOMPARE(capture.captureStops, i);
+            QTRY_COMPARE(startsShown(button), starts + i);
+            QTRY_VERIFY(!panel->isBusy());
+            QTRY_VERIFY(button->isEnabled());
+            QCOMPARE(shadeOf(button), QStringLiteral("green"));
+        }
+
+        capture.refuseJsCapture = true; // refused: not counted
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_COMPARE(capture.jsCaptureStarts, 3);
+        QTRY_VERIFY(!panel->isBusy());
+        QVERIFY(!capture.capture.active);
+        QTRY_VERIFY(button->isEnabled());
+        QCOMPARE(startsShown(button), starts + 2);
+        capture.refuseJsCapture = false;
+
+        capture.capture.stopPending = true; // a Stop to retry: red as well
+        QTRY_COMPARE(button->text(), QStringLiteral("Retry Stop"));
+        QVERIFY(button->isEnabled());
+        QCOMPARE(shadeOf(button), QStringLiteral("red"));
+        capture.capture.stopPending = false;
+        capture.capture.startInFlight = true; // disabled: grey
+        QTRY_COMPARE(button->text(), QStringLiteral("Starting…"));
+        QVERIFY(!button->isEnabled());
+        QCOMPARE(shadeOf(button), QStringLiteral("grey"));
+        capture.capture.startInFlight = false;
+        FakeConnection second(QStringLiteral("second"), CANCon::NONE); // two PCAN: Start disabled, count kept
+        second.capture.supported = true;
+        manager->add(&second);
+        auto removeSecond = qScopeGuard([&] { manager->remove(&second); });
+        QTRY_COMPARE(startsShown(button), starts + 2);
+        QVERIFY(!button->isEnabled());
+        QCOMPARE(shadeOf(button), QStringLiteral("grey"));
+        removeSecond.dismiss();
+        manager->remove(&second);
+        QTRY_VERIFY(button->isEnabled());
+        QCOMPARE(shadeOf(button), QStringLiteral("green"));
+    }
+
     // 【Claude Code（Opus 5.5）】Issue #4 7522801141: the daily view is the logic status, Update
     // Logic and the main window's capture; the run controls are hidden (AFM/DeveloperControls
     // shows them, protections unchanged). An update during a capture applies to the next
@@ -3127,8 +3397,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QVERIFY2(!send->findChild<QWidget *>(QLatin1String(name)), name);
         QVERIFY(!window->findChild<QAction *>("actionPcanSendSession"));
         // The controls refresh on the window's timer: a "Stop" left from the previous test's
-        // session is enabled too, so wait for the text itself (CI 48197324547).
-        QTRY_COMPARE(button->text(), QStringLiteral("Start"));
+        // session is enabled too, so wait for the text itself (CI 48197324547). Issue #15 item 6:
+        // "Start (N)", N the successful Starts so far; each of the two below adds one.
+        QTRY_VERIFY(startsShown(button) >= 0);
+        const int starts = startsShown(button);
         QTRY_VERIFY(button->isEnabled());
 
         // 1. Send frames (the default): one Start starts the send session and the logic on it.
@@ -3164,6 +3436,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTest::qWait(300);
         QCOMPARE(api->writes.load(), written);
         QTRY_VERIFY(sendFrames->isEnabled());
+        QTRY_COMPARE(startsShown(button), starts + 1); // the send session started
 
         // 3. Unchecked: Start only captures (Trace ON, listen-only), the logic passive on it.
         sendFrames->setChecked(false);
@@ -3184,6 +3457,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY_WITH_TIMEOUT(idle(), 7000);
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
         QCOMPARE(api->writes.load(), written);
+        QTRY_COMPARE(startsShown(button), starts + 2);
     }
 
     // Issue #4 7528165437: isotp/uds in the logic, on the C++ ISO-TP and UDS handlers and the

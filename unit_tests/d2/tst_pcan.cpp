@@ -7024,15 +7024,16 @@ private slots:
         QVERIFY(html.contains("UNKNOWN")); QVERIFY(html.contains("N/A"));
         QVERIFY(html.contains("OVERRUN 3")); QVERIFY(html.contains("QOVERRUN 1"));
         QVERIFY(html.contains("5/64")); QVERIFY(html.contains("R2"));
-        // Issue #4 7552123787: the drive letter only, and no Read / Write words.
+        // Issue #4 7552123787: the drive only, and no Read / Write words; issue #15 item 2: shown as D:\.
         QVERIFY(html.contains("Disk UNKNOWN active")); // not mapped
         QVERIFY(!html.contains("Read/write")); QVERIFY(!html.contains("Capture disk"));
         QVERIFY(html.contains("Latency ")); QVERIFY(html.contains(" MB/s"));
         s.disk = QStringLiteral("D: (PhysicalDisk 1)");
         const QString mapped = summaryHtml(s, true, nowMs(), capture, false);
-        QVERIFY2(mapped.contains("D active "), qPrintable(mapped));
-        QVERIFY(!mapped.contains("PhysicalDisk")); QVERIFY(!mapped.contains("D:"));
-        QCOMPARE(driveShown(QStringLiteral("C: (PhysicalDisk 0)")), QStringLiteral("C"));
+        QVERIFY2(mapped.contains(QStringLiteral("D:\\ active ")), qPrintable(mapped));
+        QVERIFY(!mapped.contains("PhysicalDisk"));
+        QCOMPARE(driveShown(QStringLiteral("C: (PhysicalDisk 0)")), QStringLiteral("C:\\"));
+        QCOMPARE(driveShown(QStringLiteral("d:")), QStringLiteral("d:\\"));
         QCOMPARE(driveShown(QStringLiteral("C:\\mnt\\data (PhysicalDisk 2)")), QStringLiteral("C:\\mnt\\data")); // mounted in a folder
         s.disk.clear();
         QVERIFY(!summaryHtml(Snapshot{}, false, nowMs(), {}, false).contains("#2e7d32"));

@@ -45,6 +45,9 @@ public:
     void sendRefresh();
     void sendRefresh(int);
     int  sendBulkRefresh();
+    // Issue #15 item 7: frames added since the previous call, for the main window's GUI tick
+    // (framesUpdated); sendBulkRefresh refreshes the table on its own interval (UI Frame Refresh).
+    int  takeNewFrameCount();
     void clearFrames();
     void setInterpretMode(bool);
     bool getInterpretMode();
@@ -91,7 +94,8 @@ public:
     static QColor diagnosticColor() { return QColor(0xc6, 0x28, 0x28); }
     // Issue #4 7552123787 item 6: the newest rows the main window's table shows (CommFrameLiveView)
     // while the list holds frames received from connections (addFrames) since the last
-    // clearFrames or insertFrames (a loaded file), and overwrite mode is off.
+    // clearFrames or insertFrames (a loaded file), and overwrite mode is off. Issue #15 item 7:
+    // the default; Live Display Frames in BlueV8 Settings (CommFrameLiveView::setLiveRows).
     static constexpr int LiveViewRows = 50;
     bool showsLiveTail() const { return liveFrames && !overwriteDups; }
 
@@ -134,6 +138,7 @@ private:
     bool ignoreDBCColors;
     int64_t timeOffset;
     int lastUpdateNumFrames;
+    int newFrameCount = 0; // see takeNewFrameCount
     uint32_t preallocSize;
     bool sortDirAsc;
     int bytesPerLine;
@@ -142,7 +147,7 @@ private:
 };
 
 // BlueV8 issue #4 7552123787 item 6; Claude Code. The main window's frame table: while its
-// CommFrameModel shows live frames (showsLiveTail), only the newest LiveViewRows rows of the
+// CommFrameModel shows live frames (showsLiveTail), only the newest liveRows() rows of the
 // model; otherwise every row, as the plain proxy it replaced. It only maps rows: the model and
 // the lists it hands out (saving, graphs, flow view, search, sender, scripts, diagnostics,
 // replay) keep every frame. The mapping is taken when the model resets or changes its rows.
@@ -161,10 +166,14 @@ public:
     QModelIndex mapFromSource(const QModelIndex &sourceIndex) const override;
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
     int firstSourceRow() const { return first; }
+    // Issue #15 item 7: how many of the newest rows are shown live (at least 1).
+    void setLiveRows(int count);
+    int liveRows() const { return live; }
 
 private:
     void takeMapping();
     int first = 0, rows = 0;
+    int live = CommFrameModel::LiveViewRows;
 };
 
 

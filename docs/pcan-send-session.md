@@ -129,6 +129,10 @@ record (`afm/API.md`).
 | Reads per batch (*Capture* page) | `Capture/ReadsPerBatch` | 4096 | reads | 1–65536 | `CAN_Read` calls per batch before Stop and the health checks are served again (same) |
 | TRC file size (*Capture* page) | `Capture/TraceSegmentMb` | 100 | MB | 1–100 | the size of each TRC file; the driver starts the next file at this size (next capture) |
 | Problems listed per TRC volume (*Capture* page) | `Capture/AcceptanceIssuesPerVolume` | 100 | problems | ≥ 0 | listed in the acceptance report; all are counted (next check) |
+| Maximum Frames (*Capture* page) | `Main/MaximumFrames` | 10000000 (32-bit build: 2000000) | frames | 100000–1000000000 | frames the main window's frame list keeps (the oldest go first) and reserves room for at start; SavvyCAN's own setting (its Preferences: *CAN Frame Pre-allocation Size*, same key and range); the TRC files, sending and diagnostics do not read it (next start of BlueV8; issue #15 item 7) |
+| Live Display Frames (*Capture* page) | `Display/LiveRows` | 50 | frames | ≥ 1 | the newest frames the main frame table shows while frames come in; the list keeps every frame (from Save; issue #15 item 7) |
+| UI Statistics Refresh (*Capture* page) | `Display/StatisticsRefreshMs` | 1000 | ms | 250–60000 | how often the left-side PCAN counts and f/s change; they are read every 250 ms (the Send Logic counters change every 250 ms, as before) (from Save; issue #15 item 7) |
+| UI Frame Refresh (*Capture* page) | `Display/FrameRefreshMs` | 250 | ms | 50–60000 | how often the frame table, its frame count and f/s are refreshed; the other windows (Frame Sender, graphs, scripts) still hear of new frames every 250 ms (from Save; issue #15 item 7) |
 | UDS Scanner driver result wait | `Diagnostics/UdsScanDriverResultMs` | 5000 | ms | ≥ 50 | UDS Scanner: no driver result in time: UNKNOWN, never resent (next scan) |
 
 The OBD-II Poller's request rate stays in its own window (*Rate*, SavvyCAN's own setting).
