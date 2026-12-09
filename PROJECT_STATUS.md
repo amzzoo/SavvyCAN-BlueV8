@@ -1,6 +1,16 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#16（Vehicle State 与文件命名、避免重复 CI）分支 `codex/d2-windows-claude-issue16-naming-20261210`（2026-12-10）
+
+- 更新：2026-12-10（UTC 2026-12-09），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理 naming / ci）。
+- main：`31b44c1`（#15 已交，installer-31b44c1，回报 [7558288968](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/15#issuecomment-7558288968)）。
+- 进行中：[#16](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/16)（认领 7558794171）：
+  - 第 1 部分：会话名 `<yyyyMMdd_HH-mm-ss>_<Vehicle State>_jsv<版本>_<send|listen>_S<nn>_<秒>s`，目录 = ZIP 去掉 `.zip` = R2 key 去掉前缀；中文保留（R2 请求里 UTF-8 百分号编码）；Vehicle State 不限长度（去掉 80 字符和 R2 120 字符截断）；超出实际上限（单个名字 255、路径 259）时只缩短 Vehicle State；`1.5.0` → `jsv1.5`，没跑逻辑就不写 jsv；session.json 加 `capture_started_local`、`capture_ended_local`、`capture_duration_ms`、`capture_duration_s`、`js_logic_versions`。采集中目录仍是 `<时间>_<send|listen>_S<nn>`，Stop 时改名（改名失败的保护不变）。
+  - 第 2 部分：`scripts/merge_tested.sh` 按实际差异判断：只改白名单文档不跑 CI；被测提交之后只补文档时复用那次 run；其余照旧要 CI。白名单和用法见 `scripts/README.md`；自测 `bash scripts/merge_tested.test.sh`。
+- 本机测试（MSVC Release）：P1 五组 5/5 过；D2 r2 29 过；d2_fake 299 过 1 败（`diagnosticsRecoverySkipsLinks`，本机无符号链接权限）；merge_tested 自测 66 过。
+- 未做（不宣称）：真实 PCAN、台架、实车、真实 R2 上传中文名。
+
 ## 当前 Checkpoint：#15（主界面调整及显示参数）已交付（2026-12-10）
 
 - 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理 mainui / params）。
