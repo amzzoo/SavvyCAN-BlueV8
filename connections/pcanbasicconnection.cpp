@@ -141,6 +141,7 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
     const auto health = std::atomic_load(&mHealth); // lifetime survives worker session replacement
     info.health = healthSummary(health);
     if (health) {
+        info.received = health->received.load(); // issue #4 7538044052: the main window's PCAN count
         info.rxOverruns = qint64(health->overruns.load());
         info.rxQueueOverruns = qint64(health->queueOverruns.load());
         auto& queue = const_cast<PCANBasicConnection*>(this)->getQueue(); // read-only telemetry

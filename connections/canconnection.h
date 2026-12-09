@@ -68,6 +68,9 @@ public:
         CANBus busSettings;
         QString scenario, directory;
         quint64 displayDropped = 0;
+        // Issue #4 7538044052: frames read from the driver in the latest session, the health
+        // "Received" count (a send session's local echoes are not counted). 0 for other backends.
+        quint64 received = 0;
         // Issue #4: the latest session (or the accepted Start) is a live-input session for the
         // AFM simulation: same listen-only session and reader, Trace never enabled, no TRC file.
         bool liveInput = false;
