@@ -3007,8 +3007,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                                  "confirmStationary", "confirmRisk", "startButton", "stopButton"})
             QVERIFY2(!send->findChild<QWidget *>(QLatin1String(name)), name);
         QVERIFY(!window->findChild<QAction *>("actionPcanSendSession"));
+        // The controls refresh on the window's timer: a "Stop" left from the previous test's
+        // session is enabled too, so wait for the text itself (CI 48197324547).
+        QTRY_COMPARE(button->text(), QStringLiteral("Start"));
         QTRY_VERIFY(button->isEnabled());
-        QCOMPARE(button->text(), QStringLiteral("Start"));
 
         // 1. Send frames (the default): one Start starts the send session and the logic on it.
         QTest::mouseClick(button, Qt::LeftButton);
