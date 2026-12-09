@@ -53,7 +53,7 @@ set(D2_PRODUCTION_SOURCES
     "${ROOT}/systemload.cpp" "${ROOT}/systemload.h" "${ROOT}/systemloadstate.h"
     # Issue #2 session check after Stop.
     "${ROOT}/sessionacceptance.cpp" "${ROOT}/sessionacceptance.h"
-    "${ROOT}/acceptancepanel.cpp" "${ROOT}/acceptancepanel.h"
+    "${ROOT}/capturesessionspanel.cpp" "${ROOT}/capturesessionspanel.h"
     "${ROOT}/sessionzip.cpp" "${ROOT}/sessionzip.h"
     "${ROOT}/r2client.cpp" "${ROOT}/r2client.h" "${ROOT}/r2upload.cpp" "${ROOT}/r2upload.h"
     "${ROOT}/r2dialogs.cpp" "${ROOT}/r2dialogs.h"

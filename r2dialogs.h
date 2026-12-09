@@ -81,6 +81,7 @@ public:
     void verifyByDownload();
     void discardUnfinished();
     bool running() const { return mRunning; }
+    QString zipPath() const { return mZipPath; }
     QString statusText() const;
     const R2::Uploader::Result& lastResult() const { return mResult; }
 
@@ -89,6 +90,8 @@ public:
     std::function<bool(const QString& question)> confirmForTest;
 
 signals:
+    // Issue #4 7538044052: the uploader's progress, for the Capture Sessions row (capturesessionspanel.h).
+    void progressChanged(const R2::Uploader::Progress& progress);
     void uploadFinished(const R2::Uploader::Result& result);
     void operationFinished(bool ok, const QString& message);
 
