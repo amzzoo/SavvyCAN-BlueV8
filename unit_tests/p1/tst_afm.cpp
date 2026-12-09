@@ -17,6 +17,7 @@
 #include <QJsonObject>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QGridLayout>
 #include <QCheckBox>
 #include <QRadioButton>
 #include <QLabel>
@@ -64,6 +65,7 @@
 #include "fake_pcan_api.h"
 #include "connections/pcansendsink.h"
 #include "bus_protocols/diagnosticsettings.h"
+#include "bus_protocols/diagnosticnotes.h"
 #endif
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -1842,7 +1844,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const QStringList names{QStringLiteral("pcanDiagnosticRx"), QStringLiteral("pcanDiagnosticTx"), QStringLiteral("pcanRemote"),
                                 QStringLiteral("pcanError"), QStringLiteral("pcanOverload"), QStringLiteral("pcanEcho"),
                                 QStringLiteral("pcanInvalid"), QStringLiteral("pcanStatus"), QStringLiteral("pcanOverrun"),
-                                QStringLiteral("pcanQueueOverrun"), QStringLiteral("pcanReadError"), QStringLiteral("pcanWriteError")};
+                                QStringLiteral("pcanQueueOverrun"), QStringLiteral("pcanReadError"), QStringLiteral("pcanWriteError"),
+                                // Issue #17
+                                QStringLiteral("pcanTxAccepted"), QStringLiteral("pcanTxConfirmed"),
+                                QStringLiteral("pcanDiagnosticResponse"), QStringLiteral("pcanDiagnosticTimeout")};
         for (const QString &name : names) {
             QVERIFY2(panel.findChild<QLabel *>(name) && panel.findChild<QLabel *>(name + QStringLiteral("Rate")), qPrintable(name));
             QCOMPARE(panel.findChild<QLabel *>(name)->text(), QStringLiteral("-"));
@@ -1851,6 +1856,18 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         auto *clear = panel.findChild<QPushButton *>(QStringLiteral("pcanStatsClear"));
         QVERIFY(clear);
         QCOMPARE(clear->text(), QStringLiteral("Clear"));
+        // Issue #17: the four send confirmation rows are a third column (rows 1-4), so the box is no taller.
+        auto *grid = qobject_cast<QGridLayout *>(panel.pcanBox()->layout());
+        QVERIFY(grid);
+        QCOMPARE(grid->rowCount(), 8); // the headings and 7 rows, as before
+        const QStringList third{QStringLiteral("pcanTxAccepted"), QStringLiteral("pcanTxConfirmed"),
+                                QStringLiteral("pcanDiagnosticResponse"), QStringLiteral("pcanDiagnosticTimeout")};
+        for (int i = 0; i < third.size(); ++i) {
+            int row = -1, column = -1, rows = 0, columns = 0;
+            grid->getItemPosition(grid->indexOf(panel.findChild<QLabel *>(third[i])), &row, &column, &rows, &columns);
+            QCOMPARE(row, i + 1);
+            QCOMPARE(column, 9);
+        }
 
         CANConnection::CaptureControlState state; // a backend without these counters: all -1
         state.supported = true;
@@ -1865,6 +1882,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         s.session = 7;
         s.diagnosticRx = 10; s.diagnosticTx = 4; s.remote = 0; s.error = 2; s.echo = 0; s.invalid = 0;
         s.status = 1; s.overrun = 0; s.queueOverrun = 0; s.readError = 1; s.writeError = 0;
+        s.txAccepted = 6; s.txConfirmed = 5; s.diagnosticResponse = 1; s.diagnosticTimeout = 0; // issue #17
         state.received = 100;
         panel.updatePcan(&state, 2000);
         QCOMPARE(text(QStringLiteral("pcanOverload")), QStringLiteral("N/A"));
@@ -1874,6 +1892,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("10")); // from 0 (N/A) to 10 in 1000 ms
         QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("100"));
         QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("100"));
+        QCOMPARE(text(QStringLiteral("pcanTxAccepted")), QStringLiteral("6"));
+        QCOMPARE(text(QStringLiteral("pcanTxConfirmedRate")), QStringLiteral("5"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticResponse")), QStringLiteral("1"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticTimeout")), QStringLiteral("0"));
 
         const auto before = state;
         clear->click();
@@ -3629,6 +3651,184 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(stopped["diag"]["requests"].toInt(), 1);
         QCOMPARE(stopped["diag"]["answered"].toInt(), 0);
         QVERIFY(stopped["fault"].toString().isEmpty());
+        sink->close(QStringLiteral("stopped by the operator"));
+        QVERIFY(capture.requestCaptureStop());
+    }
+
+    // Issue #17: a Send Logic diagnostic request confirmed sent on the bus (the driver's echo) and
+    // not answered within the response window is a diagnostic timeout and is sent again at once, up
+    // to Diagnostic attempts in all (3 here, the default); the logic gets its timeout after the last.
+    // An answer to a later attempt is a diagnostic response. A request with no echo is not resent.
+    // The counts are the PCAN statistics; diagnostics.jsonl has the send and answer times.
+    void sendSessionDiagnosticRetry()
+    {
+        class EchoApi : public FakeApi
+        {
+        public:
+            bool supportsWrite() const override { return true; }
+            TPCANStatus write(TPCANHandle channel, TPCANMsg* message) override
+            {
+                (void)channel;
+                checkThread();
+                sent.append(*message);
+                const int n = ++writes;
+                if (echo) { // the driver's copy of a frame it put on the bus
+                    FakeApi::Record r;
+                    r.msg = *message;
+                    r.msg.MSGTYPE |= PCAN_MESSAGE_ECHO;
+                    r.stamp = {DWORD(1000 + n), 1, 0};
+                    records.push_back(r);
+#ifdef Q_OS_WIN
+                    if (receiveEvent) SetEvent(receiveEvent);
+#endif
+                }
+                return PCAN_ERROR_OK;
+            }
+            QList<TPCANMsg> sent;
+            std::atomic<int> writes{0};
+            std::atomic<bool> echo{true};
+        };
+        const auto api = std::make_shared<EchoApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("send-session-retry"), api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        QMutex notesMutex;
+        QList<QJsonObject> entries;
+        const auto cleanup = qScopeGuard([&] {
+            DiagnosticNotes::setSink({});
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            if (capture.captureControlState().active) (void)capture.requestCaptureStop();
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.active && !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+        });
+        DiagnosticNotes::setSink([&](QJsonObject o) { QMutexLocker lock(&notesMutex); entries.append(o); });
+        const auto logged = [&](const QString &event) {
+            QMutexLocker lock(&notesMutex);
+            QList<QJsonObject> found;
+            for (const QJsonObject &o : entries)
+                if (o["source"].toString() == QLatin1String("send_logic") && o["event"].toString() == event) found.append(o);
+            return found;
+        };
+        const QString script = QStringLiteral(R"JS(
+            var n = 0;
+            function onStart() { isotp.setFilter(0x7E8, 0x7FF, 0); }
+            function onFrame(f) {
+                if (f.id !== 0x321) return;
+                n++;
+                sim.note("request " + isotp.sendISOTP(0, 0x7E0, 3, [0x22, 0xF1, 0x90 + n]));
+            }
+            function onDiagResult(r) { sim.note(r.event + " " + r.request + " " + r.state + " " + r.detail); }
+            function gotISOTPMessage(bus, id, length, data, info) { sim.note("isotp " + info.attribution + " " + info.request); }
+        )JS");
+        QSettings().remove(QStringLiteral("Diagnostics"));
+        const auto restoreDiagnostics = qScopeGuard([] { QSettings().remove(QStringLiteral("Diagnostics")); });
+        DiagnosticSettings diagnostics;
+        diagnostics.isotpResponseWindowMs = 600;
+        diagnostics.save(); // Diagnostic attempts: the default, 3
+        QCOMPARE(DiagnosticSettings::load().requestAttempts, 3);
+        auto panel = panelWith(script, {});
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, PcanSendSink::Settings());
+        QVERIFY(capture.startSendSession(sink));
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
+        QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION")));
+        const auto answer = [&](const std::vector<int> &bytes) {
+            return QMetaObject::invokeMethod(&capture, [&api, bytes] {
+                FakeApi::Record r;
+                r.msg.ID = 0x7E8;
+                r.msg.LEN = 8;
+                r.msg.MSGTYPE = PCAN_MESSAGE_STANDARD;
+                for (int i = 0; i < 8; ++i) r.msg.DATA[i] = BYTE(i < int(bytes.size()) ? bytes[size_t(i)] : 0xAA);
+                r.stamp = {1234, 1, 567};
+                api->records.push_back(r);
+#ifdef Q_OS_WIN
+                if (api->receiveEvent) SetEvent(api->receiveEvent);
+#endif
+            }, Qt::BlockingQueuedConnection);
+        };
+        const auto frame = [&] { return QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection); };
+        const auto notes = [&] { return panel->mShared ? panel->mShared->snapshot().notes : QStringList(); };
+        const auto has = [&](const QString &start, const QString &part = QString()) {
+            for (const QString &n : notes()) if (n.startsWith(start) && n.contains(part)) return true;
+            return false;
+        };
+        const auto stats = [&] { return capture.captureControlState().stats; };
+
+        panel->startButton->click();
+        QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
+        QJsonObject startRecord;
+        for (const QJsonObject &r : records(*panel))
+            if (r.value("event").toString() == QLatin1String("start")) startRecord = r;
+        QCOMPARE(startRecord.value("settings").toObject().value("diagnosticAttempts").toInt(), 3);
+
+        // 1: never answered: sent 3 times in all (each confirmed), then the logic's timeout.
+        QVERIFY(frame());
+        QTRY_COMPARE_WITH_TIMEOUT(api->writes.load(), 3, 8000);
+        QTRY_VERIFY2_WITH_TIMEOUT(has(QStringLiteral("timeout 1 "), QStringLiteral("attempt 3 of 3, confirmed sent")), qPrintable(notes().join('|')), 4000);
+        QCOMPARE(api->writes.load(), 3);
+        for (int i = 1; i < 3; ++i)
+            QCOMPARE(QByteArray(reinterpret_cast<const char *>(api->sent[i].DATA), 8), QByteArray(reinterpret_cast<const char *>(api->sent[0].DATA), 8));
+        QCOMPARE(api->sent[0].DATA[3], BYTE(0x91));
+        QVERIFY2(has(QStringLiteral("send 1 "), QStringLiteral("attempt 2 of 3 (sent again: no answer to the previous one)")), qPrintable(notes().join('|')));
+        QVERIFY(has(QStringLiteral("send 1 "), QStringLiteral("attempt 3 of 3")));
+        QCOMPARE(stats().diagnosticTimeout, qint64(3));
+        QCOMPARE(stats().diagnosticResponse, qint64(0));
+        QCOMPARE(stats().txConfirmed, qint64(3));
+        auto timeouts = logged(QStringLiteral("timeout"));
+        QCOMPARE(timeouts.size(), 3);
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(timeouts[i]["request"].toInt(), 1);
+            QCOMPARE(timeouts[i]["attempt"].toInt(), i + 1);
+            QCOMPARE(timeouts[i]["attempts"].toInt(), 3);
+            QCOMPARE(timeouts[i]["window_ms"].toInt(), 600);
+            QCOMPARE(timeouts[i]["sent_again"].toBool(), i < 2);
+            QCOMPARE(timeouts[i]["sent_pcan_us"].toInteger(), (1000 + i + 1) * 1000 + 4294967296000LL);
+        }
+        QCOMPARE(logged(QStringLiteral("sent")).size(), 3);
+
+        // 2: the first attempt not answered, the second one is: a response, no timeout for the logic.
+        QVERIFY(frame());
+        QTRY_COMPARE_WITH_TIMEOUT(api->writes.load(), 5, 4000); // the first attempt and, after its window, the second
+        QVERIFY(answer({0x04, 0x62, 0xF1, 0x92, 0x01}));
+        QTRY_VERIFY2_WITH_TIMEOUT(has(QStringLiteral("isotp matched 2")), qPrintable(notes().join('|')), 3000);
+        QTRY_COMPARE(stats().diagnosticResponse, qint64(1));
+        QCOMPARE(stats().diagnosticTimeout, qint64(4));
+        const auto responses = logged(QStringLiteral("response"));
+        QCOMPARE(responses.size(), 1);
+        QCOMPARE(responses[0]["request"].toInt(), 2);
+        QCOMPARE(responses[0]["attempt"].toInt(), 2);
+        QVERIFY(responses[0]["confirmed"].toBool());
+        QCOMPARE(responses[0]["sent_pcan_us"].toInteger(), 1005 * 1000 + 4294967296000LL);
+        QCOMPARE(responses[0]["reply_pcan_us"].toInteger(), 1234 * 1000 + 567 + 4294967296000LL);
+        QCOMPARE(responses[0]["response_ms"].toDouble(), 229.567);
+        QTest::qWait(800); // longer than the window: no further attempt, no timeout
+        QCOMPARE(api->writes.load(), 5);
+        QVERIFY(!has(QStringLiteral("timeout 2 ")));
+
+        // 3: no echo (not known to be on the bus): the logic's timeout, not sent again, not counted.
+        api->echo = false;
+        QVERIFY(frame());
+        QTRY_COMPARE_WITH_TIMEOUT(api->writes.load(), 6, 4000);
+        QTRY_VERIFY2_WITH_TIMEOUT(has(QStringLiteral("timeout 3 "), QStringLiteral("no echo")), qPrintable(notes().join('|')), 4000);
+        QTest::qWait(200);
+        QCOMPARE(api->writes.load(), 6);
+        QCOMPARE(stats().diagnosticTimeout, qint64(4));
+        QCOMPARE(stats().txAccepted, qint64(6));
+        QCOMPARE(stats().txConfirmed, qint64(5));
+
+        panel->stopButton->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        const QJsonObject stop = lastStop(*panel);
+        QCOMPARE(stop["diag"]["requests"].toInt(), 3);
+        QCOMPARE(stop["diag"]["answered"].toInt(), 1);
+        QCOMPARE(stop["diag"]["timeouts"].toInt(), 2);
+        QCOMPARE(stop["diag"]["resent"].toInt(), 3);
         sink->close(QStringLiteral("stopped by the operator"));
         QVERIFY(capture.requestCaptureStop());
     }

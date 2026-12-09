@@ -325,6 +325,7 @@ try {
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal','failedStartDoesNotReportPreviousSession',
         'acceptanceVolumeValid','acceptanceVolumeProblems','acceptanceSessionReport','acceptancePanelAfterStop',
         'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals','traceSegmentSizeIsASetting','captureStateReceivedCount','captureStateFrameStats',
+        'sendEchoConfirmsFrames','ackErrorsStopSendSession',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
         'captureSessionsRestoreAfterRestart','captureSessionsUploadChain','captureSessionsRecheckAfterFail',
@@ -400,7 +401,7 @@ try {
                 'startRecordFailureReleasesTheSession','mainWindowLayoutOrder','leftStatsPcanFramesPerSecond','leftStatsNotAvailableAndClear','mainWindowLiveTableShowsNewestFifty','leftStatsRefreshIsASetting','displaySettingsApplyOnSave',
                 'leftStatsDroppedAndFilterDetails','leftStatsLogicStatsFromRun','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','captureDuringUpdateKeepsCurrentLogic','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion',
-                'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing') } elseif ($case -eq 'ui') { @(
+                'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing','sendSessionDiagnosticRetry') } elseif ($case -eq 'ui') { @(
                 'senderGetsCopiesNotTheLiveList','frameColoursByKind','liveViewShowsNewestFifty','liveViewRowsIsASetting') } else { @() }
             try {
                 if ($case -eq 'afm') {

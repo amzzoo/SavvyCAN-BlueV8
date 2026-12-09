@@ -1269,6 +1269,23 @@ private slots:
         QCOMPARE(PcanSendSink::Settings::load().retries, 42);
         QCOMPARE(PcanSendSink::Settings::load().backoffMs, 1);
         QSettings().remove("ActiveSend");
+        // Issue #17: the ACK error stop threshold, default 100, 1 to 10000, saved and given to the
+        // device worker with the write policy.
+        QCOMPARE(defaults.ackErrorStop, 100);
+        QCOMPARE(PcanSendSink::Settings::MinAckErrorStop, 1); QCOMPARE(PcanSendSink::Settings::MaxAckErrorStop, 10000);
+        PcanSendSink::Settings ack; ack.ackErrorStop = 0;
+        QCOMPARE(ack.clamped().ackErrorStop, 1);
+        ack.ackErrorStop = 10001;
+        QCOMPARE(ack.clamped().ackErrorStop, 10000);
+        QCOMPARE(PcanSendSink(PcanSendSink::Mode::IsolatedBench, defaults).writePolicy().ackErrorStop, 100);
+        ack.ackErrorStop = 7;
+        ack.save();
+        QCOMPARE(QSettings().value("ActiveSend/AckErrorStop").toInt(), 7);
+        QCOMPARE(PcanSendSink::Settings::load().ackErrorStop, 7);
+        QCOMPARE(PcanSendSink(PcanSendSink::Mode::IsolatedBench, PcanSendSink::Settings::load()).writePolicy().ackErrorStop, 7);
+        QSettings().setValue("ActiveSend/AckErrorStop", 0); // hand-edited under the lower bound: raised to it
+        QCOMPARE(PcanSendSink::Settings::load().ackErrorStop, 1);
+        QSettings().remove("ActiveSend");
     }
     // Issue #4 7526447639: the diagnostic timing settings (File > BlueV8 Settings, Diagnostics).
     // The defaults are the values fixed before; values out of range are clamped on save and load
@@ -1311,6 +1328,21 @@ private slots:
         QSettings().setValue("Diagnostics/UdsScanDriverResultMs", 1); // below the minimum: clamped on load
         QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 20000);
         QCOMPARE(DiagnosticSettings::load().udsSendTimeoutMs, 50);
+        custom.save();
+        // Issue #17: diagnostic attempts (the first included), default 3, 1 to 10.
+        QCOMPARE(d.requestAttempts, 3);
+        QCOMPARE(DiagnosticSettings::MinAttempts, 1); QCOMPARE(DiagnosticSettings::MaxAttempts, 10);
+        DiagnosticSettings attempts; attempts.requestAttempts = 0;
+        QCOMPARE(attempts.clamped().requestAttempts, 1);
+        attempts.requestAttempts = 11;
+        QCOMPARE(attempts.clamped().requestAttempts, 10);
+        QCOMPARE(DiagnosticSettings::load().requestAttempts, 3);
+        attempts.requestAttempts = 5;
+        attempts.save();
+        QCOMPARE(QSettings().value("Diagnostics/RequestAttempts").toInt(), 5);
+        QCOMPARE(DiagnosticSettings::load().requestAttempts, 5);
+        QSettings().setValue("Diagnostics/RequestAttempts", 99); // hand-edited over the maximum: lowered to it
+        QCOMPARE(DiagnosticSettings::load().requestAttempts, 10);
         custom.save();
 
         QVector<CommFrame> model;
@@ -6279,8 +6311,131 @@ private slots:
         const auto s=c.captureControlState().stats;
         QCOMPARE(s.diagnosticTx,qint64(2)); QCOMPARE(s.writeError,qint64(1));
         QCOMPARE(s.diagnosticRx,qint64(0)); QCOMPARE(s.invalid,qint64(0));
+        QCOMPARE(s.txAccepted,qint64(3)); QCOMPARE(s.txConfirmed,qint64(0)); // issue #17: that echo is of none of them
         QCOMPARE(c.captureControlState().received,quint64(0));
         QVERIFY(c.captureControlState().active); QVERIFY(!c.captureControlState().failed);
+    }
+    // Issue #17: a send session enables the driver's echo (PCAN_ALLOW_ECHO_FRAMES); the echo of a
+    // frame the driver took confirms it was sent on the bus (TX Confirmed; frameConfirmed with its
+    // ticket and PCAN time). An echo is no received frame: not counted as read, not displayed, not
+    // given to the session's receivers (JS logic, diagnostic handlers). health.jsonl samples the counts.
+    void sendEchoConfirmsFrames() {
+        QTemporaryDir dir; auto api=std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        std::atomic<bool> echo{true};
+        std::atomic<int> sentNo{0};
+        api->onSent=[&](const TPCANMsg& m) { // device thread
+            const int n=++sentNo;
+            if (!echo) return;
+            FakeApi::Record r; r.msg=m; r.msg.MSGTYPE|=PCAN_MESSAGE_ECHO; r.stamp={DWORD(1000+n), 0, WORD(100+n)};
+            api->records.push_back(r);
+#ifdef Q_OS_WIN
+            if (api->receiveEvent) SetEvent(api->receiveEvent);
+#endif
+        };
+        QSignalSpy confirmed(CANConManager::getInstance(), &CANConManager::frameConfirmed);
+        auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry(3, 1));
+        QVERIFY(sendStartAndWait(c, sink));
+        worker(c,[&] { QVERIFY(api->sets.contains(PCAN_ALLOW_ECHO_FRAMES)); QCOMPARE(api->values[PCAN_ALLOW_ECHO_FRAMES],DWORD(PCAN_PARAMETER_ON)); });
+        quint64 t1=0, t2=0, t3=0;
+        QCOMPARE(sink->submit(canFrame(0x7E0, QByteArray::fromHex("0322F190")), &t1), PcanSendSink::Submit::Queued);
+        QCOMPARE(sink->submit(canFrame(0x18DA10F1, QByteArray::fromHex("021003"), true), &t2), PcanSendSink::Submit::Queued);
+        QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.txConfirmed, qint64(2), 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(confirmed.size(), 2, 3000);
+        QCOMPARE(confirmed[0][0].toULongLong(), t1); QCOMPARE(confirmed[0][1].toLongLong(), qint64(1001*1000+101));
+        QCOMPARE(confirmed[1][0].toULongLong(), t2); QCOMPARE(confirmed[1][1].toLongLong(), qint64(1002*1000+102));
+        // A frame without its echo (not seen on the bus) is passed by the next frame's echo: never confirmed.
+        echo=false;
+        QCOMPARE(sink->submit(canFrame(0x123, "a"), &t3), PcanSendSink::Submit::Queued);
+        QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.txAccepted, qint64(3), 3000);
+        echo=true;
+        QCOMPARE(sink->submit(canFrame(0x124, "b")), PcanSendSink::Submit::Queued);
+        QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.txConfirmed, qint64(3), 3000);
+        // An echo of no frame of this session: counted as an echo only.
+        worker(c,[&] {
+            FakeApi::Record r; r.msg.ID=0x555; r.msg.LEN=1; r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD|PCAN_MESSAGE_ECHO;
+            api->records.push_back(r); c.drain();
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.echo, qint64(4), 3000);
+        const auto s=c.captureControlState().stats;
+        QCOMPARE(s.txAccepted, qint64(4)); QCOMPARE(s.txConfirmed, qint64(3)); QCOMPARE(s.diagnosticTx, qint64(2));
+        QCOMPARE(s.diagnosticResponse, qint64(0)); QCOMPARE(s.diagnosticTimeout, qint64(0));
+        QCOMPARE(c.captureControlState().received, quint64(0)); // echoes are not frames read
+        QVERIFY(!c.getQueue().peek());                           // nor displayed
+        const auto counters=sink->counters();
+        QCOMPARE(counters.received, quint64(0));                 // nor given to the session's receivers
+        QCOMPARE(counters.confirmed, quint64(3)); QCOMPARE(counters.echoMissing, quint64(1));
+        QCOMPARE(counters.echoUnmatched, quint64(1));
+        QTRY_COMPARE_WITH_TIMEOUT(confirmed.size(), 3, 3000);
+        QVERIFY(confirmed[2][0].toULongLong() != t3);
+        QCOMPARE(confirmed[2][1].toLongLong(), qint64(1004*1000+104));
+        QVERIFY(c.captureControlState().active); QVERIFY(!c.captureControlState().failed);
+        const QString folder=c.sessionDirectory();
+        const auto sampled=[&] {
+            QFile file(QDir(folder).filePath("health.jsonl"));
+            if (!file.open(QIODevice::ReadOnly)) return false;
+            for (const auto& line : file.readAll().split('\n')) {
+                const auto o=QJsonDocument::fromJson(line).object();
+                if (o["tx_accepted"].toInteger(-1)==4 && o["tx_confirmed"].toInteger(-1)==3 &&
+                    o["diagnostic_responses"].toInteger(-1)==0 && o["tx_ack_errors"].toInteger(-1)==0) return true;
+            }
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(sampled(), 5000);
+        QVERIFY(stopAndWait(c));
+        const auto summary=sink->summary()["counters"].toObject();
+        QCOMPARE(summary["confirmed"].toInt(), 3); QCOMPARE(summary["echo_missing"].toInt(), 1);
+        QCOMPARE(sink->header()["settings"].toObject()["ack_error_stop"].toInt(), 100);
+    }
+    // Issue #17: transmit ACK errors (PCAN error frames, transmit direction, ACK slot) in a row stop
+    // the send session at the threshold: sending closes and the channel is released, which ends the
+    // controller's resending; the reason, counts and times are recorded (session.json, the error
+    // signal, the send session's result). An echo (a frame acknowledged) starts the count again;
+    // other error frames are not transmit ACK errors.
+    void ackErrorsStopSendSession() {
+        QTemporaryDir dir; auto api=std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,64);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        QStringList errors;
+        QObject ctx; connect(&c,&CANConnection::error,&ctx,[&](const QString& e) { errors << e; });
+        auto settings=fastRetry(3, 1); settings.ackErrorStop=5;
+        auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, settings);
+        QVERIFY(sendStartAndWait(c, sink));
+        const auto errorFrame=[](BYTE direction, BYTE position) {
+            FakeApi::Record r; r.msg.ID=8; r.msg.MSGTYPE=PCAN_MESSAGE_ERRFRAME; r.msg.LEN=4;
+            r.msg.DATA[0]=direction; r.msg.DATA[1]=position; r.msg.DATA[3]=128; r.stamp={2000,0,0};
+            return r;
+        };
+        const auto push=[&](const std::vector<FakeApi::Record>& records) {
+            worker(c,[&] { for (const auto& r : records) api->records.push_back(r); c.drain(); });
+        };
+        push({errorFrame(0,25), errorFrame(0,25), errorFrame(0,25), errorFrame(0,25)});
+        QCOMPARE(c.mHealth->txAckErrors.load(), quint64(4));
+        QVERIFY(c.captureControlState().active); QVERIFY(!sink->isClosed());
+        FakeApi::Record echo; echo.msg.ID=0x7E0; echo.msg.LEN=1; echo.msg.MSGTYPE=PCAN_MESSAGE_STANDARD|PCAN_MESSAGE_ECHO;
+        push({echo, errorFrame(1,25), errorFrame(0,24), errorFrame(0,25), errorFrame(0,25), errorFrame(0,25), errorFrame(0,25)});
+        QCOMPARE(c.mHealth->txAckErrors.load(), quint64(8));
+        QCOMPARE(c.mHealth->ackErrorStreak.load(), quint64(4));
+        QVERIFY(c.captureControlState().active); QVERIFY(!sink->isClosed());
+        QCOMPARE(api->uninitializes.load(), 0);
+        push({errorFrame(0,25)}); // the fifth in a row
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().active, 3000);
+        QCOMPARE(api->uninitializes.load(), 1);
+        QVERIFY(sink->isClosed());
+        QVERIFY2(sink->counters().lastResult.startsWith("ACK error stop: 5 transmit ACK errors in a row (threshold 5"),
+                 qPrintable(sink->counters().lastResult));
+        QVERIFY(!c.sendFrame(canFrame(0x7E0, "x"))); // sending is closed
+        QTRY_VERIFY_WITH_TIMEOUT(errors.join('|').contains("ACK error stop: 5 transmit ACK errors"), 3000);
+        const auto meta=QJsonDocument::fromJson(journal(c)).object();
+        QCOMPARE(meta["end_reason"].toString(), QStringLiteral("ack_error_stop"));
+        QVERIFY(meta["first_end_evidence"].toObject()["last_failure"].toString().startsWith("ACK error stop"));
+        const auto stop=meta["ack_error_stop"].toObject();
+        QCOMPARE(stop["consecutive_ack_errors"].toInt(), 5); QCOMPARE(stop["threshold"].toInt(), 5);
+        QCOMPARE(stop["ack_errors_total"].toInt(), 9);
+        QCOMPARE(stop["first_pcan_us"].toInteger(), qint64(2000000)); QCOMPARE(stop["last_pcan_us"].toInteger(), qint64(2000000));
+        QVERIFY(!stop["utc"].toString().isEmpty() && !stop["cause"].toString().isEmpty());
+        QVERIFY(stop["result"].toString().contains("session released"));
     }
     void transmitRejectedBeforeEcho() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();

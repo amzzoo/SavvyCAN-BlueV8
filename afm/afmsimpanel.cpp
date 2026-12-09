@@ -381,7 +381,9 @@ void AfmSimPanel::startSending()
     // Issue #4 7526447639: the run settings and the ISO-TP response window saved in the PCAN Send
     // and Diagnostics Session window apply from this Start; the start record names them.
     if (mConfig.loadRun) mConfig.run = mConfig.loadRun();
-    const int responseWindowMs = DiagnosticSettings::load().isotpResponseWindowMs;
+    const DiagnosticSettings diagnosticSettings = DiagnosticSettings::load();
+    const int responseWindowMs = diagnosticSettings.isotpResponseWindowMs;
+    const int requestAttempts = diagnosticSettings.requestAttempts; // issue #17
     auto shared = std::make_shared<AfmSimShared>(mConfig.run.inputQueue, mConfig.run.outputQueue, mConfig.run.maxNotes,
                                                  mConfig.run.maxInsufficient, mConfig.run.tickUs);
     CANConnection *pcan = nullptr; // startBlocker allows at most one capture backend
@@ -434,6 +436,7 @@ void AfmSimPanel::startSending()
         record.insert(QStringLiteral("sendSessionMode"), PcanSendSink::modeName(sessionSink->mode()));
         record.insert(QStringLiteral("pcanPort"), session->getPort());
         runSettings.insert(QStringLiteral("isotpResponseWindowMs"), responseWindowMs);
+        runSettings.insert(QStringLiteral("diagnosticAttempts"), requestAttempts);
     }
     record.insert(QStringLiteral("settings"), runSettings);
     mLiveSource = pcan;
@@ -485,7 +488,7 @@ void AfmSimPanel::startSending()
     const bool diagnostics = mode == Mode::SendSession;
     if (diagnostics)
         mDiagBridge = new AfmDiagBridge(mShared, session, pcanBusBase, session->getNumBuses(), responseWindowMs,
-                                        [this] { return sessionWritable(); }, this);
+                                        [this] { return sessionWritable(); }, this, requestAttempts);
     mThread->start();
     const QString script = logic.script;
     AfmSimWorker *worker = mWorker;
@@ -734,9 +737,10 @@ void AfmSimPanel::closeRun(AfmSimSummary summary)
     if (!mSessionRefusal.isEmpty())
         mStopText += tr("\nRefused by the send session: %1 (last: %2)").arg(mSendFailed).arg(mSessionRefusal);
     if (mShared->diagRequests || mShared->diagOverflow)
-        mStopText += tr("\nDiagnostics (isotp/uds): %1 requests, %2 refused, %3 answered, %4 timed out")
+        mStopText += tr("\nDiagnostics (isotp/uds): %1 requests, %2 refused, %3 answered, %4 timed out, %5 resent")
                          .arg(mShared->diagRequests.load()).arg(mShared->diagRefused.load())
-                         .arg(mShared->diagAnswered.load()).arg(mShared->diagTimeouts.load());
+                         .arg(mShared->diagAnswered.load()).arg(mShared->diagTimeouts.load())
+                         .arg(mShared->diagResent.load());
     if (!summary.fault.isEmpty()) mStopText += tr("\nFAULT: %1").arg(summary.fault);
     if (!recorded) mStopText += tr("\nWARNING: stop record not written: %1").arg(error);
     mState = State::Releasing; // the logic has ended; the thread follows
@@ -862,6 +866,7 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
             {QStringLiteral("refused"), qint64(mShared->diagRefused.load())},
             {QStringLiteral("answered"), qint64(mShared->diagAnswered.load())},
             {QStringLiteral("timeouts"), qint64(mShared->diagTimeouts.load())},
+            {QStringLiteral("resent"), qint64(mShared->diagResent.load())}, // issue #17
             {QStringLiteral("eventsDropped"), qint64(mShared->diagEventsDropped.load())},
             {QStringLiteral("overflow"), qint64(mShared->diagOverflow.load())},
             {QStringLiteral("notSent"), qint64(mShared->diagNotSent.load())}});

@@ -283,6 +283,10 @@ QJsonObject PcanDiagnostics::sample(qint64 now)
         {"startup_timed_out", s.startupTimedOut.load()}, {"previous_write_ms", mLastWriteMs}, {"max_write_ms", mMaxWriteMs},
         {"diagnostic_incomplete", s.incomplete.load()}, {"write_errors", qint64(s.writeErrors.load())},
         {"last_write_error", mLastWriteError}, {"clock_last_frame", clockPair(s)},
+        // Issue #17: send confirmation and diagnostic outcomes of a send session (0 in a capture).
+        {"tx_accepted", qint64(s.txAccepted.load())}, {"tx_confirmed", qint64(s.txConfirmed.load())},
+        {"diagnostic_responses", qint64(s.diagResponses.load())}, {"diagnostic_timeouts", qint64(s.diagTimeouts.load())},
+        {"tx_ack_errors", qint64(s.txAckErrors.load())},
         // Issue #2 System Load: the sampler's latest snapshot and the upload state; tryLock, never waits.
         {"system_load", BlueV8Load::healthJson(now)}};
     const auto storage = storageObservation();

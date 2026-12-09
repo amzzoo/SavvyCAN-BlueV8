@@ -90,6 +90,9 @@ public:
             qint64 diagnosticRx = -1, diagnosticTx = -1, remote = -1, error = -1, overload = -1,
                    echo = -1, invalid = -1, status = -1, overrun = -1, queueOverrun = -1,
                    readError = -1, writeError = -1;
+            // Issue #17 (PCAN send session): driver took / echo confirmed sent; diagnostic requests
+            // answered / confirmed sent and not answered in time (per attempt).
+            qint64 txAccepted = -1, txConfirmed = -1, diagnosticResponse = -1, diagnosticTimeout = -1;
         };
         FrameStats stats;
     };
@@ -124,7 +127,8 @@ public:
     // Every other error ends the session. A call that has not returned is never retried:
     // its result is UNKNOWN (the owner's watchdog closes admission after timeoutMs) and the
     // late result, when it comes, is only recorded.
-    struct LiveWritePolicy { int retries = 0; int backoffMs = 0; int timeoutMs = 0; };
+    // Issue #17: ackErrorStop, consecutive transmit ACK errors (no echo between them) that stop the session.
+    struct LiveWritePolicy { int retries = 0; int backoffMs = 0; int timeoutMs = 0; int ackErrorStop = 100; };
     struct LiveWriteOutcome
     {
         LiveWriteResult result = LiveWriteResult::Closed;
@@ -144,6 +148,11 @@ public:
         virtual QString sessionMode() const { return QStringLiteral("active Classic CAN isolated bench (AFM)"); }
         // Device worker, after the last driver call for frame has returned.
         virtual void writeFinished(const CommFrame& frame, const LiveWriteOutcome& outcome) { (void)frame; (void)outcome; }
+        // Issue #17, device worker: the driver's echo of a frame it put on the bus (ID, data, PCAN
+        // timestamp). True: it was one of the frames writeFinished reported accepted (confirmed).
+        virtual bool echoed(const CommFrame& echo) { (void)echo; return false; }
+        // Issue #17, device worker: the session stops sending for why (before it is released).
+        virtual void stopSending(const QString& why) { (void)why; }
     };
     // Issue #4 7511654223: frames given to sendFrame(s) on a connection that sends only
     // through an armed active session (PCAN). False: no such session, or it refused them.
@@ -162,6 +171,9 @@ public:
     // Issue #4 7540360218: the send session's window has finished its records (send-session.jsonl,
     // diagnostics.jsonl) in the session folder, which may now get its name after Stop.
     virtual void releaseSessionFolder(std::shared_ptr<class PcanSendSink> sink) { (void)sink; }
+    // Issue #17, any thread: a diagnostic request sent in the current session was answered
+    // (response) or, confirmed sent, got no answer in time; counted in its statistics (PCAN).
+    virtual void countDiagnosticOutcome(bool response) { (void)response; }
     virtual bool supportsActiveLiveInput() const { return false; }
     virtual bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink>) { return false; }
     // Device worker only. The queued notification belongs to this Start ID.

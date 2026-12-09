@@ -155,9 +155,10 @@ public:
     // requests: sends the logic made; refused: of them, refused (by the session, the handler or
     // because no send session runs); answered: requests that got their answer; timeouts: no
     // answer in the response window, or replaced by the next request first; overflow: calls
-    // over MaxOutputsPerCall; notSent: sends taken after the run's diagnostics had ended.
+    // over MaxOutputsPerCall; notSent: sends taken after the run's diagnostics had ended;
+    // resent (issue #17): requests sent again after a confirmed send got no answer in time.
     std::atomic<quint64> diagRequests{0}, diagRefused{0}, diagAnswered{0}, diagTimeouts{0},
-        diagEventsDropped{0}, diagOverflow{0}, diagNotSent{0};
+        diagEventsDropped{0}, diagOverflow{0}, diagNotSent{0}, diagResent{0};
 
     AfmSimSummary snapshot() const;
 

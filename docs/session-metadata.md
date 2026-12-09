@@ -20,9 +20,12 @@ Every PCAN capture session folder has a `session.json` (written at Start, comple
 | `trial_id`, `video_name` | Optional, typed by the operator below the Vehicle State box before Start. Saved as typed; the video itself is not copied or uploaded | `UNKNOWN` |
 | `clock_first_frame`, `clock_last_frame` | `{pcan_us, host_mono_ms}`: a frame's PCAN-Basic receive timestamp and this program's steady clock read right after `CAN_Read` returned | `null` when no frame was received |
 | `clock_domains` | Plain-language meaning of every clock used in the files | — |
+| `ack_error_stop` | Issue #17, send session only: written when *ACK error stop threshold* transmit ACK errors in a row stopped the session (`end_reason` is then `ack_error_stop`): `consecutive_ack_errors`, `threshold`, `first_pcan_us`, `last_pcan_us`, `ack_errors_total`, `utc`, `cause`, `result` (`docs/pcan-send-session.md`, *ACK error stop*) | Absent when the session did not stop this way |
 
 `health.jsonl` lines carry `clock_last_frame` (same pair, for the latest frame at that second), so a session
-has about one host/PCAN pair per second.
+has about one host/PCAN pair per second. Issue #17 adds the send counts (0 in a capture): `tx_accepted`,
+`tx_confirmed`, `diagnostic_responses`, `diagnostic_timeouts`, `tx_ack_errors` (`docs/pcan-send-session.md`,
+*Send confirmation and diagnostic outcomes*).
 
 ## Clocks
 

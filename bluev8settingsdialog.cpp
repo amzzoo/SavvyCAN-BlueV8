@@ -228,6 +228,14 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
                  "are counted as receiveDropped. Default %1, %2 to %3.")
                   .arg(d.deliveryBuffer).arg(S::MinDeliveryBuffer).arg(S::MaxDeliveryBuffer),
               [] { return S::load().deliveryBuffer; });
+    // Issue #17
+    addNumber(send, form, "ackErrorStop", QStringLiteral("ActiveSend/AckErrorStop"), tr("ACK error stop threshold"),
+              S::MinAckErrorStop, S::MaxAckErrorStop, d.ackErrorStop, tr("errors"),
+              tr("This many transmit ACK errors in a row (no node acknowledged the frame being sent, no echo of a sent "
+                 "frame between them) stop the send session: sending closes and the channel is released, which ends "
+                 "the controller's resending; the TRC files so far are kept and the reason is recorded. Default %1, "
+                 "%2 to %3. From the next send session.").arg(d.ackErrorStop).arg(S::MinAckErrorStop).arg(S::MaxAckErrorStop),
+              [] { return S::load().ackErrorStop; });
     auto* fixed = new QLabel(tr("Always on: stop on any driver error."), send);
     fixed->setWordWrap(true);
     form->addRow(fixed);
@@ -316,6 +324,14 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
                  "the UDS Scanner and the next AFM run; other windows when next opened.")
                   .arg(g.isotpResponseWindowMs).arg(G::MinMs),
               [] { return G::load().isotpResponseWindowMs; });
+    // Issue #17
+    addNumber(send, diagForm, "diagAttempts", QStringLiteral("Diagnostics/RequestAttempts"), tr("Diagnostic attempts"),
+              G::MinAttempts, G::MaxAttempts, g.requestAttempts, tr("attempts"),
+              tr("A Send Logic diagnostic request (isotp/uds) confirmed sent on the bus (the driver's echo) and not "
+                 "answered within the ISO-TP response window is sent again at once, this many times in all, the first "
+                 "included. Default %1, %2 to %3. From the next Send Logic run.")
+                  .arg(g.requestAttempts).arg(G::MinAttempts).arg(G::MaxAttempts),
+              [] { return G::load().requestAttempts; });
     addNumber(send, diagForm, "obdReplyTimeoutMs", QStringLiteral("Diagnostics/Obd2ReplyTimeoutMs"),
               tr("OBD-II P2 (answer wait)"), G::MinMs, G::MaxMs, g.obdReplyTimeoutMs, tr("ms"),
               tr("OBD-II Poller: how long it waits for an answer before the request counts as a timeout (P2). "
