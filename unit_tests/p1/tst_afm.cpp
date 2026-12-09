@@ -958,6 +958,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                                    frames(2), Input::Replay, noLimit);
             panel->startButton->click();
             QTRY_COMPARE_WITH_TIMEOUT(processed(*panel), quint64(2), 5000);
+            // Both calls (400 ms each, longer than the 100 ms thread end wait) ran while Running
+            // without a fault; Stop after the last one has returned (a call still running at Stop
+            // gets the thread end wait, then the run ends as "did not end after Stop").
+            QTest::qWait(600);
             if (panel->isBusy()) panel->stopButton->click();
             QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 5000);
             QCOMPARE(lastStop(*panel)["fault"].toString(), QString());
