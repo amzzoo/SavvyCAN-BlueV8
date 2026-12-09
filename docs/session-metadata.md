@@ -10,6 +10,9 @@ Every PCAN capture session folder has a `session.json` (written at Start, comple
 | `host_time` | Start instant as UTC and as Windows local time with offset, time zone id/abbreviation, daylight saving | — |
 | `pcan_identity` | Read once after `CAN_Initialize`, GetValue only: `api_version`, `channel_version` (driver/channel), `hardware_name`, `firmware_version`, `device_part_number`, `device_guid`, `device_id`, `controller_number`, plus the path and file version of the loaded `PCANBasic.dll` | `UNKNOWN (status 0x…)` per value; the whole field is `UNKNOWN (not read…)` when the channel was never initialized |
 | `bitrate`, `port` | As before | — |
+| `app_started_utc` | When this program started (UTC; issue #4 7540360218) | — |
+| `capture_sequence` | This session's number since the program started: 1, 2, ... (the `S01`, `S02` in the folder name); a restarted program counts from 1 again | — |
+| `session_folder_at_start` | The folder's name at Start, `<local yyyyMMdd_HH-mm-ss>_<send\|listen>_S<nn>`. Once nothing writes in it after Stop, the folder is renamed `<local time>_<scenario>_<send\|listen>_S<nn>_<seconds>s` (the ZIP and the R2 object get the same name); a folder left by a crash keeps its name at Start. `session_id` (UTC start and a UUID) is unchanged and names the TRC files | — |
 | `trial_id`, `video_name` | Optional, typed by the operator beside the scenario box before Start. Saved as typed; the video itself is not copied or uploaded | `UNKNOWN` |
 | `clock_first_frame`, `clock_last_frame` | `{pcan_us, host_mono_ms}`: a frame's PCAN-Basic receive timestamp and this program's steady clock read right after `CAN_Read` returned | `null` when no frame was received |
 | `clock_domains` | Plain-language meaning of every clock used in the files | — |

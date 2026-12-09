@@ -238,6 +238,7 @@ HEADERS  += mainwindow.h \
     connections/sendticket.h \
     connections/pcansendsink.h \
     connections/capturesettings.h \
+    connections/capturenaming.h \
     connections/jsonllog.h \
     connections/serialbusconnection.h \
     connections/canconconst.h \

@@ -111,6 +111,10 @@ public:
     ~PcanDiagnostics() override; // owner must stop/join before destroying
     void requestStop();
     bool refreshFinalState(); // after join only; reuses this thread for a metadata-only update
+    // Issue #4 7540360218: the owner renamed the session folder (after join only); a later
+    // refreshFinalState() writes session.json there.
+    void setDirectory(const QString& directory) { if (!isRunning()) mDirectory = directory; }
+    QString directory() const { return mDirectory; }
     bool quiesceStorage(unsigned long timeoutMs); // closes admission; caller is the released-device Worker
     Startup waitUntilReady(unsigned long timeoutMs);
     void markEnded(const QString& reason, const QString& utc = {}, qint64 monoMs = -1); // first actual terminal event, independent of disk latency

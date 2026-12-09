@@ -136,6 +136,9 @@ public:
     virtual bool startSendSession(std::shared_ptr<class PcanSendSink> sink) { (void)sink; return false; }
     // The send session started last (null: none); it may have ended (PcanSendSink::isClosed).
     virtual std::shared_ptr<class PcanSendSink> sendSession() const { return {}; }
+    // Issue #4 7540360218: the send session's window has finished its records (send-session.jsonl,
+    // diagnostics.jsonl) in the session folder, which may now get its name after Stop.
+    virtual void releaseSessionFolder(std::shared_ptr<class PcanSendSink> sink) { (void)sink; }
     virtual bool supportsActiveLiveInput() const { return false; }
     virtual bool startActiveLiveInput(std::shared_ptr<ActiveLiveInputSink>) { return false; }
     // Device worker only. The queued notification belongs to this Start ID.

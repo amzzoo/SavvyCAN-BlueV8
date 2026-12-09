@@ -659,9 +659,12 @@ QJsonObject readRecoveryMetadata(const QString& directory)
     const auto o = doc.object();
     const auto id = o.value("session_id").toString();
     const auto uuid = QUuid(id.right(36));
+    // The folder is its session's: named by session_id (before issue #4 7540360218), or still
+    // bearing its name at Start (session_folder_at_start; a crash leaves it unrenamed).
+    const QJsonValue folder(QFileInfo(directory).fileName());
     if (uuid.isNull() || uuid.toString(QUuid::WithoutBraces) != id.right(36) ||
         o.value("schema") != QJsonValue(2) || o.value("recovery_protocol") != QJsonValue(1) || o.value("lock_file") != QJsonValue("active.lock") ||
-        o.value("session_id") != QJsonValue(QFileInfo(directory).fileName()) ||
+        (o.value("session_id") != folder && o.value("session_folder_at_start") != folder) ||
         !o.value("closed_normally").isBool() || o.value("closed_normally").toBool() ||
         !o.value("interrupted").isBool() || o.value("interrupted").toBool() ||
         o.value("recovery_status") != QJsonValue("not_needed")) return {};

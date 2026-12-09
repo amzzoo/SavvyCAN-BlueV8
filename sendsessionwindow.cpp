@@ -65,6 +65,7 @@ SendSessionWindow::~SendSessionWindow()
         mLog->waitFinished(mLog->closeWaitMs()); // BlueV8 Settings, default 2000 ms, at most 30 s (issue #4 7536403933)
         finishSendRecord();
         mSink->record().waitFinished(mLog->closeWaitMs());
+        if (mConnectionUsed) mConnectionUsed->releaseSessionFolder(mSink); // issue #4 7540360218
     }
 }
 
@@ -203,6 +204,9 @@ void SendSessionWindow::tick()
         finishSendRecord();
         if (mSink->record().finished()) {
             mRecordFinal = true;
+            // Issue #4 7540360218: the folder may now get its name after Stop; the panel finds it
+            // there (CaptureNaming::currentPath) once it is renamed.
+            if (mConnectionUsed) mConnectionUsed->releaseSessionFolder(mSink);
             if (!mSessionDirectory.isEmpty()) emit sessionRecorded(mSessionDirectory);
             refresh();
         }
