@@ -32,6 +32,7 @@ LeftStatsPanel::LeftStatsPanel(QWidget* parent) : QWidget(parent)
     mPcanRate->setToolTip(tr("Frames read from the PCAN driver per second, over about the last second"));
     pcanForm->addRow(tr("Frames read:"), mPcanTotal);
     pcanForm->addRow(tr("Frames per second:"), mPcanRate);
+    mPcanBox = pcan;
     layout->addWidget(pcan);
 
     auto* logic = new QGroupBox(tr("Send Logic"), this);

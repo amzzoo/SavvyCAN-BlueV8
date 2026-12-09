@@ -15,6 +15,7 @@
 #include "ui_mainwindow.h"
 #include "readinesspanel.h"
 #include "systemload.h"
+#include "leftstatspanel.h"
 #include "acceptancepanel.h"
 #include "connections/capturelocation.h"
 #include "can_structs.h"
@@ -555,6 +556,29 @@ MainWindow::MainWindow(QWidget *parent) :
         // Wide enough for every control placed above; it scrolls vertically, never horizontally.
         auto* scroll = findChild<QScrollArea*>(QStringLiteral("rightPanelScroll"));
         scroll->setMinimumWidth(ui->rightPanelWidget->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
+    }
+    {
+        // Issue #4 7538044052, left side: the PCAN driver's read counts above the frame table, the
+        // Send Logic counters (JS Received, Filtered, Dropped, input filter) below it. Both show
+        // existing counters, read on the GUI tick.
+        leftStats = new LeftStatsPanel(this);
+        QWidget* pcan = leftStats->pcanBox();
+        leftStats->layout()->removeWidget(pcan);
+        auto* column = new QWidget;
+        column->setObjectName(QStringLiteral("leftFramesColumn"));
+        auto* columnLayout = new QVBoxLayout(column);
+        columnLayout->setContentsMargins(0, 0, 0, 0);
+        ui->splitterLeft->replaceWidget(ui->splitterLeft->indexOf(ui->canFramesView), column);
+        columnLayout->addWidget(pcan);
+        columnLayout->addWidget(ui->canFramesView, 1);
+        columnLayout->addWidget(leftStats);
+        connect(&updateTimer, &QTimer::timeout, this, [this] {
+            int count = 0;
+            CANConnection* connection = captureConnection(count);
+            const auto state = connection ? connection->captureControlState() : CANConnection::CaptureControlState{};
+            leftStats->updatePcan(connection ? &state : nullptr);
+            leftStats->updateLogic(afmPanel->logicStats());
+        });
     }
     // Issue #4 7516969432: its records are checked and can be packed like any session once final.
     connect(sendSessionWindow, &SendSessionWindow::sessionRecorded, acceptancePanel, &AcceptancePanel::sessionRecorded);

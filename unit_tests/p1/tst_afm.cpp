@@ -38,6 +38,7 @@
 #include <memory>
 #include "mainwindow.h"
 #include "readinesspanel.h"
+#include "r2dialogs.h" // complete type for AcceptancePanel's QPointer<R2UploadDialog>
 #include "acceptancepanel.h"
 #include "systemload.h"
 #include "leftstatspanel.h"
@@ -507,6 +508,17 @@ private slots:
         for (QWidget *w : {window->ui->label, window->ui->lbNumFrames, window->ui->label_6, window->ui->lbFPS})
             QVERIFY2(w->isHidden(), qPrintable(w->objectName()));
         QVERIFY(!window->findChild<QWidget *>(QStringLiteral("lblCaptureFolder")));
+        // Left: the PCAN read counts above the frame table, the Send Logic counters below it,
+        // refreshed on the GUI tick (the labels start empty).
+        auto *column = window->findChild<QWidget *>(QStringLiteral("leftFramesColumn"));
+        QVERIFY(column && column->layout());
+        QCOMPARE(window->ui->splitterLeft->indexOf(column), 0);
+        QCOMPARE(column->layout()->indexOf(window->leftStats->pcanBox()), 0);
+        QCOMPARE(column->layout()->indexOf(window->ui->canFramesView), 1);
+        QCOMPARE(column->layout()->indexOf(window->leftStats), 2);
+        QTRY_VERIFY(!window->findChild<QLabel *>(QStringLiteral("pcanFramesRead"))->text().isEmpty());
+        QTRY_COMPARE(window->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(),
+                     QString::number(window->afmPanel->logicStats().jsReceived));
     }
 
     void bluev8SettingsEntries() {

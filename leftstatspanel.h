@@ -27,8 +27,11 @@ public:
     void updatePcan(const CANConnection::CaptureControlState* state, qint64 nowMs);
     // AfmSimPanel::logicStats(): JS Received, Filtered, Dropped and the input filter rules.
     void updateLogic(const AfmSimPanel::LogicStats& stats);
+    // The PCAN group: the main window shows it above the frame table and this panel below it.
+    QWidget* pcanBox() const { return mPcanBox; }
 
 private:
+    QWidget* mPcanBox;
     QLabel *mPcanTotal, *mPcanRate;
     QLabel *mJsReceived, *mFiltered, *mDropped;
     QToolButton* mFilterToggle;
