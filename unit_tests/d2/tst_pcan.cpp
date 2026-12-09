@@ -6105,6 +6105,72 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(c.captureControlState().received,quint64(2));
     }
+    // Issue #4 7552123787 item 5: captureControlState().stats, the main window's statistics, from the
+    // reader's counters: diagnostic IDs read and written, remote/error/status/echo/invalid frames,
+    // overruns, CAN_Read and CAN_Write error statuses. Overload is N/A (-1): PCAN-Basic does not
+    // report it. Before the first session all are 0; each session has its own counters.
+    void captureStateFrameStats() {
+        {
+            QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+            PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,64);
+            auto none=c.captureControlState().stats;
+            QCOMPARE(none.session,quint64(0)); QCOMPARE(none.diagnosticRx,qint64(0)); QCOMPARE(none.writeError,qint64(0));
+            QCOMPARE(none.overload,qint64(-1));
+            FakeApi::Record r; r.msg.ID=0x7E8; r.msg.LEN=2; api->records.push_back(r); // diagnostic answer
+            r.msg.ID=0x18DAF110; r.msg.MSGTYPE=PCAN_MESSAGE_EXTENDED; r.msg.LEN=8; api->records.push_back(r); // 29-bit diagnostic
+            r.msg.ID=0x123; r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD; api->records.push_back(r); // not diagnostic
+            r.msg.ID=0x7E0; r.msg.MSGTYPE=PCAN_MESSAGE_RTR; r.msg.LEN=0; api->records.push_back(r); // remote, not diagnostic
+            r={}; r.msg.MSGTYPE=PCAN_MESSAGE_STATUS; r.msg.DATA[3]=PCAN_ERROR_BUSLIGHT; r.result=PCAN_ERROR_BUSLIGHT; api->records.push_back(r);
+            r={}; r.msg.MSGTYPE=PCAN_MESSAGE_ERRFRAME; r.msg.LEN=4; api->records.push_back(r);
+            r={}; r.result=PCAN_ERROR_QOVERRUN; api->records.push_back(r);
+            r={}; r.result=PCAN_ERROR_OVERRUN; api->records.push_back(r);
+            r={}; r.msg.ID=0x7E8; r.msg.LEN=1; r.msg.MSGTYPE=PCAN_MESSAGE_ECHO; api->records.push_back(r); // invalid when passive
+            c.start();
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.invalid,qint64(1),3000);
+            const auto s=c.captureControlState().stats;
+            QVERIFY(s.session!=0);
+            QCOMPARE(s.diagnosticRx,qint64(2)); QCOMPARE(s.diagnosticTx,qint64(0));
+            QCOMPARE(s.remote,qint64(1)); QCOMPARE(s.error,qint64(1)); QCOMPARE(s.status,qint64(1));
+            QCOMPARE(s.echo,qint64(1)); QCOMPARE(s.invalid,qint64(1)); QCOMPARE(s.overload,qint64(-1));
+            QCOMPARE(s.overrun,qint64(1)); QCOMPARE(s.queueOverrun,qint64(1));
+            QCOMPARE(s.readError,qint64(3)); QCOMPARE(s.writeError,qint64(0));
+            // The existing counters these come from, unchanged.
+            QCOMPARE(c.captureControlState().rxOverruns,qint64(1)); QCOMPARE(c.captureControlState().rxQueueOverruns,qint64(1));
+            c.stop();
+            QCOMPARE(c.captureControlState().stats.diagnosticRx,qint64(2)); // the latest session's, after it ended
+            r={}; r.msg.ID=0x7DF; r.msg.LEN=3; api->records.push_back(r);
+            c.start(); // a new session: its own counters
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(1),3000);
+            const auto next=c.captureControlState().stats;
+            QVERIFY(next.session!=0 && next.session!=s.session);
+            QCOMPARE(next.diagnosticRx,qint64(1)); QCOMPARE(next.remote,qint64(0)); QCOMPARE(next.readError,qint64(0));
+            c.stop(); QVERIFY(c.prepareForDestruction());
+        }
+        // A send session: frames the driver took with a diagnostic ID, every CAN_Write error status
+        // (a retried "transmit full" too), and the driver's echoes, which are not frames read.
+        QTemporaryDir dir; auto api=std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry(3, 1));
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(c.sendFrame(canFrame(0x7E0, QByteArray::fromHex("02010C"))));
+        QVERIFY(c.sendFrame(canFrame(0x123, "a")));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(2), 3000);
+        { QMutexLocker lock(&api->mutex); api->script = {PCAN_ERROR_QXMTFULL, PCAN_ERROR_OK}; }
+        QVERIFY(c.sendFrame(canFrame(0x18DA10F1, QByteArray::fromHex("0322F190"), true)));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(3), 3000);
+        worker(c,[&] {
+            FakeApi::Record r; r.msg.ID=0x7E0; r.msg.LEN=3; r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD|PCAN_MESSAGE_ECHO;
+            api->records.push_back(r);
+            c.drain();
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.echo,qint64(1),3000);
+        const auto s=c.captureControlState().stats;
+        QCOMPARE(s.diagnosticTx,qint64(2)); QCOMPARE(s.writeError,qint64(1));
+        QCOMPARE(s.diagnosticRx,qint64(0)); QCOMPARE(s.invalid,qint64(0));
+        QCOMPARE(c.captureControlState().received,quint64(0));
+        QVERIFY(c.captureControlState().active); QVERIFY(!c.captureControlState().failed);
+    }
     void transmitRejectedBeforeEcho() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);

@@ -1,16 +1,19 @@
 // BlueV8 issue #4 7538044052; Claude Code. Main window, left side: the PCAN driver's read
 // statistics and the Send Logic counters. It shows the existing counters it is given and
-// counts nothing itself (frames per second is the difference of the PCAN count over time).
+// counts nothing itself (f/s is the difference of a count over time).
+// Issue #4 7552123787 items 4, 5, 7: each PCAN statistic shows its count and f/s, N/A when the
+// driver cannot report it; the numbers change once a second; Clear starts the counts shown
+// here from 0 (the connection's counters, acceptance and logs are not touched).
 #ifndef LEFTSTATSPANEL_H
 #define LEFTSTATSPANEL_H
 #include "afm/afmsimpanel.h"
 #include "connections/canconnection.h"
 #include <QWidget>
-#include <deque>
-#include <utility>
+#include <vector>
 
 class QLabel;
 class QPlainTextEdit;
+class QPushButton;
 class QToolButton;
 
 class LeftStatsPanel : public QWidget
@@ -20,23 +23,41 @@ public:
     explicit LeftStatsPanel(QWidget* parent = nullptr);
 
     // Call periodically (the main window's GUI tick) with the PCAN capture connection's state,
-    // or nullptr when there is none. Frames per second: the change of state->received over
-    // about the last second, by the time measured between calls.
+    // or nullptr when there is none ("-" everywhere). The numbers change when the connection
+    // comes or goes, on Clear, and otherwise at most once every RefreshMs: each statistic's
+    // count in the latest session (since Clear when that came later) and its f/s, the change of
+    // the count since the previous refresh over the time measured between them.
     void updatePcan(const CANConnection::CaptureControlState* state);
     // As above at nowMs on a monotonic millisecond clock (tests).
     void updatePcan(const CANConnection::CaptureControlState* state, qint64 nowMs);
+    static constexpr qint64 RefreshMs = 1000;
+    // The Clear button: the counts shown start again from 0 at the latest values given.
+    void clearPcan();
     // AfmSimPanel::logicStats(): JS Received, Filtered, Dropped and the input filter rules.
     void updateLogic(const AfmSimPanel::LogicStats& stats);
     // The PCAN group: the main window shows it above the frame table and this panel below it.
     QWidget* pcanBox() const { return mPcanBox; }
 
 private:
+    struct Metric
+    {
+        qint64 CANConnection::CaptureControlState::FrameStats::*field = nullptr; // null: state->received
+        QLabel *count = nullptr, *rate = nullptr;
+        qint64 latest = -1;   // the latest value given; -1 N/A
+        qint64 previous = 0;  // at the previous refresh (0 when the session began after it)
+        qint64 base = 0;      // Clear: the value it was clicked at, in this session
+        qint64 rateShown = 0; // f/s on screen
+    };
+    void showPcan(bool available);
     QWidget* mPcanBox;
-    QLabel *mPcanTotal, *mPcanRate;
+    QPushButton* mClear;
+    std::vector<Metric> mMetrics;
+    bool mAvailable = false;
+    quint64 mSession = 0;
+    qint64 mRefreshMs = -1; // the previous refresh
     QLabel *mJsReceived, *mFiltered, *mDropped;
     QToolButton* mFilterToggle;
     QPlainTextEdit* mFilterText;
-    std::deque<std::pair<qint64, quint64>> mSamples; // (ms, received), oldest at or before a second ago
 };
 
 #endif // LEFTSTATSPANEL_H
