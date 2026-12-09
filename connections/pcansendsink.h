@@ -2,7 +2,7 @@
 // Issue #4 7511654223: the one shared transmit path for manual sending and diagnostics on
 // PCAN. It is an ActiveLiveInputSink, so it runs on the existing active PCAN session (its
 // Start/Stop, single-session lock, device worker, CAN_Write and event log); it adds a bounded
-// queue, a rate guard, the vehicle read-only policy and per-frame write records. The existing
+// queue, a rate guard (0 = unlimited) and per-frame write records. The existing
 // frame sender, ISO-TP, UDS and OBD-II windows reach it through CANConnection::sendFrame.
 #include <QJsonObject>
 #include <QList>
@@ -12,34 +12,32 @@
 #include <atomic>
 #include <deque>
 #include <functional>
+#include <limits>
 #include "canconnection.h"
 
 class PcanSendSink final : public CANConnection::ActiveLiveInputSink
 {
 public:
     enum class Mode {
-        IsolatedBench,   // non-vehicle bench: raw frames and diagnostic requests
-        VehicleReadOnly, // authorized vehicle: only read-only diagnostic requests (see vehicleRejection)
+        // Issue #4 7534909702: one admission, any valid Classic CAN data frame (the read-only
+        // vehicle mode and its list were removed, 7535146172). Recorded as "send".
+        IsolatedBench,
     };
     enum class Submit { Queued, Closed, Rejected, QueueFull, RateLimited };
 
-    // Advanced settings (QSettings group "ActiveSend"). Ranges are enforced by clamped();
-    // fault stop, the bounded queue and the rate guard cannot be turned off.
+    // Advanced settings (QSettings group "ActiveSend"). clamped() enforces the lower bounds only.
     struct Settings
     {
-        int retries = 3;              // extra CAN_Write calls, only after "transmit queue/buffer full"; 0..5
-        int backoffMs = 10;           // wait before each retry, ms; 1..100
-        int writeTimeoutMs = 500;     // a CAN_Write call running longer is UNKNOWN, ms; 50..5000
-        int queueCapacity = 256;      // frames waiting for the device worker; 16..4096
-        int maxFramesPerSecond = 200; // isolated bench: admission and driver-call rate (1 s burst); 1..2000
-        // Vehicle read-only session (issue #4 7530183624): its own rate and burst, used as set.
-        // The upper ends are the values docs/pcan-send-session.md "Vehicle rate limit" justifies.
-        int vehicleFramesPerSecond = 50; // vehicle: admission and driver-call rate; 1..50
-        int vehicleBurst = 10;           // vehicle: largest burst at once, frames; 1..10
-        static constexpr int MinRetries = 0, MaxRetries = 5, MinBackoffMs = 1, MaxBackoffMs = 100,
-            MinWriteTimeoutMs = 50, MaxWriteTimeoutMs = 5000, MinQueue = 16, MaxQueue = 4096,
-            MinRate = 1, MaxRate = 2000, MinVehicleRate = 1, MaxVehicleRate = 50,
-            MinVehicleBurst = 1, MaxVehicleBurst = 10;
+        int retries = 3;              // extra CAN_Write calls, only after "transmit queue/buffer full"; at least 0
+        int backoffMs = 10;           // wait before each retry, ms; at least 1
+        int writeTimeoutMs = 500;     // a CAN_Write call running longer is UNKNOWN, ms; at least 50
+        int queueCapacity = 256;      // frames waiting for the device worker; at least 16, no upper limit
+        int maxFramesPerSecond = 0;   // admission and driver-call rate (1 s burst); 0 = unlimited
+        // Issue #4 7535146172: no upper limits (the old ones were the former fixed values).
+        static constexpr int NoMax = std::numeric_limits<int>::max();
+        static constexpr int MinRetries = 0, MaxRetries = NoMax, MinBackoffMs = 1, MaxBackoffMs = NoMax,
+            MinWriteTimeoutMs = 50, MaxWriteTimeoutMs = NoMax, MinQueue = 16, MaxQueue = NoMax,
+            MinRate = 0, MaxRate = NoMax;
         Settings clamped() const;
         static Settings load();  // QSettings, clamped
         void save() const;
@@ -89,8 +87,6 @@ public:
     // As submit for each frame, admitted under one lock with one wake after all of them, so the
     // device worker never starts on the first before the rest are admitted. True if all queued.
     bool submitAll(const QList<CommFrame>& frames);
-    // Empty when frame may be sent in VehicleReadOnly mode, otherwise the reason it may not.
-    static QString vehicleRejection(const CommFrame& frame);
 
     // Owner (any thread): wake the device worker when frames are queued, delayMs 0, at most once
     // per queued batch until the worker drains it. Issue #10: flushOutputs also calls it, on the
@@ -152,10 +148,7 @@ private:
         bool take(qint64 now, int rate, int burst, int* waitMs = nullptr);
     };
 public:
-    // Issue #4 7530183624: a vehicle session applies Settings::vehicleFramesPerSecond and
-    // vehicleBurst as set, a bench session maxFramesPerSecond with a 1 s burst; the bench rate
-    // never reaches a vehicle session. Why the vehicle ranges: docs/pcan-send-session.md
-    // "Vehicle rate limit".
+    // Settings::maxFramesPerSecond with a 1 s burst; 0: unlimited (issue #4 7535146172).
     // The limit this session applies, rate a second and the largest burst: to admission (submit)
     // and, issue #10, to the driver calls (flushOutputs), so a backlog the device worker sends
     // late still reaches the bus within it.

@@ -240,7 +240,7 @@ CANConnection::LiveWriteResult PCANBasicConnection::writeActiveFrame(quint64 req
     // return is the owner's watchdog's (UNKNOWN); here its late result is only recorded.
     const auto sink = mActiveSink; // a failure below can release the session and reset mActiveSink
     const LiveWritePolicy policy = sink->writePolicy();
-    const int retries = std::clamp(policy.retries, 0, 5), backoffMs = std::clamp(policy.backoffMs, 0, 100);
+    const int retries = std::max(policy.retries, 0), backoffMs = std::max(policy.backoffMs, 0); // no upper limit (7535146172)
     LiveWriteOutcome outcome;
     const auto finish = [&](LiveWriteResult result) {
         outcome.result = result;

@@ -8,6 +8,7 @@
 #include "github/githubaccountdialog.h"
 #include "r2dialogs.h"
 
+#include <limits>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFormLayout>
@@ -117,39 +118,28 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     addNumber(send, form, "retries", QStringLiteral("ActiveSend/Retries"), tr("Retries (transmit full only)"),
               S::MinRetries, S::MaxRetries, d.retries, QString(),
               tr("Extra CAN_Write calls, only when the driver reports its transmit queue or buffer full (the frame "
-                 "was not taken). Default %1, range %2-%3. Any other error stops the session; a call that does "
-                 "not return is UNKNOWN and is never resent.").arg(d.retries).arg(S::MinRetries).arg(S::MaxRetries),
+                 "was not taken). Default %1, at least %2, no upper limit. Any other error stops the session; a call that does "
+                 "not return is UNKNOWN and is never resent.").arg(d.retries).arg(S::MinRetries),
               [] { return S::load().retries; });
     addNumber(send, form, "backoffMs", QStringLiteral("ActiveSend/BackoffMs"), tr("Retry wait"), S::MinBackoffMs,
               S::MaxBackoffMs, d.backoffMs, tr("ms"),
-              tr("Wait before each retry. Default %1 ms, range %2-%3 ms.").arg(d.backoffMs).arg(S::MinBackoffMs).arg(S::MaxBackoffMs),
+              tr("Wait before each retry. Default %1 ms, at least %2 ms, no upper limit.").arg(d.backoffMs).arg(S::MinBackoffMs),
               [] { return S::load().backoffMs; });
     addNumber(send, form, "writeTimeoutMs", QStringLiteral("ActiveSend/WriteTimeoutMs"), tr("CAN_Write timeout"),
               S::MinWriteTimeoutMs, S::MaxWriteTimeoutMs, d.writeTimeoutMs, tr("ms"),
               tr("A CAN_Write call running longer is UNKNOWN: sending closes and the session stops; the frame is "
-                 "never resent. Default %1 ms, range %2-%3 ms.").arg(d.writeTimeoutMs).arg(S::MinWriteTimeoutMs).arg(S::MaxWriteTimeoutMs),
+                 "never resent. Default %1 ms, at least %2 ms, no upper limit.").arg(d.writeTimeoutMs).arg(S::MinWriteTimeoutMs),
               [] { return S::load().writeTimeoutMs; });
     addNumber(send, form, "queueCapacity", QStringLiteral("ActiveSend/QueueCapacity"), tr("Queue"), S::MinQueue,
               S::MaxQueue, d.queueCapacity, tr("frames"),
-              tr("Frames waiting to be written; more are refused. Default %1, range %2-%3.").arg(d.queueCapacity).arg(S::MinQueue).arg(S::MaxQueue),
+              tr("Frames waiting to be written; more are refused. Default %1, at least %2, no upper limit.").arg(d.queueCapacity).arg(S::MinQueue),
               [] { return S::load().queueCapacity; });
-    addNumber(send, form, "maxFramesPerSecond", QStringLiteral("ActiveSend/MaxFramesPerSecond"), tr("Bench rate limit"),
+    addNumber(send, form, "maxFramesPerSecond", QStringLiteral("ActiveSend/MaxFramesPerSecond"), tr("Send rate limit"),
               S::MinRate, S::MaxRate, d.maxFramesPerSecond, tr("frames/s"),
-              tr("Isolated bench sessions only: frames admitted per second (1 s burst); more are refused. "
-                 "Default %1, range %2-%3. A vehicle session uses the vehicle rate below.").arg(d.maxFramesPerSecond).arg(S::MinRate).arg(S::MaxRate),
+              tr("Frames admitted and written per second (1 s burst); more are refused. 0 = unlimited (the "
+                 "default), no upper limit (issue #4 7535146172)."),
               [] { return S::load().maxFramesPerSecond; });
-    addNumber(send, form, "vehicleFramesPerSecond", QStringLiteral("ActiveSend/VehicleFramesPerSecond"),
-              tr("Vehicle rate limit"), S::MinVehicleRate, S::MaxVehicleRate, d.vehicleFramesPerSecond, tr("frames/s"),
-              tr("Vehicle read-only sessions: frames admitted and written per second; more are refused. Default %1, "
-                 "range %2-%3: the upper end is what the bus load and diagnostic safety basis in "
-                 "docs/pcan-send-session.md \"Vehicle rate limit\" covers.").arg(d.vehicleFramesPerSecond).arg(S::MinVehicleRate).arg(S::MaxVehicleRate),
-              [] { return S::load().vehicleFramesPerSecond; });
-    addNumber(send, form, "vehicleBurst", QStringLiteral("ActiveSend/VehicleBurst"), tr("Vehicle burst"),
-              S::MinVehicleBurst, S::MaxVehicleBurst, d.vehicleBurst, tr("frames"),
-              tr("Vehicle read-only sessions: most frames sent at once before the rate applies. Default %1, "
-                 "range %2-%3 (docs/pcan-send-session.md \"Vehicle rate limit\").").arg(d.vehicleBurst).arg(S::MinVehicleBurst).arg(S::MaxVehicleBurst),
-              [] { return S::load().vehicleBurst; });
-    auto* fixed = new QLabel(tr("Always on: stop on any driver error, UNKNOWN stop, bounded queue and rate."), send);
+    auto* fixed = new QLabel(tr("Always on: stop on any driver error and on UNKNOWN (a CAN_Write call that did not return)."), send);
     fixed->setWordWrap(true);
     form->addRow(fixed);
 
@@ -163,37 +153,37 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     addNumber(send, afmForm, "afmCallLimitMs", QStringLiteral("AFM/CallLimitMs"), tr("Call limit"), A::MinCallLimitMs,
               A::MaxCallLimitMs, a.callLimitMs, tr("ms"),
               tr("A logic call (onFrame, onTick, onStop, ...) running longer is interrupted and the run stops "
-                 "as a fault. Default %1 ms, range %2-%3 ms (the upper end is the existing limit). From the "
-                 "next AFM run.").arg(a.callLimitMs).arg(A::MinCallLimitMs).arg(A::MaxCallLimitMs),
+                 "as a fault; 0 = never interrupted. Default %1 ms, at least %2 ms, no upper limit. From the "
+                 "next AFM run.").arg(a.callLimitMs).arg(A::MinCallLimitMs),
               [] { return A::load().callLimitMs; });
     addNumber(send, afmForm, "afmThreadEndMs", QStringLiteral("AFM/ThreadEndMs"), tr("Thread end wait"),
               A::MinThreadEndMs, A::MaxThreadEndMs, a.threadEndMs, tr("ms"),
               tr("After Stop, how long the simulation thread may take to end before it is shown as stuck "
                  "(still watched, Start stays disabled until it ends); a call that does not return after its "
-                 "interrupt ends the run after 2 x call limit + this. Default %1 ms, range %2-%3 ms. From the "
-                 "next AFM run.").arg(a.threadEndMs).arg(A::MinThreadEndMs).arg(A::MaxThreadEndMs),
+                 "interrupt ends the run after 2 x call limit + this. Default %1 ms, at least %2 ms, no upper limit. From the "
+                 "next AFM run.").arg(a.threadEndMs).arg(A::MinThreadEndMs),
               [] { return A::load().threadEndMs; });
     addNumber(send, afmForm, "afmInputQueue", QStringLiteral("AFM/InputQueue"), tr("Input queue"), A::MinInputQueue,
               A::MaxInputQueue, a.inputQueue, tr("frames"),
               tr("Frames waiting for the logic; more are dropped and counted (input.dropped, INCOMPLETE). "
-                 "Default %1, range %2-%3. From the next AFM run.").arg(a.inputQueue).arg(A::MinInputQueue).arg(A::MaxInputQueue),
+                 "Default %1, at least %2, no upper limit. From the next AFM run.").arg(a.inputQueue).arg(A::MinInputQueue),
               [] { return A::load().inputQueue; });
     addNumber(send, afmForm, "afmOutputQueue", QStringLiteral("AFM/OutputQueue"), tr("Output queue"),
               A::MinOutputQueue, A::MaxOutputQueue, a.outputQueue, tr("frames"),
               tr("Logic outputs waiting to be sent (and diagnostic requests and results waiting); more are "
-                 "dropped and counted (queueDropped). Default %1, range %2-%3, as the send queue. From the next "
-                 "AFM run.").arg(a.outputQueue).arg(A::MinOutputQueue).arg(A::MaxOutputQueue),
+                 "dropped and counted (queueDropped). Default %1, at least %2, no upper limit. From the next "
+                 "AFM run.").arg(a.outputQueue).arg(A::MinOutputQueue),
               [] { return A::load().outputQueue; });
     addNumber(send, afmForm, "afmDownloadIdleS", QStringLiteral("AFM/DownloadIdleTimeoutS"), tr("Download idle timeout"),
               A::MinDownloadIdleS, A::MaxDownloadIdleS, a.downloadIdleS, tr("s"),
               tr("A logic download that receives nothing for this long fails; the logic in use is kept. "
-                 "Default %1 s, range %2-%3 s. From the next download.").arg(a.downloadIdleS).arg(A::MinDownloadIdleS).arg(A::MaxDownloadIdleS),
+                 "Default %1 s, at least %2 s, no upper limit. From the next download.").arg(a.downloadIdleS).arg(A::MinDownloadIdleS),
               [] { return A::load().downloadIdleS; });
     addNumber(send, afmForm, "afmDownloadDeadlineS", QStringLiteral("AFM/DownloadDeadlineS"), tr("Download deadline"),
               A::MinDownloadDeadlineS, A::MaxDownloadDeadlineS, a.downloadDeadlineS, tr("s"),
               tr("A logic download not finished after this long fails, even while data still arrives; the "
-                 "logic in use is kept. Default %1 s, range %2-%3 s. From the next download.")
-                  .arg(a.downloadDeadlineS).arg(A::MinDownloadDeadlineS).arg(A::MaxDownloadDeadlineS),
+                 "logic in use is kept. Default %1 s, at least %2 s, no upper limit. From the next download.")
+                  .arg(a.downloadDeadlineS).arg(A::MinDownloadDeadlineS),
               [] { return A::load().downloadDeadlineS; });
 
     const DiagnosticSettings g;
@@ -205,33 +195,33 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
               tr("ISO-TP response window"), G::MinMs, G::MaxMs, g.isotpResponseWindowMs, tr("ms"),
               tr("How long after a diagnostic request (or after an ECU's \"response pending\") an answer is "
                  "still tied to it; later answers are unrelated, and an AFM request then times out. Default %1 ms, "
-                 "range %2-%3 ms (the upper end is the UDS P2* limit). From the next Start of the OBD-II Poller or "
+                 "at least %2 ms, no upper limit. From the next Start of the OBD-II Poller or "
                  "the UDS Scanner and the next AFM run; other windows when next opened.")
-                  .arg(g.isotpResponseWindowMs).arg(G::MinMs).arg(G::MaxMs),
+                  .arg(g.isotpResponseWindowMs).arg(G::MinMs),
               [] { return G::load().isotpResponseWindowMs; });
     addNumber(send, diagForm, "obdReplyTimeoutMs", QStringLiteral("Diagnostics/Obd2ReplyTimeoutMs"),
               tr("OBD-II P2 (answer wait)"), G::MinMs, G::MaxMs, g.obdReplyTimeoutMs, tr("ms"),
               tr("OBD-II Poller: how long it waits for an answer before the request counts as a timeout (P2). "
-                 "Default %1 ms (ISO 15765-4), range %2-%3 ms. From the next Discover, Start polling or Read VIN.")
-                  .arg(g.obdReplyTimeoutMs).arg(G::MinMs).arg(G::MaxMs),
+                 "Default %1 ms (ISO 15765-4), at least %2 ms, no upper limit. From the next Discover, Start polling or Read VIN.")
+                  .arg(g.obdReplyTimeoutMs).arg(G::MinMs),
               [] { return G::load().obdReplyTimeoutMs; });
     addNumber(send, diagForm, "obdPendingTimeoutMs", QStringLiteral("Diagnostics/Obd2PendingTimeoutMs"),
               tr("OBD-II P2* (after pending)"), G::MinMs, G::MaxMs, g.obdPendingTimeoutMs, tr("ms"),
               tr("OBD-II Poller: how long it waits after an ECU's \"response pending\" (P2*). Default %1 ms, "
-                 "range %2-%3 ms. From the next Discover, Start polling or Read VIN.")
-                  .arg(g.obdPendingTimeoutMs).arg(G::MinMs).arg(G::MaxMs),
+                 "at least %2 ms, no upper limit. From the next Discover, Start polling or Read VIN.")
+                  .arg(g.obdPendingTimeoutMs).arg(G::MinMs),
               [] { return G::load().obdPendingTimeoutMs; });
     addNumber(send, diagForm, "obdSendTimeoutMs", QStringLiteral("Diagnostics/Obd2DriverResultMs"),
               tr("OBD-II driver result wait"), G::MinMs, G::MaxMs, g.obdSendTimeoutMs, tr("ms"),
               tr("OBD-II Poller: how long it waits for the driver to take a request (queue and CAN_Write); none "
-                 "in time: not sent, outcome UNKNOWN, never resent. Default %1 ms, range %2-%3 ms. From the next "
-                 "Discover, Start polling or Read VIN.").arg(g.obdSendTimeoutMs).arg(G::MinMs).arg(G::MaxMs),
+                 "in time: not sent, outcome UNKNOWN, never resent. Default %1 ms, at least %2 ms, no upper limit. From the next "
+                 "Discover, Start polling or Read VIN.").arg(g.obdSendTimeoutMs).arg(G::MinMs),
               [] { return G::load().obdSendTimeoutMs; });
     addNumber(send, diagForm, "udsSendTimeoutMs", QStringLiteral("Diagnostics/UdsScanDriverResultMs"),
               tr("UDS Scanner driver result wait"), G::MinMs, G::MaxMs, g.udsSendTimeoutMs, tr("ms"),
               tr("UDS Scanner: how long it waits for the driver to take a request; none in time: outcome UNKNOWN, "
-                 "never resent. Default %1 ms, range %2-%3 ms. From the next scan.")
-                  .arg(g.udsSendTimeoutMs).arg(G::MinMs).arg(G::MaxMs),
+                 "never resent. Default %1 ms, at least %2 ms, no upper limit. From the next scan.")
+                  .arg(g.udsSendTimeoutMs).arg(G::MinMs),
               [] { return G::load().udsSendTimeoutMs; });
 
     auto* defaults = new QPushButton(tr("Restore defaults"), send);
@@ -320,12 +310,20 @@ void BlueV8SettingsDialog::addNumber(QWidget* page, QFormLayout* form, const cha
     mNumbers.append({key, label, minimum, maximum, defaultValue, unit, edit, std::move(current)});
 }
 
+namespace {
+// No upper limit (int maximum, or seconds held as int milliseconds).
+template <typename N> bool openEnded(const N& n) { return n.maximum >= std::numeric_limits<int>::max() / 1000; }
+} // namespace
+
 void BlueV8SettingsDialog::refreshCurrent()
 {
     for (const Number& n : mNumbers) {
         const QString unit = n.unit.isEmpty() ? QString() : QLatin1Char(' ') + n.unit;
-        n.edit->setPlaceholderText(tr("%1%2 (default %3, %4-%5)").arg(n.current()).arg(unit).arg(n.defaultValue)
-                                       .arg(n.minimum).arg(n.maximum));
+        // Issue #4 7535146172: most values have no upper limit (shown as "at least").
+        n.edit->setPlaceholderText(openEnded(n) ? tr("%1%2 (default %3, at least %4)").arg(n.current()).arg(unit)
+                                                      .arg(n.defaultValue).arg(n.minimum)
+                                                : tr("%1%2 (default %3, %4-%5)").arg(n.current()).arg(unit).arg(n.defaultValue)
+                                                      .arg(n.minimum).arg(n.maximum));
         // The whole text is shown (issue #4 7534491302: it was cut off in narrow fields).
         n.edit->setMinimumWidth(n.edit->fontMetrics().horizontalAdvance(n.edit->placeholderText()) + 32);
     }
@@ -353,8 +351,10 @@ bool BlueV8SettingsDialog::saveAll()
         if (!ok || value < n.minimum || value > n.maximum) {
             showPage(Page::Send);
             n.edit->setFocus();
-            mStatus->setText(tr("Nothing saved: %1 must be a whole number from %2 to %3, not \"%4\".")
-                                 .arg(n.label).arg(n.minimum).arg(n.maximum).arg(text));
+            mStatus->setText(openEnded(n) ? tr("Nothing saved: %1 must be a whole number of at least %2 (at most %3), not \"%4\".")
+                                                .arg(n.label).arg(n.minimum).arg(n.maximum).arg(text)
+                                          : tr("Nothing saved: %1 must be a whole number from %2 to %3, not \"%4\".")
+                                                .arg(n.label).arg(n.minimum).arg(n.maximum).arg(text));
             return false;
         }
         typed.append({&n, value});

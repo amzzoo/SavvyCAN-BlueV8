@@ -6,15 +6,15 @@
 
 #include <QSettings>
 #include <algorithm>
+#include <limits>
 
 // Issue #4 7526447639: the diagnostic waits the operator can change, in File > BlueV8 Settings,
 // Send and diagnostics (issue #4 7533130257). Saved in QSettings group
 // "Diagnostics", loaded clamped. Used from the next Start: the OBD-II Poller's Discover, Start
 // polling and Read VIN, the UDS Scanner's scan, an AFM run on a send session; ISO-TP handlers
 // created later start with the response window. The defaults are the values used before they
-// were adjustable. Every range is 50..5000 ms: 50 ms is the OBD-II P2 (ISO 15765-4) and the
-// shortest CAN_Write timeout, 5000 ms the UDS P2* limit, the longest CAN_Write timeout and the
-// longest ISO-TP response window; no upper end goes past it.
+// were adjustable. Each is at least 50 ms (the OBD-II P2, ISO 15765-4, and the shortest
+// CAN_Write timeout); no upper limit (issue #4 7535146172, it was 5000 ms).
 struct DiagnosticSettings
 {
     int isotpResponseWindowMs = ISOTP_HANDLER::DefaultResponseWindowMs;   // an answer is tied to its request this long
@@ -22,7 +22,7 @@ struct DiagnosticSettings
     int obdPendingTimeoutMs = Obd2Poller::DEFAULT_PENDING_TIMEOUT_MS;     // OBD-II Poller P2* (after "response pending")
     int obdSendTimeoutMs = Obd2Poller::DEFAULT_SEND_TIMEOUT_MS;           // OBD-II Poller: wait for the driver result
     int udsSendTimeoutMs = 5000;                                          // UDS Scanner: wait for the driver result
-    static constexpr int MinMs = 50, MaxMs = 5000;
+    static constexpr int MinMs = 50, MaxMs = std::numeric_limits<int>::max(); // no upper limit (issue #4 7535146172)
 
     DiagnosticSettings clamped() const
     {

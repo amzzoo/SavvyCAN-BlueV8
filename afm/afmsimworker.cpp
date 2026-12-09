@@ -309,6 +309,7 @@ void AfmSimShared::flushOutputs(const std::function<CANConnection::LiveWriteResu
 bool AfmSimShared::interruptIfOverdue(qint64 limitMs)
 {
     const qint64 started = mCallStartedMs.load();
+    if (limitMs <= 0) return false; // 0: no call limit (issue #4 7535146172)
     if (started < 0 || nowMs() - started <= limitMs) return false;
     QMutexLocker lock(&mEngineMutex);
     if (!mEngine || mCallStartedMs.load() != started) return false;

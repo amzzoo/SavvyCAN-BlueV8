@@ -5,6 +5,7 @@
 #include "can_structs.h"
 #include "connections/canconnection.h"
 
+#include <limits>
 #include <QJSValue>
 #include <QMetaType>
 #include <QMutex>
@@ -70,7 +71,7 @@ struct AfmSimSummary
     // frames that are not a valid Classic CAN data frame (FD, over 8 bytes, invalid).
     quint64 errorFrames = 0, remoteFrames = 0, invalidFrames = 0;
     quint64 outputs = 0;        // sim.output calls accepted
-    quint64 outputOverflow = 0; // sim.output calls refused: over MaxOutputsPerCall in one call
+    quint64 outputOverflow = 0; // sim.output calls refused: over MaxOutputsPerCall in one call (none since 7535146172)
     quint64 outputDropped = 0;  // accepted for sending, lost because the output queue was full
     quint64 ticks = 0, tickGaps = 0; // tickGaps: clock jumps over MaxTickGapUs, skipped
     quint64 maxBacklog = 0;     // largest live input queue seen
@@ -218,7 +219,8 @@ class AfmSimWorker : public QObject
     Q_OBJECT
 public:
     static constexpr int ChunkFrames = 500;
-    static constexpr int MaxOutputsPerCall = 64;
+    // Issue #4 7535146172: no per-call cap any more (it was 64); the output queue still counts drops.
+    static constexpr int MaxOutputsPerCall = std::numeric_limits<int>::max();
     static constexpr qint64 TickUs = 10000;         // onTick every 10 ms
     static constexpr qint64 MaxTickGapUs = 1000000; // larger gaps are skipped, not filled
 

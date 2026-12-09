@@ -21,6 +21,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTabWidget>
+#include <limits>
 
 class TestP1UI : public QObject
 {
@@ -324,8 +325,6 @@ private slots:
             {"writeTimeoutMs", "ActiveSend/WriteTimeoutMs", s.writeTimeoutMs, S::MinWriteTimeoutMs, S::MaxWriteTimeoutMs},
             {"queueCapacity", "ActiveSend/QueueCapacity", s.queueCapacity, S::MinQueue, S::MaxQueue},
             {"maxFramesPerSecond", "ActiveSend/MaxFramesPerSecond", s.maxFramesPerSecond, S::MinRate, S::MaxRate},
-            {"vehicleFramesPerSecond", "ActiveSend/VehicleFramesPerSecond", s.vehicleFramesPerSecond, S::MinVehicleRate, S::MaxVehicleRate},
-            {"vehicleBurst", "ActiveSend/VehicleBurst", s.vehicleBurst, S::MinVehicleBurst, S::MaxVehicleBurst},
             {"afmCallLimitMs", "AFM/CallLimitMs", a.callLimitMs, A::MinCallLimitMs, A::MaxCallLimitMs},
             {"afmThreadEndMs", "AFM/ThreadEndMs", a.threadEndMs, A::MinThreadEndMs, A::MaxThreadEndMs},
             {"afmInputQueue", "AFM/InputQueue", a.inputQueue, A::MinInputQueue, A::MaxInputQueue},
@@ -337,25 +336,33 @@ private slots:
             {"obdPendingTimeoutMs", "Diagnostics/Obd2PendingTimeoutMs", g.obdPendingTimeoutMs, G::MinMs, G::MaxMs},
             {"obdSendTimeoutMs", "Diagnostics/Obd2DriverResultMs", g.obdSendTimeoutMs, G::MinMs, G::MaxMs},
             {"udsSendTimeoutMs", "Diagnostics/UdsScanDriverResultMs", g.udsSendTimeoutMs, G::MinMs, G::MaxMs}};
-        // The defaults and ranges are the ones before (issue #4 7526447639, 7530183624).
-        QCOMPARE(s.retries, 3); QCOMPARE(s.writeTimeoutMs, 500); QCOMPARE(s.vehicleFramesPerSecond, 50);
-        QCOMPARE(S::MaxVehicleBurst, 10); QCOMPARE(A::MaxCallLimitMs, 250); QCOMPARE(G::MaxMs, 5000);
+        // The defaults are the ones before (issue #4 7526447639), except the send rate: 0 = unlimited.
+        // Issue #4 7535146172: no upper limits, only lower bounds; no vehicle rate or burst any more.
+        QCOMPARE(s.retries, 3); QCOMPARE(s.writeTimeoutMs, 500); QCOMPARE(s.maxFramesPerSecond, 0);
+        constexpr int NoMax = std::numeric_limits<int>::max();
+        QCOMPARE(S::MaxQueue, NoMax); QCOMPARE(S::MaxRate, NoMax); QCOMPARE(A::MaxCallLimitMs, NoMax);
+        QCOMPARE(A::MinCallLimitMs, 0); QCOMPARE(G::MaxMs, NoMax);
 
-        QSettings().setValue("ActiveSend/VehicleFramesPerSecond", 30); // saved by an older build
+        QSettings().setValue("ActiveSend/MaxFramesPerSecond", 30); // saved by an older build
         BlueV8SettingsDialog dialog(BlueV8SettingsDialog::Page::Send);
         QCOMPARE(dialog.findChild<QTabWidget*>("settingsPages")->currentIndex(), 2);
         auto edit = [&dialog](const char* name) { return dialog.findChild<QLineEdit*>(QLatin1String(name)); };
+        QVERIFY(!edit("vehicleFramesPerSecond") && !edit("vehicleBurst")); // removed (7535146172)
         for (const auto& f : fields) {
             QLineEdit* e = edit(f.name);
             QVERIFY2(e, f.name);
             QVERIFY2(e->text().isEmpty(), f.name);
-            const QString range = QStringLiteral("default %1, %2-%3)").arg(f.def).arg(f.min).arg(f.max);
+            QVERIFY2(f.max >= NoMax / 1000, f.name); // every value is open-ended
+            const QString range = QStringLiteral("default %1, at least %2)").arg(f.def).arg(f.min);
             QVERIFY2(e->placeholderText().endsWith(range), qPrintable(e->placeholderText()));
-            QVERIFY2(e->toolTip().contains(QStringLiteral("Default %1").arg(f.def)), f.name);
-            if (QLatin1String(f.name) != QLatin1String("vehicleFramesPerSecond"))
+            QVERIFY2(e->toolTip().contains(QStringLiteral("no upper limit")), f.name);
+            if (QLatin1String(f.name) != QLatin1String("maxFramesPerSecond")) {
+                QVERIFY2(e->toolTip().contains(QStringLiteral("Default %1").arg(f.def)), f.name);
                 QVERIFY2(e->placeholderText().startsWith(QString::number(f.def)), qPrintable(e->placeholderText()));
+            }
         }
-        QVERIFY(edit("vehicleFramesPerSecond")->placeholderText().startsWith("30 frames/s"));
+        QVERIFY(edit("maxFramesPerSecond")->toolTip().contains("0 = unlimited"));
+        QVERIFY(edit("maxFramesPerSecond")->placeholderText().startsWith("30 frames/s"));
         // Issue #4 7534491302: each field is wide enough for its whole text (value in use, default,
         // range); in installer-bf32af4 the first two columns cut it off.
         dialog.show();
@@ -369,18 +376,25 @@ private slots:
         // Nothing typed: Save writes no parameter; the defaults (and the older 30) stay in use.
         QVERIFY(dialog.saveAll());
         for (const auto& f : fields)
-            if (QLatin1String(f.name) != QLatin1String("vehicleFramesPerSecond")) QVERIFY2(!QSettings().contains(f.key), f.key);
-        QCOMPARE(S::load().vehicleFramesPerSecond, 30);
+            if (QLatin1String(f.name) != QLatin1String("maxFramesPerSecond")) QVERIFY2(!QSettings().contains(f.key), f.key);
+        QCOMPARE(S::load().maxFramesPerSecond, 30);
         QVERIFY(!QSettings().contains("R2/Endpoint") && !QSettings().contains("R2/Bucket")); // built-in R2 values stay in use
 
-        // 0 is a value (Retries 0-5); only the typed keys change.
+        // 0 is a value (Retries at least 0); only the typed keys change; large values are kept as
+        // typed (no upper limit, 7535146172).
         edit("retries")->setText("0");
         edit("afmOutputQueue")->setText(" 16 ");
+        edit("writeTimeoutMs")->setText("600000");
+        edit("afmCallLimitMs")->setText("0");
+        edit("udsSendTimeoutMs")->setText("120000");
         QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
         QCOMPARE(S::load().retries, 0);
         QCOMPARE(A::load().outputQueue, 16);
+        QCOMPARE(S::load().writeTimeoutMs, 600000);
+        QCOMPARE(A::load().callLimitMs, 0);
+        QCOMPARE(G::load().udsSendTimeoutMs, 120000);
         QVERIFY(!QSettings().contains("ActiveSend/BackoffMs"));
-        QCOMPARE(S::load().vehicleFramesPerSecond, 30);
+        QCOMPARE(S::load().maxFramesPerSecond, 30);
         QVERIFY(edit("retries")->text().isEmpty());
         QVERIFY(edit("retries")->placeholderText().startsWith("0 "));
 
@@ -389,17 +403,17 @@ private slots:
         QCOMPARE(S::load().retries, 0);
 
         // A refused value saves nothing, also of the fields typed with it.
-        for (const char* bad : {"11", "0", "-1", "abc", "1.5", "5000000000"}) {
+        for (const char* bad : {"0", "-1", "abc", "1.5", "5000000000"}) {
             edit("retries")->setText("2");
-            edit("vehicleBurst")->setText(QLatin1String(bad));
+            edit("backoffMs")->setText(QLatin1String(bad));
             QVERIFY2(!dialog.saveAll(), bad);
-            QVERIFY2(dialog.statusText().contains("Nothing saved") && dialog.statusText().contains("Vehicle burst")
-                         && dialog.statusText().contains("from 1 to 10"), qPrintable(dialog.statusText()));
+            QVERIFY2(dialog.statusText().contains("Nothing saved") && dialog.statusText().contains("Retry wait")
+                         && dialog.statusText().contains("at least 1"), qPrintable(dialog.statusText()));
             QCOMPARE(S::load().retries, 0);
-            QVERIFY(!QSettings().contains("ActiveSend/VehicleBurst"));
-            QCOMPARE(edit("vehicleBurst")->text(), QLatin1String(bad)); // left for the operator to correct
+            QVERIFY(!QSettings().contains("ActiveSend/BackoffMs"));
+            QCOMPARE(edit("backoffMs")->text(), QLatin1String(bad)); // left for the operator to correct
         }
-        edit("retries")->clear(); edit("vehicleBurst")->clear();
+        edit("retries")->clear(); edit("backoffMs")->clear();
 
         // Restore defaults fills the fields; Save uses them.
         dialog.findChild<QPushButton*>("restoreDefaults")->click();
@@ -407,7 +421,8 @@ private slots:
         QCOMPARE(S::load().retries, 0); // not before Save
         QVERIFY(dialog.saveAll());
         QCOMPARE(S::load().retries, s.retries);
-        QCOMPARE(S::load().vehicleFramesPerSecond, s.vehicleFramesPerSecond);
+        QCOMPARE(S::load().maxFramesPerSecond, s.maxFramesPerSecond);
+        QCOMPARE(S::load().writeTimeoutMs, s.writeTimeoutMs);
         QCOMPARE(A::load().outputQueue, a.outputQueue);
         QCOMPARE(G::load().obdReplyTimeoutMs, g.obdReplyTimeoutMs);
 

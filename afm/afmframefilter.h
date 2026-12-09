@@ -13,7 +13,7 @@
 //                                                  {id: ["0x7E8", "0x18DAF1xx"]}]};
 // No onFrameFilter (or mode "ALL") gives onFrame every frame, as before.
 // - mode: "ALL", "INCLUDE" (only frames some rule matches) or "EXCLUDE" (all but those).
-// - rules: 1..MaxRules objects. Within a rule every field given must match (AND); a frame
+// - rules: one or more objects (no upper limit). Within a rule every field given must match (AND); a frame
 //   matches the filter when any rule matches (OR). A rule has at least one field:
 //   - id:   one item or a list of items; an item is a number, "0x7E8" (exact, hex needs 0x),
 //           "0x100-0x1FF" or {from, to} (inclusive range), {value, mask} ((id & mask) ==
@@ -31,8 +31,7 @@ class AfmFrameFilter
 {
 public:
     enum class Mode { All, Include, Exclude };
-    static constexpr int MaxRules = 256;
-    static constexpr int MaxItems = 4096; // id and dlc items over all rules
+    // Issue #4 7535146172: no cap on the number of rules or id/dlc items (it was 256 / 4096).
 
     // value: the logic's onFrameFilter converted with QJSValue::toVariant(); an invalid
     // QVariant (undefined) is ALL. False with error set when it is not a valid filter.

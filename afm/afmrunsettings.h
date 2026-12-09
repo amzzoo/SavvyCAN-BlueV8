@@ -3,6 +3,7 @@
 
 #include <QSettings>
 #include <algorithm>
+#include <limits>
 
 // Issue #4 7526447639: the AFM run and logic download parameters the operator can change, in
 // File > BlueV8 Settings, Send and diagnostics (issue #4 7533130257). Saved in QSettings
@@ -12,15 +13,18 @@
 // report, the bounded queues, the download limits) and is not raised.
 struct AfmRunSettings
 {
-    int callLimitMs = 250;         // a longer JavaScript call is interrupted; 10..250 (10: the onTick period)
-    int threadEndMs = 5000;        // after Stop, longer and the thread is reported stuck (retried, never dropped); 100..5000
-    int inputQueue = 100000;       // frames waiting for the logic; more are dropped and counted; 1000..100000
-    int outputQueue = 4096;        // outputs (and diagnostic requests/results) waiting; 16..4096, as the send queue
-    int downloadIdleS = 30;        // a download that receives nothing this long fails; 1..30
-    int downloadDeadlineS = 60;    // a download not finished after this long fails, data or not; 1..60
-    static constexpr int MinCallLimitMs = 10, MaxCallLimitMs = 250, MinThreadEndMs = 100, MaxThreadEndMs = 5000,
-        MinInputQueue = 1000, MaxInputQueue = 100000, MinOutputQueue = 16, MaxOutputQueue = 4096,
-        MinDownloadIdleS = 1, MaxDownloadIdleS = 30, MinDownloadDeadlineS = 1, MaxDownloadDeadlineS = 60;
+    int callLimitMs = 250;         // a longer JavaScript call is interrupted; at least 0 (0: never interrupted)
+    int threadEndMs = 5000;        // after Stop, longer and the thread is reported stuck (retried, never dropped); at least 100
+    int inputQueue = 100000;       // frames waiting for the logic; more are dropped and counted; at least 1000
+    int outputQueue = 4096;        // outputs (and diagnostic requests/results) waiting; at least 16
+    int downloadIdleS = 30;        // a download that receives nothing this long fails; at least 1
+    int downloadDeadlineS = 60;    // a download not finished after this long fails, data or not; at least 1
+    // Issue #4 7535146172: no upper limits (they were the former fixed values); a call limit of 0
+    // never interrupts a JS call. The download times are seconds held as int milliseconds.
+    static constexpr int NoMax = std::numeric_limits<int>::max();
+    static constexpr int MinCallLimitMs = 0, MaxCallLimitMs = NoMax, MinThreadEndMs = 100, MaxThreadEndMs = NoMax,
+        MinInputQueue = 1000, MaxInputQueue = NoMax, MinOutputQueue = 16, MaxOutputQueue = NoMax,
+        MinDownloadIdleS = 1, MaxDownloadIdleS = NoMax / 1000, MinDownloadDeadlineS = 1, MaxDownloadDeadlineS = NoMax / 1000;
 
     AfmRunSettings clamped() const
     {

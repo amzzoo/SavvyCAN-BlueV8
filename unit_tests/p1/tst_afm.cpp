@@ -940,7 +940,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY2(status.contains("interrupted") && status.contains(expected), qPrintable(status));
     }
 
-    void outputOverflowIsCountedNotSent()
+    // Issue #4 7535146172: no per-call output cap (it was 64): 70 outputs in one call all count.
+    void outputsPerCallUnlimited()
     {
         auto panel = panelWith(QStringLiteral("function onFrame(f) { for (var i = 0; i < 70; i++) sim.output(i, []); }"), frames(2));
         panel->startButton->click();
@@ -948,9 +949,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
         const QJsonObject stop = lastStop(*panel);
-        QCOMPARE(stop["output"]["produced"].toInt(), 128);
-        QCOMPARE(stop["output"]["overflow"].toInt(), 12);
-        QCOMPARE(stop["output"]["notSent"].toInt(), 128);
+        QCOMPARE(stop["output"]["produced"].toInt(), 140);
+        QCOMPARE(stop["output"]["overflow"].toInt(), 0);
+        QCOMPARE(stop["output"]["notSent"].toInt(), 140);
         QCOMPARE(stop["fault"].toString(), QString());
     }
 
@@ -1424,13 +1425,12 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QVERIFY2(!parse(c.first, &kept, &error), qPrintable(c.first));
             QVERIFY2(error.startsWith("onFrameFilter: ") && error.contains(c.second), qPrintable(c.first + " -> " + error));
         }
-        // Bounded: more than MaxRules rules or MaxItems ids is refused, not precomputed.
+        // Issue #4 7535146172: no cap on rules or items (it was 256 rules / 4096 items).
         QStringList many;
-        for (int i = 0; i <= AfmFrameFilter::MaxRules; ++i) many << QStringLiteral("{id: %1}").arg(i);
-        QVERIFY(!parse(QStringLiteral("{mode: 'INCLUDE', rules: [%1]}").arg(many.join(',')), &f, &error));
-        QVERIFY2(error.contains("more than 256 rules"), qPrintable(error));
-        QVERIFY(!parse(QStringLiteral("{mode: 'INCLUDE', rules: [{id: Array.from({length: 4097}, (_, i) => i)}]}"), &f, &error));
-        QVERIFY2(error.contains("more than 4096"), qPrintable(error));
+        for (int i = 0; i <= 300; ++i) many << QStringLiteral("{id: %1}").arg(i);
+        QVERIFY2(parse(QStringLiteral("{mode: 'INCLUDE', rules: [%1]}").arg(many.join(',')), &f, &error), qPrintable(error));
+        QVERIFY2(parse(QStringLiteral("{mode: 'INCLUDE', rules: [{id: Array.from({length: 5000}, (_, i) => i)}]}"), &f, &error),
+                 qPrintable(error));
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: offline replay with an onFrameFilter.
@@ -2800,11 +2800,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(api->writes.load(), expectedWrites);
     }
 
-    // Maintainer 2026-12-08: active vehicle diagnostics by the logic. With an authorized vehicle
-    // send session running, Start runs the logic on that session: its
-    // received frames in, its outputs to the session, whose read-only policy refuses the write.
-    // The run's Stop leaves the session open; the session's Stop ends the run.
-    void sendSessionVehicleDiagnostics()
+    // Maintainer 2026-12-08: diagnostics by the logic. With a send session running, Start runs the
+    // logic on that session: its received frames in, its outputs to the session, which sends any
+    // valid Classic CAN frame (issue #4 7535146172: no read-only list any more, the write goes out
+    // too). The run's Stop leaves the session open; the session's Stop ends the run.
+    void sendSessionDiagnostics()
     {
         class WriteApi : public FakeApi
         {
@@ -2838,16 +2838,16 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             manager->remove(&capture);
             capture.prepareForDestruction();
         });
-        // Per received frame: UDS ReadDataByIdentifier F190 (read-only) and WriteDataByIdentifier F190.
+        // Per received frame: UDS ReadDataByIdentifier F190 and WriteDataByIdentifier F190.
         const QString script = QStringLiteral(
             "function onFrame(f) { sim.output(0x7E0,[0x03,0x22,0xF1,0x90]); sim.output(0x7E0,[0x04,0x2E,0xF1,0x90,f.data[0]]); }");
         auto panel = panelWith(script, {}, Input::Live);
         QVERIFY(panel->startButton->isHidden()); // daily view, no send session: no run controls
 
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, PcanSendSink::Settings());
         QVERIFY(capture.startSendSession(sink));
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
-        QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (vehicle-diagnostics-read-only)")));
+        QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (send)")));
         // Issue #4 7533294804: no Start Sending in the daily view; Start Capture starts the run with
         // the session (mainWindowStartCaptureSendSession). Its slots are what the main window uses.
         QVERIFY(panel->startButton->isHidden() && panel->stopButton->isHidden());
@@ -2859,12 +2859,13 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
             QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection));
             QTRY_COMPARE(processed(*panel), quint64(1));
-            QTRY_COMPARE(api->writes.load(), before + 1);
+            QTRY_COMPARE(api->writes.load(), before + 2); // the read and the write both go out
             QTest::qWait(200);
-            QCOMPARE(api->writes.load(), before + 1); // the write request was refused, never sent
+            QCOMPARE(api->writes.load(), before + 2);
+            QCOMPARE(api->sent.at(api->sent.size() - 2).DATA[1], BYTE(0x22));
             QCOMPARE(api->sent.last().ID, DWORD(0x7E0));
-            QCOMPARE(api->sent.last().LEN, BYTE(4));
-            QCOMPARE(api->sent.last().DATA[1], BYTE(0x22));
+            QCOMPARE(api->sent.last().LEN, BYTE(5));
+            QCOMPARE(api->sent.last().DATA[1], BYTE(0x2E));
             if (run == 0) {
                 panel->stopButton->click(); // the run ends; the session stays open
                 QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
@@ -2879,11 +2880,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QCOMPARE(stop["mode"].toString(), QStringLiteral("send-session"));
             QCOMPARE(stop["input"]["processed"].toInt(), 1);
             QCOMPARE(stop["output"]["produced"].toInt(), 2);
-            QCOMPARE(stop["output"]["sent"].toInt(), 1);
-            QCOMPARE(stop["output"]["sendFailed"].toInt(), 1);
-            QCOMPARE(stop["output"]["sendSessionMode"].toString(), QStringLiteral("vehicle-diagnostics-read-only"));
-            QVERIFY2(stop["output"]["lastRefusal"].toString().contains(QStringLiteral("not a read-only service")),
-                     qPrintable(stop["output"]["lastRefusal"].toString()));
+            QCOMPARE(stop["output"]["sent"].toInt(), 2);
+            QCOMPARE(stop["output"]["sendFailed"].toInt(), 0);
+            QCOMPARE(stop["output"]["sendSessionMode"].toString(), QStringLiteral("send"));
             if (run == 1) QVERIFY2(stop["reason"].toString().contains(QStringLiteral("send session ended")),
                                    qPrintable(stop["reason"].toString()));
         }
@@ -2974,7 +2973,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(state.active && state.liveInput);
         QCOMPARE(state.scenario, scenario); // the capture's scenario names its TRC files
         QTRY_COMPARE(capture.captureControlState().traceClosure, CANConnection::TraceClosure::Active);
-        QVERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (isolated-bench)")));
+        QVERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (send)")));
         QTRY_VERIFY(button->isEnabled());
         QCOMPARE(button->text(), QStringLiteral("Stop"));
         QVERIFY(receive(1));
@@ -3019,9 +3018,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     }
 
     // Issue #4 7528165437: isotp/uds in the logic, on the C++ ISO-TP and UDS handlers and the
-    // vehicle send session (Fake PCAN). Single-frame request, multi-frame VIN answer (flow
-    // control sent by the handler), a write request refused by the read-only session, a request
-    // without an answer (timeout), an exception in a callback (FAULT), and Stop with a request open.
+    // send session (Fake PCAN). Single-frame request, multi-frame VIN answer (flow control sent by
+    // the handler), a write request sent and answered (no read-only list since 7535146172), a
+    // request without an answer (timeout), an exception in a callback (FAULT), and Stop with a
+    // request open.
     void sendSessionDiagnosticProtocols()
     {
         class WriteApi : public FakeApi
@@ -3080,7 +3080,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             }
         )JS");
         auto panel = panelWith(script, {}, Input::Live);
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, PcanSendSink::Settings());
         QVERIFY(capture.startSendSession(sink));
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
         QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION")));
@@ -3129,15 +3129,16 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(notes().contains(QStringLiteral("isotp 7e8 20 matched 1")));
         QVERIFY(notes().contains(QStringLiteral("request 1")));
         QVERIFY(notes().contains(QStringLiteral("send 1 uds queued")));
-        // 2: a write request: the read-only session refuses it, nothing goes out.
+        // 2: a write request: sent (no read-only list since 7535146172) and answered.
         before = api->writes.load();
         QVERIFY(frame());
-        QTRY_VERIFY2(notes().contains(QStringLiteral("send 2 isotp refused")), qPrintable(notes().join('|')));
-        QTest::qWait(200);
-        QCOMPARE(api->writes.load(), before);
+        QTRY_COMPARE(api->writes.load(), before + 1);
+        QCOMPARE(api->sent.last().DATA[1], BYTE(0x2E));
+        QVERIFY(answer({0x03, 0x6E, 0xF1, 0x90}));
+        QTRY_VERIFY2(notes().contains(QStringLiteral("isotp 7e8 3 matched 2")), qPrintable(notes().join('|')));
         // 3: a read nobody answers: timeout when the handler's response window (1000 ms, above) ends.
         QVERIFY(frame());
-        QTRY_COMPARE(api->writes.load(), before + 1);
+        QTRY_COMPARE(api->writes.load(), before + 2);
         QElapsedTimer unanswered;
         unanswered.start();
         QCOMPARE(api->sent.last().DATA[1], BYTE(0x22));
@@ -3146,7 +3147,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                  qPrintable(QString::number(unanswered.elapsed())));
         // 4: tester present; the answer's callback throws: FAULT, the run ends.
         QVERIFY(frame());
-        QTRY_COMPARE(api->writes.load(), before + 2);
+        QTRY_COMPARE(api->writes.load(), before + 3);
         QVERIFY(answer({0x02, 0x7E, 0x00}));
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
         const QJsonObject stop = lastStop(*panel);
@@ -3154,8 +3155,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(stop["fault"].toString().contains(QStringLiteral("boom")));
         QVERIFY(stop["notes"].toArray().contains(QStringLiteral("isotp 7e8 2 matched 4")));
         QCOMPARE(stop["diag"]["requests"].toInt(), 4);
-        QCOMPARE(stop["diag"]["refused"].toInt(), 1);
-        QCOMPARE(stop["diag"]["answered"].toInt(), 2);
+        QCOMPARE(stop["diag"]["refused"].toInt(), 0);
+        QCOMPARE(stop["diag"]["answered"].toInt(), 3);
         QCOMPARE(stop["diag"]["timeouts"].toInt(), 1);
         QVERIFY(!sink->isClosed()); // the run's end leaves the session open
 

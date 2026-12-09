@@ -18,9 +18,9 @@
 | Send frames checked (default) | active (listen-only off), Trace on | every valid Classic CAN frame the JS logic sends |
 | Send frames unchecked | listen-only, Trace on | nothing |
 
-The session runs in the `isolated-bench` admission (any valid Classic CAN data frame). The
-`vehicle-diagnostics-read-only` admission below is still in the code, unused by the main window;
-the limits BlueV8 added are being audited for 7534909702 (remove, or make adjustable).
+The session sends every valid Classic CAN data frame (recorded as mode `send`). The read-only
+vehicle mode, its list of allowed services and its own rate and burst were removed with the other
+limits BlueV8 had added (issue #4 7535146172, below).
 
 Sending modes share the existing PCAN session: the same Start/Stop, the same rule that one
 session (capture, AFM simulation or send) owns the PCAN at a time, the same device worker and
@@ -43,34 +43,24 @@ path.
 
 "Send frames" cannot change while a session runs.
 
-## Vehicle diagnostics: what is sent
+## What is sent
 
-Only ISO-TP **single frames** to diagnostic request IDs — 11-bit `0x7DF`, `0x7E0`–`0x7E7`; 29-bit
-`0x18DB33F1`, `0x18DAxxF1` — carrying:
+Every valid Classic CAN data frame (11-bit ID up to `0x7FF` or 29-bit, at most 8 bytes) the JS
+logic sends; nothing else is checked (issue #4 7535146172: the read-only service list was
+removed). A frame that is not valid Classic CAN is refused before it reaches the driver and
+recorded with the reason.
 
-- OBD-II services `01`, `02`, `03`, `06`, `07`, `09`, `0A` (current data, freeze frame, DTCs, test
-  results, pending DTCs, vehicle information, permanent DTCs);
-- UDS `22` ReadDataByIdentifier, `19` ReadDTCInformation, `3E 00`/`3E 80` TesterPresent,
-  `10 01`/`10 81` default session;
-- ISO-TP flow control (`3x`) from the tester, needed to read multi-frame answers.
-
-Everything else is refused before it reaches the driver and recorded with the reason: raw frames,
-other IDs, multi-frame requests, OBD `04` and UDS `14` (clearing codes), writes (`2E`, `3D`),
-routines (`31`), security access (`27`), communication control (`28`), I/O control (`2F`),
-reset (`11`), non-default sessions, and any engine or emission control. Unreviewed control logic
-is not part of this batch.
-
-The existing windows send through it: **Frame Sender** (bench only; a vehicle session refuses
-raw frames), **OBD-II**, **UDS Scanner** (SavvyCAN's own menus; the daily sending is done by the
-signed AFM logic, so the session window has no shortcuts to them, issue #4 7533210212).
+The existing windows send through it while a session runs: **Frame Sender**, **OBD-II**, **UDS
+Scanner** (SavvyCAN's own menus; the daily sending is done by the signed AFM logic, issue #4
+7533210212).
 
 ### The AFM logic package on the session (maintainer 2026-12-08)
 
 With a send session running, **Start Sending** in the AFM panel (shown in the daily view while the
 session runs) runs the verified logic on that session, mode `send-session`: `onFrame` gets the frames
 the session receives, and every `sim.output` goes to the session like a Frame Sender frame. The
-session's rules above decide what is sent (vehicle: read-only diagnostic requests only, the vehicle
-rate limit, UNKNOWN closes the session and nothing is resent). Refused outputs are counted in the
+session's rules above decide what is sent (valid Classic CAN, the send rate limit if one is set,
+UNKNOWN closes the session and nothing is resent). Refused outputs are counted in the
 AFM stop record (`output.sendFailed`, `output.lastRefusal`); the driver results are in this
 session's `send-session.json`. Stop Sending ends the logic run and leaves the session open; the
 session's Stop, fault or UNKNOWN ends the run.
@@ -83,80 +73,57 @@ answers are in this session's diagnostics record.
 
 ## Send settings
 
-Set in **File > BlueV8 Settings…**, *Send and diagnostics* (issue #4 7533130257; *Send settings
-(BlueV8 Settings)…* in this window opens that page). A field left empty keeps the value in use
-(shown in grey with its default and range); Save checks every typed value first and saves nothing
-if one is not a whole number in its range (never cut to fit; an empty field is never 0). Saved in
-the application settings (`ActiveSend/…`), used from the next Start, shown in `send-session.json`.
+Set in **File > BlueV8 Settings…**, *Send and diagnostics* (issue #4 7533130257). A field left
+empty keeps the value in use (shown in grey with its default and lower bound); Save checks every
+typed value first and saves nothing if one is not a whole number at or above its lower bound
+(never cut to fit; an empty field is never 0). Saved in the application settings (`ActiveSend/…`),
+used from the next Start, shown in `send-session.json`.
 
-| Setting | Default | Unit | Range | Meaning |
+Issue #4 7535146172 (maintainer 7535079919): no upper limits. Each value has only the lower bound
+it needs to work (for example a queue of at least 16 frames); the upper ends BlueV8 had added
+(they were the former fixed values) were removed, also the second clamp in the driver layer.
+
+| Setting | Default | Unit | Allowed | Meaning |
 |---|---|---|---|---|
-| Retries | 3 | calls | 0–5 | extra `CAN_Write` calls, **only** after `PCAN_ERROR_QXMTFULL` or `PCAN_ERROR_XMTFULL` |
-| Retry wait | 10 | ms | 1–100 | wait before each retry (Stop ends the wait at once) |
-| CAN_Write timeout | 500 | ms | 50–5000 | a call running longer is UNKNOWN |
-| Queue | 256 | frames | 16–4096 | frames waiting for the device worker; more are refused |
-| Bench rate limit | 200 | frames/s | 1–2000 | isolated bench only: rate of admission and of `CAN_Write` calls, with a 1 s burst; more are refused |
-| Vehicle rate limit | 50 | frames/s | 1–50 | vehicle read-only session only: rate of admission and of `CAN_Write` calls; more are refused (below) |
-| Vehicle burst | 10 | frames | 1–10 | vehicle read-only session only: most frames sent at once (below) |
+| Retries | 3 | calls | ≥ 0 | extra `CAN_Write` calls, **only** after `PCAN_ERROR_QXMTFULL` or `PCAN_ERROR_XMTFULL` |
+| Retry wait | 10 | ms | ≥ 1 | wait before each retry (Stop ends the wait at once) |
+| CAN_Write timeout | 500 | ms | ≥ 50 | a call running longer is UNKNOWN |
+| Queue | 256 | frames | ≥ 16 | frames waiting for the device worker; more are refused |
+| Send rate limit | 0 | frames/s | ≥ 0 | 0 = unlimited (default). Otherwise frames admitted and `CAN_Write` calls per second, with a 1 s burst; more are refused |
 
-The same page also holds the settings of runs started elsewhere (issue #4 7526447639). They are
-used from the next Start of that run; their upper ends are the values fixed before, so none can
-loosen a protection. *Restore defaults* puts all the defaults in the fields, used after Save. An AFM
-run names the values it used in the `settings` field of its start record (`afm/API.md`).
+The same page also holds the settings of runs started elsewhere (issue #4 7526447639), used from
+the next Start of that run; no upper limits either. *Restore defaults* puts all the defaults in the
+fields, used after Save. An AFM run names the values it used in the `settings` field of its start
+record (`afm/API.md`).
 
-| Setting | Key | Default | Unit | Range | Meaning |
+| Setting | Key | Default | Unit | Allowed | Meaning |
 |---|---|---|---|---|---|
-| AFM call limit | `AFM/CallLimitMs` | 250 | ms | 10–250 | a logic call running longer is interrupted (next AFM run) |
-| AFM thread end wait | `AFM/ThreadEndMs` | 5000 | ms | 100–5000 | after Stop or an interrupted call: how long the logic thread may take to end (next AFM run) |
-| AFM input queue | `AFM/InputQueue` | 100000 | frames | 1000–100000 | frames waiting for the logic; more are dropped and counted (next AFM run) |
-| AFM output queue | `AFM/OutputQueue` | 4096 | frames | 16–4096 | logic output waiting to be sent; more are dropped and counted (next AFM run) |
-| AFM download idle timeout | `AFM/DownloadIdleTimeoutS` | 30 | s | 1–30 | a logic download receiving nothing this long fails (next download) |
-| AFM download deadline | `AFM/DownloadDeadlineS` | 60 | s | 1–60 | a logic download not finished after this long fails (next download) |
-| ISO-TP response window | `Diagnostics/IsoTpResponseWindowMs` | 5000 | ms | 50–5000 | how long an answer is tied to its request, from the driver taking it (or its call going UNKNOWN), again after "response pending" (next OBD-II Poller or UDS Scanner Start, next AFM run; other windows when opened) |
-| OBD-II P2 | `Diagnostics/Obd2ReplyTimeoutMs` | 50 | ms | 50–5000 | OBD-II Poller: answer wait before a timeout (next Discover, Start polling or Read VIN) |
-| OBD-II P2* | `Diagnostics/Obd2PendingTimeoutMs` | 5000 | ms | 50–5000 | OBD-II Poller: wait after "response pending" (same) |
-| OBD-II driver result wait | `Diagnostics/Obd2DriverResultMs` | 1000 | ms | 50–5000 | OBD-II Poller: no driver result in time: not sent, UNKNOWN, never resent (same) |
-| UDS Scanner driver result wait | `Diagnostics/UdsScanDriverResultMs` | 5000 | ms | 50–5000 | UDS Scanner: no driver result in time: UNKNOWN, never resent (next scan) |
+| AFM call limit | `AFM/CallLimitMs` | 250 | ms | ≥ 0 | a logic call running longer is interrupted; 0 = never interrupted (next AFM run) |
+| AFM thread end wait | `AFM/ThreadEndMs` | 5000 | ms | ≥ 100 | after Stop or an interrupted call: how long the logic thread may take to end (next AFM run) |
+| AFM input queue | `AFM/InputQueue` | 100000 | frames | ≥ 1000 | frames waiting for the logic; more are dropped and counted (next AFM run) |
+| AFM output queue | `AFM/OutputQueue` | 4096 | frames | ≥ 16 | logic output waiting to be sent; more are dropped and counted (next AFM run) |
+| AFM download idle timeout | `AFM/DownloadIdleTimeoutS` | 30 | s | ≥ 1 | a logic download receiving nothing this long fails (next download) |
+| AFM download deadline | `AFM/DownloadDeadlineS` | 60 | s | ≥ 1 | a logic download not finished after this long fails (next download) |
+| ISO-TP response window | `Diagnostics/IsoTpResponseWindowMs` | 5000 | ms | ≥ 50 | how long an answer is tied to its request, from the driver taking it (or its call going UNKNOWN), again after "response pending" (next OBD-II Poller or UDS Scanner Start, next AFM run; other windows when opened) |
+| OBD-II P2 | `Diagnostics/Obd2ReplyTimeoutMs` | 50 | ms | ≥ 50 | OBD-II Poller: answer wait before a timeout (next Discover, Start polling or Read VIN) |
+| OBD-II P2* | `Diagnostics/Obd2PendingTimeoutMs` | 5000 | ms | ≥ 50 | OBD-II Poller: wait after "response pending" (same) |
+| OBD-II driver result wait | `Diagnostics/Obd2DriverResultMs` | 1000 | ms | ≥ 50 | OBD-II Poller: no driver result in time: not sent, UNKNOWN, never resent (same) |
+| UDS Scanner driver result wait | `Diagnostics/UdsScanDriverResultMs` | 5000 | ms | ≥ 50 | UDS Scanner: no driver result in time: UNKNOWN, never resent (next scan) |
 
-The OBD-II Poller's request rate stays in its own window (*Rate*, 1–100 requests/s, default 20).
+The OBD-II Poller's request rate stays in its own window (*Rate*, SavvyCAN's own setting).
 
-Always on and not configurable: stop on any driver error, the UNKNOWN stop, the bounded queue and
-the rate limit.
+Always on: stop on any driver error and the UNKNOWN stop (a `CAN_Write` call that did not return
+is never resent).
 
-### Vehicle rate limit (issue #4 7522363555 item 5, 7530183624)
+### Send rate limit (issue #4 7535146172)
 
-A vehicle diagnostics session uses its own two settings, **Vehicle rate limit** (default 50 frames a
-second, range 1–50) and **Vehicle burst** (default 10 frames, range 1–10), exactly as set: the bench
-rate limit does not reach a vehicle session, and nothing lowers or caps the vehicle values behind
-the window's back. The isolated bench uses the bench rate limit with a 1 s burst; passive capture
-sends nothing and is not affected. The limit in force is shown in the window and written to
-`send-session.json` (`vehicle_frames_per_second`, `vehicle_burst`, `effective_frames_per_second`,
-`effective_burst`); a value outside the range cannot be entered (the field stops at its ends) and a
-stored one is brought into range when the settings are read.
-
-The limit holds where frames reach the driver, not only where they are admitted (issue #10). Frames
-admitted while the device worker was busy (a long `CAN_Write`, a large receive batch) wait in the
-queue and go to the driver at the same rate and burst, never as one backlog burst; no allowance
-builds up while a `CAN_Write` call runs. Each time a queued frame waits for its turn it is counted
-(`write_waits`); Stop and UNKNOWN still drop a waiting frame as not sent.
-
-Why these defaults, and why the ranges end at 50 and 10 (a higher vehicle range needs its own bus
-load and diagnostic safety basis, which these sources do not give):
-
-- **What read-only diagnostics need.** The OBD-II poller keeps one request outstanding and sends at
-  most 20 requests a second by default (`Obd2Poller::DEFAULT_MAX_REQUEST_RATE`); each request is one
-  frame, plus one flow-control frame when the answer spans several frames: at most about 40 frames a
-  second. 50 leaves room for a script or the UDS Scanner beside it, nothing more.
-- **What vehicles take.** Many vehicles answer diagnostics only through a gateway that passes about
-  10–30 answers a second in all (`docs/obd2-roadmap.md`, Risks); asking faster only adds load and
-  timeouts, and some ECUs log a fault or slow down when polled hard.
-- **Bus load.** 50 Classic CAN frames of at most 8 bytes (about 135 bits each with stuffing) are about
-  6.8 kbit/s, under 1.5 % of a 500 kbit/s bus. A burst of 10 occupies the bus for under 3 ms.
-- **Requests that span frames.** Read-only requests are short; 10 frames at once carry a first frame
-  and 9 consecutive frames (up to 69 bytes), more than any read-only request needs.
-
-These are engineering bounds from the sources above, not a manufacturer specification; a slower
-vehicle or gateway is handled by the reply timeouts, never by sending faster.
+Default 0: no rate limit, only the queue bounds what is waiting. When a rate is set, it holds where
+frames reach the driver, not only where they are admitted (issue #10): frames admitted while the
+device worker was busy (a long `CAN_Write`, a large receive batch) wait in the queue and go to the
+driver at the same rate and 1 s burst, never as one backlog burst; no allowance builds up while a
+`CAN_Write` call runs. Each time a queued frame waits for its turn it is counted (`write_waits`);
+Stop and UNKNOWN still drop a waiting frame as not sent. The rate in force is written to
+`send-session.json` (`max_frames_per_second`, `effective_frames_per_second`, `effective_burst`).
 
 ## CAN_Write results
 
@@ -257,7 +224,7 @@ operator actions; nothing is uploaded by itself.
   twice; other sessions (capture, AFM) keep the display path. If the GUI falls 8192 frames behind,
   the rest are counted as `receive_dropped` (and recorded once), never passed off as received.
 - **Queued is not sent.** `CANConManager::submitFrame` returns a ticket: *refused* (with the reason:
-  no send session, the read-only policy, queue full, rate limit, sending closed), *queued* (admitted
+  no send session, not a valid Classic CAN frame, queue full, rate limit, sending closed), *queued* (admitted
   only), or a final state. A queued ticket's final state follows with the same id through
   `CANConManager::frameTransmitResult`: *accepted* (the driver took it), *failed*, *not sent*
   (sending closed first), *UNKNOWN*, then *late accepted* / *late failed* for that same call. Other
@@ -291,17 +258,17 @@ operator actions; nothing is uploaded by itself.
 
 ## Verified, and not
 
-Verified in software with the Fake PCAN API (D2 `bluev8_d2_fake`, Windows CI): read-only policy
-table, settings ranges and persistence, queue and rate bounds (admission, and the driver calls after a
-backlog, issue #10), no sending without a session or in
+Verified in software with the Fake PCAN API (D2 `bluev8_d2_fake`, Windows CI): settings lower
+bounds and persistence with no upper limits, the rate limit 0 = unlimited and a set rate (admission,
+and the driver calls after a backlog, issue #10), no sending without a session or in
 passive live input, sending through the session, retry only on transmit-full with exactly one
 frame on the bus, retry limit and no retry on other errors, UNKNOWN never resent with late
-accepted / not taken / error, Stop during the retry wait, vehicle mode refusing write services,
+accepted / not taken / error, Stop during the retry wait,
 and the window's mode gating, watchdog stop and report. Issue #4 audit 7514603428 (D2 Fake): answers reach the handlers with the
 display paused and exactly once with it on, bounded delivery and its count, ticket states for
 refused / failed / UNKNOWN with its late result / not sent, the OBD-II reply timeout starting only
 when the driver took the request (send timeout, failure and refusal never resent), and an OBD-II
-request/answer loop through a vehicle read-only session with the display paused.
+request/answer loop through a send session with the display paused.
 
 Not verified: a real PCAN-USB transmitting on a bench, the real driver's `QXMTFULL`/`XMTFULL`
 behaviour under load, and any use on a vehicle (needs the hardware, a bench, and for a vehicle

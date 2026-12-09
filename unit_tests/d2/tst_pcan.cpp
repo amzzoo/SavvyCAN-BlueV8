@@ -768,46 +768,6 @@ private slots:
     // 【Claude Code（Opus 5.5）】Issue #4 plan 2: the same listen-only session and sole reader,
     // with Trace never touched, nothing recorded, a clean release, and capture still usable.
     // ---- Issue #4 7511654223: manual sending / diagnostics through the active PCAN session ----
-    void sendVehicleReadOnlyPolicy_data() {
-        QTest::addColumn<quint32>("id"); QTest::addColumn<bool>("extended");
-        QTest::addColumn<QByteArray>("data"); QTest::addColumn<bool>("allowed");
-        QTest::newRow("obd-01-functional") << 0x7DFu << false << QByteArray::fromHex("02010C0000000000") << true;
-        QTest::newRow("obd-09-vin") << 0x7E0u << false << QByteArray::fromHex("0209020000000000") << true;
-        QTest::newRow("obd-03-dtc") << 0x7E0u << false << QByteArray::fromHex("0103") << true;
-        QTest::newRow("uds-22-read") << 0x7E0u << false << QByteArray::fromHex("0322F19000000000") << true;
-        QTest::newRow("uds-19-dtc") << 0x7E1u << false << QByteArray::fromHex("031902FF00000000") << true;
-        QTest::newRow("uds-3e-80") << 0x7DFu << false << QByteArray::fromHex("023E80") << true;
-        QTest::newRow("uds-10-01") << 0x7E0u << false << QByteArray::fromHex("021001") << true;
-        QTest::newRow("isotp-flow-control") << 0x7E0u << false << QByteArray::fromHex("3000000000000000") << true;
-        QTest::newRow("29bit-functional") << 0x18DB33F1u << true << QByteArray::fromHex("02010D") << true;
-        QTest::newRow("29bit-physical") << 0x18DA10F1u << true << QByteArray::fromHex("0322F190") << true;
-        QTest::newRow("obd-04-clear") << 0x7DFu << false << QByteArray::fromHex("0104000000000000") << false;
-        QTest::newRow("uds-14-clear") << 0x7E0u << false << QByteArray::fromHex("0414FFFFFF") << false;
-        QTest::newRow("uds-27-security") << 0x7E0u << false << QByteArray::fromHex("022701") << false;
-        QTest::newRow("uds-2e-write") << 0x7E0u << false << QByteArray::fromHex("052EF19001020000") << false;
-        QTest::newRow("uds-31-routine") << 0x7E0u << false << QByteArray::fromHex("043101FF00") << false;
-        QTest::newRow("uds-2f-io") << 0x7E0u << false << QByteArray::fromHex("042F010203") << false;
-        QTest::newRow("uds-28-comm") << 0x7E0u << false << QByteArray::fromHex("03280301") << false;
-        QTest::newRow("uds-11-reset") << 0x7E0u << false << QByteArray::fromHex("021101") << false;
-        QTest::newRow("uds-10-03-extended") << 0x7E0u << false << QByteArray::fromHex("021003") << false;
-        QTest::newRow("uds-3e-bad-sub") << 0x7E0u << false << QByteArray::fromHex("023E01") << false;
-        QTest::newRow("isotp-first-frame") << 0x7E0u << false << QByteArray::fromHex("100A2EF190010203") << false;
-        QTest::newRow("isotp-consecutive") << 0x7E0u << false << QByteArray::fromHex("2104050607080900") << false;
-        QTest::newRow("bad-sf-length") << 0x7E0u << false << QByteArray::fromHex("0822F190") << false;
-        QTest::newRow("raw-id") << 0x123u << false << QByteArray::fromHex("0201") << false;
-        QTest::newRow("response-id") << 0x7E8u << false << QByteArray::fromHex("0241") << false;
-        QTest::newRow("29bit-other-source") << 0x18DA10F2u << true << QByteArray::fromHex("0322F190") << false;
-    }
-    void sendVehicleReadOnlyPolicy() {
-        QFETCH(quint32, id); QFETCH(bool, extended); QFETCH(QByteArray, data); QFETCH(bool, allowed);
-        const CommFrame frame = canFrame(id, data, extended);
-        QCOMPARE(PcanSendSink::vehicleRejection(frame).isEmpty(), allowed);
-        PcanSendSink vehicle(PcanSendSink::Mode::VehicleReadOnly, {});
-        QCOMPARE(vehicle.submit(frame) == PcanSendSink::Submit::Queued, allowed);
-        if (!allowed) { QCOMPARE(vehicle.counters().rejected, quint64(1)); QVERIFY(!vehicle.counters().lastRejection.isEmpty()); }
-        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
-        QCOMPARE(bench.submit(frame), PcanSendSink::Submit::Queued); // the bench sends any valid Classic CAN frame
-    }
     // 【Claude Code（Opus 5.5）】Issue #4 7522881382: the noteworthy-frame records are bounded per
     // session at 1000; later ones are only counted, and the counters still see every frame.
     void sendRecordsBoundedAt1000() {
@@ -821,34 +781,34 @@ private slots:
         QCOMPARE(report["records"].toArray().size(), 1000);
         QCOMPARE(report["records_dropped"].toInt(), 5);
     }
+    // Issue #4 7535146172: lower bounds only, no upper limits; the send rate 0 = unlimited (the
+    // default); the vehicle rate and burst are gone (an older build's saved keys are ignored).
     void sendSettingsRangesAndPersistence() {
         PcanSendSink::Settings defaults;
         QCOMPARE(defaults.retries, 3); QCOMPARE(defaults.backoffMs, 10); QCOMPARE(defaults.writeTimeoutMs, 500);
-        QCOMPARE(defaults.queueCapacity, 256); QCOMPARE(defaults.maxFramesPerSecond, 200);
-        QCOMPARE(defaults.vehicleFramesPerSecond, 50); QCOMPARE(defaults.vehicleBurst, 10);
-        PcanSendSink::Settings wild; wild.retries = 99; wild.backoffMs = 0; wild.writeTimeoutMs = 1;
-        wild.queueCapacity = 1000000; wild.maxFramesPerSecond = 0; wild.vehicleFramesPerSecond = 500; wild.vehicleBurst = 0;
-        const auto c = wild.clamped();
-        QCOMPARE(c.retries, 5); QCOMPARE(c.backoffMs, 1); QCOMPARE(c.writeTimeoutMs, 50);
-        QCOMPARE(c.queueCapacity, 4096); QCOMPARE(c.maxFramesPerSecond, 1);
-        QCOMPARE(c.vehicleFramesPerSecond, 50); QCOMPARE(c.vehicleBurst, 1);
-        PcanSendSink::Settings wild2; wild2.vehicleFramesPerSecond = 0; wild2.vehicleBurst = 99;
-        QCOMPARE(wild2.clamped().vehicleFramesPerSecond, 1); QCOMPARE(wild2.clamped().vehicleBurst, 10);
+        QCOMPARE(defaults.queueCapacity, 256); QCOMPARE(defaults.maxFramesPerSecond, 0);
+        PcanSendSink::Settings low; low.retries = -1; low.backoffMs = 0; low.writeTimeoutMs = 1;
+        low.queueCapacity = 1; low.maxFramesPerSecond = -5;
+        const auto l = low.clamped();
+        QCOMPARE(l.retries, 0); QCOMPARE(l.backoffMs, 1); QCOMPARE(l.writeTimeoutMs, 50);
+        QCOMPARE(l.queueCapacity, 16); QCOMPARE(l.maxFramesPerSecond, 0);
+        PcanSendSink::Settings high; high.retries = 99; high.backoffMs = 60000; high.writeTimeoutMs = 600000;
+        high.queueCapacity = 1000000; high.maxFramesPerSecond = 100000;
+        const auto h = high.clamped(); // kept as set
+        QCOMPARE(h.retries, 99); QCOMPARE(h.backoffMs, 60000); QCOMPARE(h.writeTimeoutMs, 600000);
+        QCOMPARE(h.queueCapacity, 1000000); QCOMPARE(h.maxFramesPerSecond, 100000);
         QSettings().remove("ActiveSend");
         QCOMPARE(PcanSendSink::Settings::load().retries, 3);
         PcanSendSink::Settings custom; custom.retries = 0; custom.backoffMs = 50; custom.writeTimeoutMs = 2000;
-        custom.queueCapacity = 64; custom.maxFramesPerSecond = 20; custom.vehicleFramesPerSecond = 25; custom.vehicleBurst = 4;
+        custom.queueCapacity = 64; custom.maxFramesPerSecond = 20;
         custom.save();
         const auto loaded = PcanSendSink::Settings::load();
         QCOMPARE(loaded.retries, 0); QCOMPARE(loaded.backoffMs, 50); QCOMPARE(loaded.writeTimeoutMs, 2000);
         QCOMPARE(loaded.queueCapacity, 64); QCOMPARE(loaded.maxFramesPerSecond, 20);
-        QCOMPARE(loaded.vehicleFramesPerSecond, 25); QCOMPARE(loaded.vehicleBurst, 4);
-        QSettings().setValue("ActiveSend/Retries", 42); // hand-edited settings are clamped on load
-        QCOMPARE(PcanSendSink::Settings::load().retries, 5);
-        QSettings().setValue("ActiveSend/VehicleFramesPerSecond", 400);
-        QSettings().setValue("ActiveSend/VehicleBurst", 0);
-        QCOMPARE(PcanSendSink::Settings::load().vehicleFramesPerSecond, 50);
-        QCOMPARE(PcanSendSink::Settings::load().vehicleBurst, 1);
+        QSettings().setValue("ActiveSend/Retries", 42); // hand-edited: no upper limit
+        QSettings().setValue("ActiveSend/BackoffMs", 0); // under the lower bound: raised to it
+        QCOMPARE(PcanSendSink::Settings::load().retries, 42);
+        QCOMPARE(PcanSendSink::Settings::load().backoffMs, 1);
         QSettings().remove("ActiveSend");
     }
     // Issue #4 7526447639: the diagnostic timing settings (File > BlueV8 Settings, Diagnostics).
@@ -1006,75 +966,71 @@ private slots:
         QCOMPARE(rate.submit(canFrame(0x800, "a")), PcanSendSink::Submit::Rejected); // 11-bit ID out of range
         QCOMPARE(rate.submit(canFrame(0x100, QByteArray(9, 'a'))), PcanSendSink::Submit::Rejected);
     }
-    // Issue #4 7522363555 item 5, 7530183624: a vehicle session uses its own rate and burst
-    // settings as set (default 50 frames a second, 10 at once); the bench rate setting does not
-    // reach it, and the vehicle settings do not reach the bench (1 s burst). Passive capture is
-    // not touched (no sink).
-    void sendVehicleRateBound() {
+    // Issue #4 7535146172: one send rate for the session ("Send rate limit"), 1 s burst; 0 (the
+    // default) = unlimited: only the queue bounds what is waiting.
+    void sendRateLimit() {
         const auto burst = [](PcanSendSink& sink, qint64& now) {
             sink.nowMs = [&now] { return now; };
             int queued = 0;
             while (sink.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))) == PcanSendSink::Submit::Queued) ++queued;
             return queued;
         };
-        PcanSendSink::Settings fast; fast.maxFramesPerSecond = 2000; fast.queueCapacity = 4096;
-        PcanSendSink vehicle(PcanSendSink::Mode::VehicleReadOnly, fast);
-        QCOMPARE(vehicle.effectiveRate(), 50); QCOMPARE(vehicle.effectiveBurst(), 10);
+        PcanSendSink::Settings unlimited; unlimited.queueCapacity = 300;
+        PcanSendSink open(PcanSendSink::Mode::IsolatedBench, unlimited);
+        QCOMPARE(open.effectiveRate(), 0); QCOMPARE(open.effectiveBurst(), 0);
         qint64 now = 1000;
-        QCOMPARE(burst(vehicle, now), 10);
-        now += 100; // 100 ms at 50 frames/s: 5 more
-        QCOMPARE(burst(vehicle, now), 5);
-        now += 10000; // a long pause refills only the burst
-        QCOMPARE(burst(vehicle, now), 10);
-        int second = 0; // over one second, paced: 50
-        for (int ms = 0; ms < 1000; ms += 20) { now += 20; second += burst(vehicle, now); }
-        QVERIFY2(second >= 49 && second <= 51, qPrintable(QString::number(second)));
-        const QJsonObject settings = vehicle.report().value("settings").toObject();
-        QCOMPARE(settings.value("max_frames_per_second").toInt(), 2000);
-        QCOMPARE(settings.value("effective_frames_per_second").toInt(), 50);
-        QCOMPARE(settings.value("effective_burst").toInt(), 10);
-        QCOMPARE(settings.value("vehicle_frames_per_second").toInt(), 50);
-        QCOMPARE(settings.value("vehicle_burst").toInt(), 10);
-        // Set lower: used as set, shown as set, and the bench setting does not lower it.
-        PcanSendSink::Settings set; set.maxFramesPerSecond = 5; set.vehicleFramesPerSecond = 20; set.vehicleBurst = 5;
-        PcanSendSink setVehicle(PcanSendSink::Mode::VehicleReadOnly, set);
-        QCOMPARE(setVehicle.effectiveRate(), 20); QCOMPARE(setVehicle.effectiveBurst(), 5);
+        QCOMPARE(burst(open, now), 300); // the whole queue at once
+        QCOMPARE(open.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))), PcanSendSink::Submit::QueueFull);
+        QCOMPARE(open.counters().rateLimited, quint64(0));
+        int calls = 0;
+        open.setWake([](int) {});
+        open.flushOutputs([&](const CommFrame& f) {
+            ++calls;
+            CANConnection::LiveWriteOutcome o; o.result = CANConnection::LiveWriteResult::Accepted; o.attempts = 1;
+            open.writeFinished(f, o);
+            return CANConnection::LiveWriteResult::Accepted;
+        });
+        QCOMPARE(calls, 300); // and to the driver at once
+        QCOMPARE(open.counters().writeWaits, quint64(0));
+        QJsonObject settings = open.report().value("settings").toObject();
+        QCOMPARE(settings.value("max_frames_per_second").toInt(), 0);
+        QCOMPARE(settings.value("effective_frames_per_second").toInt(), 0);
+        QVERIFY(!settings.contains("vehicle_frames_per_second") && !settings.contains("vehicle_burst"));
+
+        PcanSendSink::Settings set; set.maxFramesPerSecond = 20;
+        PcanSendSink limited(PcanSendSink::Mode::IsolatedBench, set);
+        QCOMPARE(limited.effectiveRate(), 20); QCOMPARE(limited.effectiveBurst(), 20);
         now = 1000;
-        QCOMPARE(burst(setVehicle, now), 5); // at most 5 at once, then RateLimited
-        QCOMPARE(setVehicle.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))), PcanSendSink::Submit::RateLimited);
+        QCOMPARE(burst(limited, now), 20); // a 1 s burst, then RateLimited
+        QCOMPARE(limited.submit(canFrame(0x7DF, QByteArray::fromHex("02010C"))), PcanSendSink::Submit::RateLimited);
         now += 100; // 100 ms at 20 frames/s: 2 more
-        QCOMPARE(burst(setVehicle, now), 2);
-        const QJsonObject setReport = setVehicle.report().value("settings").toObject();
-        QCOMPARE(setReport.value("vehicle_frames_per_second").toInt(), 20);
-        QCOMPARE(setReport.value("vehicle_burst").toInt(), 5);
-        QCOMPARE(setReport.value("effective_frames_per_second").toInt(), 20);
-        QCOMPARE(setReport.value("effective_burst").toInt(), 5);
-        // The burst is used as set even when it is larger than one second's worth of the rate.
-        PcanSendSink::Settings slowRate; slowRate.vehicleFramesPerSecond = 3; slowRate.vehicleBurst = 10;
-        PcanSendSink slowVehicle(PcanSendSink::Mode::VehicleReadOnly, slowRate);
-        QCOMPARE(slowVehicle.effectiveRate(), 3); QCOMPARE(slowVehicle.effectiveBurst(), 10);
-        // The bench keeps its own setting; the vehicle settings do not reach it.
-        PcanSendSink::Settings benchSet = fast; benchSet.vehicleFramesPerSecond = 1; benchSet.vehicleBurst = 1;
-        PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, benchSet);
-        QCOMPARE(bench.effectiveRate(), 2000); QCOMPARE(bench.effectiveBurst(), 2000);
-        now = 1000; QCOMPARE(burst(bench, now), 2000);
+        QCOMPARE(burst(limited, now), 2);
+        now += 10000; // a long pause refills only the burst
+        QCOMPARE(burst(limited, now), 20);
+        settings = limited.report().value("settings").toObject();
+        QCOMPARE(settings.value("max_frames_per_second").toInt(), 20);
+        QCOMPARE(settings.value("effective_frames_per_second").toInt(), 20);
+        QCOMPARE(settings.value("effective_burst").toInt(), 20);
+        QCOMPARE(limited.report().value("mode").toString(), QStringLiteral("send"));
     }
-    // Issue #10: the vehicle limit holds for the driver calls, not only for admission. Frames
-    // admitted over 2 s while the device worker was away go to the driver at most 10 at once,
-    // then 50 a second; a driver call that ran long leaves no tokens behind; Stop still settles
+    // Issue #10: a set rate holds for the driver calls, not only for admission. Frames admitted
+    // over 2 s while the device worker was away go to the driver at most 20 at once, then 20 a
+    // second (rate 20 here; 0 = unlimited is in sendRateLimit); a driver call that ran long leaves no tokens behind; Stop still settles
     // a frame held back as not sent.
     void sendWritesPacedAfterBacklog() {
         using R = CANConnection::LiveWriteResult;
         const CommFrame request = canFrame(0x7DF, QByteArray::fromHex("02010C"));
         qint64 now = 1000;
-        PcanSendSink sink(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        PcanSendSink::Settings paced; paced.maxFramesPerSecond = 20;
+        const int rate = paced.maxFramesPerSecond, burstSize = paced.maxFramesPerSecond;
+        PcanSendSink sink(PcanSendSink::Mode::IsolatedBench, paced);
         sink.nowMs = [&now] { return now; };
         QList<int> wakes;
         sink.setWake([&](int delayMs) { wakes.append(delayMs); });
         int queued = 0;
         for (int ms = 0; ms <= 2000; ms += 5, now += 5)
             if (sink.submit(request) == PcanSendSink::Submit::Queued) ++queued;
-        QVERIFY2(queued >= 105 && queued <= 111, qPrintable(QString::number(queued))); // 10 + 2 s at 50/s
+        QVERIFY2(queued >= 59 && queued <= 61, qPrintable(QString::number(queued))); // 20 + 2 s at 20/s
         QCOMPARE(wakes, QList<int>{0}); // one wake for the batch; the worker did not come
         QList<qint64> at;
         const auto accept = [&](PcanSendSink& s, const CommFrame& f) {
@@ -1084,7 +1040,7 @@ private slots:
         };
         const auto write = [&](const CommFrame& f) { at.append(now); return accept(sink, f); };
         sink.flushOutputs(write);
-        QCOMPARE(at.size(), PcanSendSink::Settings().vehicleBurst); // not the whole backlog at once
+        QCOMPARE(at.size(), burstSize); // not the whole backlog at once
         for (int guard = 0; at.size() < queued && guard < 1000; ++guard) {
             QVERIFY(wakes.size() > 1 && wakes.last() > 0);
             now += wakes.last(); // the owner's timer
@@ -1093,35 +1049,35 @@ private slots:
         QCOMPARE(at.size(), queued);
         for (int i = 0; i < at.size(); ++i)
             for (int j = i; j < at.size(); ++j)
-                QVERIFY2(j - i + 1 <= PcanSendSink::Settings().vehicleBurst + PcanSendSink::Settings().vehicleFramesPerSecond * (at[j] - at[i]) / 1000.0 + 1e-9,
+                QVERIFY2(j - i + 1 <= burstSize + rate * (at[j] - at[i]) / 1000.0 + 1e-9,
                          qPrintable(QString("%1 frames in %2 ms").arg(j - i + 1).arg(at[j] - at[i])));
         QVERIFY(sink.counters().writeWaits > 0);
         QCOMPARE(sink.counters().accepted, quint64(queued));
         QCOMPARE(sink.report().value("counters").toObject().value("write_waits").toInt(), int(sink.counters().writeWaits));
 
-        PcanSendSink slow(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        PcanSendSink slow(PcanSendSink::Mode::IsolatedBench, paced);
         slow.nowMs = [&now] { return now; };
         slow.setWake([](int) {});
         now = 1000;
         int behind = 0;
         while (slow.submit(request) == PcanSendSink::Submit::Queued) ++behind;
-        now += 40;
+        now += 100;
         while (slow.submit(request) == PcanSendSink::Submit::Queued) ++behind;
-        QCOMPARE(behind, 12);
+        QCOMPARE(behind, 22);
         int calls = 0;
         slow.flushOutputs([&](const CommFrame& f) {
             if (++calls == 1) now += 1000; // the first CAN_Write returns after 1 s
             return accept(slow, f);
         });
-        QCOMPARE(calls, PcanSendSink::Settings().vehicleBurst); // the slow one and 9 right after it, not 11
+        QCOMPARE(calls, burstSize); // the slow one and 19 right after it, not 21
         slow.close("stopped by the operator");
         QCOMPARE(slow.counters().notSent, quint64(2));
         now += 1000;
         slow.flushOutputs([&](const CommFrame& f) { ++calls; return accept(slow, f); });
-        QCOMPARE(calls, PcanSendSink::Settings().vehicleBurst);
+        QCOMPARE(calls, burstSize);
     }
     // Issue #10, through the device worker and the Fake PCAN: a backlog that built up during a
-    // CAN_Write held for 1 s reaches the driver within the vehicle limit, then all of it.
+    // CAN_Write held for 1 s reaches the driver within the set rate (20/s here), then all of it.
     void sendBacklogPacedOnTheBus() {
         QElapsedTimer clock; clock.start();
         QList<qint64> at; // when the fake driver took each frame (device thread, under api->mutex)
@@ -1130,7 +1086,9 @@ private slots:
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
         auto finish=qScopeGuard([&] { api->heldCall.release(); (void)stopAndWait(c); c.prepareForDestruction(); });
         PcanSendSink::Settings s; s.writeTimeoutMs = 5000; // a slow driver call here, not UNKNOWN
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, s);
+        s.maxFramesPerSecond = 20;
+        const int rate = s.maxFramesPerSecond, burstSize = s.maxFramesPerSecond;
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, s);
         QVERIFY(sendStartAndWait(c, sink));
         const CommFrame request = canFrame(0x7DF, QByteArray::fromHex("02010C"));
         api->holdCall = true;
@@ -1142,7 +1100,7 @@ private slots:
             if (sink->submit(request) == PcanSendSink::Submit::Queued) ++queued;
             QTest::qWait(5);
         }
-        QVERIFY2(queued > 3 * PcanSendSink::Settings().vehicleBurst, qPrintable(QString::number(queued))); // a real backlog
+        QVERIFY2(queued > burstSize + rate / 2, qPrintable(QString::number(queued))); // more than one burst
         api->heldCall.release();
         QTRY_COMPARE_WITH_TIMEOUT(api->sentCount(), queued, 8000);
         QList<qint64> times;
@@ -1150,7 +1108,7 @@ private slots:
         // In any stretch of time at most the burst and the rate's share of it (+1: ms clock).
         for (int i = 0; i < times.size(); ++i)
             for (int j = i; j < times.size(); ++j)
-                QVERIFY2(j - i + 1 <= PcanSendSink::Settings().vehicleBurst + PcanSendSink::Settings().vehicleFramesPerSecond * (times[j] - times[i]) / 1000.0 + 1,
+                QVERIFY2(j - i + 1 <= burstSize + rate * (times[j] - times[i]) / 1000.0 + 1,
                          qPrintable(QString("%1 frames in %2 ms").arg(j - i + 1).arg(times[j] - times[i])));
         QVERIFY(sink->counters().writeWaits > 0);
         QCOMPARE(sink->counters().accepted, quint64(queued));
@@ -1207,13 +1165,13 @@ private slots:
         const auto records = sink->records();
         QCOMPARE(records.size(), 1);
         QCOMPARE(records[0].id, 0x321u); QCOMPARE(records[0].attempts, 3); QCOMPARE(records[0].status, quint32(PCAN_ERROR_OK));
-        QVERIFY(sessionEvents(c).contains("session begin; active Classic CAN send session: isolated non-vehicle bench"));
+        QVERIFY(sessionEvents(c).contains("session begin; active Classic CAN send session: the frames the JS logic sends"));
         QString error;
         QVERIFY2(sink->writeReport(c.captureControlState().directory, &error), qPrintable(error));
         QFile file(QDir(c.captureControlState().directory).filePath("send-session.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         const auto report = QJsonDocument::fromJson(file.readAll()).object();
-        QCOMPARE(report.value("mode").toString(), QStringLiteral("isolated-bench"));
+        QCOMPARE(report.value("mode").toString(), QStringLiteral("send"));
         QCOMPARE(report.value("settings").toObject().value("retries").toInt(), 3);
         const auto counts = report.value("counters").toObject();
         QCOMPARE(counts.value("accepted").toInt(), 1); QCOMPARE(counts.value("retries").toInt(), 2);
@@ -1303,7 +1261,7 @@ private slots:
         connect(manager, &CANConManager::framesReceived, &ctx, [&](CANConnection*, QVector<CommFrame>& f) { display += answers(f); });
         connect(manager, &CANConManager::protocolFramesReceived, &ctx, [&](CANConnection*, const QVector<CommFrame>& f) { protocol += answers(f); });
         connect(manager, &CANConManager::frameTransmitResult, &ctx, [&](const SendTicket& r) { results.append(r); });
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry());
         QVERIFY(sendStartAndWait(c, sink));
         QVERIFY(manager->protocolFramesBySession(&c));
         c.suspend(true); // display paused: the answer still reaches the diagnostic handlers
@@ -1346,16 +1304,16 @@ private slots:
         QMap<quint64, QList<TransmitState>> results;
         QObject ctx;
         connect(manager, &CANConManager::frameTransmitResult, &ctx, [&](const SendTicket& r) { results[r.id].append(r.state); });
-        {   // refused without a session, refused by the vehicle policy, then a driver failure
+        {   // refused without a session, refused as not a valid frame, then a driver failure
             QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
             PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
             manager->add(&c);
             auto finish=qScopeGuard([&] { (void)stopAndWait(c); manager->remove(&c); c.prepareForDestruction(); });
             SendTicket t = manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("02010C")));
             QCOMPARE(t.state, TransmitState::Refused); QCOMPARE(t.id, quint64(0)); QVERIFY(t.detail.contains("send session"));
-            auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
+            auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry());
             QVERIFY(sendStartAndWait(c, sink));
-            t = manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("032E010255555555")));
+            t = manager->submitFrame(canFrame(0x800, QByteArray::fromHex("01"))); // over 11 bits: not a valid frame
             QCOMPARE(t.state, TransmitState::Refused); QVERIFY(t.detail.startsWith("refused:"));
             { QMutexLocker lock(&api->mutex); api->script = {PCAN_ERROR_BUSOFF}; }
             t = manager->submitFrame(canFrame(0x7E0, QByteArray::fromHex("02010C5555555555")));
@@ -1451,7 +1409,7 @@ private slots:
                                                         [h](CANConnection*, const QVector<CommFrame>& f) { h->rapidFrames(f); });
                             }, 0);
         connect(manager, &CANConManager::frameTransmitResult, &isotp, &ISOTP_HANDLER::transmitResult);
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry());
         QVERIFY(sendStartAndWait(c, sink));
         c.suspend(true); // display paused for the whole exchange
         Obd2Poller poller(&isotp);
@@ -1486,25 +1444,6 @@ private slots:
         QCOMPARE(api->sentCount(), 0);
         QCOMPARE(n.failed, quint64(0)); QCOMPARE(n.accepted, quint64(0)); QCOMPARE(n.notSent, quint64(1));
         QVERIFY(!c.captureControlState().failed);
-    }
-    void sendVehicleModeRefusesWriteServices() {
-        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
-        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
-        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, fastRetry());
-        QVERIFY(sendStartAndWait(c, sink));
-        QVERIFY(!c.sendFrame(canFrame(0x7E0, QByteArray::fromHex("0204000000000000"))));
-        QVERIFY(!c.sendFrame(canFrame(0x123, QByteArray::fromHex("01"))));
-        QVERIFY(c.sendFrame(canFrame(0x7DF, QByteArray::fromHex("02010C0000000000"))));
-        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(1), 3000);
-        QCOMPARE(sink->counters().rejected, quint64(2));
-        QCOMPARE(api->calls.load(), 1);
-        const auto records = sink->records();
-        QCOMPARE(records.size(), 2);
-        QVERIFY(records[0].result.startsWith("refused: service 0x04 is not a read-only service"));
-        QCOMPARE(records[1].id, 0x123u); QVERIFY(records[1].result.contains("not a diagnostic request ID"));
-        QVERIFY(sessionEvents(c).contains("authorized vehicle diagnostics, read-only requests only"));
-        { QMutexLocker lock(&api->mutex); QCOMPARE(quint32(api->sent[0].ID), 0x7DFu); }
     }
 
     // Issue #4 7526447639 / 7533130257: the send, AFM and diagnostic parameters are set in File >
@@ -1567,7 +1506,7 @@ private slots:
         QFile report(QDir(c->captureControlState().directory).filePath("send-session.json"));
         QVERIFY(report.open(QIODevice::ReadOnly));
         const auto json = QJsonDocument::fromJson(report.readAll()).object();
-        QCOMPARE(json.value("mode").toString(), QStringLiteral("isolated-bench"));
+        QCOMPARE(json.value("mode").toString(), QStringLiteral("send"));
         const auto counts = json.value("counters").toObject();
         QCOMPARE(counts.value("unknown").toInt(), 1); QCOMPARE(counts.value("late_accepted").toInt(), 1);
         QVERIFY(window.findChild<QLabel*>("statusLabel")->text().contains("UNKNOWN"));
@@ -1595,8 +1534,8 @@ private slots:
             const QString folder = folderFor("ok");
             DiagnosticsLog log;
             log.add(QJsonObject{{"event", "early"}}); // before the session folder is known
-            QVERIFY2(log.open(folder, "isolated-bench", &error), qPrintable(error));
-            QVERIFY(!log.open(folder, "isolated-bench", &error)); // one record per session
+            QVERIFY2(log.open(folder, "send", &error), qPrintable(error));
+            QVERIFY(!log.open(folder, "send", &error)); // one record per session
             for (int i = 0; i < 100; ++i) log.add(QJsonObject{{"event", "e"}, {"n", i}});
             QVERIFY(!log.finished());
             log.finish("test done");
@@ -1605,7 +1544,7 @@ private slots:
             const auto all = diagnosticsLines(folder);
             QCOMPARE(all.size(), 103); // header, 101 entries, final
             QCOMPARE(all.first().value("type").toString(), QStringLiteral("header"));
-            QCOMPARE(all.first().value("mode").toString(), QStringLiteral("isolated-bench"));
+            QCOMPARE(all.first().value("mode").toString(), QStringLiteral("send"));
             QCOMPARE(all.first().value("session_folder").toString(), QStringLiteral("ok"));
             QCOMPARE(all[1].value("event").toString(), QStringLiteral("early"));
             for (int i = 1; i <= 101; ++i) QCOMPARE(all[i].value("seq").toInt(), i);
@@ -1626,7 +1565,7 @@ private slots:
             const int capacity = DiagnosticsLog::MaxQueued, extra = 10;
             DiagnosticsLog log;
             log.holdWriterForTest = true;
-            QVERIFY2(log.open(folder, "isolated-bench", &error), qPrintable(error));
+            QVERIFY2(log.open(folder, "send", &error), qPrintable(error));
             for (int i = 0; i < capacity + extra; ++i) log.add(QJsonObject{{"n", i}});
             QCOMPARE(log.counters().dropped, quint64(extra));
             QCOMPARE(log.counters().written, quint64(0));
@@ -1654,7 +1593,7 @@ private slots:
             // A write failure: what follows is counted as lost and no final line claims the rest.
             const QString folder = folderFor("fail");
             DiagnosticsLog log;
-            QVERIFY2(log.open(folder, "isolated-bench", &error), qPrintable(error));
+            QVERIFY2(log.open(folder, "send", &error), qPrintable(error));
             log.failAfterLinesForTest = 3; // the header and two entries
             for (int i = 0; i < 5; ++i) log.add(QJsonObject{{"n", i}});
             log.finish("fail test");
@@ -1680,7 +1619,7 @@ private slots:
             QCOMPARE(sum.value("entries_added").toInt(), 1); QCOMPARE(sum.value("entries_written").toInt(), 0);
             // An existing record is never overwritten.
             DiagnosticsLog second;
-            QVERIFY(!second.open(folderFor("ok"), "isolated-bench", &error));
+            QVERIFY(!second.open(folderFor("ok"), "send", &error));
             QVERIFY2(error.contains("cannot create"), qPrintable(error));
             QVERIFY(second.counters().writeFailed);
             QCOMPARE(diagnosticsLines(folderFor("ok")).size(), 103);
@@ -1722,7 +1661,7 @@ private slots:
         QTemporaryDir root; QVERIFY(root.isValid());
         const QString folder = QDir(root.path()).filePath("send-a"); QVERIFY(QDir().mkpath(folder));
         const QJsonObject session{{"session_id", "send-a"}, {"trace_filename_prefix", "20261208T100000000_"},
-            {"mode", "active Classic CAN send session: isolated non-vehicle bench, raw frames and diagnostics"},
+            {"mode", "active Classic CAN send session: the frames the JS logic sends (Send frames)"},
             {"trace", "not used: Trace never enabled; no TRC file is recorded"}};
         writeFile(QDir(folder).filePath("session.json"), QJsonDocument(session).toJson());
         writeFile(QDir(folder).filePath("health.jsonl"), "{}\n");
@@ -1735,7 +1674,7 @@ private slots:
         };
         auto sendReport = [](const QJsonObject& diagnostics, qint64 receiveDropped = 0, qint64 resultsDropped = 0, bool counters = true) {
             QJsonArray records; records.append(QJsonObject{{"id", 291}});
-            QJsonObject o{{"schema", 1}, {"mode", "isolated-bench"}};
+            QJsonObject o{{"schema", 1}, {"mode", "send"}};
             o.insert("records", records);
             if (counters) o.insert("counters", QJsonObject{{"received", 10}, {"receive_dropped", receiveDropped}, {"results_dropped", resultsDropped}});
             if (!diagnostics.isEmpty()) o.insert("diagnostics", diagnostics);
@@ -1884,7 +1823,7 @@ private slots:
         const auto all = diagnosticsLines(folder);
         QVERIFY(all.size() >= 8);
         QCOMPARE(all.first().value("type").toString(), QStringLiteral("header"));
-        QCOMPARE(all.first().value("mode").toString(), QStringLiteral("isolated-bench"));
+        QCOMPARE(all.first().value("mode").toString(), QStringLiteral("send"));
         qint64 ticket = 0, lastSeq = 0;
         bool sent = false, answered = false, parsed = false, timeout = false, ordered = true;
         for (int i = 1; i + 1 < all.size(); ++i) {
@@ -1968,7 +1907,7 @@ private slots:
         QTemporaryDir dir; QSemaphore entered, resume;
         auto release = qScopeGuard([&] { resume.release(100); });
         auto log = std::make_unique<DiagnosticsLog>();
-        QVERIFY(log->open(dir.path(), "isolated-bench"));
+        QVERIFY(log->open(dir.path(), "send"));
         log->setWriteHookForTest([&] { entered.release(); resume.acquire(); });
         log->add(QJsonObject{{"n", 1}});
         QVERIFY(entered.tryAcquire(1, 2000)); // the writer is in the disk now
@@ -5708,11 +5647,10 @@ private slots:
         QCOMPARE(start(), 1); QVERIFY(shown.isEmpty());
         pcan = pcanItems(Level::Ok, Level::Ok);
         system[1] = item("disk_space", Level::Warning); system[2] = item("power", Level::Severe);
+        // Issue #4 7535146172: warnings are shown in the panel, Start does not ask about them.
         answer = QMessageBox::No;
-        QCOMPARE(start(), 0); QCOMPARE(shown.size(), 1); QVERIFY(shown[0].startsWith("Start capture?"));
-        QVERIFY(shown[0].contains("fix disk_space")); QVERIFY(shown[0].contains("fix power"));
-        answer = QMessageBox::Yes;
-        QCOMPARE(start(), 1);
+        QCOMPARE(start(), 1); QVERIFY(shown.isEmpty());
+        QVERIFY(Readiness::find(panel.items(), QStringLiteral("disk_space"))->level == Level::Warning);
         system[0] = item("capture_folder", Level::ActionRequired); // not writable: no question, refused
         QCOMPARE(start(), 0); QVERIFY(shown[0].startsWith("Capture not started"));
         // A connection whose adapter could not load PCANBasic.dll at creation is refused even
