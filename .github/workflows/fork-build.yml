@@ -3,7 +3,7 @@
 # connection (flexray-pico): apt on Linux, vcpkg on Windows, with libusb-1.0.dll in the Windows package.
 # Upstream's build.yml only runs on QT6WIP and also publishes a release and notifies Discord.
 # Issue #4 7522363555 item 8: every action is pinned to a verified full commit SHA (tag in the comment);
-# main gets only trees a successful run tested (scripts/merge_tested.sh).
+# main gets only trees a successful run tested, apart from the status/rule/handoff documents scripts/merge_tested.sh lists.
 name: Fork Build (Linux + Windows)
 
 on:
