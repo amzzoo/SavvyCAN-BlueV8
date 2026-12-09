@@ -4966,6 +4966,66 @@ private slots:
         QCOMPARE(r2.s3.objects.value(kept.key).data, zipBytes);
         QCOMPARE(rowText(panel, b), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
     }
+    // 7539704374: a ZIP whose upload was interrupted and that no longer verifies (cut short since)
+    // is packed and uploaded again; capture-sessions.log in the capture folder says which ZIP was
+    // dropped and why, as it does for a broken or outdated finished ZIP and a .zip.partial.
+    void captureSessionsLogsDroppedZip() {
+        const qint64 part = 64 * 1024;
+        SessionsR2 r2(part);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(7, 0), QTimeZone::UTC);
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        writeFile(QDir(s).filePath("20261207T130000000_cruise_PCAN_USBBUS1_1.trc"), noisyTrc(40000, 3));
+        QVERIFY(saveCheck(s));
+        const QString name = QFileInfo(s).fileName();
+        const QString zip = QDir(root.path()).filePath(name + ".zip");
+        const QString logPath = QDir(root.path()).filePath("capture-sessions.log");
+        const auto logLines = [&logPath] { return QString::fromUtf8(contents(logPath)).split('\n', Qt::SkipEmptyParts); };
+        r2.s3.fault = [](const FakeS3::Request& r) {
+            return r.kind == "PART" && r.part >= 3 ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{};
+        };
+        {
+            CaptureSessionsPanel panel;
+            QVERIFY(panel.upload(s));
+            QTRY_VERIFY2_WITH_TIMEOUT(R2::UploadState::load(zip).parts.size() == 2, qPrintable(panel.error(s)), 30000);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(R2UploadDialog::networkBusyReason(nullptr).isEmpty(), 10000);
+        const auto kept = R2::UploadState::load(zip);
+        QVERIFY(!kept.uploadId.isEmpty());
+        QVERIFY(!QFileInfo::exists(logPath));
+        const QByteArray zipBytes = contents(zip);
+        writeFile(zip, zipBytes.left(zipBytes.size() / 2)); // cut short after the upload stopped
+        r2.s3.fault = {}; r2.s3.log.clear();
+        CaptureSessionsPanel panel;
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ActionColumn), QString("Resume Upload / Delete"));
+        QVERIFY2(uploadAndWait(panel, s), qPrintable(panel.error(s)));
+        QCOMPARE(besideZips(s), (QStringList{name + ".zip", name + ".zip.r2upload.json"}));
+        QVERIFY(SessionZip::verify(zip));
+        QCOMPARE(r2.s3.count("CREATE"), 1); // the new ZIP is a new upload
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QStringList lines = logLines();
+        QCOMPARE(lines.size(), 1);
+        QVERIFY2(lines[0].contains(" ERROR " + name + " " + name + ".zip: the ZIP of an unfinished upload no longer verifies (") &&
+                     lines[0].contains(kept.uploadId),
+                 qPrintable(lines[0]));
+        // A ZIP made before a record changed, a broken second one and a .zip.partial: logged in turn.
+        const QString u = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
+        QVERIFY(saveCheck(u));
+        const QString uName = QFileInfo(u).fileName();
+        QVERIFY(SessionZip::pack(u).ok);
+        writeFile(QDir(u).filePath("events.txt"), "note added after the ZIP\n");
+        writeFile(QDir(root.path()).filePath(uName + "_2.zip"), "not a ZIP");
+        writeFile(QDir(root.path()).filePath(uName + "_3.zip.partial"), "PK\x03\x04 cut off");
+        panel.refresh();
+        QVERIFY2(uploadAndWait(panel, u), qPrintable(panel.error(u)));
+        QCOMPARE(besideZips(u), (QStringList{uName + ".zip", uName + ".zip.r2upload.json"}));
+        lines = logLines();
+        QCOMPARE(lines.size(), 4);
+        QVERIFY2(lines[1].contains(" INFO " + uName + " " + uName + ".zip: it does not hold the session files as they are now"), qPrintable(lines[1]));
+        QVERIFY2(lines[2].contains(" ERROR " + uName + " " + uName + "_2.zip: it does not verify ("), qPrintable(lines[2]));
+        QVERIFY2(lines[3].contains(" INFO " + uName + " " + uName + "_3.zip.partial: left by an interrupted pack"), qPrintable(lines[3]));
+    }
     // Section 6: Uploaded only after R2 has confirmed the object (HEAD: size and SHA-256).
     void captureSessionsUploadedOnlyAfterVerify() {
         SessionsR2 r2;
