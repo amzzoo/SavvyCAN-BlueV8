@@ -774,11 +774,11 @@ private slots:
     void sendRecordsBoundedAt1000() {
         QCOMPARE(PcanSendSink::Settings().recordLimit, 1000);
         PcanSendSink::Settings three; three.recordLimit = 3;
-        PcanSendSink small(PcanSendSink::Mode::IsolatedBench, three);
-        for (int i = 0; i < 5; ++i) QCOMPARE(small.submit(canFrame(0x800, QByteArray(1, 0x01), false)), PcanSendSink::Submit::Rejected);
-        QCOMPARE(small.records().size(), 3);
-        QCOMPARE(small.report()["records_dropped"].toInt(), 2);
-        QCOMPARE(small.report()["settings"].toObject()["record_limit"].toInt(), 3);
+        PcanSendSink limited(PcanSendSink::Mode::IsolatedBench, three); // not "small": a macro in the Windows headers
+        for (int i = 0; i < 5; ++i) QCOMPARE(limited.submit(canFrame(0x800, QByteArray(1, 0x01), false)), PcanSendSink::Submit::Rejected);
+        QCOMPARE(limited.records().size(), 3);
+        QCOMPARE(limited.report()["records_dropped"].toInt(), 2);
+        QCOMPARE(limited.report()["settings"].toObject()["record_limit"].toInt(), 3);
         PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
         const CommFrame invalid = canFrame(0x800, QByteArray(1, 0x01), false); // over 11 bits: refused
         for (int i = 0; i < 1005; ++i) QCOMPARE(bench.submit(invalid), PcanSendSink::Submit::Rejected);
