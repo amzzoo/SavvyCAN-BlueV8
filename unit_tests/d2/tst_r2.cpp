@@ -4,11 +4,15 @@
 // tampered/missing/unrecorded parts, retries (5xx, dropped connection, timeout), rejected
 // credentials, never overwriting, lost uploads, completion retry, connection test,
 // download check and abandon. Synthetic data only; no network beyond 127.0.0.1.
+// Issue #4 7552123787: the settings fields one by one, File > Upload to R2 (any ZIP, a folder packed
+// first) and the folder ZIP (SessionZip::packFolder).
 #include "fake_s3.h"
 #include "r2client.h"
 #include "r2upload.h"
 #include "r2dialogs.h"
+#include "sessionzip.h"
 #include "systemloadstate.h"
+#include "third_party/miniz/miniz.h"
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QSemaphore>
@@ -19,7 +23,9 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSettings>
+#include <QCryptographicHash>
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -74,6 +80,27 @@ class R2Test : public QObject
         o.maxAttempts = 4;
         o.transferTimeoutMs = 5000;
         return o;
+    }
+    // Every entry of a ZIP: name -> data (a folder entry ends in / and has none).
+    static QMap<QString, QByteArray> zipContents(const QString& path)
+    {
+        QMap<QString, QByteArray> out;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return out;
+        const QByteArray data = f.readAll();
+        mz_zip_archive zip;
+        mz_zip_zero_struct(&zip);
+        if (!mz_zip_reader_init_mem(&zip, data.constData(), size_t(data.size()), 0)) return out;
+        for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); ++i) {
+            mz_zip_archive_file_stat stat;
+            if (!mz_zip_reader_file_stat(&zip, i, &stat)) break;
+            size_t size = 0;
+            void* bytes = mz_zip_reader_is_file_a_directory(&zip, i) ? nullptr : mz_zip_reader_extract_to_heap(&zip, i, &size, 0);
+            out.insert(QString::fromUtf8(stat.m_filename), bytes ? QByteArray(static_cast<const char*>(bytes), qsizetype(size)) : QByteArray());
+            mz_free(bytes);
+        }
+        mz_zip_reader_end(&zip);
+        return out;
     }
     static Uploader::Result run(Uploader& u, const QString& file, const QString& session = QStringLiteral("S1"))
     {
@@ -761,6 +788,286 @@ private slots:
         QVERIFY(mStore.isEmpty());
         QVERIFY(!dialog.findChild<QPushButton*>(QStringLiteral("r2Clear"))->isEnabled());
         R2::CredentialStore::setBackendForTest(nullptr);
+    }
+
+    // Issue #4 7552123787: what is wrong with a typed field shows beside it, in red, while typing.
+    // On Save each field is taken on its own: allowed ones are saved, a refused one keeps the value
+    // in use (its text stays), and a key typed with a refused endpoint or bucket is not saved under
+    // the old ones.
+    void settingsFieldsAreSavedOnTheirOwn()
+    {
+        FakeS3 s3;
+        s3.settings().save();
+        R2::CredentialStore::setBackendForTest(&mBackend);
+        mStore.clear();
+        auto cleanup = qScopeGuard([] { R2::CredentialStore::setBackendForTest(nullptr); });
+        R2SettingsDialog dialog;
+        const auto edit = [&dialog](const char* name) { return dialog.findChild<QLineEdit*>(QLatin1String(name)); };
+        const auto problem = [&dialog](const char* name) {
+            return dialog.findChild<QLabel*>(QLatin1String(name) + QStringLiteral("Problem"));
+        };
+        for (const char* name : {"r2Endpoint", "r2Bucket", "r2Region", "r2Prefix", "r2KeyId", "r2Secret"}) {
+            QVERIFY2(edit(name) && problem(name), name);
+            QVERIFY2(problem(name)->isHidden(), name);
+            QVERIFY(problem(name)->styleSheet().contains(QStringLiteral("#b00020")));
+            QCOMPARE(problem(name)->parentWidget(), edit(name)->parentWidget()); // in the field's row
+        }
+        edit("r2Bucket")->setText(QStringLiteral("Bad_Bucket"));
+        QVERIFY(!problem("r2Bucket")->isHidden());
+        QVERIFY2(problem("r2Bucket")->text().contains(QStringLiteral("3 to 63 characters")), qPrintable(problem("r2Bucket")->text()));
+        edit("r2Bucket")->setText(QStringLiteral("good-bucket"));
+        QVERIFY(problem("r2Bucket")->isHidden());
+        edit("r2Bucket")->clear();
+        edit("r2Endpoint")->setText(QStringLiteral("http://example.com"));
+        QVERIFY(problem("r2Endpoint")->text().contains(QStringLiteral("https://")));
+        edit("r2Endpoint")->clear();
+        QVERIFY(problem("r2Endpoint")->isHidden()); // empty keeps the value in use
+        edit("r2Prefix")->setText(QStringLiteral("/x"));
+        QVERIFY(!problem("r2Prefix")->isHidden());
+        edit("r2Prefix")->clear();
+        edit("r2KeyId")->setText(s3.accessKeyId);
+        QVERIFY(!problem("r2Secret")->isHidden()); QVERIFY(problem("r2KeyId")->isHidden());
+        edit("r2KeyId")->clear();
+        QVERIFY(problem("r2Secret")->isHidden());
+
+        // A refused endpoint keeps the one in use; the region and prefix typed with it are saved.
+        edit("r2Endpoint")->setText(QStringLiteral("ftp://example.com"));
+        edit("r2Region")->setText(QStringLiteral("wnam"));
+        edit("r2Prefix")->setText(QStringLiteral("manual/"));
+        QVERIFY(!dialog.saveAll());
+        QVERIFY2(dialog.statusText().contains(QStringLiteral("endpoint must be"))
+                     && dialog.statusText().contains(QStringLiteral("other R2 fields were saved")), qPrintable(dialog.statusText()));
+        QCOMPARE(R2::Settings::load().endpoint, s3.settings().endpoint);
+        QCOMPARE(R2::Settings::load().region, QStringLiteral("wnam"));
+        QCOMPARE(R2::Settings::load().keyPrefix, QStringLiteral("manual/"));
+        QCOMPARE(edit("r2Endpoint")->text(), QStringLiteral("ftp://example.com")); // left to correct
+        QVERIFY(!problem("r2Endpoint")->isHidden());
+        QVERIFY(edit("r2Region")->text().isEmpty());
+        QCOMPARE(edit("r2Region")->placeholderText(), QStringLiteral("wnam"));
+        edit("r2Endpoint")->clear();
+
+        // The key belongs to an endpoint and bucket: not saved under the old bucket while the typed one
+        // is refused; saved once the bucket is corrected (here: left empty, the one in use).
+        edit("r2Bucket")->setText(QStringLiteral("-bad"));
+        edit("r2KeyId")->setText(s3.accessKeyId);
+        edit("r2Secret")->setText(s3.secret);
+        QVERIFY(!dialog.saveAll());
+        QVERIFY2(dialog.statusText().contains(QStringLiteral("key not saved")), qPrintable(dialog.statusText()));
+        QVERIFY(mStore.isEmpty());
+        edit("r2Bucket")->clear();
+        QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
+        QCOMPARE(mStore.value(s3.settings().credentialTarget()).secretAccessKey, s3.secret);
+        QVERIFY(edit("r2Secret")->text().isEmpty() && edit("r2KeyId")->text().isEmpty());
+        // Half a key is never saved; the fields typed with it are.
+        edit("r2KeyId")->setText(QStringLiteral("other-id"));
+        edit("r2Region")->setText(QStringLiteral("auto"));
+        QVERIFY(!dialog.saveAll());
+        QVERIFY2(dialog.statusText().contains(QStringLiteral("enter both")), qPrintable(dialog.statusText()));
+        QCOMPARE(R2::Settings::load().region, QStringLiteral("auto"));
+        QCOMPARE(mStore.value(s3.settings().credentialTarget()).accessKeyId, s3.accessKeyId);
+        s3.settings().save();
+    }
+
+    // Issue #4 7552123787: a folder as a plain ZIP next to it: its files under their relative paths,
+    // empty subfolders kept, no manifest; never overwriting; free space checked first; canceled or
+    // failed, nothing is left; a whole drive is not packed.
+    void packFolderMakesAPlainZip()
+    {
+        QDir root(mDir.filePath(QStringLiteral("pack-folder")));
+        QVERIFY(root.mkpath(QStringLiteral("f/sub/deeper")) && root.mkpath(QStringLiteral("f/empty")));
+        const QString folder = root.filePath(QStringLiteral("f"));
+        const QByteArray big = randomBytes(300 * 1024, 50);
+        const QMap<QString, QByteArray> files{{QStringLiteral("a.txt"), QByteArrayLiteral("hello")},
+                                              {QStringLiteral("manifest.json"), QByteArrayLiteral("{\"not\": \"a session\"}")},
+                                              {QStringLiteral("sub/b.bin"), big},
+                                              {QStringLiteral("sub/deeper/c.trc"), QByteArray(1000, 'x')}};
+        for (auto it = files.cbegin(); it != files.cend(); ++it) {
+            QFile f(QDir(folder).filePath(it.key()));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(it.value()) == it.value().size());
+        }
+        QList<qint64> seen;
+        const SessionZip::Result r = SessionZip::packFolder(folder + QStringLiteral("/"), [&seen](qint64 done, qint64) { seen << done; });
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(QDir::cleanPath(r.zipPath), QDir::cleanPath(root.filePath(QStringLiteral("f.zip"))));
+        QCOMPARE(r.entries.size(), files.size());
+        for (const auto& e : r.entries) {
+            QVERIFY2(files.contains(e.name), qPrintable(e.name));
+            QCOMPARE(e.sha256, QCryptographicHash::hash(files.value(e.name), QCryptographicHash::Sha256).toHex());
+        }
+        QVERIFY(!seen.isEmpty());
+        QCOMPARE(zipContents(r.zipPath).value(QStringLiteral("empty/")), QByteArray());
+        QMap<QString, QByteArray> inZip = zipContents(r.zipPath);
+        QVERIFY(inZip.remove(QStringLiteral("empty/")) == 1);
+        QCOMPARE(inZip, files);
+        QVERIFY(!SessionZip::isFinalZip(r.zipPath)); // a plain ZIP: no session manifest
+        QVERIFY(!QFile::exists(r.zipPath + QStringLiteral(".partial")));
+        // Never overwriting: the same folder again gets another name.
+        const SessionZip::Result again = SessionZip::packFolder(folder);
+        QVERIFY2(again.ok, qPrintable(again.error));
+        QCOMPARE(QFileInfo(again.zipPath).fileName(), QStringLiteral("f_2.zip"));
+        // Not enough free space: refused before anything is written.
+        const SessionZip::Result full = SessionZip::packFolder(folder, {}, nullptr, [](const QString&) { return qint64(1000); });
+        QVERIFY(!full.ok); QVERIFY2(full.error.contains(QStringLiteral("free space")), qPrintable(full.error));
+        std::atomic_bool cancel{true};
+        const SessionZip::Result canceled = SessionZip::packFolder(folder, {}, &cancel);
+        QVERIFY(!canceled.ok && canceled.canceled);
+        const QStringList left = root.entryList(QDir::Files);
+        QCOMPARE(left, QStringList({QStringLiteral("f.zip"), QStringLiteral("f_2.zip")}));
+        const SessionZip::Result missing = SessionZip::packFolder(root.filePath(QStringLiteral("missing")));
+        QVERIFY(!missing.ok && !missing.error.isEmpty());
+        const SessionZip::Result drive = SessionZip::packFolder(QDir::rootPath());
+        QVERIFY(!drive.ok); QVERIFY2(drive.error.contains(QStringLiteral("whole drive")), qPrintable(drive.error));
+    }
+
+    // Issue #4 7552123787, File > Upload to R2. Any ZIP is uploaded as it is: the session-ZIP check
+    // of the Capture Sessions path does not apply. A folder is packed into a ZIP next to it when
+    // Upload is pressed (not before, not during a capture), then that ZIP is uploaded the same way:
+    // its SHA-256 computed here, its resume record, the check on R2; Check again does not pack again.
+    void manualZipAndFolderUpload()
+    {
+        FakeS3 s3;
+        s3.settings().save();
+        R2::CredentialStore::setBackendForTest(&mBackend);
+        mStore.clear();
+        QVERIFY(R2::CredentialStore::save(s3.settings().credentialTarget(), s3.credentials()));
+        const qint64 part = 128 * 1024;
+        R2UploadDialog::optionsForTest = [part] { return smallParts(part); };
+        R2UploadDialog::finalZipCheck = [](const QString&, QString* why) { *why = QStringLiteral("not a BlueV8 session ZIP"); return false; };
+        auto cleanup = qScopeGuard([] {
+            R2UploadDialog::setCaptureBusy(false);
+            R2UploadDialog::finalZipCheck = {};
+            R2UploadDialog::optionsForTest = {};
+            R2::CredentialStore::setBackendForTest(nullptr);
+        });
+        const QByteArray zipData = randomBytes(3 * part + 7, 40);
+        const QString zip = writeFile(QStringLiteral("plain-upload.zip"), zipData);
+        {
+            R2UploadDialog session(zip, QStringLiteral("plain-upload")); // the Capture Sessions path: unchanged
+            session.startUpload();
+            QVERIFY(!session.running()); QVERIFY(session.statusText().contains(QStringLiteral("not a BlueV8 session ZIP")));
+        }
+        {
+            R2UploadDialog dialog(R2UploadDialog::Manual::Zip, zip);
+            QCOMPARE(dialog.windowTitle(), QStringLiteral("Upload to R2"));
+            QSignalSpy done(&dialog, &R2UploadDialog::uploadFinished);
+            QVERIFY(s3.log.isEmpty()); // nothing before Upload
+            dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->click();
+            QVERIFY(dialog.running());
+            QVERIFY(done.wait(30000));
+            QCOMPARE(dialog.lastResult().outcome, Uploader::Outcome::Uploaded);
+            QCOMPARE(dialog.lastResult().key, QStringLiteral("captures/plain-upload.zip"));
+            QCOMPARE(s3.objects.value(dialog.lastResult().key).data, zipData);
+            QCOMPARE(dialog.lastResult().sha256, R2::SigV4::sha256Hex(zipData));
+            QVERIFY(QFile::exists(R2::UploadState::pathFor(zip)));
+        }
+
+        QDir root(mDir.filePath(QStringLiteral("folder-upload")));
+        QVERIFY(root.mkpath(QStringLiteral("run 1/sub")) && root.mkpath(QStringLiteral("run 1/empty")));
+        const QString folder = root.filePath(QStringLiteral("run 1"));
+        const QMap<QString, QByteArray> files{{QStringLiteral("a.txt"), QByteArrayLiteral("first")},
+                                              {QStringLiteral("sub/b.bin"), randomBytes(2 * part + 5, 41)}};
+        for (auto it = files.cbegin(); it != files.cend(); ++it) {
+            QFile f(QDir(folder).filePath(it.key()));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(it.value()) == it.value().size());
+        }
+        const QString packedZip = root.filePath(QStringLiteral("run 1.zip"));
+        R2UploadDialog dialog(R2UploadDialog::Manual::Folder, folder);
+        QVERIFY(dialog.zipPath().isEmpty());
+        QVERIFY(dialog.findChild<QLabel*>(QStringLiteral("r2File"))->text().contains(QStringLiteral("run 1.zip")));
+        QVERIFY(dialog.findChild<QLabel*>(QStringLiteral("r2Destination"))->text().contains(QStringLiteral("captures/run_1.zip")));
+        QVERIFY(!QFile::exists(packedZip)); // nothing packed before Upload
+        QSignalSpy done(&dialog, &R2UploadDialog::uploadFinished);
+        R2UploadDialog::setCaptureBusy(true); // capture first: not packed during a capture
+        QVERIFY(!dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->isEnabled());
+        dialog.startUpload();
+        QVERIFY(!dialog.running()); QVERIFY(!QFile::exists(packedZip));
+        R2UploadDialog::setCaptureBusy(false);
+        dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->click();
+        QVERIFY(dialog.running());
+        QVERIFY(done.wait(30000));
+        QCOMPARE(dialog.lastResult().outcome, Uploader::Outcome::Uploaded);
+        QCOMPARE(QDir::cleanPath(dialog.zipPath()), QDir::cleanPath(packedZip));
+        QFile packed(packedZip);
+        QVERIFY(packed.open(QIODevice::ReadOnly));
+        const QByteArray packedData = packed.readAll();
+        packed.close();
+        QCOMPARE(dialog.lastResult().key, QStringLiteral("captures/run_1.zip"));
+        QCOMPARE(s3.objects.value(dialog.lastResult().key).data, packedData);
+        QMap<QString, QByteArray> inZip = zipContents(packedZip);
+        QVERIFY(inZip.remove(QStringLiteral("empty/")) == 1);
+        QCOMPARE(inZip, files);
+        QVERIFY(!QFile::exists(packedZip + QStringLiteral(".partial")));
+        QCOMPARE(dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->text(), QStringLiteral("Check again"));
+        done.clear();
+        dialog.startUpload(); // the same ZIP: not packed again
+        QVERIFY(done.wait(30000));
+        QCOMPARE(dialog.lastResult().outcome, Uploader::Outcome::AlreadyUploaded);
+        QVERIFY(!QFile::exists(root.filePath(QStringLiteral("run 1_2.zip"))));
+    }
+
+    // Issue #4 7552123787: packing is the upload's first step. A capture stops it (nothing sent, no
+    // .partial left) and it starts again by itself after Stop; the operator's Cancel stops it for good.
+    void folderPackingPausesForCaptureAndCancels()
+    {
+        FakeS3 s3;
+        s3.settings().save();
+        R2::CredentialStore::setBackendForTest(&mBackend);
+        mStore.clear();
+        QVERIFY(R2::CredentialStore::save(s3.settings().credentialTarget(), s3.credentials()));
+        R2UploadDialog::optionsForTest = [] { return smallParts(1024 * 1024); };
+        auto cleanup = qScopeGuard([] {
+            R2UploadDialog::setCaptureBusy(false);
+            R2UploadDialog::optionsForTest = {};
+            R2::CredentialStore::setBackendForTest(nullptr);
+        });
+        QDir root(mDir.filePath(QStringLiteral("pause-folder")));
+        QVERIFY(root.mkpath(QStringLiteral("big")));
+        for (int i = 0; i < 24; ++i) { // large enough to be still packing when the capture starts
+            QFile f(root.filePath(QStringLiteral("big/part%1.bin").arg(i)));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(randomBytes(1024 * 1024, 60 + i)) == 1024 * 1024);
+        }
+        const QString folder = root.filePath(QStringLiteral("big"));
+        {
+            R2UploadDialog dialog(R2UploadDialog::Manual::Folder, folder);
+            dialog.confirmForTest = [](const QString&) { return true; };
+            QSignalSpy done(&dialog, &R2UploadDialog::uploadFinished);
+            dialog.startUpload();
+            QVERIFY(dialog.running() && dialog.packing());
+            QCOMPARE(R2UploadDialog::activeDialog(), &dialog); // one upload at a time, packing included
+            R2UploadDialog::setCaptureBusy(true);
+            QVERIFY(dialog.pausedForCapture());
+            QVERIFY(done.wait(30000));
+            QCOMPARE(dialog.lastResult().outcome, Uploader::Outcome::Canceled);
+            QVERIFY2(dialog.statusText().startsWith(QStringLiteral("Paused")), qPrintable(dialog.statusText()));
+            QVERIFY(!dialog.running());
+            QVERIFY(s3.log.isEmpty());
+            QVERIFY(!QFile::exists(root.filePath(QStringLiteral("big.zip.partial"))));
+            done.clear();
+            R2UploadDialog::setCaptureBusy(false); // Stop: packed and uploaded by itself
+            QVERIFY(dialog.running());
+            QVERIFY(done.wait(60000));
+            QCOMPARE(dialog.lastResult().outcome, Uploader::Outcome::Uploaded);
+            QCOMPARE(QFileInfo(dialog.zipPath()).fileName(), QStringLiteral("big.zip"));
+            QVERIFY(!QFile::exists(root.filePath(QStringLiteral("big_2.zip"))));
+        }
+        {
+            s3.log.clear();
+            R2UploadDialog dialog(R2UploadDialog::Manual::Folder, folder);
+            QSignalSpy done(&dialog, &R2UploadDialog::uploadFinished);
+            dialog.startUpload();
+            QVERIFY(dialog.packing());
+            dialog.findChild<QPushButton*>(QStringLiteral("r2Cancel"))->click();
+            QVERIFY(done.wait(30000));
+            QCOMPARE(dialog.lastResult().outcome, Uploader::Outcome::Canceled);
+            QVERIFY2(dialog.statusText().startsWith(QStringLiteral("Canceled")), qPrintable(dialog.statusText()));
+            QVERIFY(!dialog.running() && !dialog.packing());
+            R2UploadDialog::setCaptureBusy(true);
+            R2UploadDialog::setCaptureBusy(false);
+            QVERIFY(!dialog.running()); // a cancel is not undone by a capture's end
+            QVERIFY(s3.log.isEmpty());
+            QVERIFY(!QFile::exists(root.filePath(QStringLiteral("big_2.zip.partial"))));
+        }
+        QCOMPARE(R2UploadDialog::activeDialog(), nullptr);
     }
 
     void uploadDialogUploadVerifyCancelDiscard()
