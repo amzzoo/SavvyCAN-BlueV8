@@ -187,14 +187,45 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
 - **原因：** 构建进行中改了测试源文件。AUTOMOC 已经按旧内容生成了 moc，编译却用了新内容，目标文件比源文件新，ninja 就认为不用再生成。2026-12-08 在 `tst_pcan.cpp` 上遇到过一次。
 - **处理：** `touch` 该测试源文件后重新构建；以后避免在构建进行中改源文件。
 
-## 合并 main 只用测过的树（#4 7522363555 第 8 项）
+## 合并 main 只用测过的树（#4 7522363555 第 8 项；#16 第 2 项：不重复 CI）
 
-`scripts/merge_tested.sh <分支> <CI run id>`：只有 Windows CI（`fork-build.yml`）在该分支**当前远程头**上成功、
-而且这个头已经包含 `origin/main`（不是的话先把 main 合进分支、推送、重跑 CI），才把分支普通合并进 main；
-合并后检查 main 的树和测过的头完全一样，再单独推送 main（不 force）。加 `--dry-run` 只检查不合并。
-这样 main 上的产品代码就是 CI 实际测过的那棵树，不用为合并提交再跑一次 CI。
+`scripts/merge_tested.sh <分支> [<CI run id>] [--dry-run]`，在单独的干净 clone 里跑（带 `GIT_AUTHOR_*`/`GIT_COMMITTER_*`）。
+要不要 CI 由 main 和分支的**实际文件差异**决定，不看 `[skip ci]` 之类人工写的标记：
+
+| 差异 | 命令 | 结果 |
+|---|---|---|
+| 和 main 比只改了下面名单里的文档 | `scripts/merge_tested.sh <分支>` | 不要 CI run（给了也不用），检查差异后合并 |
+| 代码在提交 T 过了 CI，之后只补名单里的文档 | `scripts/merge_tested.sh <分支>`（自己找 run），或 `scripts/merge_tested.sh <分支> <run>` | 复用 T 的 run，不重跑 |
+| 改了名单以外的文件（源码、构建配置、测试、workflow、脚本、安装包、资源、help 等） | `gh workflow run fork-build.yml --ref <分支>`，成功后 `scripts/merge_tested.sh <分支> <run>` | 跟原来一样：run 要测过分支头，或头相对它只差名单里的文档 |
+
+**文档名单**（脚本里的 `is_doc`，只有这些不要 CI）：`PROJECT_STATUS.md`、`AGENTS.md`、`CLAUDE.md`、`PROJECT_REQUIREMENTS.md`、
+`BLUEV8_CHANGELOG.md`，以及 `reports/` 下扩展名是 `.md .txt .log .json .jsonl .xml .csv .png .jpg .jpeg` 的文件
+（交接 `reports/Development/SESSION_HANDOFF.md`、`DECISION_LOG.md`、测试证据、截图）。2026-12-10 核对过：构建
+（`CMakeLists.txt`、`unit_tests/**/CMakeLists.txt`、`SavvyCAN.pro`、`test/test.pro`、`icons.qrc`、`images.qrc`）、打包和安装包
+（`fork-build.yml`、`tools/ci/run_d2_windows.ps1`、`tools/ci/bluev8-setup.nsi`）和 CI 的检查都不读它们。
+不在名单上、要 CI 的例子：`help/`（打进安装包，F1 打开）、`LICENSE`、`LICENSES/`、`THIRD_PARTY_NOTICES.md`（打进安装包）、
+`docs/`、`README.md`、`afm/API.md`、`scripts/`（包括本说明）、`.agents/`、`.codex/`；`reports/` 里的代码和脚本也要
+（CI 的 `check_macro_directives.py` 查所有受追踪的 C/C++ 文件，`reports/D0_tests/test.cpp` 也在内）。改名算删掉旧的、加上新的，
+两个都要在名单上；权限变化（例如加可执行位）、符号链接、子模块都要 CI。要改名单，就改 `is_doc` 和这一段，再跑自测。
+
+**只改文档时「检查差异」是：** 列出分支（从和 main 的共同祖先起）改的每个文件和 A/M/D；有一个不在名单上或不是普通文件，就按要 CI 处理；
+分支不含最新 main 也行，照常三方合并，有冲突就 `git merge --abort`、不推送、报错；合并后再比一次新旧 main，只差名单里的文档才推送。
+不编译、不跑测试、不查 CI。
+
+**复用 run：** 没给 run id 时用 `gh run list --workflow fork-build.yml --branch <分支> --status success --limit 100`，从新到旧取第一个
+符合的；给了就只查那一个。都要：run 成功、跑在这个分支上、测的提交 T 在分支头里、分支头相对 T 只改了名单里的文档（T 就是头时跟原来一样）。
+另外 `origin/main` 要已经在分支头里（不在就把 main 合进分支、推送，再跑本脚本，它会说要不要重跑 CI），合并后 main 的树要和分支头一样。
+所以 main 上名单以外的文件都是 CI 测过的。
+
+**保留的保护：** 工作区要干净；本地 main 只 `--ff-only` 到 `origin/main`，有 `origin/main` 以外的提交就拒绝；`--no-ff` 普通合并；
+只推 main，不 force；推送后回读 `origin/main`。分支已经在 main 里时说「nothing to merge」，返回 0，不再要 CI。
+`--dry-run` 只检查不合并（只改文档时有没有冲突，要真合并才知道；有冲突照样不推送）。
+
+**自测：** `bash scripts/merge_tested.test.sh`（临时 git 仓库加假的 `gh`，不联网，Windows 上约 40 秒）；改了 `merge_tested.sh` 就跑。
+
 同一分支合并进 main 以后还要接着开发、再合并：**推送跑 CI 之前**先 `git merge origin/main`（main 的合并提交要在分支里），
-否则这一轮 CI 白跑，脚本拒绝合并，还得再跑一轮（2026-12-09 #4 7537201658 那批多跑了一轮）。
+否则 main 那边有名单以外的改动时，这一轮 CI 白跑，脚本拒绝合并，还得再跑一轮（2026-12-09 #4 7537201658 那批多跑了一轮）。
+main 那边只多了名单里的文档时，CI 后再合 main 也行，脚本复用原来的 run。
 
 `fork-build.yml` 里所有 Action 都钉在核实过的完整提交 SHA 上（注释写原来的标签）；升级 Action 时用
 `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` 查到提交 SHA（标签对象再解一层）后再改。
@@ -210,7 +241,7 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
    用 `gh api repos/amzzoo/SavvyCAN-BlueV8/actions/artifacts/<id>/zip > BlueV8-Setup-x64.exe`
    （id 用 `gh api repos/amzzoo/SavvyCAN-BlueV8/actions/runs/<run>/artifacts` 查），算 SHA256。
 2. `gh release create installer-<main 前 7 位> BlueV8-Setup-x64.exe --target <main 全 40 位 SHA> --title "BlueV8 Windows installer (main <前 7 位>)" --notes-file <说明>`。
-   说明写：源码提交（和 CI 测过的分支提交树相同）、CI 链接、SHA256、带默认凭据（手动在 File → GitHub Account...、
+   说明写：源码提交（和 CI 测过的分支提交树相同，或只差上面文档名单里的文件）、CI 链接、SHA256、带默认凭据（手动在 File → GitHub Account...、
    File → BlueV8 Settings… 设的 R2 key 优先）、没有代码签名时 Windows 提示怎么过、要先装 PEAK 驱动。
 3. 不登录验证：不带 token 用 `curl -sSL -o x.exe https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-<前 7 位>/BlueV8-Setup-x64.exe`
    下载，比对 SHA256；`releases/latest/download/BlueV8-Setup-x64.exe` 应指向最新这份。
