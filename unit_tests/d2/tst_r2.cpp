@@ -24,6 +24,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QRandomGenerator>
+#include <QSaveFile>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -187,11 +188,14 @@ private slots:
         QCOMPARE(d.objectUrl(QStringLiteral("captures/a b/x+y.zip"), {{"partNumber", "3"}, {"uploadId", "a/b=c"}}).toEncoded(),
                  QByteArray(d.endpoint.toUtf8() + "/bluev8-capture/captures/a%20b/x%2By.zip?partNumber=3&uploadId=a%2Fb%3Dc"));
 
-        const QByteArray sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("2026-12-07_101500"), QStringLiteral("2026-12-07_101500.zip"), sha),
-                 QStringLiteral("captures/2026-12-07_101500/2026-12-07_101500-0123456789abcdef.zip"));
-        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("../evil/会话"), QStringLiteral("a b?.zip"), sha),
-                 QStringLiteral("captures/_evil___/a_b_-0123456789abcdef.zip"));
+        // Issue #4 7540360218: the object has the ZIP's name (no session folder, no SHA-256), -N for the
+        // next copy; the name is reduced to safe characters and never leaves the prefix.
+        const QString zip = QStringLiteral("20261209_11-44-25_Cruise_restart_both_send_S01_120s.zip");
+        QCOMPARE(R2::objectKeyFor(d, zip), QStringLiteral("captures/20261209_11-44-25_Cruise_restart_both_send_S01_120s.zip"));
+        QCOMPARE(R2::objectKeyFor(d, zip, 2), QStringLiteral("captures/20261209_11-44-25_Cruise_restart_both_send_S01_120s-2.zip"));
+        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("a b?.zip")), QStringLiteral("captures/a_b_.zip"));
+        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("../evil/会话.zip")), QStringLiteral("captures/__.zip"));
+        QCOMPARE(R2::objectKeyFor(d, QStringLiteral("..zip")), QStringLiteral("captures/capture.zip"));
         QCOMPARE(R2::maskedKeyId(QStringLiteral("0123456789abcdef")), QStringLiteral("0123…cdef"));
         QVERIFY(!R2::maskedKeyId(QStringLiteral("0123456789abcdef")).contains(QStringLiteral("4567")));
 
@@ -214,6 +218,44 @@ private slots:
 
     // Issue #2 audit 7488363509 item 2: a ZIP replaced by other bytes of the same size (even with the
     // same modification time) after it was hashed is never completed on R2 under the old SHA-256.
+    // The upload record is replaced even while another handle has it open for a moment (the Capture
+    // Sessions list reading it on Windows): the save is retried instead of failing the upload.
+    void uploadRecordSaveRetriesWhileOpen()
+    {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString zip = dir.filePath(QStringLiteral("a.zip"));
+        R2::UploadState state;
+        state.fileName = QStringLiteral("a.zip");
+        state.bytes = 1;
+        QVERIFY(state.save(zip));
+        QSemaphore opened, release;
+        QThread* reader = QThread::create([&] {
+            QFile f(R2::UploadState::pathFor(zip));
+            const bool ok = f.open(QIODevice::ReadOnly);
+            opened.release();
+            if (ok) { release.tryAcquire(1, 5000); QThread::msleep(30); }
+        });
+        reader->start();
+        QVERIFY(opened.tryAcquire(1, 5000));
+#ifdef Q_OS_WIN
+        { // one plain replace fails while the reader has the file open
+            QSaveFile once(R2::UploadState::pathFor(zip));
+            QVERIFY(once.open(QIODevice::WriteOnly));
+            once.write("{}");
+            QVERIFY(!once.commit());
+        }
+#endif
+        state.uploadId = QStringLiteral("held");
+        release.release(); // the reader closes 30 ms from now, inside the retries
+        QString error;
+        const bool saved = state.save(zip, &error);
+        reader->wait(5000);
+        delete reader;
+        QVERIFY2(saved, qPrintable(error));
+        bool loaded = false;
+        QCOMPARE(R2::UploadState::load(zip, &loaded).uploadId, QStringLiteral("held"));
+        QVERIFY(loaded);
+    }
     void sameSizeChangeIsNeverUploaded()
     {
         FakeS3 s3;
@@ -280,7 +322,7 @@ private slots:
         QCOMPARE(s3.count("PUT"), 1);
         QCOMPARE(s3.objects.value(r.key).data, data);
         QCOMPARE(s3.objects.value(r.key).meta.value("sha256"), R2::SigV4::sha256Hex(data));
-        QVERIFY(r.key.startsWith(QStringLiteral("captures/2026-12-07_101500/single-")));
+        QCOMPARE(r.key, QStringLiteral("captures/single.zip")); // issue #4 7540360218: the ZIP's name
         QCOMPARE(s3.signatureFailures, 0);
         QCOMPARE(u.progress().confirmed, qint64(data.size()));
 
@@ -302,18 +344,66 @@ private slots:
 
     void existingDifferentObjectIsNotOverwritten()
     {
+        // Issue #4 7540360218: R2 already has different files of the ZIP's name and of its -2: the
+        // upload goes to -3, recorded before anything is sent; nothing is overwritten.
         FakeS3 s3;
         const QByteArray data = randomBytes(100 * 1024, 2);
         const QString file = writeFile(QStringLiteral("conflict.zip"), data);
-        const QString key = R2::objectKeyFor(s3.settings(), QStringLiteral("S1"), QStringLiteral("conflict.zip"),
-                                             R2::SigV4::sha256Hex(data));
+        const QString key = R2::objectKeyFor(s3.settings(), QStringLiteral("conflict.zip"));
+        const QString key2 = R2::objectKeyFor(s3.settings(), QStringLiteral("conflict.zip"), 2);
+        const QString key3 = R2::objectKeyFor(s3.settings(), QStringLiteral("conflict.zip"), 3);
         s3.objects.insert(key, {QByteArray("someone else's"), "\"x\"", "application/zip", {}});
+        s3.objects.insert(key2, {QByteArray("another file"), "\"y\"", "application/zip", {}});
         Uploader u(s3.settings(), s3.credentials(), smallParts());
         const auto r = run(u, file);
-        QCOMPARE(r.outcome, Uploader::Outcome::Conflict);
-        QVERIFY(r.error.contains(QStringLiteral("not overwritten")));
+        QCOMPARE(r.outcome, Uploader::Outcome::Uploaded);
+        QCOMPARE(r.key, key3);
+        QCOMPARE(s3.log.mid(0, 3), (QList<QByteArray>{"HEAD " + key.toUtf8(), "HEAD " + key2.toUtf8(), "HEAD " + key3.toUtf8()}));
         QCOMPARE(s3.objects.value(key).data, QByteArray("someone else's"));
+        QCOMPARE(s3.objects.value(key2).data, QByteArray("another file"));
+        QCOMPARE(s3.objects.value(key3).data, data);
+        QCOMPARE(s3.count("PUT"), 1);
+        QCOMPARE(R2::UploadState::load(file).key, key3);
+        // Again, and again without the record: found under -3, nothing sent a second time.
+        s3.log.clear();
+        QCOMPARE(run(u, file).outcome, Uploader::Outcome::AlreadyUploaded);
+        QVERIFY(QFile::remove(R2::UploadState::pathFor(file)));
+        const auto found = run(u, file);
+        QCOMPARE(found.outcome, Uploader::Outcome::AlreadyUploaded);
+        QCOMPARE(found.key, key3);
         QCOMPARE(s3.count("PUT") + s3.count("CREATE"), 0);
+
+        // Every name taken by other files: not uploaded, nothing overwritten.
+        FakeS3 full;
+        const QString other = writeFile(QStringLiteral("full.zip"), data);
+        for (int copy = 1; copy <= R2::kMaxKeyCopies; ++copy)
+            full.objects.insert(R2::objectKeyFor(full.settings(), QStringLiteral("full.zip"), copy),
+                                {QByteArray("taken"), "\"t\"", "application/zip", {}});
+        Uploader v(full.settings(), full.credentials(), smallParts());
+        const auto refused = run(v, other);
+        QCOMPARE(refused.outcome, Uploader::Outcome::Conflict);
+        QVERIFY(refused.error.contains(QStringLiteral("not overwritten")));
+        QCOMPARE(full.count("HEAD"), R2::kMaxKeyCopies);
+        QCOMPARE(full.count("PUT") + full.count("CREATE"), 0);
+        for (const auto& o : std::as_const(full.objects)) QCOMPARE(o.data, QByteArray("taken"));
+
+        // A record written before (key <prefix><session>/<base>-<sha16>.zip) is resumed under its own key.
+        FakeS3 old;
+        const QString resumed = writeFile(QStringLiteral("resumed.zip"), data);
+        R2::UploadState state;
+        state.fileName = QStringLiteral("resumed.zip");
+        state.bytes = data.size();
+        state.sha256 = R2::SigV4::sha256Hex(data);
+        state.endpoint = old.settings().endpoint;
+        state.bucket = old.settings().bucket;
+        state.key = QStringLiteral("captures/20261208T101500000-S/resumed-") + QString::fromLatin1(state.sha256.left(16)) + ".zip";
+        state.partSize = smallParts().partSize;
+        QVERIFY(state.save(resumed));
+        Uploader w(old.settings(), old.credentials(), smallParts());
+        const auto again = run(w, resumed);
+        QCOMPARE(again.outcome, Uploader::Outcome::Uploaded);
+        QCOMPARE(again.key, state.key);
+        QCOMPARE(old.objects.keys(), QStringList{state.key});
     }
 
     void multipartParallelBoundedMemory()
@@ -615,7 +705,8 @@ private slots:
         QCOMPARE(r.outcome, Uploader::Outcome::CredentialsRejected);
         QVERIFY(s3.log.isEmpty());
 
-        // The file is replaced by different content after a partial upload: a new key, a new upload.
+        // The file is replaced by different content after a partial upload: a new upload (issue #4
+        // 7540360218: under the same name, the ZIP's; nothing of it was stored, so nothing is overwritten).
         const qint64 part = 128 * 1024;
         const QString file2 = writeFile(QStringLiteral("changing.zip"), randomBytes(4 * part, 13));
         Uploader v(s3.settings(), s3.credentials(), smallParts(part));
@@ -629,7 +720,7 @@ private slots:
         writeFile(QStringLiteral("changing.zip"), other);
         const auto second = run(v, file2);
         QCOMPARE(second.outcome, Uploader::Outcome::Uploaded);
-        QVERIFY(second.key != first.key);
+        QCOMPARE(second.key, first.key);
         QCOMPARE(second.partsReused, 0);
         QCOMPARE(s3.objects.value(second.key).data, other);
     }
@@ -703,7 +794,7 @@ private slots:
             QVERIFY2(dialog.statusText().startsWith(QStringLiteral("Uploaded and verified")), qPrintable(dialog.statusText()));
             QCOMPARE(dialog.findChild<QPushButton*>(QStringLiteral("r2Upload"))->text(), QStringLiteral("Check again"));
             QCOMPARE(s3.objects.value(dialog.lastResult().key).data, data);
-            QVERIFY(dialog.lastResult().key.startsWith(QStringLiteral("captures/2026-12-07_120000/")));
+            QCOMPARE(dialog.lastResult().key, QStringLiteral("captures/2026-12-07_120000.zip"));
             auto* verify = dialog.findChild<QPushButton*>(QStringLiteral("r2Verify"));
             QVERIFY(verify->isEnabled());
             QSignalSpy op(&dialog, &R2UploadDialog::operationFinished);

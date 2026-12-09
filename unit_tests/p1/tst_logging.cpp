@@ -691,11 +691,12 @@ private slots:
         window->ui->cbCaptureScenario->setCurrentIndex(0);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
-        const QString first = capture.sessionDirectory();
+        QString first = capture.sessionDirectory();
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight, 4000);
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
+        QVERIFY(capture.sessionDirectory() != first); first = capture.sessionDirectory(); // issue #4 7540360218: renamed after Stop
         QTRY_VERIFY(folder->text().contains(link(first)));
         QVERIFY(!folder->text().contains(previous));
 
@@ -761,11 +762,13 @@ private slots:
         QVERIFY(!capture.captureControlState().active); QCOMPARE(api->uninitializes.load(), 1);
         QVERIFY(window->ui->cbCaptureScenario->isEnabled());
         QVERIFY(window->model->rowCount() >= 8);
-        auto metadata = QJsonDocument::fromJson(readFile(first + "/session.json")).object();
+        const QString firstFinal = capture.sessionDirectory(); // issue #4 7540360218: renamed after Stop
+        QVERIFY2(QFileInfo(firstFinal).fileName().contains(QStringLiteral("_Cruise_listen_S")), qPrintable(firstFinal));
+        auto metadata = QJsonDocument::fromJson(readFile(firstFinal + "/session.json")).object();
         QCOMPARE(metadata["capture_scenario"].toString(), QStringLiteral("Cruise"));
         QCOMPARE(metadata["trace_final"].toObject()["state"].toString(), QString("confirmed_off"));
-        const QString namedTrace = first + '/' + metadata["trace_filename_prefix"].toString() + "PCAN_USBBUS1_1.trc";
-        QVERIFY(!QFile::exists(originalTrace)); QCOMPARE(readFile(namedTrace), QByteArray("software naming fixture"));
+        const QString namedTrace = firstFinal + '/' + metadata["trace_filename_prefix"].toString() + "PCAN_USBBUS1_1.trc";
+        QVERIFY(!QFile::exists(firstFinal + "/PCAN_USBBUS1_1.trc")); QCOMPARE(readFile(namedTrace), QByteArray("software naming fixture"));
         const QString custom = QStringLiteral("冷车/启动:自定义");
         window->ui->cbCaptureScenario->setEditText(custom);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
@@ -788,10 +791,12 @@ private slots:
         QVERIFY(capture.captureControlState().active); QCOMPARE(api->uninitializes.load(), 1);
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY(!capture.captureControlState().stopInFlight);
-        metadata = QJsonDocument::fromJson(readFile(second + "/session.json")).object();
+        const QString secondFinal = capture.sessionDirectory(); // the scenario's / and : are not path characters
+        QVERIFY2(QFileInfo(secondFinal).fileName().contains(QStringLiteral("_冷车_启动_自定义_listen_S")), qPrintable(secondFinal));
+        metadata = QJsonDocument::fromJson(readFile(secondFinal + "/session.json")).object();
         QCOMPARE(metadata["capture_scenario"].toString(), custom);
         QVERIFY(metadata["trace_filename_prefix"].toString().contains(QStringLiteral("冷车_启动_自定义")));
-        QCOMPARE(readFile(second + '/' + metadata["trace_filename_prefix"].toString() + "PCAN_USBBUS1_2.trc"), QByteArray("custom fixture"));
+        QCOMPARE(readFile(secondFinal + '/' + metadata["trace_filename_prefix"].toString() + "PCAN_USBBUS1_2.trc"), QByteArray("custom fixture"));
         QCOMPARE(metadata["trace_final"].toObject()["state"].toString(), QString("confirmed_off"));
         const auto interval=metadata["final_state"].toObject();
         QVERIFY(interval["trace_ready_mono_ms"].toInteger()>=0);
@@ -1566,7 +1571,10 @@ private slots:
             };
             QTRY_VERIFY2(window->ui->cbCaptureScenario->isEnabled(), controlState().constData());
             QVERIFY(!capture.resourceReleaseUnknown()); QVERIFY(!capture.captureControlState().stopPending);
-            if (fault == "filename-conflict") { QVERIFY(!QFile::exists(originalTrace)); QCOMPARE(readFile(conflictingTrace), QByteArray("original")); }
+            if (fault == "filename-conflict") { // issue #4 7540360218: the folder is renamed once its files are final
+                const QDir now(capture.sessionDirectory()); QVERIFY(now.path() != QFileInfo(originalTrace).path());
+                QVERIFY(!now.exists(QFileInfo(originalTrace).fileName())); QCOMPARE(readFile(now.filePath(QFileInfo(conflictingTrace).fileName())), QByteArray("original"));
+            }
         } else {
             QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
             QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("capture error"), Qt::CaseInsensitive));
@@ -1665,7 +1673,8 @@ private slots:
         QVERIFY(onWorker([&] { traceOn = api->values[PCAN_TRACE_STATUS] == PCAN_PARAMETER_ON; }));
         QVERIFY(!traceOn); QVERIFY(!api->wrongThread.load());
         QVERIFY(capture.prepareForDestruction());
-        const auto stopped = QJsonDocument::fromJson(readFile(session + "/session.json")).object();
+        QVERIFY(capture.sessionDirectory() != session); // issue #4 7540360218: renamed once its files are final
+        const auto stopped = QJsonDocument::fromJson(readFile(capture.sessionDirectory() + "/session.json")).object();
         QVERIFY(stopped["closed_normally"].toBool());
         QCOMPARE(stopped["trace_final"].toObject()["state"].toString(),QString("confirmed_off"));
         QCOMPARE(stopped["capture_completeness"].toString(),QString("UNKNOWN"));

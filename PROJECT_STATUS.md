@@ -6,6 +6,7 @@
 - 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理：会话列表、左侧统计；用户 2026-12-09 要求独立任务开子代理）。
 - main：`b64e88a`（7537201658 九项已合并，CI 48214913356）。最新公开安装包：Releases [installer-b64e88a](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-b64e88a)。
 - 进行中：[7539704374](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7539704374)，分支 `codex/d2-windows-claude-issue4-ziplog-20261209`：Upload 链丢掉的 ZIP（续传的 ZIP 核对不上、已完成的 ZIP 坏了或过时、`.zip.partial`）逐个写进采集文件夹的 `capture-sessions.log`（时间、ERROR/INFO、会话、文件、原因；续传的还写 R2 分段上传 ID）；会话文件夹里的文件不写。检查中的会话不能删 = 防误操作，保留（#13 已关）。
+- 进行中：[7540360218](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7540360218)，分支 `codex/d2-windows-claude-issue4-naming-20261209`（子代理，本地提交未推送）：采集文件夹 Start 时叫 `本地时间_send|listen_Snn`，所有写入方关闭后改名为 `本地时间_场景_send|listen_Snn_N秒`（同名加 `-2`…，改名失败保留原名并写 `capture-sessions.log`），ZIP 与 R2 对象同名（R2 已有不同内容加 `-2`…，不覆盖）；`session.json` 增加 `app_started_utc`、`capture_sequence`、`session_folder_at_start`；旧目录、ZIP、续传记录照旧可用。
 - 已合并：[7538044052](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7538044052)（main 88637d8，CI 48220898683），原分支 `codex/d2-windows-claude-issue4-mainui-20261209`：
   - 顶部 System Load；左侧表格上方 PCAN 读取总数/每秒（`CaptureControlState.received`），下方 Send Logic 统计（JS Received / Filtered / Dropped>0 红 / 只读过滤规则，默认折叠；`AfmSimPanel::logicStats()`）；表格自身统计隐藏（上游控件不删）。
   - 右侧顺序：场景、Trial、视频名、Send Logic、Send frames、PCAN 状态、准备情况、Start/Stop、Capture Sessions、原显示控制与过滤器；删 readiness 的 Capture Folder 行（文件夹在 BlueV8 Settings 的 Capture 页改）。

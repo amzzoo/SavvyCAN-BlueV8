@@ -53,7 +53,7 @@ class R2UploadDialog : public QDialog
 {
     Q_OBJECT
 public:
-    // sessionId names the object folder on R2 (the session folder name).
+    // sessionId is recorded on the R2 object (x-amz-meta-session); the object has the ZIP's name.
     R2UploadDialog(const QString& zipPath, const QString& sessionId, QWidget* parent = nullptr);
     ~R2UploadDialog() override;
 

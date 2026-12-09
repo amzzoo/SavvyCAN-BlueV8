@@ -10,6 +10,7 @@
 #include <map>
 #include <atomic>
 #include "connections/pcanbasicconnection.h"
+#include "connections/capturenaming.h"
 #include "connections/pcansendsink.h"
 #include "connections/jsonllog.h"
 #include "bus_protocols/diagnosticnotes.h"
@@ -492,6 +493,27 @@ private slots:
         const auto normal=sessionPath(root.path()); auto o=recoverable(normal); o["closed_normally"]=true;
         QVERIFY(metadata(normal,o)); QVERIFY(!d.recoverSession(QFileInfo(normal)));
     }
+    void diagnosticsRecoveryStartName() {
+        // Issue #4 7540360218: a session that crashed keeps its folder's name at Start; its
+        // session.json names that folder (session_folder_at_start), so it is recovered as before.
+        // A session.json naming another folder is not this folder's.
+        QTemporaryDir root;
+        const auto scanner=sessionPath(root.path()); auto state=std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(scanner,{},state,[] { return 0; },3);
+        const QString id="20261209T034425000-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto crashed=QDir(root.path()).filePath("20261209_11-44-25_listen_S01"); QVERIFY(QDir().mkpath(crashed));
+        auto o=recoverable(crashed); o["session_id"]=id; o["session_folder_at_start"]=QFileInfo(crashed).fileName();
+        QVERIFY(metadata(crashed,o));
+        const auto other=QDir(root.path()).filePath("20261209_11-44-27_send_S02"); QVERIFY(QDir().mkpath(other));
+        QVERIFY(metadata(other,o)); // names the first folder
+        const auto before=contents(QDir(other).filePath("session.json"));
+        QVERIFY(!d.recoverSession(QFileInfo(other))); QCOMPARE(contents(QDir(other).filePath("session.json")),before);
+        QVERIFY(d.recoverSession(QFileInfo(crashed)));
+        const auto recovered=QJsonDocument::fromJson(contents(QDir(crashed).filePath("session.json"))).object();
+        QCOMPARE(recovered["recovery_status"].toString(),QString("recovered_interrupted"));
+        QCOMPARE(recovered["session_id"].toString(),id);
+        QVERIFY(QFileInfo(crashed).isDir()); // recovery never renames
+    }
     void diagnosticsRecoverySkipsLinks() {
         QTemporaryDir root, outside;
         const auto target=sessionPath(outside.path()), scanner=sessionPath(root.path());
@@ -604,7 +626,7 @@ private slots:
         QVERIFY(!final["first_end_evidence"].toObject()["last_failure"].toString().isEmpty());
         QCOMPARE(final["ended_utc"],first["ended_utc"]);
         QCOMPARE(final["end_reason"],first["end_reason"]);
-        QCOMPARE(contents(QDir(session).filePath("health.jsonl")),healthBefore);
+        QCOMPARE(contents(QDir(renamed(session)).filePath("health.jsonl")),healthBefore);
         QVERIFY(final["final_state"].toObject()["capture_failure"].toBool());
         QVERIFY(c.prepareForDestruction()); QVERIFY(!api->wrongThread.load());
     }
@@ -765,7 +787,220 @@ private slots:
         QVERIFY(startAndWait(c,"third"));
         const QString third=c.sessionDirectory();
         QVERIFY(!third.isEmpty()); QVERIFY(third!=first); QCOMPARE(c.captureControlState().directory,third);
+        // Issue #4 7540360218: a Start that never got a folder takes no session number.
+        QCOMPARE(QJsonDocument::fromJson(contents(QDir(third).filePath("session.json"))).object()["capture_sequence"].toInt(),
+                 QJsonDocument::fromJson(firstJournal).object()["capture_sequence"].toInt()+1);
         QVERIFY(c.stopCapture()); QVERIFY(QDir(first).exists()); QVERIFY(!api->wrongThread.load());
+    }
+    // ---- Issue #4 7540360218: session folders are named
+    // <local yyyyMMdd_HH-mm-ss>_<scenario>_<send|listen>_S<nn>_<seconds>s (capturenaming.h).
+    // Where a session folder known by its name at Start is now (renamed after Stop).
+    static QString renamed(const QString& atStart) { return CaptureNaming::currentPath(atStart); }
+    static QJsonObject sessionJson(const QString& folder) {
+        return QJsonDocument::fromJson(contents(QDir(folder).filePath("session.json"))).object();
+    }
+    static void restartSessionNumbers() { // as a program just started
+        QMutexLocker lock(&CaptureNaming::state().mutex);
+        CaptureNaming::state().lastSequence=0;
+    }
+    // The first Start and every later Start/Stop of a run give the same files and the same naming;
+    // the number counts the sessions since the program started. Each way a session ends renames it:
+    // synchronous Stop, the main window's Stop request, the connection removed while capturing.
+    void sessionFolderNames() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        restartSessionNumbers();
+        auto api=std::make_shared<FakeApi>(); api->continuousData=true; // a TRC file in every session
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        QString appStarted;
+        QList<QStringList> layouts;
+        for (int i=1;i<=3;++i) {
+            QElapsedTimer elapsed; elapsed.start();
+            QVERIFY(startAndWait(c,"  Cruise restart  both "));
+            const QString atStart=c.sessionDirectory(), startName=QFileInfo(atStart).fileName();
+            QVERIFY2(QRegularExpression(QStringLiteral("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_listen_S0%1$").arg(i)).match(startName).hasMatch(),
+                     qPrintable(startName));
+            QCOMPARE(c.captureControlState().directory,atStart);
+            QVERIFY(CaptureNaming::renamePending(atStart));
+            QTest::qWait(i==2 ? 1700 : 300);
+            if (i==1) QVERIFY(c.stopCapture());
+            else if (i==2) {
+                QVERIFY(c.requestCaptureStop());
+                QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,6000);
+            } else QVERIFY(c.prepareForDestruction());
+            const qint64 ms=elapsed.elapsed();
+            bool pending=true;
+            const QString folder=CaptureNaming::currentPath(atStart,&pending), name=QFileInfo(folder).fileName();
+            QVERIFY(!pending); QVERIFY(!QFileInfo::exists(atStart)); QVERIFY(QFileInfo(folder).isDir());
+            if (i<3) {
+                QCOMPARE(c.sessionDirectory(),folder);
+                const auto state=c.captureControlState();
+                QCOMPARE(state.directory,folder); QVERIFY(state.namingComplete); QVERIFY(!state.stopPending);
+            }
+            const auto o=sessionJson(folder);
+            QCOMPARE(o["capture_sequence"].toInt(),i);
+            QCOMPARE(o["session_folder_at_start"].toString(),startName);
+            if (i==1) appStarted=o["app_started_utc"].toString();
+            QVERIFY(QDateTime::fromString(appStarted,Qt::ISODateWithMs).isValid());
+            QCOMPARE(o["app_started_utc"].toString(),appStarted); // one run, one start time
+            const auto m=QRegularExpression(QStringLiteral("^(\\d{8}_\\d{2}-\\d{2}-\\d{2})_Cruise_restart_both_listen_S(\\d{2})_(\\d+)s$")).match(name);
+            QVERIFY2(m.hasMatch(),qPrintable(name));
+            QCOMPARE(m.captured(1),QDateTime::fromString(o["started_utc"].toString(),Qt::ISODateWithMs).toLocalTime().toString("yyyyMMdd_HH-mm-ss"));
+            QCOMPARE(m.captured(2).toInt(),i);
+            const qint64 seconds=m.captured(3).toLongLong(); // the session's own duration, within the measured interval
+            QVERIFY2(seconds*1000<=ms+500 && seconds*1000>=ms-1500,qPrintable(QString("%1 s, measured %2 ms").arg(seconds).arg(ms)));
+            const QString uuid=o["session_id"].toString().right(36);
+            QVERIFY(!QUuid(uuid).isNull()); QVERIFY(!name.contains(uuid)); // the UUID stays inside
+            QVERIFY(!QFile::exists(QDir(folder).filePath("active.lock")));
+            QVERIFY(o["closed_normally"].toBool());
+            QStringList files=QDir(folder).entryList(QDir::Files,QDir::Name);
+            const QString prefix=o["trace_filename_prefix"].toString();
+            QVERIFY(prefix.startsWith(o["session_id"].toString().section('-',0,0)+"_Cruise restart both_"));
+            QVERIFY2(files.contains(prefix+"PCAN_USBBUS1.trc"),qPrintable(files.join(", ")));
+            files.replaceInStrings(prefix,"<prefix>");
+            layouts<<files;
+            QCOMPARE(layouts.last(),layouts.first()); // the same files as the first session
+        }
+        // A restarted program counts from S01 again; a name in use beside it is never shared.
+        restartSessionNumbers();
+        auto api2=std::make_shared<FakeApi>();
+        PCANBasicConnection d("PCAN_USBBUS1",500000,dir.path(),api2);
+        QVERIFY(startAndWait(d,"Cruise restart both"));
+        QCOMPARE(sessionJson(d.sessionDirectory())["capture_sequence"].toInt(),1);
+        QVERIFY(d.stopCapture());
+        QVERIFY2(QFileInfo(d.sessionDirectory()).fileName().contains("_Cruise_restart_both_listen_S01_"),qPrintable(d.sessionDirectory()));
+        QVERIFY(d.prepareForDestruction());
+    }
+    void sessionFolderNameTaken() {
+        // A name in use (a folder, a ZIP, its .partial or upload record: SessionZip::targetPath
+        // numbers ZIPs <name>_N.zip) is never shared; the session gets -2. Nothing there is touched.
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        QVERIFY(startAndWait(c,"Taken"));
+        const QString atStart=c.sessionDirectory();
+        const auto o=sessionJson(atStart);
+        const QDateTime local=QDateTime::fromString(o["started_utc"].toString(),Qt::ISODateWithMs).toLocalTime();
+        const int number=o["capture_sequence"].toInt();
+        QStringList taken;
+        for (int s=0;s<=5;++s) { // every name a session of 0 to 5 s would get
+            const QString name=CaptureNaming::finalName(local,"Taken",false,number,s*1000);
+            taken<<name;
+            const QStringList beside{QString(),name+".zip",name+"_2.zip.partial",name+".zip.r2upload.json"};
+            if (s%4==0) QVERIFY(QDir(dir.path()).mkdir(name));
+            else writeFile(QDir(dir.path()).filePath(beside[s%4]),"not this session's");
+        }
+        QVERIFY(c.stopCapture());
+        const QString folder=c.sessionDirectory(), name=QFileInfo(folder).fileName();
+        QVERIFY2(name.endsWith("s-2") && taken.contains(name.chopped(2)),qPrintable(name));
+        QVERIFY(QFile::exists(QDir(folder).filePath("session.json")));
+        QVERIFY(QDir(QDir(dir.path()).filePath(taken[0])).isEmpty());
+        QCOMPARE(contents(QDir(dir.path()).filePath(taken[1]+".zip")),QByteArray("not this session's"));
+        // The name at Start too: the next session's (any start second in the next few) is taken.
+        const QDateTime now=QDateTime::currentDateTime();
+        for (int s=0;s<=4;++s) QVERIFY(QDir(dir.path()).mkdir(CaptureNaming::startName(now.addSecs(s),false,number+1)));
+        QVERIFY(startAndWait(c,"Taken"));
+        QVERIFY2(QFileInfo(c.sessionDirectory()).fileName().endsWith(QStringLiteral("_listen_S%1-2").arg(number+1,2,10,QLatin1Char('0'))),
+                 qPrintable(c.sessionDirectory()));
+        QVERIFY(c.stopCapture());
+        QVERIFY2(QRegularExpression("_Taken_listen_S\\d{2,}_\\d+s$").match(c.sessionDirectory()).hasMatch(),qPrintable(c.sessionDirectory()));
+        QVERIFY(c.prepareForDestruction());
+    }
+    void sessionFolderRenameFailureKeepsName() {
+#ifndef Q_OS_WIN
+        QSKIP("uses Windows' refusal to rename a folder with an open file");
+#else
+        // The folder cannot be renamed (a file in it is open elsewhere): it keeps its name at Start,
+        // complete; why is reported and logged beside the sessions. The next session is named as usual.
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        QVERIFY(startAndWait(c,"Held open"));
+        const QString atStart=c.sessionDirectory();
+        QFile holder(QDir(atStart).filePath("opened-elsewhere.txt"));
+        QVERIFY(holder.open(QIODevice::WriteOnly));
+        QSignalSpy errors(&c,&CANConnection::error);
+        QVERIFY(c.stopCapture());
+        holder.close();
+        QCOMPARE(c.sessionDirectory(),atStart); QVERIFY(QFileInfo(atStart).isDir());
+        bool pending=true;
+        QCOMPARE(CaptureNaming::currentPath(atStart,&pending),atStart); QVERIFY(!pending);
+        QVERIFY(sessionJson(atStart)["closed_normally"].toBool());
+        QStringList messages;
+        for (const auto& e : std::as_const(errors)) messages<<e.at(0).toString();
+        QVERIFY2(messages.join('\n').contains("not renamed"),qPrintable(messages.join('\n')));
+        const QByteArray log=contents(QDir(dir.path()).filePath("capture-sessions.log"));
+        QVERIFY2(log.contains(QFileInfo(atStart).fileName().toUtf8()+" ") && log.contains("not renamed") && log.contains("ERROR"),log.constData());
+        QVERIFY(startAndWait(c,"Held open")); QVERIFY(c.stopCapture());
+        QVERIFY2(QFileInfo(c.sessionDirectory()).fileName().contains("_Held_open_listen_S"),qPrintable(c.sessionDirectory()));
+        QVERIFY(c.prepareForDestruction());
+#endif
+    }
+    void sendSessionFolderWaitsForItsRecords() {
+        // A send session's window writes its records after Stop: the folder is renamed once the
+        // window released it, with "send" and the session's scenario. A folder never released (its
+        // connection removed first) keeps its name at Start.
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api=std::make_shared<WriteApi>(); api->continuousData=true; // a TRC file
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench,fastRetry());
+        sink->setScenario("Bench check");
+        QVERIFY(sendStartAndWait(c,sink));
+        const QString atStart=c.sessionDirectory();
+        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_send_S\\d{2,}$").match(QFileInfo(atStart).fileName()).hasMatch(),qPrintable(atStart));
+        QVERIFY(stopAndWait(c));
+        QTest::qWait(100);
+        QCOMPARE(c.sessionDirectory(),atStart); QVERIFY(CaptureNaming::renamePending(atStart));
+        c.releaseSessionFolder(std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench,fastRetry())); // another session's
+        QTest::qWait(100);
+        QVERIFY(CaptureNaming::renamePending(atStart)); QVERIFY(QFileInfo(atStart).isDir());
+        c.releaseSessionFolder(sink);
+        QTRY_VERIFY_WITH_TIMEOUT(!CaptureNaming::renamePending(atStart),3000);
+        const QString folder=CaptureNaming::currentPath(atStart);
+        QCOMPARE(c.sessionDirectory(),folder);
+        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_Bench_check_send_S\\d{2,}_\\d+s$").match(QFileInfo(folder).fileName()).hasMatch(),
+                 qPrintable(folder));
+        const auto o=sessionJson(folder);
+        QVERIFY(QFile::exists(QDir(folder).filePath(o["trace_filename_prefix"].toString()+"PCAN_USBBUS1.trc")));
+        QString kept;
+        {
+            auto api2=std::make_shared<WriteApi>();
+            PCANBasicConnection d("PCAN_USBBUS1",500000,dir.path(),api2,16);
+            QVERIFY(sendStartAndWait(d,std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench,fastRetry())));
+            kept=d.sessionDirectory();
+            QVERIFY(stopAndWait(d)); QVERIFY(d.prepareForDestruction());
+            QVERIFY(CaptureNaming::renamePending(kept));
+        }
+        QCOMPARE(CaptureNaming::currentPath(kept),kept); QVERIFY(!CaptureNaming::renamePending(kept));
+        QVERIFY(QFile::exists(QDir(kept).filePath("session.json")));
+    }
+    void captureSessionsListOldAndNewNames() {
+        // The list has the folders named before and after, by start time; a folder still to be
+        // renamed (a send session's waiting for its records) is neither uploaded nor deleted.
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026,12,9),QTime(1,0),QTimeZone::UTC);
+        const QString old1=makeCheckedSession(root.path(),sessionName(t0));
+        const QString new1=makeCheckedSession(root.path(),CaptureNaming::finalName(t0.addSecs(60).toLocalTime(),"Cruise restart both",true,1,120000));
+        const QString old2=makeCheckedSession(root.path(),sessionName(t0.addSecs(120)));
+        const QString new2=makeCheckedSession(root.path(),CaptureNaming::copyName(CaptureNaming::finalName(t0.addSecs(180).toLocalTime(),"",false,2,4400),2));
+        const QString crashed=makeCheckedSession(root.path(),CaptureNaming::startName(t0.addSecs(240).toLocalTime(),false,3));
+        QVERIFY(QDir(root.path()).mkdir("20261209_not-a-session"));
+        QCOMPARE(QFileInfo(new1).fileName(),QFileInfo(new1).fileName().left(17)+"_Cruise_restart_both_send_S01_120s");
+        CaptureSessionsPanel panel;
+        QCOMPARE(panel.sessions(),(QStringList{old1,new1,old2,new2,crashed}));
+        QCOMPARE(panel.cellText(new1,CaptureSessionsPanel::DateTimeColumn),when(t0.addSecs(60)));
+        QCOMPARE(panel.cellText(new2,CaptureSessionsPanel::DateTimeColumn),when(t0.addSecs(180)));
+        QCOMPARE(panel.cellText(crashed,CaptureSessionsPanel::DateTimeColumn),when(t0.addSecs(240)));
+        QVERIFY(panel.uploadButton(new1)->isEnabled()); QVERIFY(panel.deleteButton(new1)->isEnabled());
+        int number=0;
+        const QString pending=CaptureNaming::createSessionFolder(QDir(root.path()),t0.addSecs(300).toLocalTime(),true,&number,nullptr);
+        QVERIFY(!pending.isEmpty()); QVERIFY(CaptureNaming::renamePending(pending));
+        panel.refresh();
+        QVERIFY(panel.sessions().contains(QDir::cleanPath(pending)));
+        QVERIFY(!panel.uploadButton(pending)->isEnabled()); QVERIFY(!panel.deleteButton(pending)->isEnabled());
+        QVERIFY(!panel.upload(pending));
+        CaptureNaming::settle(pending,pending);
+        panel.refresh();
+        QVERIFY(panel.deleteButton(pending)->isEnabled());
     }
     void startCaptureAsyncLifecycle() {
         QTemporaryDir dir; auto api = std::make_shared<FakeApi>();
@@ -1980,7 +2215,7 @@ private slots:
         QVERIFY(window.startSession(QString())); // Send frames is checked by default (7534909702)
         QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().active && !c->captureControlState().startInFlight, 4000);
         QVERIFY(window.running());
-        const QString folder = c->captureControlState().directory;
+        QString folder = c->captureControlState().directory;
         // The window opens the record as soon as it knows the session folder.
         QVERIFY(window.diagnostics());
         QTRY_VERIFY_WITH_TIMEOUT(window.diagnostics()->counters().opened, 3000);
@@ -2001,6 +2236,11 @@ private slots:
         window.stop();
         QTRY_COMPARE_WITH_TIMEOUT(recorded.size(), 1, 8000);
         QCOMPARE(recorded[0], folder);
+        // Issue #4 7540360218: the folder gets its name once the window has finished its records.
+        QTRY_VERIFY_WITH_TIMEOUT(!CaptureNaming::renamePending(folder), 3000);
+        folder = CaptureNaming::currentPath(folder);
+        QVERIFY2(QFileInfo(folder).fileName().contains(QStringLiteral("_SendSession_send_S")), qPrintable(folder));
+        QCOMPARE(c->captureControlState().directory, folder);
         QVERIFY(!window.running()); QVERIFY(window.diagnostics()->finished());
 
         const auto all = diagnosticsLines(folder);
@@ -2699,7 +2939,7 @@ private slots:
         QCOMPARE(meta.value("capture_scenario").toString(),QString("baseline-A"));
         QVERIFY(meta.value("trace").toString().startsWith("PEAK segmented TRC 1.1"));
         QVERIFY(meta.value("js_input").toString().contains("never the TRC"));
-        QVERIFY(!QDir(directory).entryList({"*.trc"},QDir::Files).isEmpty());
+        QVERIFY(!QDir(renamed(directory)).entryList({"*.trc"},QDir::Files).isEmpty());
 
         // The next plain capture has no sink and no JS flag.
         QVERIFY(startAndWait(c,"capture-only"));
@@ -2944,7 +3184,8 @@ private slots:
         QVERIFY(c.mHealth->storageInProgress.load());
         const QString session=c.sessionDirectory();
         const QString raw=QDir(session).filePath("PCAN_USBBUS1.trc");
-        const QString target=QDir(session).filePath(QFileInfo(session).fileName().section('-',0,0)+"_Cruise_PCAN_USBBUS1.trc");
+        const QString named=c.mTracePrefix+"PCAN_USBBUS1.trc"; // from the session's ID, not its folder's name
+        const QString target=QDir(session).filePath(named);
         QVERIFY(QFileInfo::exists(raw));
         if (fatal) {
             QVERIFY(QMetaObject::invokeMethod(&c,[&] {
@@ -2963,9 +3204,12 @@ private slots:
         if (fatal) QTRY_COMPARE_WITH_TIMEOUT(c.getStatus(),CANCon::NOT_CONNECTED,2000);
         else QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3000);
         QVERIFY(c.mDiagnostics->wait(2500));
-        QVERIFY(!QFileInfo::exists(raw)); QVERIFY(QFileInfo::exists(target));
-        const auto final=QJsonDocument::fromJson(contents(QDir(session).filePath("session.json"))).object();
+        const QDir now(renamed(session)); // issue #4 7540360218: renamed after a Stop, kept after a failure
+        QCOMPARE(now.path()==session,fatal);
+        QVERIFY(!QFileInfo::exists(now.filePath("PCAN_USBBUS1.trc"))); QVERIFY(QFileInfo::exists(now.filePath(named)));
+        const auto final=QJsonDocument::fromJson(contents(now.filePath("session.json"))).object();
         QVERIFY(final["closed_normally"].toBool());
+        QCOMPARE(named,final["session_id"].toString().section('-',0,0)+"_Cruise_PCAN_USBBUS1.trc");
         const auto state=final["final_state"].toObject();
         QCOMPARE(state["storage_file_state"].toInt(),1);
         QCOMPARE(state["trace_volume_count"].toInteger(),qint64(1));
@@ -3239,7 +3483,7 @@ private slots:
         if (fault!="no-data") QTRY_VERIFY_WITH_TIMEOUT(c.mHealth->received.load()>=1,1000);
         const QString session=c.sessionDirectory();
         const QString original=QDir(session).filePath("PCAN_USBBUS1.trc");
-        const QString prefix=QFileInfo(session).fileName().section('-',0,0)+"_Cruise_";
+        const QString prefix=c.mTracePrefix; // from the session's ID (issue #4 7540360218: not its folder's name)
         const QString target=QDir(session).filePath(prefix+"PCAN_USBBUS1.trc");
         auto write=[&](const QString& path,const QByteArray& data) {
             QFile f(path); return f.open(QIODevice::WriteOnly|QIODevice::Truncate) && f.write(data)==data.size();
@@ -3252,7 +3496,7 @@ private slots:
         if (fault=="no-data") {
             QVERIFY(first); QVERIFY(!c.hasCaptureFailure());
         } else if (fault=="normal") {
-            QVERIFY(first); QVERIFY(QFileInfo::exists(target));
+            QVERIFY(first); QVERIFY(QFileInfo::exists(QDir(renamed(session)).filePath(prefix+"PCAN_USBBUS1.trc")));
         } else {
             QVERIFY(!first); QVERIFY(c.captureControlState().stopPending);
             QVERIFY(c.hasCaptureFailure());
@@ -3271,6 +3515,8 @@ private slots:
             QVERIFY(!c.captureControlState().stopPending);
         }
         QVERIFY(c.prepareForDestruction());
+        const auto o=sessionJson(renamed(session));
+        QCOMPARE(o["trace_filename_prefix"].toString(),prefix); QCOMPARE(prefix,o["session_id"].toString().section('-',0,0)+"_Cruise_");
         QVERIFY(!api->wrongThread.load());
     }
     void diagnosticsDiskFailure_data() {
@@ -3299,7 +3545,7 @@ private slots:
         QVERIFY(c.mDiagnostics->history().last()["diagnostic_incomplete"].toBool());
         const auto session=c.sessionDirectory();
         c.stop(); QVERIFY(c.prepareForDestruction());
-        QFile metadata(QDir(session).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
+        QFile metadata(QDir(renamed(session)).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
         const auto final=QJsonDocument::fromJson(metadata.readAll()).object();
         QVERIFY(final["diagnostic_incomplete"].toBool());
         QVERIFY(final["closed_normally"].toBool());
@@ -3434,7 +3680,7 @@ private slots:
         QVERIFY(c.mDiagnostics->wait(2000));
         c.start(); QVERIFY(c.sessionDirectory()!=original); QCOMPARE(api->initializes.load(),2);
         c.stop(); QVERIFY(c.prepareForDestruction()); unblock.dismiss();
-        QFile metadata(QDir(original).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
+        QFile metadata(QDir(renamed(original)).filePath("session.json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
         const auto final=QJsonDocument::fromJson(metadata.readAll()).object();
         QVERIFY(final["startup_timed_out"].toBool()); QVERIFY(final["diagnostic_incomplete"].toBool());
     }
@@ -3482,10 +3728,12 @@ private slots:
           const auto initialMetadata=QJsonDocument::fromJson(initial.readAll()).object();
           QVERIFY(!initialMetadata["closed_normally"].toBool());
           sessionIdentity=initialMetadata["session_id"].toString();
-          QCOMPARE(sessionIdentity,QFileInfo(old).fileName()); QVERIFY(!QUuid(sessionIdentity.right(36)).isNull()); }
+          // Issue #4 7540360218: the folder has its own name; session.json keeps the session's ID (UUID).
+          QCOMPARE(initialMetadata["session_folder_at_start"].toString(),QFileInfo(old).fileName());
+          QVERIFY(!QUuid(sessionIdentity.right(36)).isNull()); }
         c.stop(); c.start(); const auto next=c.sessionDirectory();
         QVERIFY(old!=next);
-        QFile oldHealth(QDir(old).filePath("health.jsonl")); QVERIFY(oldHealth.open(QIODevice::ReadOnly));
+        QFile oldHealth(QDir(renamed(old)).filePath("health.jsonl")); QVERIFY(oldHealth.open(QIODevice::ReadOnly));
         const auto oldBytes=oldHealth.readAll();
         for (const auto& line : oldBytes.trimmed().split('\n')) {
             QJsonParseError error; const auto doc=QJsonDocument::fromJson(line,&error); QCOMPARE(error.error,QJsonParseError::NoError);
@@ -3494,7 +3742,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics->history().size()>=2,2000);
         oldHealth.seek(0); QCOMPARE(oldHealth.readAll(),oldBytes);
         c.stop(); QVERIFY(c.prepareForDestruction());
-        QVERIFY(QFile::exists(QDir(next).filePath("health.jsonl")));
+        QVERIFY(QFile::exists(QDir(renamed(next)).filePath("health.jsonl")));
     }
     void guiCreationAndReset_data() {
         QTest::addColumn<QString>("fault");
@@ -4383,30 +4631,36 @@ private slots:
         QVERIFY(!panel.uploadButton(session)->isEnabled()); QVERIFY(!panel.deleteButton(session)->isEnabled());
         writeFile(QDir(session).filePath("PCAN_USBBUS1_1.trc"), trcHeader() + trcRecord(1, 0.0));
         QVERIFY(c.stopCapture());
+        // Issue #4 7540360218: renamed at Stop; the ZIP and the R2 object have the same name.
+        const QString folder = c.sessionDirectory(), name = QFileInfo(folder).fileName();
+        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_panel_listen_S\\d{2,}_\\d+s$").match(name).hasMatch(), qPrintable(name));
+        QVERIFY(!QFileInfo::exists(session));
         panel.observe(c.captureControlState());
         QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 5000);
-        QCOMPARE(checked.at(0).at(0).toString(), session);
-        QVERIFY(QFile::exists(QDir(session).filePath("acceptance.json")));
+        QCOMPARE(checked.at(0).at(0).toString(), folder);
+        QVERIFY(QFile::exists(QDir(folder).filePath("acceptance.json")));
         QCOMPARE(panel.report().trace.volumes.size(), 1);
         QVERIFY(panel.report().trace.volumes[0].name.endsWith("PCAN_USBBUS1_1.trc")); // renamed at Stop
         panel.observe(c.captureControlState()); QTest::qWait(100);
-        QCOMPARE(checked.count(), 1); // once per session
-        const QString check = panel.cellText(session, CaptureSessionsPanel::CheckColumn);
+        QCOMPARE(checked.count(), 1); // once per folder
+        const QString check = panel.cellText(folder, CaptureSessionsPanel::CheckColumn);
         QVERIFY2(check == "PASS", qPrintable(check));
-        QCOMPARE(panel.cellText(session, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
-        QCOMPARE(panel.cellText(session, CaptureSessionsPanel::ActionColumn), QString("Upload / Delete"));
-        auto* upload = panel.uploadButton(session);
+        QCOMPARE(panel.cellText(folder, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
+        QCOMPARE(panel.cellText(folder, CaptureSessionsPanel::ActionColumn), QString("Upload / Delete"));
+        auto* upload = panel.uploadButton(folder);
         QVERIFY(upload && upload->isEnabled());
         QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
         upload->click();
         QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 30000);
-        QVERIFY2(done.at(0).at(1).toBool(), qPrintable(panel.error(session)));
+        QVERIFY2(done.at(0).at(1).toBool(), qPrintable(panel.error(folder)));
         QCOMPARE(checked.count(), 1); // the check above was reused
         QVERIFY(SessionZip::verify(panel.zipResult().zipPath));
-        QCOMPARE(panel.cellText(session, CaptureSessionsPanel::ZipColumn), QString("Done"));
-        QCOMPARE(panel.cellText(session, CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
+        QCOMPARE(panel.cellText(folder, CaptureSessionsPanel::ZipColumn), QString("Done"));
+        QCOMPARE(panel.cellText(folder, CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
         QStringList names; for (const auto& e : panel.zipResult().entries) names << e.name;
         QVERIFY(names.contains("acceptance.json")); QVERIFY(names.contains("session.json"));
+        QCOMPARE(QFileInfo(panel.zipResult().zipPath).fileName(), name + ".zip");
+        QVERIFY(r2.s3.objects.contains(R2::objectKeyFor(r2.s3.settings(), name + ".zip")));
         QVERIFY(!api->wrongThread.load());
     }
     static QString makeZipSession(const QString& root, const QString& name) {
@@ -5809,7 +6063,7 @@ private slots:
         c.start(); QCOMPARE(c.sessionDirectory(),first); // idempotent while active
         c.stop(); c.stop(); QCOMPARE(api->uninitializes.load(),1);
         c.start(); QVERIFY(c.sessionDirectory()!=first); c.stop(); QCOMPARE(api->uninitializes.load(),2);
-        QVERIFY(QFile::exists(QDir(first).filePath("events.txt")));
+        QVERIFY(QFile::exists(QDir(renamed(first)).filePath("events.txt")));
     }
     // Issue #4 7538044052: captureControlState().received is the health "Received" count shown on the
     // main window's left side: every frame read from the driver in the latest session, from 0 again in

@@ -1,5 +1,6 @@
 #include "pcanbasicconnection.h"
 #include "capturelocation.h"
+#include "capturenaming.h"
 #include "capturesettings.h"
 #include "pcanruntime.h"
 #include "pcansendsink.h"
@@ -23,14 +24,15 @@
 namespace {
 constexpr TPCANStatus lossBits = PCAN_ERROR_OVERRUN | PCAN_ERROR_QOVERRUN;
 constexpr TPCANStatus busBits = PCAN_ERROR_ANYBUSERR;
-QString tracePrefix(const QString& directory, const QString& scenario)
+// The TRC names come from the session's own ID (its UTC start), whatever its folder is called.
+QString tracePrefix(const QString& sessionId, const QString& scenario)
 {
     QString safe = scenario;
     for (qsizetype i = 0; i < safe.size(); ++i)
         if (safe[i].unicode() < 32 || QStringLiteral("<>:\"/\\|?*").contains(safe[i])) safe[i] = '_';
     while (safe.endsWith('.') || safe.endsWith(' ')) safe.chop(1);
     if (safe.isEmpty()) safe = QStringLiteral("Custom");
-    return QFileInfo(directory).fileName().section('-', 0, 0) + '_' + safe + '_';
+    return sessionId.section('-', 0, 0) + '_' + safe + '_';
 }
 void finishTraceObservation(PcanHealth::TraceOperation& op, TPCANStatus status, DWORD value, bool readback)
 {
@@ -501,6 +503,9 @@ bool PCANBasicConnection::queueStop(bool retire, bool allowUnconfirmedTraceShutd
         const bool captureStopped = released && traceSafe && diagnostics && !mTraceNamingPending;
         const bool retirementSafe = released && diagnostics && (!mTraceNamingPending || acknowledgedFiles) &&
             (traceSafe || allowUnconfirmedTraceShutdown);
+        // Issue #4 7540360218: the folder gets its name before the Stop is reported (it is renamed
+        // only once every writer has closed; otherwise it keeps its name at Start until then).
+        nameSessionFolders();
         mCaptureStopPending = !captureStopped;
         if (released && !traceSafe)
             emit error("Device released; Trace OFF remains unconfirmed; UNKNOWN evidence retained; new capture refused");
@@ -578,6 +583,7 @@ bool PCANBasicConnection::stopCapture()
     const bool namingPending = mTraceNamingPending.load();
     const bool diagnostics = namingPending ? false : finishDiagnostics();
     const bool finished = released && traceClosureSafe() && diagnostics && !namingPending;
+    if (finished) nameSessionFolders(); // issue #4 7540360218
     {
         QMutexLocker control(&mControlMutex);
         mCaptureStopPending = !finished;
@@ -598,6 +604,10 @@ PCANBasicConnection::~PCANBasicConnection()
         if (mDiagnostics) { mDiagnostics->requestStop(); mDiagnostics->wait(); }
         finishWorkerForDestruction();
     }
+    // Issue #4 7540360218: a folder not renamed by now (writers not confirmed closed, or a send
+    // session's window still holding it) keeps its name at Start.
+    QMutexLocker folders(&mFolderMutex);
+    for (const SessionFolder& f : std::as_const(mFolders)) CaptureNaming::settle(f.startPath, f.path);
 }
 
 bool PCANBasicConnection::retryResourceRelease()
@@ -630,6 +640,61 @@ bool PCANBasicConnection::finishDiagnostics()
     return false;
 }
 
+void PCANBasicConnection::nameSessionFolders()
+{
+    QStringList failures;
+    {
+        QMutexLocker folders(&mFolderMutex);
+        // The latest session's writers: Trace (SDK), events.txt, and the diagnostics thread
+        // (session.json, health.jsonl, active.lock).
+        const bool closed = !mInitialized && !mTrace && !mReleaseUnknown && traceClosureSafe() && !mTraceNamingPending &&
+                            !mNamingInProgress && !mEvents.isOpen() && mDiagnosticsComplete &&
+                            (!mDiagnostics || !mDiagnostics->isRunning());
+        for (qsizetype i = 0; i < mFolders.size();) {
+            const SessionFolder f = mFolders.at(i);
+            if (f.held || (f.current && !closed)) { ++i; continue; }
+            const QDir parent = QFileInfo(f.startPath).dir();
+            const qint64 endedMono = f.endedMono >= 0 ? f.endedMono : PcanHealth::nowMs();
+            const QString base = CaptureNaming::finalName(f.localStart, f.scenario, f.send, f.sequence, endedMono - f.startedMono);
+            QString target, why;
+            for (int copy = 1; copy <= CaptureNaming::kMaxCopies && target.isEmpty(); ++copy) {
+                const QString path = parent.filePath(CaptureNaming::copyName(base, copy));
+                if (CaptureNaming::nameTaken(parent, QFileInfo(path).fileName())) continue;
+                if (CaptureNaming::renameFolder(f.startPath, path, &why)) target = path;
+                else if (!QFileInfo::exists(path)) break; // the folder itself cannot be renamed now
+            }
+            if (target.isEmpty() && why.isEmpty()) why = QStringLiteral("no free name");
+            if (!target.isEmpty()) {
+                { QMutexLocker lock(&mCaptureMetadataMutex); if (mSessionDirectory == f.startPath) mSessionDirectory = target; }
+                if (mDiagnostics && mDiagnostics->directory() == f.startPath) mDiagnostics->setDirectory(target);
+                CaptureNaming::settle(f.startPath, target);
+            } else {
+                // Its files are complete under the name it has: only the name is not final.
+                CaptureNaming::settle(f.startPath, f.startPath);
+                CaptureNaming::appendLog(parent.path(), QStringLiteral("ERROR"), QFileInfo(f.startPath).fileName(), base,
+                                         QStringLiteral("session folder not renamed; it keeps its name: ") + why);
+                failures << QStringLiteral("Session folder %1 not renamed to %2 (%3); its files are complete under its name at Start")
+                                .arg(QDir::toNativeSeparators(f.startPath), base, why);
+            }
+            mFolders.removeAt(i);
+        }
+    }
+    for (const QString& message : std::as_const(failures)) emit error(message);
+}
+
+void PCANBasicConnection::releaseSessionFolder(std::shared_ptr<PcanSendSink> sink)
+{
+    if (!sink) return;
+    QMetaObject::invokeMethod(this, [this, sink] {
+        {
+            QMutexLocker folders(&mFolderMutex);
+            for (SessionFolder& f : mFolders)
+                if (f.held && !f.heldBy.owner_before(sink) && !sink.owner_before(f.heldBy)) f.held = false;
+        }
+        nameSessionFolders();
+    }, Qt::QueuedConnection);
+}
+
 bool PCANBasicConnection::prepareForDestruction()
 {
     // Shutdown retirement can be safe with Trace still UNKNOWN after confirmed
@@ -639,7 +704,9 @@ bool PCANBasicConnection::prepareForDestruction()
     if (!mInitialized && !traceClosureSafe()) return false;
     if (mRetired) {
         if (mRetirementReady) return true;
-        const bool ready = finishDiagnostics() && finishWorkerForDestruction();
+        const bool diagnostics = finishDiagnostics();
+        if (diagnostics) nameSessionFolders(); // issue #4 7540360218
+        const bool ready = diagnostics && finishWorkerForDestruction();
         if (ready) mRetirementReady = true;
         return ready;
     }
@@ -656,7 +723,9 @@ bool PCANBasicConnection::prepareForDestruction()
             mContinuation = false;
             released = true;
         }, Qt::BlockingQueuedConnection) || !released) return false;
-    const bool ready = finishDiagnostics() && finishWorkerForDestruction();
+    const bool diagnostics = finishDiagnostics();
+    if (diagnostics) nameSessionFolders(); // issue #4 7540360218
+    const bool ready = diagnostics && finishWorkerForDestruction();
     if (ready) mRetirementReady = true;
     return ready;
 }
@@ -850,6 +919,10 @@ void PCANBasicConnection::piStarted()
     if (mRetired) { emit error("PCAN connection retired for destruction; create a new connection"); return; }
     if (mInitialized || mEvents.isOpen()) return; // no duplicate start/session ownership
     if (!finishDiagnostics()) { emit error("Previous PCAN diagnostics still closing; Start deferred"); return; }
+    // Issue #4 7540360218: nothing of the previous session writes any more (a session ended by a
+    // failure, never stopped, is named here); a send session's folder still waits for its window.
+    { QMutexLocker folders(&mFolderMutex); for (SessionFolder& f : mFolders) f.current = false; }
+    nameSessionFolders();
     // Only the queued live-input Start sets this; every other start() is a capture.
     const bool live = bool(mStartLiveSink);
     const bool active = bool(mStartActiveSink);
@@ -886,16 +959,44 @@ void PCANBasicConnection::piStarted()
     }
     if (root.isEmpty()) root = CaptureLocation::root(); // captures/ beside the exe unless the user chose a folder
     QDir dir(root);
-    const QString name = QDateTime::currentDateTimeUtc().toString("yyyyMMddTHHmmsszzz") + "-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
-    if (!dir.mkpath(".") || !dir.mkdir(name)) {
-        mFailure = true; emit error("Cannot create independent PCAN capture directory: " + root); return;
+    // Issue #4 7540360218 (capturenaming.h): the folder is named by the local start time, send or
+    // listen and the session's number since this program started, and renamed with the scenario
+    // and the duration once nothing writes in it after Stop. The session's ID (UTC start and a
+    // UUID) stays in session.json; the TRC files are named from it as before.
+    const QDateTime startedUtc = QDateTime::currentDateTimeUtc();
+    const qint64 startedMono = PcanHealth::nowMs();
+    const QString name = startedUtc.toString("yyyyMMddTHHmmsszzz") + "-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    int sequence = 0;
+    QString why;
+    const QString folder = dir.mkpath(".") ? CaptureNaming::createSessionFolder(dir, startedUtc.toLocalTime(), active, &sequence, &why)
+                                           : QString();
+    if (folder.isEmpty()) {
+        mFailure = true;
+        emit error("Cannot create independent PCAN capture directory: " + root + (why.isEmpty() ? QString() : " (" + why + ")"));
+        return;
     }
     QString scenario, trialId, videoName;
-    { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory = dir.filePath(name); scenario = mCaptureScenario;
-      trialId = mTrialId; videoName = mVideoName; }
-    const QDateTime startedUtc = QDateTime::currentDateTimeUtc();
+    { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory = folder; scenario = mCaptureScenario;
+      trialId = mTrialId; videoName = mVideoName; mTracePrefix = tracePrefix(name, scenario); }
+    {
+        QMutexLocker folders(&mFolderMutex);
+        SessionFolder f;
+        f.startPath = f.path = folder;
+        f.scenario = traced ? scenario : QString(); // a Trace-off live session has no scenario
+        f.localStart = startedUtc.toLocalTime();
+        f.send = active; // Send frames checked (an AFM bench's active session sends too)
+        f.sequence = sequence;
+        f.startedMono = startedMono;
+        f.current = true;
+        // A send session's window writes its records after Stop: the folder waits for them.
+        if (live && traced) { f.heldBy = send; f.held = true; }
+        mFolders.append(f);
+    }
     QJsonObject metadata{{"session_id", name}, {"started_utc", startedUtc.toString(Qt::ISODateWithMs)},
-        {"started_mono_ms", PcanHealth::nowMs()}, {"port", getPort()}, {"bitrate", requestedBitrate()},
+        {"started_mono_ms", startedMono}, {"port", getPort()}, {"bitrate", requestedBitrate()},
+        // Issue #4 7540360218: when this program started, and this session's number since then (S<nn>).
+        {"app_started_utc", CaptureNaming::appStartedUtc().toString(Qt::ISODateWithMs)}, {"capture_sequence", sequence},
+        {"session_folder_at_start", QFileInfo(folder).fileName()},
         {"mode", "passive Classic CAN"},
         {"health_file", "health.jsonl"}, {"events_file", "events.txt"},
         {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"},
@@ -913,7 +1014,7 @@ void PCANBasicConnection::piStarted()
                                     "go to the display queue and the AFM simulation; nothing is recorded; completeness=UNKNOWN");
     } else {
         metadata.insert("capture_scenario", scenario);
-        metadata.insert("trace_filename_prefix", tracePrefix(mSessionDirectory, scenario));
+        metadata.insert("trace_filename_prefix", mTracePrefix);
         metadata.insert("trace", "PEAK segmented TRC 1.1; file presence/durability unverified");
         if (js) metadata.insert("js_input", "passive JS (AFM Shadow) also receives every frame read, from the same reader; "
                                             "its onFrameFilter and its faults affect only the JS, never the TRC");
@@ -940,6 +1041,7 @@ void PCANBasicConnection::piStarted()
     }
     mEvents.setFileName(QDir(mSessionDirectory).filePath("events.txt"));
     if (!mEvents.open(QIODevice::WriteOnly | QIODevice::NewOnly | QIODevice::Text)) {
+        { QMutexLocker folders(&mFolderMutex); if (!mFolders.isEmpty() && mFolders.last().endedMono < 0) mFolders.last().endedMono = PcanHealth::nowMs(); }
         mFailure = true; mHealth->captureFailure = true; mDiagnostics->markEnded("startup_failure"); mDiagnostics->requestStop(); emit error("Cannot open PCAN events.txt: " + mEvents.errorString()); return;
     }
     if (!event(QString(active ? "session begin; " + mActiveSink->sessionMode() + (traced ? "; Trace 1.1 100us" : "; Trace not used")
@@ -1220,7 +1322,7 @@ bool PCANBasicConnection::finalizeTraceNames()
     const QRegularExpression original(QStringLiteral("^PCAN_USBBUS1(?:_[0-9]+)?\\.trc$"),
                                       QRegularExpression::CaseInsensitiveOption);
     const QDir dir(mSessionDirectory);
-    const QString prefix = tracePrefix(mSessionDirectory, mCaptureScenario);
+    const QString prefix = mTracePrefix;
     const QRegularExpression named(QStringLiteral("^%1PCAN_USBBUS1(?:_[0-9]+)?\\.trc$")
         .arg(QRegularExpression::escape(prefix)), QRegularExpression::CaseInsensitiveOption);
     if (!dir.exists() || !dir.isReadable()) {
@@ -1293,6 +1395,11 @@ void PCANBasicConnection::release(const char* reason)
     if (mDraining && mFinalDrain) publishFinalDrain(3, mDrainReads);
     const auto endedUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     const auto endedMono = PcanHealth::nowMs();
+    {
+        // Issue #4 7540360218: the duration in the folder's name ends at the session's first end.
+        QMutexLocker folders(&mFolderMutex);
+        if (!mFolders.isEmpty() && mFolders.last().current && mFolders.last().endedMono < 0) mFolders.last().endedMono = endedMono;
+    }
     mClosing = true;
     mReading = false; // the session is over for the reader even if release stays UNKNOWN
     mActiveSink.reset();

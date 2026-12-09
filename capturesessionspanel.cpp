@@ -1,6 +1,7 @@
 // BlueV8 issue #4 7538044052; Claude Code. See capturesessionspanel.h.
 #include "capturesessionspanel.h"
 #include "connections/capturelocation.h"
+#include "connections/capturenaming.h"
 #include "r2client.h"
 #include "r2dialogs.h"
 #include <QBrush>
@@ -27,12 +28,17 @@
 #include <algorithm>
 
 namespace {
-// Session folders as pcanbasicconnection.cpp names them: <UTC yyyyMMddTHHmmsszzz>-<uuid>.
-const QRegularExpression& sessionName()
+// Session folders as pcanbasicconnection.cpp names them (capturenaming.h, issue #4 7540360218):
+// <local yyyyMMdd_HH-mm-ss>_..._S<nn>...; and as it named them before: <UTC yyyyMMddTHHmmsszzz>-<uuid>.
+// The start time in UTC; invalid for any other folder.
+QDateTime sessionStartUtc(const QString& name)
 {
-    static const QRegularExpression re(QStringLiteral(
+    static const QRegularExpression before(QStringLiteral(
         "^(\\d{8})T(\\d{9})-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"));
-    return re;
+    if (const auto m = before.match(name); m.hasMatch())
+        return QDateTime(QDate::fromString(m.captured(1), QStringLiteral("yyyyMMdd")),
+                         QTime::fromString(m.captured(2), QStringLiteral("HHmmsszzz")), QTimeZone::UTC);
+    return CaptureNaming::parseStart(name).toUTC();
 }
 
 // One spelling per folder, so paths from the capture state and from the disk compare equal.
@@ -49,17 +55,12 @@ QString keyOf(const QString& path)
 
 // Issue #4 7539704374: each ZIP the Upload chain drops (a resumed one that no longer verifies, a broken
 // or outdated one, a .zip.partial left by an interrupted pack) is logged with why. The log is in the
-// capture folder beside the sessions, so the files a session check stands for are never written.
-const QString kSessionsLog = QStringLiteral("capture-sessions.log");
-
+// capture folder beside the sessions (capture-sessions.log), so the files a session check stands for
+// are never written.
 void logDropped(const QString& folder, const QString& file, const QString& level, const QString& why)
 {
     const QFileInfo info(QDir::cleanPath(folder));
-    QFile log(info.dir().filePath(kSessionsLog));
-    if (!log.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) return; // the upload goes on without it
-    log.write(QStringLiteral("%1 %2 %3 %4: %5\n")
-                  .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs), level, info.fileName(), file, why)
-                  .toUtf8());
+    CaptureNaming::appendLog(info.absolutePath(), level, info.fileName(), file, why); // the upload goes on without it
 }
 
 enum class Beside { Zip, Partial, Any };
@@ -438,15 +439,14 @@ void CaptureSessionsPanel::refresh()
     for (const QString& root : roots()) {
         const QStringList files = QDir(root).entryList(QDir::Files | QDir::Hidden | QDir::System);
         for (const QFileInfo& info : QDir(root).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-            const auto m = sessionName().match(info.fileName());
-            if (!m.hasMatch() || info.isSymLink() || info.isJunction()) continue;
+            const QDateTime started = sessionStartUtc(info.fileName());
+            if (!started.isValid() || info.isSymLink() || info.isJunction()) continue;
             Session s;
             s.folder = QDir::cleanPath(info.absoluteFilePath());
             s.key = keyOf(s.folder);
             if (keys.contains(s.key)) continue;
             keys.insert(s.key);
-            s.startedUtc = QDateTime(QDate::fromString(m.captured(1), QStringLiteral("yyyyMMdd")),
-                                     QTime::fromString(m.captured(2), QStringLiteral("HHmmsszzz")), QTimeZone::UTC);
+            s.startedUtc = started;
             const SavedCheck check = readSavedCheck(s.folder);
             s.check = !check.read ? Session::Check::None : check.fail ? Session::Check::Fail : Session::Check::Pass;
             s.checkProblems = check.problems;
@@ -478,7 +478,9 @@ void CaptureSessionsPanel::refresh()
             list << s;
         }
     }
+    // By start time (folders named before and after issue #4 7540360218 side by side), then name.
     std::sort(list.begin(), list.end(), [](const Session& a, const Session& b) {
+        if (a.startedUtc != b.startedUtc) return a.startedUtc < b.startedUtc;
         return QFileInfo(a.folder).fileName() < QFileInfo(b.folder).fileName();
     });
     mSessions = list;
@@ -581,7 +583,8 @@ void CaptureSessionsPanel::renderRow(int row)
     auto* del = box->findChild<QPushButton*>(QStringLiteral("btnSessionDelete"));
     up->setText(chain ? tr("Uploading") : s.upload == Session::Upload::Partial ? tr("Resume Upload") : tr("Upload"));
     up->setVisible(chain || s.upload != Session::Upload::Done);
-    up->setEnabled(!chain && !mCaptureBusy && !mFileCancel && mChainKey.isEmpty() && s.key != mCapturingKey);
+    up->setEnabled(!chain && !mCaptureBusy && !mFileCancel && mChainKey.isEmpty() && s.key != mCapturingKey &&
+                   !CaptureNaming::renamePending(s.folder));
     del->setEnabled(deleteRefusal(s.key).isEmpty());
 }
 
@@ -662,8 +665,10 @@ void CaptureSessionsPanel::observe(const CANConnection::CaptureControlState& inf
 {
     mStateBusy = info.active || info.startInFlight || info.stopInFlight || info.stopPending || info.releaseUnknown;
     const bool ended = info.deviceReleased && info.diagnosticsComplete && info.namingComplete && !info.namingPending;
-    // The session being captured (until its files are final) is never deleted.
-    const QString capturing = !info.directory.isEmpty() && (mStateBusy || !ended) ? keyOf(info.directory) : QString();
+    // The session being captured (until its files are final and its folder has its name after
+    // Stop, issue #4 7540360218) is never deleted.
+    const QString capturing = !info.directory.isEmpty() && (mStateBusy || !ended || CaptureNaming::renamePending(info.directory))
+                              ? keyOf(info.directory) : QString();
     const bool capturingChanged = capturing != mCapturingKey;
     mCapturingKey = capturing;
     if (!info.directory.isEmpty() && info.directory != mLastDirectory) {
@@ -678,8 +683,13 @@ void CaptureSessionsPanel::observe(const CANConnection::CaptureControlState& inf
     pollUploader();
     if (mCaptureBusy) return;
     if (!mRecorded.isEmpty()) {
-        // A send session's folder: checked whatever checkSession says. While the state still
-        // shows that same session not fully ended (session.json not final), wait.
+        // A send session's folder: checked whatever checkSession says. It is renamed once its
+        // records are final (issue #4 7540360218): wait for that, then check it where it is now.
+        bool pending = false;
+        const QString now = CaptureNaming::currentPath(mRecorded, &pending);
+        if (pending) return;
+        if (now != mRecorded) { mRecorded = now; refresh(); }
+        // While the state still shows that same session not fully ended (session.json not final), wait.
         if (info.directory == mRecorded && !ended) return;
         if (checkFolder(mRecorded)) { mAutoChecked = mRecorded; mRecorded.clear(); }
         return;
@@ -703,7 +713,8 @@ bool CaptureSessionsPanel::upload(const QString& folder)
 {
     const QString key = keyOf(folder);
     const Session* s = find(key);
-    if (!s || mCaptureBusy || mFileCancel || !mChainKey.isEmpty() || key == mCapturingKey || s->upload == Session::Upload::Done)
+    if (!s || mCaptureBusy || mFileCancel || !mChainKey.isEmpty() || key == mCapturingKey || s->upload == Session::Upload::Done ||
+        CaptureNaming::renamePending(folder))
         return false;
     // One R2 operation at a time (r2dialogs.h): a ZIP another window is sending is not packed again.
     if (const QString why = R2UploadDialog::networkBusyReason(this); !why.isEmpty()) {
@@ -846,7 +857,7 @@ void CaptureSessionsPanel::endChain(bool ok, Stage stage, const QString& error)
 
 QString CaptureSessionsPanel::deleteRefusal(const QString& key) const
 {
-    if (key == mCapturingKey) return tr("This session is being captured: it cannot be deleted.");
+    if (key == mCapturingKey || CaptureNaming::renamePending(key)) return tr("This session is being captured: it cannot be deleted.");
     if (key == mChainKey) return tr("This session is being uploaded: it cannot be deleted.");
     if (key == mFileKey) return tr("This session is being checked: delete it when the check has finished.");
     if (const R2UploadDialog* active = R2UploadDialog::activeDialog())
