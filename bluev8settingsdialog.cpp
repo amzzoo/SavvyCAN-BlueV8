@@ -412,8 +412,26 @@ void BlueV8SettingsDialog::addNumber(QWidget* page, QFormLayout* form, const cha
     auto* edit = new QLineEdit(page);
     edit->setObjectName(QLatin1String(name));
     edit->setToolTip(help);
-    form->addRow(label + QLatin1Char(':'), edit);
-    mNumbers.append({key, label, minimum, maximum, defaultValue, unit, edit, std::move(current), tab});
+    // Issue #4 7552123787: while the typed text is not allowed, red text beside the field gives the range.
+    auto* row = new QWidget(page);
+    auto* rowLayout = new QHBoxLayout(row);
+    rowLayout->setContentsMargins(0, 0, 0, 0);
+    rowLayout->addWidget(edit, 1);
+    auto* problemLabel = new QLabel(row);
+    problemLabel->setObjectName(QLatin1String(name) + QStringLiteral("Problem"));
+    problemLabel->setStyleSheet(QStringLiteral("color: #b00020;"));
+    problemLabel->hide();
+    rowLayout->addWidget(problemLabel);
+    form->addRow(label + QLatin1Char(':'), row);
+    mNumbers.append({key, label, minimum, maximum, defaultValue, unit, edit, std::move(current), tab, problemLabel});
+    const int index = int(mNumbers.size()) - 1;
+    connect(edit, &QLineEdit::textChanged, this, [this, index](const QString& text) {
+        const Number& n = mNumbers.at(index);
+        int value = 0;
+        const QString why = problem(n, text.trimmed(), &value);
+        n.problem->setText(why);
+        n.problem->setVisible(!why.isEmpty());
+    });
 }
 
 void BlueV8SettingsDialog::addToggle(QWidget* page, QFormLayout* form, const char* name, const QString& key,
@@ -452,6 +470,21 @@ void BlueV8SettingsDialog::refreshCurrent()
                          : tr("Capture folder: %1").arg(QDir::toNativeSeparators(root)));
 }
 
+QString BlueV8SettingsDialog::allowed(const Number& n) const
+{
+    return openEnded(n) ? tr("at least %1").arg(n.minimum) : tr("%1 to %2").arg(n.minimum).arg(n.maximum);
+}
+
+QString BlueV8SettingsDialog::problem(const Number& n, const QString& text, int* value) const
+{
+    if (text.isEmpty()) return {}; // keeps the value in use
+    bool ok = false;
+    *value = text.toInt(&ok);
+    if (!ok) return tr("Allowed: whole number, %1").arg(allowed(n)); // also beyond what an int holds
+    if (*value < n.minimum || *value > n.maximum) return tr("Allowed: %1").arg(allowed(n));
+    return {};
+}
+
 void BlueV8SettingsDialog::restoreDefaults()
 {
     for (const Number& n : mNumbers) n.edit->setText(QString::number(n.defaultValue));
@@ -461,45 +494,46 @@ void BlueV8SettingsDialog::restoreDefaults()
 
 bool BlueV8SettingsDialog::saveAll()
 {
-    // Everything is checked first: a refused value leaves every setting as it was.
-    QList<QPair<const Number*, int>> typed;
+    // Issue #4 7552123787: each typed value on its own. An allowed one is saved; one that is not
+    // keeps the value in use (never cut to fit; its text stays, the range beside it) and does not
+    // stop the other parameters, the R2 fields or the on/off settings from being saved.
+    QSettings settings;
+    QStringList changed, refused;
+    const Number* firstRefused = nullptr;
     for (const Number& n : mNumbers) {
         const QString text = n.edit->text().trimmed();
         if (text.isEmpty()) continue; // kept
-        bool ok = false;
-        const int value = text.toInt(&ok);
-        if (!ok || value < n.minimum || value > n.maximum) {
-            showPage(n.page);
-            n.edit->setFocus();
-            mStatus->setText(openEnded(n) ? tr("Nothing saved: %1 must be a whole number of at least %2 (at most %3), not \"%4\".")
-                                                .arg(n.label).arg(n.minimum).arg(n.maximum).arg(text)
-                                          : tr("Nothing saved: %1 must be a whole number from %2 to %3, not \"%4\".")
-                                                .arg(n.label).arg(n.minimum).arg(n.maximum).arg(text));
-            return false;
+        int value = 0;
+        if (!problem(n, text, &value).isEmpty()) {
+            refused << tr("%1 \"%2\" (allowed: %3)").arg(n.label, text, allowed(n));
+            if (!firstRefused) firstRefused = &n;
+            continue;
         }
-        typed.append({&n, value});
+        settings.setValue(n.key, value); // the key the settings' own load() reads and clamps
+        changed << n.label;
+        n.edit->clear();
     }
-    // R2: its own check and save (the key only as a complete pair; empty fields keep what is saved).
-    if (!mR2->saveAll()) {
-        showPage(Page::Accounts);
-        mStatus->setText(tr("Nothing saved: R2: %1").arg(mR2->statusText()));
-        return false;
-    }
-    QSettings settings;
-    QStringList changed;
-    for (const auto& [n, value] : typed) {
-        settings.setValue(n->key, value); // the key the settings' own load() reads and clamps
-        changed << n->label;
-    }
+    // R2: its own check and save, field by field (the key only as a complete pair).
+    const bool r2Saved = mR2->saveAll();
     for (const Toggle& t : mToggles) {
         if (t.box->isChecked() == t.current()) continue; // kept
         settings.setValue(t.key, t.box->isChecked());
         changed << t.label;
     }
-    for (const Number& n : mNumbers) n.edit->clear();
     refreshCurrent();
-    mStatus->setText(changed.isEmpty() ? tr("Saved. %1").arg(mR2->statusText())
-                                       : tr("Saved: %1. %2").arg(changed.join(QStringLiteral(", ")), mR2->statusText()));
+    const QString r2 = r2Saved ? mR2->statusText() : tr("R2: %1").arg(mR2->statusText());
+    QString text = changed.isEmpty() ? (refused.isEmpty() && r2Saved ? tr("Saved.") : QString())
+                                     : tr("Saved: %1.").arg(changed.join(QStringLiteral(", ")));
+    if (!refused.isEmpty())
+        text += (text.isEmpty() ? QString() : QStringLiteral(" "))
+                + tr("Not saved, the value in use is kept: %1.").arg(refused.join(QStringLiteral("; ")));
+    mStatus->setText(text.isEmpty() ? r2 : text + QLatin1Char(' ') + r2);
+    if (firstRefused) {
+        showPage(firstRefused->page);
+        firstRefused->edit->setFocus();
+    } else if (!r2Saved) {
+        showPage(Page::Accounts);
+    }
     emit saved();
-    return true;
+    return refused.isEmpty() && r2Saved;
 }

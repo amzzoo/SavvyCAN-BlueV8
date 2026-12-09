@@ -725,28 +725,39 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->actionScripting_INterface, &QAction::triggered, this, &MainWindow::showScriptingWindow);
     connect(ui->actionPreferences, &QAction::triggered, this, &MainWindow::showSettingsDialog);
     {
-        // Issue #2: capture upload to the private R2 bucket (r2dialogs.h).
-        auto* uploadAction = new QAction(tr("Upload a capture ZIP to R2…"), this);
-        uploadAction->setObjectName(QStringLiteral("actionUploadCaptureZip"));
+        // Issue #2: upload to the private R2 bucket (r2dialogs.h). Issue #4 7552123787: "Upload to R2",
+        // a folder (packed into a ZIP, then uploaded) or any ZIP (uploaded as it is).
+        auto* uploadMenu = new QMenu(tr("Upload to R2"), this);
+        uploadMenu->menuAction()->setObjectName(QStringLiteral("actionUploadToR2"));
+        auto* uploadFolderAction = uploadMenu->addAction(tr("Folder…"));
+        uploadFolderAction->setObjectName(QStringLiteral("actionUploadFolderToR2"));
+        auto* uploadZipAction = uploadMenu->addAction(tr("ZIP…"));
+        uploadZipAction->setObjectName(QStringLiteral("actionUploadZipToR2"));
         // Issue #4 7533130257: the one entry for BlueV8's own settings (R2, capture folder, send and
         // diagnostic parameters, with SavvyCAN's GitHub account beside R2). SavvyCAN's own entries
         // (Preferences, GitHub Account) stay as they are.
         auto* settingsAction = new QAction(tr("BlueV8 Settings…"), this);
         settingsAction->setObjectName(QStringLiteral("actionBlueV8Settings"));
-        ui->menuFile->insertAction(ui->actionGitHub_Account, uploadAction);
+        ui->menuFile->insertMenu(ui->actionGitHub_Account, uploadMenu);
         ui->menuFile->insertAction(ui->actionGitHub_Account, settingsAction);
         connect(settingsAction, &QAction::triggered, this,
                 [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Accounts); });
         R2UploadDialog::openSettings = [this](QWidget*) {
             BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Accounts);
         };
-        connect(uploadAction, &QAction::triggered, this, [this] {
-            const QString zip = QFileDialog::getOpenFileName(this, tr("Choose a capture ZIP to upload"), CaptureLocation::root(),
-                                                             tr("Capture ZIP (*.zip)"));
-            if (zip.isEmpty()) return;
-            auto* dialog = new R2UploadDialog(zip, QFileInfo(zip).completeBaseName(), this);
+        const auto openUpload = [this](R2UploadDialog::Manual kind, const QString& path) {
+            if (path.isEmpty()) return;
+            auto* dialog = new R2UploadDialog(kind, path, this);
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             dialog->show();
+        };
+        connect(uploadFolderAction, &QAction::triggered, this, [this, openUpload] {
+            openUpload(R2UploadDialog::Manual::Folder,
+                       QFileDialog::getExistingDirectory(this, tr("Choose a folder to upload"), CaptureLocation::root()));
+        });
+        connect(uploadZipAction, &QAction::triggered, this, [this, openUpload] {
+            openUpload(R2UploadDialog::Manual::Zip, QFileDialog::getOpenFileName(this, tr("Choose a ZIP to upload"),
+                                                                                 CaptureLocation::root(), tr("ZIP (*.zip)")));
         });
     }
     connect(ui->actionUDS_Firmware_Update, &QAction::triggered, this, &MainWindow::showUDSFirmwareUploaderWindow);

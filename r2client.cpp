@@ -49,6 +49,14 @@ void Settings::save() const
 
 QString Settings::validate() const
 {
+    for (const QString& problem : {endpointProblem(endpoint), bucketProblem(bucket), regionProblem(region),
+                                   keyPrefixProblem(keyPrefix)})
+        if (!problem.isEmpty()) return problem;
+    return {};
+}
+
+QString Settings::endpointProblem(const QString& endpoint)
+{
     // Issue #4 7522363555 item 3: the remote is HTTPS only. Plain HTTP is accepted only for an
     // endpoint on this computer (loopback: the in-process fake S3 of the tests), never across a
     // network. Redirects are not followed (ManualRedirectPolicy below), so nothing is downgraded.
@@ -59,9 +67,26 @@ QString Settings::validate() const
         return QStringLiteral("endpoint must be an https:// URL (http:// only for a loopback test endpoint)");
     if (!url.path().isEmpty() && url.path() != QLatin1String("/"))
         return QStringLiteral("endpoint must not contain a path; put the bucket name in Bucket");
+    return {};
+}
+
+QString Settings::bucketProblem(const QString& bucket)
+{
     static const QRegularExpression bucketName(QStringLiteral("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"));
-    if (!bucketName.match(bucket).hasMatch()) return QStringLiteral("bucket name is not valid");
+    if (!bucketName.match(bucket).hasMatch())
+        return QStringLiteral("bucket name is not valid (3 to 63 characters: a-z, 0-9, dot and dash, starting and ending "
+                              "with a letter or digit)");
+    return {};
+}
+
+QString Settings::regionProblem(const QString& region)
+{
     if (region.isEmpty()) return QStringLiteral("region is empty (R2 uses \"auto\")");
+    return {};
+}
+
+QString Settings::keyPrefixProblem(const QString& keyPrefix)
+{
     if (keyPrefix.startsWith(QLatin1Char('/'))) return QStringLiteral("key prefix must not start with /");
     return {};
 }

@@ -613,6 +613,11 @@ private slots:
         QVERIFY2(file.contains(QString::fromUtf8("BlueV8 Settings…")), qPrintable(file.join(", ")));
         QVERIFY2(!file.join(' ').contains("R2 Upload Settings"), qPrintable(file.join(", ")));
         QVERIFY(file.contains("Preferences") && file.contains("GitHub Account..."));
+        // Issue #4 7552123787: "Upload to R2" (was "Upload a capture ZIP to R2"): a folder or a ZIP.
+        QVERIFY2(file.contains("Upload to R2") && !file.join(' ').contains("capture ZIP"), qPrintable(file.join(", ")));
+        QStringList upload;
+        for (QAction *action : window->findChild<QAction *>("actionUploadToR2")->menu()->actions()) upload << action->text();
+        QCOMPARE(upload, QStringList({QString::fromUtf8("Folder…"), QString::fromUtf8("ZIP…")}));
         QVERIFY(!window->findChild<BlueV8SettingsDialog *>());
         window->findChild<QAction *>("actionBlueV8Settings")->trigger();
         auto *shown = window->findChild<BlueV8SettingsDialog *>();

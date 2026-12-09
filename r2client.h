@@ -38,6 +38,12 @@ struct Settings {
     static Settings load();  // QSettings "R2/…", falling back to defaults()
     void save() const;
     QString validate() const; // empty when usable
+    // The same checks one field at a time (issue #4 7552123787: BlueV8 Settings shows the problem
+    // beside the field and saves the other fields); empty when the value is usable.
+    static QString endpointProblem(const QString& endpoint);
+    static QString bucketProblem(const QString& bucket);
+    static QString regionProblem(const QString& region);
+    static QString keyPrefixProblem(const QString& keyPrefix);
     // https://host/bucket/<key>, key percent-encoded per S3 (slashes kept).
     QUrl objectUrl(const QString& key, const ByteList& query = {}) const;
     QString credentialTarget() const; // Credential Manager target name for this endpoint+bucket
