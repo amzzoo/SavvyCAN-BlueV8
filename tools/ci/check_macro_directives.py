@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Fail when a preprocessor directive sits inside a macro argument.
+"""Fail on two MSVC-only compile errors that GCC and Clang do not report.
+
+1. A preprocessor directive inside a macro argument.
 
 A directive (#if, #ifdef, #endif, ...) inside the argument list of a function-like macro is
 undefined behaviour. GCC and Clang accept it silently; MSVC fails with C2121 only after a long
@@ -8,6 +10,10 @@ passed to QVERIFY(...). Fix: move the code into a named lambda defined before th
 
 A macro call is an ALL-CAPS identifier followed by '(' (QVERIFY, QTRY_COMPARE, Q_ASSERT, ...).
 Comments, string and character literals and raw strings are skipped.
+
+2. A Windows SDK lowercase macro used as a name: small (rpcndr.h: #define small char), hyper,
+near, far (minwindef.h). MSVC replaces it and fails far from the cause, e.g. a test variable
+`small` gave C2059 "syntax error: '.'" (CI 48195137632). Fix: choose another name.
 
 Usage: python3 tools/ci/check_macro_directives.py [paths...]  (default: tracked C/C++ files)
 """
@@ -82,6 +88,49 @@ def scan(text):
         i += 1
 
 
+# Upstream SavvyCAN files that use such a name and build today (no Windows header there); left
+# as upstream wrote them.
+UPSTREAM_NAMES_OK = {'unit_tests/test_log_notes.cpp'}
+WINDOWS_MACROS = re.compile(r'\b(small|hyper|near|far)\b')
+
+
+def code_only(text):
+    """The text with comments and string/character literals blanked (newlines kept)."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        if text.startswith('//', i):
+            j = text.find('\n', i)
+            j = n if j < 0 else j
+        elif text.startswith('/*', i):
+            j = text.find('*/', i + 2)
+            j = n if j < 0 else j + 2
+        else:
+            m = re.match(r'(?:u8|[uUL])?R"([^(\s]{0,16})\(', text[i:i + 24])
+            if m and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == '_')):
+                close = ')' + m.group(1) + '"'
+                j = text.find(close, i + m.end())
+                j = n if j < 0 else j + len(close)
+            elif text[i] == '"' or (text[i] == "'" and not (i > 0 and text[i - 1].isalnum())):
+                j = i + 1
+                while j < n and text[j] != text[i] and text[j] != '\n':
+                    j += 2 if text[j] == '\\' else 1
+                j += 1
+            else:
+                out.append(text[i])
+                i += 1
+                continue
+        out.append(''.join(c if c == '\n' else ' ' for c in text[i:j]))
+        i = j
+    return ''.join(out)
+
+
+def windows_macro_names(text):
+    """Yield (line, name) for each Windows SDK lowercase macro used in code."""
+    code = code_only(text)
+    for m in WINDOWS_MACROS.finditer(code):
+        yield code.count('\n', 0, m.start()) + 1, m.group(1)
+
+
 def main(argv):
     paths = argv or [p for p in subprocess.run(['git', 'ls-files'], capture_output=True, text=True,
                                                check=True).stdout.splitlines() if p.endswith(EXTS)]
@@ -95,6 +144,10 @@ def main(argv):
         for line, macro in scan(text):
             print(f'{path}:{line}: preprocessor directive inside {macro}(...) argument '
                   '(MSVC C2121); move the code into a named lambda before the macro')
+            bad += 1
+        for line, name in ([] if path.replace(chr(92), '/') in UPSTREAM_NAMES_OK else windows_macro_names(text)):
+            print(f'{path}:{line}: "{name}" is a macro in the Windows SDK headers (MSVC fails here); '
+                  'use another name')
             bad += 1
     return 1 if bad else 0
 

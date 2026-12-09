@@ -49,6 +49,7 @@ public:
     bool finished() const;
     // Waits up to this long for finished(); for the window closing with a session still open, and tests.
     bool waitFinished(int milliseconds) const;
+    int closeWaitMs() const { return mCloseWaitMs; } // the "diagnostics.jsonl close wait" setting
 
     struct Counters
     {

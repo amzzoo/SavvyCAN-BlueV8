@@ -61,7 +61,7 @@ SendSessionWindow::~SendSessionWindow()
         // The record is closed with the window: what is queued and the final line are written
         // (the writer is given a moment), then the report gets the record's last summary.
         endRecord(QStringLiteral("window closed"));
-        mLog->waitFinished(2000);
+        mLog->waitFinished(mLog->closeWaitMs()); // BlueV8 Settings, default 2000 ms (issue #4 7535146172)
         saveReport();
     }
 }

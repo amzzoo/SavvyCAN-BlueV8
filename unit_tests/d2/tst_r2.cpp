@@ -250,8 +250,8 @@ private slots:
         QCOMPARE(s3.objects.value(again.key).data, other);
         QCOMPARE(again.sha256, R2::SigV4::sha256Hex(other));
         // Single PUT: changed between the hash and the PUT.
-        const QByteArray small = randomBytes(part / 2, 52), small2 = randomBytes(part / 2, 53);
-        const QString file2 = writeFile(QStringLiteral("changing-single.zip"), small);
+        const QByteArray half = randomBytes(part / 2, 52), small2 = randomBytes(part / 2, 53);
+        const QString file2 = writeFile(QStringLiteral("changing-single.zip"), half);
         changed = false; replaced = false;
         s3.fault = [&](const FakeS3::Request& r) {
             if (r.kind == "HEAD" && !changed.exchange(true)) replaced = replace(file2, small2);
