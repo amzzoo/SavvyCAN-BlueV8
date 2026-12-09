@@ -130,6 +130,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     mainwindow.cpp mainwindow.h captureerrorslot.h
     readinesspanel.cpp readinesspanel.h systemreadiness.cpp systemreadiness.h connections/capturelocation.h
     systemload.cpp systemload.h systemloadstate.h
+    leftstatspanel.cpp leftstatspanel.h # issue #4 7538044052: main-window left-side statistics
     sendsessionwindow.cpp sendsessionwindow.h
     bluev8settingsdialog.cpp bluev8settingsdialog.h
     acceptancepanel.cpp acceptancepanel.h sessionacceptance.cpp sessionacceptance.h

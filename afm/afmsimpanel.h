@@ -113,6 +113,18 @@ public:
     // that capture, and the capture is not this panel's to hold.
     bool runsWithCapture() const { return mState != State::Idle && mCaptureOwned; }
     QString recordPath() const;
+    // Issue #4 7538044052: the Send Logic counters for the main window's left side, read-only from
+    // the run's own counters (AfmSimShared::snapshot()): live during a run, after it the last run's.
+    struct LogicStats
+    {
+        bool hasRun = false;    // a run has started in this panel
+        bool running = false;   // that run has not fully ended yet (isBusy())
+        quint64 jsReceived = 0; // frames given to onFrame (after the onFrameFilter)
+        quint64 filtered = 0;   // frames the onFrameFilter kept from onFrame
+        quint64 dropped = 0;    // live frames lost because the run's input queue was full
+        QString inputFilter;    // the run's filter rules (AfmFrameFilter::describe()); empty until it loaded the logic
+    };
+    LogicStats logicStats() const;
 
     void updateLogic();
     void startSending();

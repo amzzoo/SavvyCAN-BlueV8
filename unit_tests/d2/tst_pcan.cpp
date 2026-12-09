@@ -5306,6 +5306,43 @@ private slots:
         c.start(); QVERIFY(c.sessionDirectory()!=first); c.stop(); QCOMPARE(api->uninitializes.load(),2);
         QVERIFY(QFile::exists(QDir(first).filePath("events.txt")));
     }
+    // Issue #4 7538044052: captureControlState().received is the health "Received" count shown on the
+    // main window's left side: every frame read from the driver in the latest session, from 0 again in
+    // a new session; a send session's local echoes are not counted.
+    void captureStateReceivedCount() {
+        {
+            QTemporaryDir dir; auto api=std::make_shared<FakeApi>(); api->data(5);
+            PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+            QCOMPARE(c.captureControlState().received,quint64(0));
+            c.start();
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(5),3000);
+            QVERIFY2(c.captureControlState().health.startsWith(QStringLiteral("Received 5;")),qPrintable(c.captureControlState().health));
+            worker(c,[&] { api->data(3); c.drain(); });
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(8),3000);
+            c.stop();
+            QCOMPARE(c.captureControlState().received,quint64(8)); // the latest session's, after it ended
+            api->data(2);
+            c.start(); // a new session counts from 0
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(2),3000);
+            c.stop(); QVERIFY(c.prepareForDestruction());
+        }
+        QTemporaryDir dir; auto api=std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        PcanSendSink::Settings s;
+        auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, s);
+        QVERIFY(sendStartAndWait(c, sink));
+        QCOMPARE(c.captureControlState().received,quint64(0));
+        worker(c,[&] {
+            FakeApi::Record r; r.msg.ID=0x7E8; r.msg.LEN=1; r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD|PCAN_MESSAGE_ECHO;
+            api->records.push_back(r); // a local echo of a frame this session sent
+            r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD; api->records.push_back(r); api->records.push_back(r);
+            c.drain();
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(2),3000);
+        QTest::qWait(100);
+        QCOMPARE(c.captureControlState().received,quint64(2));
+    }
     void transmitRejectedBeforeEcho() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
