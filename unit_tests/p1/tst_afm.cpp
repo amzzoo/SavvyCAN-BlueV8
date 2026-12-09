@@ -41,6 +41,7 @@
 #include "capturesessionspanel.h"
 #include "systemload.h"
 #include "leftstatspanel.h"
+#include "vehiclestate.h"
 #include <QPlainTextEdit>
 #include <QToolButton>
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
@@ -479,7 +480,8 @@ private slots:
     }
 
     // Issue #4 7538044052: System Load at the top; the right panel in the maintainer's order, top to
-    // bottom; the frame table's own statistics hidden; no separate capture folder row.
+    // bottom; the frame table's own statistics hidden; no separate capture folder row. 7552123787:
+    // Vehicle State (dropdowns, then the box) at the top; Capture Status on the left above Send Logic.
     void mainWindowLayoutOrder() {
         auto *outer = window->ui->verticalLayout_2;
         QCOMPARE(outer->count(), 2); // System Load, then the frame list beside the right panel
@@ -487,12 +489,13 @@ private slots:
         QCOMPARE(outer->itemAt(1)->widget(), static_cast<QWidget *>(window->ui->splitterMain));
         auto *right = window->ui->verticalLayout;
         const QList<QWidget *> order = {
-            window->ui->lblCaptureScenario, window->ui->cbCaptureScenario,
+            window->ui->lblVehicleState, window->findChild<VehicleStatePicker *>(QStringLiteral("vehicleStatePicker")),
+            window->ui->leVehicleState,
             window->findChild<QLineEdit *>(QStringLiteral("leCaptureTrialId")),
             window->findChild<QLineEdit *>(QStringLiteral("leCaptureVideoName")),
             window->afmPanel, window->sendSessionWindow, window->ui->lblTraceCaptureStatus,
             window->ui->lblTraceCaptureDirectory, window->readinessPanel, window->ui->btnTraceCapture,
-            window->sessionsPanel, window->ui->btnCaptureToggle};
+            window->ui->btnCaptureToggle};
         int last = -1;
         for (QWidget *w : order) {
             QVERIFY(w);
@@ -500,10 +503,12 @@ private slots:
             QVERIFY2(at > last, qPrintable(QStringLiteral("%1 at %2, after %3").arg(w->objectName()).arg(at).arg(last)));
             last = at;
         }
-        for (int i = 0; i < right->indexOf(window->ui->lblCaptureScenario); ++i) {
+        QCOMPARE(window->ui->lblVehicleState->text(), QStringLiteral("Vehicle State"));
+        for (int i = 0; i < right->indexOf(window->ui->lblVehicleState); ++i) {
             QWidget *w = right->itemAt(i)->widget();
-            QVERIFY2(!w || w->isHidden(), qPrintable(w->objectName() + QStringLiteral(" shown above the scenario")));
+            QVERIFY2(!w || w->isHidden(), qPrintable(w->objectName() + QStringLiteral(" shown above Vehicle State")));
         }
+        QCOMPARE(right->indexOf(window->sessionsPanel), -1);
         for (QWidget *w : {window->ui->label, window->ui->lbNumFrames, window->ui->label_6, window->ui->lbFPS})
             QVERIFY2(w->isHidden(), qPrintable(w->objectName()));
         QVERIFY(!window->findChild<QWidget *>(QStringLiteral("lblCaptureFolder")));
@@ -514,10 +519,92 @@ private slots:
         QCOMPARE(window->ui->splitterLeft->indexOf(column), 0);
         QCOMPARE(column->layout()->indexOf(window->leftStats->pcanBox()), 0);
         QCOMPARE(column->layout()->indexOf(window->ui->canFramesView), 1);
-        QCOMPARE(column->layout()->indexOf(window->leftStats), 2);
+        QCOMPARE(column->layout()->indexOf(window->sessionsPanel), 2); // Capture Status, above Send Logic
+        QCOMPARE(column->layout()->indexOf(window->leftStats), 3);
+        QCOMPARE(window->sessionsPanel->findChild<QLabel *>(QStringLiteral("lblCaptureSessions"))->text(),
+                 QStringLiteral("<b>Capture Status</b>"));
         QTRY_VERIFY(!window->findChild<QLabel *>(QStringLiteral("pcanFramesRead"))->text().isEmpty());
         QTRY_COMPARE(window->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(),
                      QString::number(window->afmPanel->logicStats().jsReceived));
+    }
+
+    // Issue #4 7552123787: Vehicle State, four multi-select dropdowns; a click checks or unchecks an
+    // option (the menu stays open) and the checked options go into the editable box, whose final
+    // text is the capture's scenario (tst_logging captureControlsStartStopAndScenario: folder name
+    // and session.json).
+    void vehicleStateDropdowns() {
+        auto *picker = window->findChild<VehicleStatePicker *>(QStringLiteral("vehicleStatePicker"));
+        QVERIFY(picker);
+        auto *box = window->ui->leVehicleState;
+        const QString before = box->text();
+        const auto restore = qScopeGuard([&] { box->setText(before); });
+        QCOMPARE(box->maxLength(), 80);
+        const QStringList titles{"Door", "Key", "Bus", "Engine / Power"};
+        const QList<QStringList> options{
+            {"DoorLocked", "DoorUnlock"}, {"KeyLock", "KeyAcc", "KeyRun", "KeyStart"}, {"WakeUp", "BusSleep", "ReadySleep"},
+            {"PowerOff", "EngineOff", "ColdCrank", "HotCrank", "Idle", "Running", "AutoStop"}};
+        QCOMPARE(picker->buttons().size(), 4);
+        for (int g = 0; g < 4; ++g) {
+            QToolButton *button = picker->buttons()[g];
+            QCOMPARE(button->text(), titles[g]);
+            QCOMPARE(button->popupMode(), QToolButton::InstantPopup);
+            QStringList shown;
+            for (QAction *a : button->menu()->actions()) { QVERIFY(a->isCheckable()); shown << a->text(); }
+            QCOMPARE(shown, options[g]);
+        }
+        // A click in the open menu checks the option, writes it into the box and leaves the menu open.
+        box->clear();
+        QMenu *key = picker->buttons()[1]->menu();
+        key->popup(picker->mapToGlobal(QPoint(0, picker->height())));
+        QVERIFY(QTest::qWaitForWindowExposed(key));
+        QAction *run = picker->action("KeyRun");
+        QTest::mouseClick(key, Qt::LeftButton, {}, key->actionGeometry(run).center());
+        QVERIFY(run->isChecked()); QCOMPARE(box->text(), QStringLiteral("KeyRun"));
+        QVERIFY(key->isVisible());
+        QTest::mouseClick(key, Qt::LeftButton, {}, key->actionGeometry(picker->action("KeyAcc")).center());
+        QCOMPARE(box->text(), QStringLiteral("KeyAcc KeyRun"));
+        QTest::mouseClick(key, Qt::LeftButton, {}, key->actionGeometry(run).center()); // and unchecks it
+        QVERIFY(!run->isChecked()); QCOMPARE(box->text(), QStringLiteral("KeyAcc"));
+        QVERIFY(key->isVisible());
+        key->close();
+        // Group and option order, whatever the click order.
+        picker->action("Running")->trigger();
+        picker->action("WakeUp")->trigger();
+        picker->action("DoorLocked")->trigger();
+        QCOMPARE(box->text(), QStringLiteral("DoorLocked KeyAcc WakeUp Running"));
+        // The box can be typed in: its words check their options; other words stay, after the options.
+        box->setText(QStringLiteral("test 3 idle DoorLocked"));
+        QVERIFY(picker->action("Idle")->isChecked()); QVERIFY(picker->action("DoorLocked")->isChecked());
+        QVERIFY(!picker->action("KeyAcc")->isChecked());
+        picker->action("KeyStart")->trigger();
+        QCOMPARE(box->text(), QStringLiteral("DoorLocked KeyStart Idle test 3"));
+        picker->action("DoorLocked")->trigger();
+        QCOMPARE(box->text(), QStringLiteral("KeyStart Idle test 3"));
+        QCOMPARE(VehicleState::toggled(QStringLiteral("  a   b "), QStringLiteral("HotCrank"), false), QStringLiteral("a b"));
+        // Never cut short: an option that would pass 80 characters stays unchecked, the box unchanged.
+        const QString long75(75, QLatin1Char('x'));
+        box->setText(long75);
+        QSignalSpy refused(picker, &VehicleStatePicker::refused);
+        picker->action("ColdCrank")->trigger();
+        QCOMPARE(refused.size(), 1); QVERIFY(refused[0][0].toString().contains("80"));
+        QVERIFY(!picker->action("ColdCrank")->isChecked()); QCOMPARE(box->text(), long75);
+        picker->action("Idle")->trigger(); // "Idle " and 75 characters: 80 fits
+        QCOMPARE(box->text(), QStringLiteral("Idle ") + long75); QCOMPARE(refused.size(), 1);
+        // Every option clicked: what fits is added, the rest refused, nothing truncated.
+        box->clear();
+        for (const auto &group : VehicleState::groups())
+            for (const auto &option : group.options) picker->action(option)->trigger();
+        QVERIFY(box->text().size() <= 80);
+        QVERIFY(refused.size() > 1);
+        for (const auto &group : VehicleState::groups())
+            for (const auto &option : group.options)
+                QCOMPARE(picker->action(option)->isChecked(), box->text().split(' ').contains(option));
+        // The dropdowns are locked with the box (while a capture starts, runs or stops).
+        const bool enabled = box->isEnabled();
+        box->setEnabled(false);
+        for (auto *button : picker->buttons()) QVERIFY(!button->isEnabled());
+        box->setEnabled(enabled);
+        for (auto *button : picker->buttons()) QCOMPARE(button->isEnabled(), enabled);
     }
 
     void bluev8SettingsEntries() {
@@ -526,6 +613,11 @@ private slots:
         QVERIFY2(file.contains(QString::fromUtf8("BlueV8 Settings…")), qPrintable(file.join(", ")));
         QVERIFY2(!file.join(' ').contains("R2 Upload Settings"), qPrintable(file.join(", ")));
         QVERIFY(file.contains("Preferences") && file.contains("GitHub Account..."));
+        // Issue #4 7552123787: "Upload to R2" (was "Upload a capture ZIP to R2"): a folder or a ZIP.
+        QVERIFY2(file.contains("Upload to R2") && !file.join(' ').contains("capture ZIP"), qPrintable(file.join(", ")));
+        QStringList upload;
+        for (QAction *action : window->findChild<QAction *>("actionUploadToR2")->menu()->actions()) upload << action->text();
+        QCOMPARE(upload, QStringList({QString::fromUtf8("Folder…"), QString::fromUtf8("ZIP…")}));
         QVERIFY(!window->findChild<BlueV8SettingsDialog *>());
         window->findChild<QAction *>("actionBlueV8Settings")->trigger();
         auto *shown = window->findChild<BlueV8SettingsDialog *>();
@@ -1585,15 +1677,21 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                  qPrintable(refusedStop["fault"].toString()));
     }
 
-    // Issue #4 7538044052: the left side's PCAN numbers: frames read is the connection's count;
-    // frames per second follows the measured time between samples over about the last second,
-    // and a new session that starts its count again at 0 never gives a negative rate.
+    // Issue #4 7538044052, 7552123787 items 4 and 5: the left side's PCAN numbers. Frames read is the
+    // connection's count; its f/s (was "Frames per second") is the change of the count since the
+    // previous refresh over the measured time. The numbers change at most once a second (the GUI
+    // tick calls more often), when the connection comes or goes, and a new session that starts its
+    // count again at 0 never gives a negative rate.
     void leftStatsPcanFramesPerSecond()
     {
         LeftStatsPanel panel;
         auto *total = panel.findChild<QLabel *>(QStringLiteral("pcanFramesRead"));
         auto *rate = panel.findChild<QLabel *>(QStringLiteral("pcanFramesPerSecond"));
         QVERIFY(total && rate);
+        QStringList texts;
+        for (auto *label : panel.findChildren<QLabel *>()) texts << label->text();
+        QVERIFY2(texts.contains(QStringLiteral("f/s")), qPrintable(texts.join(QLatin1Char('|'))));
+        QVERIFY2(!texts.join(QLatin1Char('|')).contains(QStringLiteral("Frames per second")), qPrintable(texts.join(QLatin1Char('|'))));
         QCOMPARE(total->text(), QStringLiteral("-")); // no PCAN capture connection
         QCOMPARE(rate->text(), QStringLiteral("-"));
         CANConnection::CaptureControlState state;
@@ -1602,38 +1700,159 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             state.received = received;
             panel.updatePcan(&state, ms);
         };
-        at(10000, 0);
+        at(10000, 0); // the first values are shown at once
         QCOMPARE(total->text(), QStringLiteral("0"));
         QCOMPARE(rate->text(), QStringLiteral("0"));
-        at(10500, 500); // 500 frames in 500 ms
-        QCOMPARE(total->text(), QStringLiteral("500"));
-        QCOMPARE(rate->text(), QStringLiteral("1000"));
-        at(10750, 1000); // 1000 frames in 750 ms
-        QCOMPARE(rate->text(), QStringLiteral("1333"));
-        at(11000, 1500);
-        QCOMPARE(rate->text(), QStringLiteral("1500")); // 1500 frames in the last 1000 ms
-        at(11500, 1500); // nothing new: the last second (10500..11500) read 1000
-        QCOMPARE(total->text(), QStringLiteral("1500"));
-        QCOMPARE(rate->text(), QStringLiteral("1000"));
-        at(12600, 1500); // idle for over a second
+        at(10250, 250);
+        at(10500, 500);
+        at(10750, 750);
+        QCOMPARE(total->text(), QStringLiteral("0")); // not yet a second
         QCOMPARE(rate->text(), QStringLiteral("0"));
-        at(12850, 100); // a new session: 100 frames since the last sample, 250 ms ago
-        QCOMPARE(total->text(), QStringLiteral("100"));
-        QCOMPARE(rate->text(), QStringLiteral("400"));
-        at(13100, 300);
-        QCOMPARE(rate->text(), QStringLiteral("600")); // 300 frames in 500 ms
-        at(13100, 350); // same millisecond: the newer count, measured from the same start
-        QCOMPARE(total->text(), QStringLiteral("350"));
-        QCOMPARE(rate->text(), QStringLiteral("700"));
-        state.supported = false; // not a capture connection: as none
-        panel.updatePcan(&state, 13350);
+        at(11000, 1000); // 1000 frames in 1000 ms
+        QCOMPARE(total->text(), QStringLiteral("1000"));
+        QCOMPARE(rate->text(), QStringLiteral("1000"));
+        at(12250, 2500); // the tick came late: 1500 frames in 1250 ms
+        QCOMPARE(total->text(), QStringLiteral("2500"));
+        QCOMPARE(rate->text(), QStringLiteral("1200"));
+        at(13250, 2500); // idle for a second
+        QCOMPARE(rate->text(), QStringLiteral("0"));
+        at(13500, 100); // a new session: its 100 frames came after the previous refresh...
+        QCOMPARE(total->text(), QStringLiteral("2500")); // ...shown at the next one
+        at(14250, 400);
+        QCOMPARE(total->text(), QStringLiteral("400"));
+        QCOMPARE(rate->text(), QStringLiteral("400")); // 400 frames in 1000 ms
+        state.supported = false; // not a capture connection: as none, at once
+        panel.updatePcan(&state, 14500);
         QCOMPARE(total->text(), QStringLiteral("-"));
+        QCOMPARE(rate->text(), QStringLiteral("-"));
         panel.updatePcan(nullptr);
         QCOMPARE(rate->text(), QStringLiteral("-"));
-        state.supported = true; // back: the rate starts again from this sample
-        at(13600, 400);
-        QCOMPARE(total->text(), QStringLiteral("400"));
+        state.supported = true; // back: shown at once, the rate starts again from this sample
+        at(14750, 500);
+        QCOMPARE(total->text(), QStringLiteral("500"));
         QCOMPARE(rate->text(), QStringLiteral("0"));
+    }
+
+    // Issue #4 7552123787 items 5 and 7: every statistic shows its count and f/s; one the driver cannot
+    // report (-1) is N/A, never 0; a value of 0 is 0. Clear starts the counts shown from 0 and changes
+    // nothing it was given; a new session after Clear shows all of its own counts.
+    void leftStatsNotAvailableAndClear()
+    {
+        LeftStatsPanel panel;
+        const QStringList names{QStringLiteral("pcanDiagnosticRx"), QStringLiteral("pcanDiagnosticTx"), QStringLiteral("pcanRemote"),
+                                QStringLiteral("pcanError"), QStringLiteral("pcanOverload"), QStringLiteral("pcanEcho"),
+                                QStringLiteral("pcanInvalid"), QStringLiteral("pcanStatus"), QStringLiteral("pcanOverrun"),
+                                QStringLiteral("pcanQueueOverrun"), QStringLiteral("pcanReadError"), QStringLiteral("pcanWriteError")};
+        for (const QString &name : names) {
+            QVERIFY2(panel.findChild<QLabel *>(name) && panel.findChild<QLabel *>(name + QStringLiteral("Rate")), qPrintable(name));
+            QCOMPARE(panel.findChild<QLabel *>(name)->text(), QStringLiteral("-"));
+        }
+        const auto text = [&](const QString &name) { return panel.findChild<QLabel *>(name)->text(); };
+        auto *clear = panel.findChild<QPushButton *>(QStringLiteral("pcanStatsClear"));
+        QVERIFY(clear);
+        QCOMPARE(clear->text(), QStringLiteral("Clear"));
+
+        CANConnection::CaptureControlState state; // a backend without these counters: all -1
+        state.supported = true;
+        panel.updatePcan(&state, 1000);
+        for (const QString &name : names) {
+            QCOMPARE(text(name), QStringLiteral("N/A"));
+            QCOMPARE(text(name + QStringLiteral("Rate")), QStringLiteral("N/A"));
+        }
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("0"));
+
+        auto &s = state.stats; // as PCAN gives them: everything but overload
+        s.session = 7;
+        s.diagnosticRx = 10; s.diagnosticTx = 4; s.remote = 0; s.error = 2; s.echo = 0; s.invalid = 0;
+        s.status = 1; s.overrun = 0; s.queueOverrun = 0; s.readError = 1; s.writeError = 0;
+        state.received = 100;
+        panel.updatePcan(&state, 2000);
+        QCOMPARE(text(QStringLiteral("pcanOverload")), QStringLiteral("N/A"));
+        QCOMPARE(text(QStringLiteral("pcanOverloadRate")), QStringLiteral("N/A"));
+        QCOMPARE(text(QStringLiteral("pcanRemote")), QStringLiteral("0")); // a real 0
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("10"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("10")); // from 0 (N/A) to 10 in 1000 ms
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("100"));
+        QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("100"));
+
+        const auto before = state;
+        clear->click();
+        for (const QString &name : names)
+            if (name != QStringLiteral("pcanOverload")) QCOMPARE(text(name), QStringLiteral("0"));
+        QCOMPARE(text(QStringLiteral("pcanOverload")), QStringLiteral("N/A"));
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("0"));
+        QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("100")); // the speed, not a count
+        QCOMPARE(state.received, before.received); // only what is shown
+        QCOMPARE(state.stats.diagnosticRx, before.stats.diagnosticRx);
+
+        s.diagnosticRx = 25; s.error = 3; state.received = 400;
+        panel.updatePcan(&state, 2500);
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("0")); // the next refresh is due at 3000
+        panel.updatePcan(&state, 3000);
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("15")); // since Clear
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("15"));
+        QCOMPARE(text(QStringLiteral("pcanError")), QStringLiteral("1"));
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("300"));
+        QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("300"));
+
+        // A new session (new counters, here already above the Clear values): all of its counts.
+        s.session = 8; s.diagnosticRx = 30; s.error = 0; state.received = 500;
+        panel.updatePcan(&state, 4000);
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("30"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("30"));
+        QCOMPARE(text(QStringLiteral("pcanError")), QStringLiteral("0"));
+        QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("500"));
+
+        panel.updatePcan(nullptr, 4100); // no connection: "-", Clear changes nothing
+        clear->click();
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("-"));
+    }
+
+    // Issue #4 7552123787 item 6: the main window's table shows the newest 50 frames received live,
+    // while the model keeps every one; a table row maps to its own frame (double click, centring on
+    // a frame); a loaded list is shown whole.
+    void mainWindowLiveTableShowsNewestFifty()
+    {
+        auto *view = window->ui->canFramesView;
+        QVERIFY(qobject_cast<CommFrameLiveView *>(view->model()));
+        auto clear = qScopeGuard([&] { window->model->clearFrames(); });
+        window->model->clearFrames();
+        QVector<CommFrame> frames;
+        for (int i = 0; i < 120; ++i) {
+            CommFrame f;
+            f.setFrameId(0x100 + i);
+            f.setBus(0);
+            f.setPayload(QByteArray::fromHex("0102"));
+            f.setTimeStamp(CommFrame::TimeStamp(0, 1000 * (i + 1)));
+            frames.append(f);
+        }
+        window->model->addFrames(nullptr, frames);
+        window->tickGUIUpdate();
+        QCOMPARE(window->model->getListReference()->size(), 120);
+        QCOMPARE(window->model->getFilteredListReference()->size(), 120);
+        QCOMPARE(view->model()->rowCount(), 50);
+        const auto id = [&](const QAbstractItemModel *m, int row) { return m->index(row, int(Column::FrameId)).data().toString(); };
+        QCOMPARE(id(view->model(), 0), id(window->model, 70));
+        QCOMPARE(id(view->model(), 49), id(window->model, 119));
+        QSignalSpy centre(window, &MainWindow::sendCenterTimeID);
+        window->gridDoubleClicked(view->model()->index(0, 0));
+        QCOMPARE(centre.size(), 1);
+        QCOMPARE(centre.at(0).at(0).value<uint32_t>(), uint32_t(0x146)); // its frame, not the model's first
+        const auto centreOn = [&](int row) { // the model's frame at row, by its ID and time
+            const CommFrame &f = window->model->getListReference()->at(row);
+            window->gotCenterTimeID(f.frameId(), (double(f.timeStamp().microSeconds()) + 0.5) / 1000000.0);
+        };
+        centreOn(80); // shown as row 10
+        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 10);
+        view->clearSelection();
+        centreOn(0); // not in the table: nothing selected
+        QVERIFY(view->selectionModel()->selectedIndexes().isEmpty());
+
+        window->model->clearFrames(); // as loading a file
+        window->model->insertFrames(frames);
+        window->tickGUIUpdate();
+        QCOMPARE(view->model()->rowCount(), 120);
+        QCOMPARE(id(view->model(), 0), id(window->model, 0));
     }
 
     // Issue #4 7538044052: Send Logic on the left side: Dropped is red only above 0; Input Filter
@@ -2480,8 +2699,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
-        const QString scenario = window->ui->cbCaptureScenario->currentText();
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
+        const QString scenario = window->ui->leVehicleState->text();
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
 
         // Issue #4 7537201658: the development Start is a replay (the panel's own live session is
@@ -2494,7 +2713,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(panel->isBusy());
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
         QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("Send Logic running")));
-        QCOMPARE(window->ui->cbCaptureScenario->currentText(), scenario);
+        QCOMPARE(window->ui->leVehicleState->text(), scenario);
         emit window->ui->btnTraceCapture->clicked(); // the click handler refuses on its own as well
         QCOMPARE(capture.captureStarts, 0);
         QVERIFY(!capture.capture.active);
@@ -2547,7 +2766,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(panel->withCaptureBox->isChecked());
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
 
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
@@ -2611,7 +2830,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QVERIFY(!shown->isHidden());
         window->afmPanel = panel.get();
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_COMPARE(capture.jsCaptureStarts, 1);
@@ -2689,7 +2908,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         });
         const auto status = [&] { return window->ui->lblTraceCaptureStatus->text(); };
         const auto starts = [&] { return capture.captureStarts + capture.jsCaptureStarts + other.captureStarts + other.jsCaptureStarts; };
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
 
         // No verified logic: the question is whether to capture only. While it is open the
         // connection is removed and another one added.
@@ -2890,8 +3109,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             const auto s = capture.captureControlState();
             return !s.active && !s.startInFlight && !s.stopInFlight;
         };
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
-        const QString scenario = window->ui->cbCaptureScenario->currentText().simplified();
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
+        const QString scenario = window->ui->leVehicleState->text().simplified();
         QVERIFY(!scenario.isEmpty());
 
         // The send session panel is in the capture controls: "Send frames", checked by default, and no
@@ -3195,7 +3414,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         auto restore = qScopeGuard([&] { window->afmPanel = original; });
         QVERIFY(QMetaObject::invokeMethod(window->frameSender, [] {}, Qt::BlockingQueuedConnection));
         window->model->clearFrames();
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
 
         panel->startButton->click();
@@ -3431,6 +3650,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(sessionJson.open(QIODevice::ReadOnly));
         const QJsonObject meta = QJsonDocument::fromJson(sessionJson.readAll()).object();
         QCOMPARE(meta["capture_scenario"].toString(), QStringLiteral("baseline-A"));
+        QCOMPARE(meta["vehicle_state"].toString(), QStringLiteral("baseline-A"));
         QVERIFY(meta["js_input"].toString().contains(QStringLiteral("never the TRC")));
         QCOMPARE(meta["final_state"].toObject()["received"].toInt(), 12); // every frame, filtered or not
         QCOMPARE(api->values[PCAN_LISTEN_ONLY], DWORD(PCAN_PARAMETER_ON)); // passive: nothing can be sent

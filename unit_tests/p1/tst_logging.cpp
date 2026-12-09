@@ -36,6 +36,9 @@
 #include "systemload.h"
 #include "lognotesdialog.h"
 #include "capturesessionspanel.h"
+#include "vehiclestate.h"
+#include <QAction>
+#include <QToolButton>
 #include "r2dialogs.h"
 #include <QUrl>
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
@@ -688,7 +691,7 @@ private slots:
         auto* folder = window->ui->lblTraceCaptureDirectory;
         const QString previous = QStringLiteral("Previous session");
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
         QString first = capture.sessionDirectory();
@@ -733,17 +736,24 @@ private slots:
         auto worker = [&](const std::function<void()>& f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QCOMPARE(api->initializes.load(), 0);
-        QCOMPARE(window->ui->cbCaptureScenario->currentText(), QStringLiteral("Cruise"));
-        QCOMPARE(window->ui->cbCaptureScenario->count(), 4);
-        window->ui->cbCaptureScenario->setEditText("  ");
+        // Issue #4 7552123787: Vehicle State (was the capture scenario); an empty box starts nothing.
+        window->ui->leVehicleState->setText("  ");
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QCOMPARE(api->initializes.load(), 0);
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains("Vehicle State"));
+        // Options checked in the dropdowns go into the box, in group and option order.
+        auto* picker = window->findChild<VehicleStatePicker*>(QStringLiteral("vehicleStatePicker"));
+        QVERIFY(picker);
+        window->ui->leVehicleState->clear();
+        picker->action(QStringLiteral("KeyRun"))->trigger();
+        picker->action(QStringLiteral("DoorLocked"))->trigger();
+        QCOMPARE(window->ui->leVehicleState->text(), QStringLiteral("DoorLocked KeyRun"));
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QVERIFY(capture.captureControlState().active);
-        QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
+        QVERIFY(!window->ui->leVehicleState->isEnabled());
+        for (auto* button : picker->buttons()) QVERIFY(!button->isEnabled()); // locked with the box
         const QString first = capture.sessionDirectory();
         QVERIFY(!capture.startCapture(QStringLiteral("不能切换")));
         QCOMPARE(capture.sessionDirectory(), first); QCOMPARE(api->initializes.load(), 1);
@@ -758,19 +768,25 @@ private slots:
         }
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY(!capture.captureControlState().stopInFlight);
-        QTRY_VERIFY(window->ui->cbCaptureScenario->isEnabled());
+        QTRY_VERIFY(window->ui->leVehicleState->isEnabled());
         QVERIFY(!capture.captureControlState().active); QCOMPARE(api->uninitializes.load(), 1);
-        QVERIFY(window->ui->cbCaptureScenario->isEnabled());
+        QVERIFY(window->ui->leVehicleState->isEnabled());
+        for (auto* button : picker->buttons()) QVERIFY(button->isEnabled());
         QVERIFY(window->model->rowCount() >= 8);
         const QString firstFinal = capture.sessionDirectory(); // issue #4 7540360218: renamed after Stop
-        QVERIFY2(QFileInfo(firstFinal).fileName().contains(QStringLiteral("_Cruise_listen_S")), qPrintable(firstFinal));
+        QVERIFY2(QFileInfo(firstFinal).fileName().contains(QStringLiteral("_DoorLocked_KeyRun_listen_S")), qPrintable(firstFinal));
         auto metadata = QJsonDocument::fromJson(readFile(firstFinal + "/session.json")).object();
-        QCOMPARE(metadata["capture_scenario"].toString(), QStringLiteral("Cruise"));
+        QCOMPARE(metadata["capture_scenario"].toString(), QStringLiteral("DoorLocked KeyRun"));
+        QCOMPARE(metadata["vehicle_state"].toString(), QStringLiteral("DoorLocked KeyRun"));
+        QVERIFY(metadata["trace_filename_prefix"].toString().contains(QStringLiteral("_DoorLocked KeyRun_")));
         QCOMPARE(metadata["trace_final"].toObject()["state"].toString(), QString("confirmed_off"));
         const QString namedTrace = firstFinal + '/' + metadata["trace_filename_prefix"].toString() + "PCAN_USBBUS1_1.trc";
         QVERIFY(!QFile::exists(firstFinal + "/PCAN_USBBUS1_1.trc")); QCOMPARE(readFile(namedTrace), QByteArray("software naming fixture"));
+        // The box's final text wins: typed over the checked options.
+        QCOMPARE(window->ui->leVehicleState->text(), QStringLiteral("DoorLocked KeyRun"));
         const QString custom = QStringLiteral("冷车/启动:自定义");
-        window->ui->cbCaptureScenario->setEditText(custom);
+        window->ui->leVehicleState->setText(custom);
+        QVERIFY(!picker->action(QStringLiteral("DoorLocked"))->isChecked());
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
@@ -795,6 +811,7 @@ private slots:
         QVERIFY2(QFileInfo(secondFinal).fileName().contains(QStringLiteral("_冷车_启动_自定义_listen_S")), qPrintable(secondFinal));
         metadata = QJsonDocument::fromJson(readFile(secondFinal + "/session.json")).object();
         QCOMPARE(metadata["capture_scenario"].toString(), custom);
+        QCOMPARE(metadata["vehicle_state"].toString(), custom);
         QVERIFY(metadata["trace_filename_prefix"].toString().contains(QStringLiteral("冷车_启动_自定义")));
         QCOMPARE(readFile(secondFinal + '/' + metadata["trace_filename_prefix"].toString() + "PCAN_USBBUS1_2.trc"), QByteArray("custom fixture"));
         QCOMPARE(metadata["trace_final"].toObject()["state"].toString(), QString("confirmed_off"));
@@ -804,7 +821,7 @@ private slots:
         QTRY_VERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("Stopped; not recording")));
         QVERIFY(!window->continuousLogging); QVERIFY(!FrameFileIO::continuousFile.isOpen());
         QVERIFY(!api->wrongThread.load());
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
     }
     void captureErrorSlotNeverBlocksEmitter() {
         // The Reader/Diagnostics thread records backend errors into the slot the GUI reads.
@@ -840,7 +857,7 @@ private slots:
         auto worker = [&](const std::function<void()>& f) { return QMetaObject::invokeMethod(&capture, f, Qt::BlockingQueuedConnection); };
         auto headline = [&] { return window->ui->lblTraceCaptureStatus->text().section(QLatin1Char('\n'), 0, 0); };
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         // Start first runs the asynchronous pre-Start check (issue #2), so startInFlight is
         // still false right after the click: wait for the capture itself.
@@ -862,7 +879,7 @@ private slots:
         QVERIFY(!capture.captureControlState().active); QVERIFY(capture.hasCaptureFailure());
         QTRY_VERIFY(headline().startsWith(QStringLiteral("Capture error; not recording")));
         QVERIFY(!api->wrongThread.load());
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
     }
     void captureCloseCancellation_data() {
         QTest::addColumn<bool>("dbc");
@@ -1194,7 +1211,7 @@ private slots:
             manager->remove(&capture); capture.prepareForDestruction();
         });
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
-        window->ui->cbCaptureScenario->setCurrentIndex(0);
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton); // pre-Start check, then Start
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight,4000);
         QCOMPARE(window->readinessPanel->sessionRoot(), rootA);
@@ -1285,7 +1302,7 @@ private slots:
         QCOMPARE(capture.captureControlState().stopCompleted,request);
         QVERIFY(capture.captureControlState().deviceReleased); QVERIFY(capture.captureControlState().diagnosticsComplete);
         QVERIFY(!capture.captureControlState().stopPending); QCOMPARE(api->uninitializes.load(),1);
-        QTRY_VERIFY(window->ui->cbCaptureScenario->isEnabled());
+        QTRY_VERIFY(window->ui->leVehicleState->isEnabled());
         // The next session cannot inherit a stale stop completion.
         QTest::mouseClick(window->ui->btnTraceCapture,Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
@@ -1522,7 +1539,7 @@ private slots:
             else { QCOMPARE(readFile(originalTrace), QByteArray("original")); QCOMPARE(readFile(conflictingTrace), QByteArray("existing")); }
             QVERIFY(capture.captureControlState().stopPending);
             QVERIFY(!capture.prepareForDestruction()); // failed cleanup cannot retire/replace the owner
-            QVERIFY(!window->ui->cbCaptureScenario->isEnabled());
+            QVERIFY(!window->ui->leVehicleState->isEnabled());
             QVERIFY(window->ui->btnTraceCapture->text().contains(QStringLiteral("Retry")));
             // Long Stop/health text must not squeeze the capture button to 0 px (it could not be clicked).
             QVERIFY(window->ui->btnTraceCapture->height() > 0 && window->ui->btnTraceCapture->width() > 0);
@@ -1569,7 +1586,7 @@ private slots:
                     .append("; ").append(beforeRetry).append("; ").append(afterRetry)
                     .append("; events.txt=").append(QString::fromUtf8(readFile(capture.sessionDirectory() + "/events.txt")).right(3000)).toUtf8();
             };
-            QTRY_VERIFY2(window->ui->cbCaptureScenario->isEnabled(), controlState().constData());
+            QTRY_VERIFY2(window->ui->leVehicleState->isEnabled(), controlState().constData());
             QVERIFY(!capture.resourceReleaseUnknown()); QVERIFY(!capture.captureControlState().stopPending);
             if (fault == "filename-conflict") { // issue #4 7540360218: the folder is renamed once its files are final
                 const QDir now(capture.sessionDirectory()); QVERIFY(now.path() != QFileInfo(originalTrace).path());

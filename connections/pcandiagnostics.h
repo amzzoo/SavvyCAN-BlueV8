@@ -32,6 +32,7 @@ struct State;
 // Issue #2: for an error record: the latest disk space observation and its age, telling
 // "not measured yet" and STALE apart. now must be on the clock that set storageChecked.
 QString storageContext(const State& state, qint64 now);
+inline quint64 nextSerial() { static std::atomic<quint64> last{0}; return ++last; }
 struct State {
     std::atomic<quint64> operationSequence{0}, traceSequence{0};
     std::atomic<Operation> operation{Operation::Idle};
@@ -71,6 +72,14 @@ struct State {
     std::atomic<bool> incomplete{false}, startupTimedOut{false}, releaseUnknown{false};
     std::atomic<quint64> writeErrors{0};
     std::atomic<quint64> dataFrames{0}, statusFrames{0}, errorFrames{0}, rtrFrames{0}, errorSequence{0};
+    // Issue #4 7552123787 item 5, for the main window's statistics only (not written to
+    // health.jsonl or session.json): frames read with a diagnostic ID (bus_protocols/diagnosticids.h)
+    // and the driver took for sending with one; echo frames the driver delivered; frames refused
+    // as not Classic/passive; CAN_Write calls that returned an error status (writeErrors above
+    // counts failed writes of the diagnostic record, not CAN_Write).
+    std::atomic<quint64> diagnosticRx{0}, diagnosticTx{0}, echoFrames{0}, invalidFrames{0}, canWriteErrors{0};
+    // Different for each State: tells a new session's counters from the previous session's.
+    const quint64 serial = nextSerial();
     std::atomic<qint64> lastReadOK{-1}, lastErrorAt{-1}, maxDrainMs{0};
     TraceOperation traceBeforeClose, traceClose, traceAfterClose;
     // Issue #2 time base. Written only by the Reader (observeClock); read by the diagnostics thread.

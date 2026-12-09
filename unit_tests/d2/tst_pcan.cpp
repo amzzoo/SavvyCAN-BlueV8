@@ -2297,6 +2297,7 @@ private slots:
         sessionJson.close();
         QVERIFY2(meta.value("trace").toString().startsWith("PEAK segmented TRC 1.1"), qPrintable(meta.value("trace").toString()));
         QCOMPARE(meta.value("capture_scenario").toString(), QStringLiteral("SendSession"));
+        QCOMPARE(meta.value("vehicle_state").toString(), QStringLiteral("SendSession"));
         worker(*c, [&] { QVERIFY(!c->mTrace); });
         QCOMPARE(c->captureControlState().traceClosure, CANConnection::TraceClosure::ConfirmedOff);
         QVERIFY(!QDir(folder).entryList({"*.trc"}, QDir::Files).isEmpty());
@@ -2791,6 +2792,7 @@ private slots:
         QVERIFY(meta.value("mode").toString().contains("live input"));
         QVERIFY(meta.value("trace").toString().startsWith("not used"));
         QVERIFY(!meta.contains("trace_filename_prefix")); QVERIFY(!meta.contains("capture_scenario"));
+        QVERIFY(!meta.contains("vehicle_state"));
         QVERIFY(QDir(directory).entryList({"*.trc"},QDir::Files).isEmpty());
 
         // A capture still works afterwards and is a normal Trace session.
@@ -2937,6 +2939,7 @@ private slots:
         QCOMPARE(sink->taken().size(),5); // nothing after Stop
         const auto meta = QJsonDocument::fromJson(journal(c)).object();
         QCOMPARE(meta.value("capture_scenario").toString(),QString("baseline-A"));
+        QCOMPARE(meta.value("vehicle_state").toString(),QString("baseline-A")); // issue #4 7552123787
         QVERIFY(meta.value("trace").toString().startsWith("PEAK segmented TRC 1.1"));
         QVERIFY(meta.value("js_input").toString().contains("never the TRC"));
         QVERIFY(!QDir(renamed(directory)).entryList({"*.trc"},QDir::Files).isEmpty());
@@ -6102,6 +6105,72 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(c.captureControlState().received,quint64(2));
     }
+    // Issue #4 7552123787 item 5: captureControlState().stats, the main window's statistics, from the
+    // reader's counters: diagnostic IDs read and written, remote/error/status/echo/invalid frames,
+    // overruns, CAN_Read and CAN_Write error statuses. Overload is N/A (-1): PCAN-Basic does not
+    // report it. Before the first session all are 0; each session has its own counters.
+    void captureStateFrameStats() {
+        {
+            QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+            PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,64);
+            auto none=c.captureControlState().stats;
+            QCOMPARE(none.session,quint64(0)); QCOMPARE(none.diagnosticRx,qint64(0)); QCOMPARE(none.writeError,qint64(0));
+            QCOMPARE(none.overload,qint64(-1));
+            FakeApi::Record r; r.msg.ID=0x7E8; r.msg.LEN=2; api->records.push_back(r); // diagnostic answer
+            r.msg.ID=0x18DAF110; r.msg.MSGTYPE=PCAN_MESSAGE_EXTENDED; r.msg.LEN=8; api->records.push_back(r); // 29-bit diagnostic
+            r.msg.ID=0x123; r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD; api->records.push_back(r); // not diagnostic
+            r.msg.ID=0x7E0; r.msg.MSGTYPE=PCAN_MESSAGE_RTR; r.msg.LEN=0; api->records.push_back(r); // remote, not diagnostic
+            r={}; r.msg.MSGTYPE=PCAN_MESSAGE_STATUS; r.msg.DATA[3]=PCAN_ERROR_BUSLIGHT; r.result=PCAN_ERROR_BUSLIGHT; api->records.push_back(r);
+            r={}; r.msg.MSGTYPE=PCAN_MESSAGE_ERRFRAME; r.msg.LEN=4; api->records.push_back(r);
+            r={}; r.result=PCAN_ERROR_QOVERRUN; api->records.push_back(r);
+            r={}; r.result=PCAN_ERROR_OVERRUN; api->records.push_back(r);
+            r={}; r.msg.ID=0x7E8; r.msg.LEN=1; r.msg.MSGTYPE=PCAN_MESSAGE_ECHO; api->records.push_back(r); // invalid when passive
+            c.start();
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.invalid,qint64(1),3000);
+            const auto s=c.captureControlState().stats;
+            QVERIFY(s.session!=0);
+            QCOMPARE(s.diagnosticRx,qint64(2)); QCOMPARE(s.diagnosticTx,qint64(0));
+            QCOMPARE(s.remote,qint64(1)); QCOMPARE(s.error,qint64(1)); QCOMPARE(s.status,qint64(1));
+            QCOMPARE(s.echo,qint64(1)); QCOMPARE(s.invalid,qint64(1)); QCOMPARE(s.overload,qint64(-1));
+            QCOMPARE(s.overrun,qint64(1)); QCOMPARE(s.queueOverrun,qint64(1));
+            QCOMPARE(s.readError,qint64(3)); QCOMPARE(s.writeError,qint64(0));
+            // The existing counters these come from, unchanged.
+            QCOMPARE(c.captureControlState().rxOverruns,qint64(1)); QCOMPARE(c.captureControlState().rxQueueOverruns,qint64(1));
+            c.stop();
+            QCOMPARE(c.captureControlState().stats.diagnosticRx,qint64(2)); // the latest session's, after it ended
+            r={}; r.msg.ID=0x7DF; r.msg.LEN=3; api->records.push_back(r);
+            c.start(); // a new session: its own counters
+            QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(1),3000);
+            const auto next=c.captureControlState().stats;
+            QVERIFY(next.session!=0 && next.session!=s.session);
+            QCOMPARE(next.diagnosticRx,qint64(1)); QCOMPARE(next.remote,qint64(0)); QCOMPARE(next.readError,qint64(0));
+            c.stop(); QVERIFY(c.prepareForDestruction());
+        }
+        // A send session: frames the driver took with a diagnostic ID, every CAN_Write error status
+        // (a retried "transmit full" too), and the driver's echoes, which are not frames read.
+        QTemporaryDir dir; auto api=std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
+        auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry(3, 1));
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(c.sendFrame(canFrame(0x7E0, QByteArray::fromHex("02010C"))));
+        QVERIFY(c.sendFrame(canFrame(0x123, "a")));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(2), 3000);
+        { QMutexLocker lock(&api->mutex); api->script = {PCAN_ERROR_QXMTFULL, PCAN_ERROR_OK}; }
+        QVERIFY(c.sendFrame(canFrame(0x18DA10F1, QByteArray::fromHex("0322F190"), true)));
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(3), 3000);
+        worker(c,[&] {
+            FakeApi::Record r; r.msg.ID=0x7E0; r.msg.LEN=3; r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD|PCAN_MESSAGE_ECHO;
+            api->records.push_back(r);
+            c.drain();
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.echo,qint64(1),3000);
+        const auto s=c.captureControlState().stats;
+        QCOMPARE(s.diagnosticTx,qint64(2)); QCOMPARE(s.writeError,qint64(1));
+        QCOMPARE(s.diagnosticRx,qint64(0)); QCOMPARE(s.invalid,qint64(0));
+        QCOMPARE(c.captureControlState().received,quint64(0));
+        QVERIFY(c.captureControlState().active); QVERIFY(!c.captureControlState().failed);
+    }
     void transmitRejectedBeforeEcho() {
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
@@ -6575,8 +6644,16 @@ private slots:
         QCOMPARE(powerItem(power(0, -1, 1)).level, Level::NotApplicable); // desktop: N/A, no error
         QVERIFY(powerItem(power(0, -1, 1)).detail.contains("desktop"));
         QCOMPARE(powerItem(power(1, 100, 1)).level, Level::Ok);
-        QCOMPARE(powerItem(power(1, 80, 0)).level, Level::Warning);  // before Start: on battery asks
+        // Issue #4 7552123787: 60% or more never alerts, also on battery; below that the old rules.
+        QCOMPARE(batteryNoAlertPercent, 60);
+        QCOMPARE(powerItem(power(1, 80, 0)).level, Level::Ok); QVERIFY(powerItem(power(1, 80, 0)).action.isEmpty());
+        QCOMPARE(powerItem(power(1, 60, 0)).level, Level::Ok);
+        QCOMPARE(powerItem(power(1, 100, 0)).level, Level::Ok);
+        QCOMPARE(powerItem(power(1, 59, 0)).level, Level::Warning);  // before Start: on battery asks
+        QCOMPARE(powerItem(power(1, -1, 0)).level, Level::Warning);  // level unknown on battery: asks
+        QCOMPARE(powerItem(power(1, 60, -1)).level, Level::Unknown); // unknown AC alone never warns
         QCOMPARE(powerAlert(power(1, 80, 0)), Level::Ok);            // during capture: only < 30%
+        QCOMPARE(powerAlert(power(1, 60, 0)), Level::Ok); QCOMPARE(powerAlert(power(1, 59, 0)), Level::Ok);
         QCOMPARE(powerItem(power(1, 30, 0)).level, Level::Warning); QCOMPARE(powerAlert(power(1, 30, 0)), Level::Ok);
         QCOMPARE(powerAlert(power(1, 29, 0)), Level::Warning);
         QCOMPARE(powerItem(power(1, 15, 0)).level, Level::Warning); QCOMPARE(powerAlert(power(1, 15, 0)), Level::Warning);
@@ -6640,7 +6717,27 @@ private slots:
         shown.clear(); panel.refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
         QVERIFY(shown.isEmpty());
-        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("OK"));
+        // Issue #4 7552123787: "Ready: Yes" / "Ready: No" with an alert icon; Details lists the items.
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("Ready: Yes"));
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessAlert")->isHidden());
+        QVERIFY(panel.findChild<QPushButton*>("btnReadinessDetails"));
+        system[2] = item("power", Level::Warning);
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("Ready: No"));
+        QVERIFY(!panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("power")); // the item is in Details
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->toolTip().contains("power"));
+        QVERIFY(!panel.findChild<QLabel*>("lblReadinessAlert")->isHidden());
+        QVERIFY(!panel.findChild<QLabel*>("lblReadinessAlert")->pixmap().isNull());
+        QVERIFY(shown.isEmpty());
+        system[2] = item("power", Level::Unknown); // unknown is not a warning
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessSummary")->text().contains("Ready: Yes"));
+        QVERIFY(panel.findChild<QLabel*>("lblReadinessAlert")->isHidden());
+        QCOMPARE(Readiness::summary({}), QStringLiteral("Ready: checking…"));
+        QVERIFY(Readiness::ready({})); QVERIFY(!Readiness::ready({item("x", Level::ActionRequired)}));
+        QVERIFY(!Readiness::ready({item("x", Level::Severe)})); QVERIFY(Readiness::ready({item("x", Level::NotApplicable)}));
         // Issue #4 7538044052: no separate Capture Folder row (the folder is set in BlueV8 Settings).
         for (const char* gone : {"lblCaptureFolder", "btnOpenCaptureFolder", "btnCopyCaptureFolder",
                                  "btnChangeCaptureFolder", "btnOpenLegacyCaptures"})
@@ -6927,6 +7024,17 @@ private slots:
         QVERIFY(html.contains("UNKNOWN")); QVERIFY(html.contains("N/A"));
         QVERIFY(html.contains("OVERRUN 3")); QVERIFY(html.contains("QOVERRUN 1"));
         QVERIFY(html.contains("5/64")); QVERIFY(html.contains("R2"));
+        // Issue #4 7552123787: the drive letter only, and no Read / Write words.
+        QVERIFY(html.contains("Disk UNKNOWN active")); // not mapped
+        QVERIFY(!html.contains("Read/write")); QVERIFY(!html.contains("Capture disk"));
+        QVERIFY(html.contains("Latency ")); QVERIFY(html.contains(" MB/s"));
+        s.disk = QStringLiteral("D: (PhysicalDisk 1)");
+        const QString mapped = summaryHtml(s, true, nowMs(), capture, false);
+        QVERIFY2(mapped.contains("D active "), qPrintable(mapped));
+        QVERIFY(!mapped.contains("PhysicalDisk")); QVERIFY(!mapped.contains("D:"));
+        QCOMPARE(driveShown(QStringLiteral("C: (PhysicalDisk 0)")), QStringLiteral("C"));
+        QCOMPARE(driveShown(QStringLiteral("C:\\mnt\\data (PhysicalDisk 2)")), QStringLiteral("C:\\mnt\\data")); // mounted in a folder
+        s.disk.clear();
         QVERIFY(!summaryHtml(Snapshot{}, false, nowMs(), {}, false).contains("#2e7d32"));
     }
     void systemLoadSamplerMapsCaptureDisk() {

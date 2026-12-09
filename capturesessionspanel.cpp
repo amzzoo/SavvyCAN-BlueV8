@@ -390,7 +390,7 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     setObjectName(QStringLiteral("captureSessionsPanel"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    auto* title = new QLabel(tr("<b>Capture Sessions</b>"), this);
+    auto* title = new QLabel(tr("<b>Capture Status</b>"), this); // issue #4 7552123787: was Capture Sessions
     title->setObjectName(QStringLiteral("lblCaptureSessions"));
     layout->addWidget(title);
     mTable = new QTableWidget(0, 5, this);

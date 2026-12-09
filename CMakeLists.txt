@@ -59,7 +59,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     blfhandler.cpp blfhandler.h
     croplogdialog.cpp croplogdialog.h
     bus_protocols/isotp_handler.cpp bus_protocols/isotp_handler.h bus_protocols/diagnosticnotes.h
-    bus_protocols/diagnosticsettings.h
+    bus_protocols/diagnosticsettings.h bus_protocols/diagnosticids.h
     bus_protocols/handler_factory.cpp bus_protocols/handler_factory.h
     bus_protocols/isotp_message.h
     bus_protocols/j1939_handler.cpp bus_protocols/j1939_handler.h
@@ -132,6 +132,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     readinesspanel.cpp readinesspanel.h systemreadiness.cpp systemreadiness.h connections/capturelocation.h
     systemload.cpp systemload.h systemloadstate.h
     leftstatspanel.cpp leftstatspanel.h # issue #4 7538044052: main-window left-side statistics
+    vehiclestate.cpp vehiclestate.h # issue #4 7552123787: Vehicle State dropdowns
     sendsessionwindow.cpp sendsessionwindow.h
     bluev8settingsdialog.cpp bluev8settingsdialog.h
     capturesessionspanel.cpp capturesessionspanel.h sessionacceptance.cpp sessionacceptance.h

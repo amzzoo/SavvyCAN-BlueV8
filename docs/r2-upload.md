@@ -11,7 +11,7 @@
 
 ## 操作员
 
-停止采集 → 会话检查完成 → **Pack ZIP** → **Upload to R2…** → 看清目的地后按 **Upload**。也可用 **File → Upload a capture ZIP to R2…** 选任一已有 ZIP。
+停止采集 → 会话检查完成 → **Pack ZIP** → **Upload to R2…** → 看清目的地后按 **Upload**。也可用 **File → Upload to R2**（issue #4 7552123787）：**ZIP…** 选任一 ZIP，原样上传（不要求签名、manifest 或验收报告）；**Folder…** 选文件夹，按 **Upload** 时先打包成文件夹旁边的 `<文件夹名>.zip`（已有同名则 `_2`、`_3`…，不覆盖；打包前查空间；上传后 ZIP 保留），再照常上传。两种都由软件算 SHA-256，断点续传、远端核验、不覆盖照旧；采集中不打包、不上传。
 
 - 对象名：`captures/<会话ID>/<ZIP名>-<SHA-256 前16位>.zip`。同一 ZIP 永远同名；已有同名同内容 = 已上传（只核验，不重传）；同名不同内容 = 冲突，不覆盖。
 - ≤16 MiB 单次 PUT；更大用 multipart：16 MiB/part、2 路并行，内存最多约 32 MiB。每个请求都带正文 SHA-256，R2 收到时核对。

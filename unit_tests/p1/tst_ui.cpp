@@ -12,6 +12,8 @@
 #include "frameplaybackobject.h"
 #include "frameplaybackwindow.h"
 #include "canframemodel.h"
+#include <QApplication>
+#include <QPalette>
 #include "../qtest_serialized_messages.h"
 #include "bluev8settingsdialog.h"
 #include "r2dialogs.h"
@@ -20,6 +22,7 @@
 #include "bus_protocols/diagnosticsettings.h"
 #include "connections/capturesettings.h"
 #include "connections/pcansendsink.h"
+#include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTabWidget>
@@ -96,6 +99,97 @@ private slots:
         QCOMPARE(model.data(model.index(0,int(Column::ASCII)),Qt::DisplayRole).toString(),ascii);
         QCOMPARE(model.data(model.index(0,int(Column::Data)),Qt::DisplayRole).toString(),text);
     }
+    // Issue #4 7552123787 item 6: error, remote-request and invalid frames grey; CAN frames with a
+    // diagnostic ID red (11-bit 0x7DF, 0x7E0-0x7EF; 29-bit 0x18DAxxxx, 0x18DBxxxx); the rest in the
+    // default text colour.
+    void frameColoursByKind() {
+        CommFrameModel model; model.setInterpretMode(false);
+        const auto colour = [&](const CommFrame &f) {
+            model.clearFrames();
+            model.addFrame(f, false);
+            return model.data(model.index(0, int(Column::FrameId)), Qt::ForegroundRole).value<QColor>();
+        };
+        const QColor normal = QApplication::palette().color(QPalette::WindowText);
+        const QColor red = CommFrameModel::diagnosticColor(), grey = CommFrameModel::unusualColor();
+        QVERIFY(red != normal && grey != normal && red != grey);
+        QCOMPARE(colour(frame(0x123)), normal);
+        for (quint32 id : {0x7DFu, 0x7E0u, 0x7E7u, 0x7E8u, 0x7EFu}) QCOMPARE(colour(frame(id)), red);
+        for (quint32 id : {0x7DEu, 0x7F0u, 0x101u}) QCOMPARE(colour(frame(id)), normal);
+        auto extended = frame(0x18DAF110); extended.setExtendedFrameFormat(true);
+        QCOMPARE(colour(extended), red);
+        extended.setFrameId(0x18DB33F1); QCOMPARE(colour(extended), red);
+        extended.setFrameId(0x18DC33F1); QCOMPARE(colour(extended), normal);
+        extended.setFrameId(0x7E8); QCOMPARE(colour(extended), normal); // 29-bit 0x000007E8: not 11-bit addressing
+        auto fd = frame(0x7E8); fd.setFrameType(CommFrame::CANFDDataFrame);
+        QCOMPARE(colour(fd), red);
+        auto remote = frame(0x7E0); remote.setFrameType(CommFrame::RemoteRequestFrame);
+        QCOMPARE(colour(remote), grey); // not a diagnostic message, whatever its ID
+        auto error = frame(0); error.setFrameType(CommFrame::ErrorFrame); error.setError(CommFrame::UnknownError);
+        QCOMPARE(colour(error), grey);
+        auto invalid = frame(0x123); invalid.setFrameType(CommFrame::InvalidFrame);
+        QCOMPARE(CommFrameModel::frameKind(invalid), CommFrameModel::FrameKind::Unusual);
+        QCOMPARE(colour(invalid), grey);
+    }
+    // Issue #4 7552123787 item 6: while the model holds frames received live (addFrames), the main
+    // window's table (CommFrameLiveView) shows only its newest 50 rows; the model and its lists keep
+    // every frame. A loaded list (insertFrames) and overwrite mode (one row per ID) show every row.
+    void liveViewShowsNewestFifty() {
+        CommFrameModel model; model.setInterpretMode(false);
+        CommFrameLiveView view; view.setSourceModel(&model);
+        QVector<CommFrame> batch;
+        for (int i = 0; i < 120; ++i) batch.append(frame(0x100 + i));
+        const auto id = [](const QAbstractItemModel &m, int row) { return m.index(row, int(Column::FrameId)).data().toString(); };
+        model.addFrames(nullptr, batch);
+        model.sendBulkRefresh();
+        QCOMPARE(model.rowCount(), 120);
+        QCOMPARE(model.getListReference()->size(), 120);
+        QCOMPARE(model.getFilteredListReference()->size(), 120);
+        QCOMPARE(view.rowCount(), CommFrameModel::LiveViewRows);
+        QCOMPARE(view.rowCount(), 50);
+        QCOMPARE(view.firstSourceRow(), 70);
+        QCOMPARE(id(view, 0), id(model, 70));
+        QCOMPARE(id(view, 49), id(model, 119));
+        QVERIFY(!view.index(50, 0).isValid());
+        QCOMPARE(view.mapToSource(view.index(0, 0)).row(), 70);
+        QVERIFY(!view.mapFromSource(model.index(69, 0)).isValid());
+        QCOMPARE(view.mapFromSource(model.index(119, 2)), view.index(49, 2));
+        QCOMPARE(view.headerData(0, Qt::Vertical).toString(), QStringLiteral("71")); // the frame's own number
+        QCOMPARE(view.headerData(int(Column::FrameId), Qt::Horizontal).toString(), QStringLiteral("ID"));
+        QCOMPARE(view.columnCount(), model.columnCount(QModelIndex()));
+        QCOMPARE(view.index(0, int(Column::FrameId)).data(Qt::ForegroundRole), model.index(70, int(Column::FrameId)).data(Qt::ForegroundRole));
+
+        model.addFrames(nullptr, batch.mid(0, 10)); // more: still the newest 50
+        model.sendBulkRefresh();
+        QCOMPARE(model.rowCount(), 130);
+        QCOMPARE(view.rowCount(), 50);
+        QCOMPARE(id(view, 49), id(model, 129));
+
+        model.clearFrames();
+        QCOMPARE(view.rowCount(), 0);
+        model.addFrames(nullptr, batch.mid(0, 20)); // fewer than 50: all
+        model.sendBulkRefresh();
+        QCOMPARE(view.rowCount(), 20);
+        QCOMPARE(view.firstSourceRow(), 0);
+
+        model.clearFrames(); // a loaded file: every row
+        model.insertFrames(batch);
+        model.sendBulkRefresh();
+        QCOMPARE(view.rowCount(), 120);
+        QCOMPARE(id(view, 0), id(model, 0));
+
+        model.clearFrames();
+        model.addFrames(nullptr, batch + batch); // two frames for each of 120 IDs
+        model.sendBulkRefresh();
+        QCOMPARE(view.rowCount(), 50);
+        model.setOverwriteMode(true); // one row per ID: every ID
+        QCOMPARE(model.rowCount(), 120);
+        QCOMPARE(view.rowCount(), 120);
+        model.setOverwriteMode(false);
+        model.sendRefresh();
+        QCOMPARE(model.getListReference()->size(), 240);
+        QCOMPARE(view.rowCount(), 50);
+    }
+
     void frameFormattingCost() {
         CommFrameModel model; model.setHexMode(true); model.setInterpretMode(false);
         auto f = frame(0x321); f.setPayload(QByteArray::fromHex("00417e7f80ff2009")); model.addFrame(f,false);
@@ -450,16 +544,45 @@ private slots:
         QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
         QVERIFY(!S::load().stopOnUnknown);
         QVERIFY2(dialog.statusText().contains("Stop sending after UNKNOWN"), qPrintable(dialog.statusText()));
-        // A refused value in the Capture tab saves nothing and shows that tab.
+        // Issue #4 7552123787: while a typed value is not allowed, red text beside its field gives the
+        // range; empty or allowed, nothing is shown.
+        auto problem = [&dialog](const char* name) {
+            return dialog.findChild<QLabel*>(QLatin1String(name) + QStringLiteral("Problem"));
+        };
+        for (const auto& f : fields) QVERIFY2(problem(f.name) && problem(f.name)->isHidden(), f.name);
+        QVERIFY(problem("displayQueue")->styleSheet().contains("#b00020"));
+        QCOMPARE(problem("displayQueue")->parentWidget(), edit("displayQueue")->parentWidget()); // in the field's row
         edit("displayQueue")->setText("15");
+        QVERIFY(!problem("displayQueue")->isHidden());
+        QCOMPARE(problem("displayQueue")->text(), QStringLiteral("Allowed: 16 to 1000000"));
+        edit("displayQueue")->setText("1.5");
+        QCOMPARE(problem("displayQueue")->text(), QStringLiteral("Allowed: whole number, 16 to 1000000"));
+        edit("displayQueue")->setText("16");
+        QVERIFY(problem("displayQueue")->isHidden());
+        edit("displayQueue")->clear();
+        QVERIFY(problem("displayQueue")->isHidden());
+        edit("afmTickUs")->setText("999");
+        QCOMPARE(problem("afmTickUs")->text(), QStringLiteral("Allowed: at least 1000"));
+        edit("afmTickUs")->clear();
+        // On Save a value that is not allowed keeps the value in use (its text and the range stay for
+        // the operator to correct, its tab is shown) and does not stop the others from being saved.
+        edit("displayQueue")->setText("15");
+        edit("readsPerBatch")->setText("500");
         QVERIFY(!dialog.saveAll());
         QCOMPARE(pages->currentIndex(), 1);
-        QVERIFY2(dialog.statusText().contains("Display queue") && dialog.statusText().contains("from 16 to 1000000"),
+        QVERIFY2(dialog.statusText().contains("Saved: Reads per batch.")
+                     && dialog.statusText().contains("Not saved, the value in use is kept: Display queue \"15\" (allowed: 16 to 1000000)"),
                  qPrintable(dialog.statusText()));
         QVERIFY(!QSettings().contains("Capture/DisplayQueue"));
+        QCOMPARE(C::load().readsPerBatch, 500);
+        QCOMPARE(edit("displayQueue")->text(), QStringLiteral("15"));
+        QVERIFY(!problem("displayQueue")->isHidden());
+        QVERIFY(edit("readsPerBatch")->text().isEmpty());
+        QVERIFY(edit("readsPerBatch")->placeholderText().startsWith("500 "));
         edit("displayQueue")->setText("100000");
         QVERIFY(dialog.saveAll());
         QCOMPARE(C::load().displayQueue, 100000);
+        QVERIFY(problem("displayQueue")->isHidden());
         pages->setCurrentIndex(2);
 
         // 0 is a value (Retries at least 0); only the typed keys change; large values are kept as
@@ -485,30 +608,33 @@ private slots:
         QCOMPARE(S::load().retries, 0);
 
         // Issue #4 7536403933: a send rate above 10000 or a close wait above 30000 ms is refused
-        // (nothing saved, never cut to fit); the maximum itself is a value.
+        // (never cut to fit); the maximum itself is a value. Issue #4 7552123787: the other field
+        // typed with a refused one is saved.
         edit("maxFramesPerSecond")->setText("10001");
         QVERIFY(!dialog.saveAll());
-        QVERIFY2(dialog.statusText().contains("Send rate limit") && dialog.statusText().contains("from 0 to 10000"),
+        QVERIFY2(dialog.statusText().contains("Send rate limit") && dialog.statusText().contains("(allowed: 0 to 10000)"),
                  qPrintable(dialog.statusText()));
         QCOMPARE(S::load().maxFramesPerSecond, 30);
         edit("maxFramesPerSecond")->setText("10000");
         edit("recordCloseWaitMs")->setText("30001");
         QVERIFY(!dialog.saveAll());
-        QVERIFY2(dialog.statusText().contains("Record close wait") && dialog.statusText().contains("from 0 to 30000"),
+        QVERIFY2(dialog.statusText().contains("Record close wait") && dialog.statusText().contains("(allowed: 0 to 30000)"),
                  qPrintable(dialog.statusText()));
-        QCOMPARE(S::load().maxFramesPerSecond, 30); // nothing saved, also of the other field
+        QCOMPARE(S::load().maxFramesPerSecond, 10000); // saved: the refused field does not stop it
         QVERIFY(!QSettings().contains("Diagnostics/RecordCloseWaitMs"));
         edit("recordCloseWaitMs")->setText("30000");
         edit("afmTickUs")->setText("999");
         QVERIFY(!dialog.saveAll());
-        QVERIFY2(dialog.statusText().contains("onTick period") && dialog.statusText().contains("at least 1000"),
+        QVERIFY2(dialog.statusText().contains("onTick period") && dialog.statusText().contains("(allowed: at least 1000)"),
                  qPrintable(dialog.statusText()));
+        QCOMPARE(G::load().recordCloseWaitMs, 30000);
+        QVERIFY(!QSettings().contains("AFM/TickUs"));
         edit("afmTickUs")->setText("2500");
         QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
         QCOMPARE(S::load().maxFramesPerSecond, 10000); QCOMPARE(G::load().recordCloseWaitMs, 30000);
         QCOMPARE(A::load().tickUs, 2500);
 
-        // Issue #4 7537201658: one over each new maximum is refused (nothing saved); the maximum is a value.
+        // Issue #4 7537201658: one over each new maximum is refused (its value kept); the maximum is a value.
         const struct { const char* name; const char* label; int max; int tab; } caps[] = {
             {"queueCapacity", "Queue", 1000000, 2}, {"deliveryBuffer", "Diagnostic delivery buffer", 1000000, 2},
             {"afmInputQueue", "Input queue", 1000000, 2}, {"afmOutputQueue", "Output queue", 1000000, 2},
@@ -534,24 +660,29 @@ private slots:
         QCOMPARE(C::load().traceSegmentMb, 1);
         pages->setCurrentIndex(2);
 
-        // A refused value saves nothing, also of the fields typed with it.
+        // Issue #4 7552123787: a refused value keeps its value in use; the field typed with it is saved.
+        int retries = 1;
         for (const char* bad : {"0", "-1", "abc", "1.5", "5000000000"}) {
-            edit("retries")->setText("2");
+            edit("retries")->setText(QString::number(++retries));
             edit("backoffMs")->setText(QLatin1String(bad));
             QVERIFY2(!dialog.saveAll(), bad);
-            QVERIFY2(dialog.statusText().contains("Nothing saved") && dialog.statusText().contains("Retry wait")
-                         && dialog.statusText().contains("at least 1"), qPrintable(dialog.statusText()));
-            QCOMPARE(S::load().retries, 0);
+            QVERIFY2(dialog.statusText().contains("Saved: Retries") && dialog.statusText().contains("Not saved")
+                         && dialog.statusText().contains("Retry wait") && dialog.statusText().contains("at least 1"),
+                     qPrintable(dialog.statusText()));
+            QCOMPARE(S::load().retries, retries);
             QVERIFY(!QSettings().contains("ActiveSend/BackoffMs"));
             QCOMPARE(edit("backoffMs")->text(), QLatin1String(bad)); // left for the operator to correct
+            QVERIFY(!problem("backoffMs")->isHidden());
+            QVERIFY(edit("retries")->text().isEmpty());
         }
-        edit("retries")->clear(); edit("backoffMs")->clear();
+        edit("backoffMs")->clear();
+        QVERIFY(problem("backoffMs")->isHidden());
 
         // Restore defaults fills the fields; Save uses them.
         dialog.findChild<QPushButton*>("restoreDefaults")->click();
         for (const auto& f : fields) QCOMPARE(edit(f.name)->text(), QString::number(f.def));
         QVERIFY(box("stopOnUnknown")->isChecked());
-        QCOMPARE(S::load().retries, 0); // not before Save
+        QCOMPARE(S::load().retries, retries); // not before Save
         QVERIFY(!S::load().stopOnUnknown);
         QVERIFY(dialog.saveAll());
         QCOMPARE(S::load().retries, s.retries);
@@ -563,9 +694,9 @@ private slots:
         QCOMPARE(C::load().displayQueue, c.displayQueue);
         QCOMPARE(C::load().traceSegmentMb, c.traceSegmentMb);
 
-        // R2, in the same window: the key only as a complete pair, and then nothing else is saved
-        // either; the R2 fields show the value in use and only typed ones are written; the parts' own
-        // Save and Close are hidden.
+        // R2, in the same window: the key only as a complete pair (issue #4 7552123787: a refused R2
+        // field does not stop the others from being saved); the R2 fields show the value in use and
+        // only typed ones are written; the parts' own Save and Close are hidden.
         R2SettingsDialog* r2 = dialog.r2Settings();
         QVERIFY(r2 && r2->isAncestorOf(r2->findChild<QLineEdit*>("r2KeyId")) && dialog.isAncestorOf(r2));
         QVERIFY(r2->findChild<QPushButton*>("r2Save")->isHidden());
@@ -575,11 +706,25 @@ private slots:
         const R2::Settings savedR2 = R2::Settings::load();
         edit("retries")->setText("4");
         r2->findChild<QLineEdit*>("r2KeyId")->setText("only-the-id");
+        QVERIFY(!r2->findChild<QLabel*>("r2SecretProblem")->isHidden()); // beside the missing half
         QVERIFY(!dialog.saveAll());
-        QVERIFY2(dialog.statusText().contains("both"), qPrintable(dialog.statusText()));
-        QCOMPARE(S::load().retries, s.retries);
+        QVERIFY2(dialog.statusText().contains("both") && dialog.statusText().contains("Saved: Retries"),
+                 qPrintable(dialog.statusText()));
+        QCOMPARE(S::load().retries, 4);
         QCOMPARE(dialog.findChild<QTabWidget*>("settingsPages")->currentIndex(), 0);
         r2->findChild<QLineEdit*>("r2KeyId")->clear();
+        QVERIFY(r2->findChild<QLabel*>("r2SecretProblem")->isHidden());
+        // A refused bucket keeps the bucket in use, with what is allowed beside it; the number is saved.
+        r2->findChild<QLineEdit*>("r2Bucket")->setText("Not_A_Bucket");
+        QVERIFY(r2->findChild<QLabel*>("r2BucketProblem")->text().contains("3 to 63 characters"));
+        edit("retries")->setText("5");
+        QVERIFY(!dialog.saveAll());
+        QVERIFY2(dialog.statusText().contains("R2: Not saved: bucket name is not valid"), qPrintable(dialog.statusText()));
+        QCOMPARE(S::load().retries, 5);
+        QCOMPARE(R2::Settings::load().bucket, savedR2.bucket);
+        QCOMPARE(r2->findChild<QLineEdit*>("r2Bucket")->text(), QStringLiteral("Not_A_Bucket"));
+        r2->findChild<QLineEdit*>("r2Bucket")->clear();
+        edit("retries")->setText("4");
         QCOMPARE(r2->findChild<QLineEdit*>("r2Bucket")->placeholderText(), savedR2.bucket);
         QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
         QCOMPARE(R2::Settings::load().bucket, savedR2.bucket);

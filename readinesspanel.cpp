@@ -20,6 +20,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStorageInfo>
+#include <QStyle>
 #include <QTextBrowser>
 #include <QThread>
 #include <QUrl>
@@ -75,6 +76,12 @@ ReadinessPanel::ReadinessPanel(QWidget* parent) : QWidget(parent)
     layout->setSpacing(2);
 
     auto* statusRow = new QHBoxLayout;
+    // Issue #4 7552123787: "Ready: Yes" or "Ready: No" with an alert icon; Details shows the items.
+    mAlertIcon = new QLabel(this);
+    mAlertIcon->setObjectName(QStringLiteral("lblReadinessAlert"));
+    const int iconSize = style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, this);
+    mAlertIcon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning, nullptr, this).pixmap(iconSize, iconSize));
+    mAlertIcon->hide();
     mSummary = new QLabel(this);
     mSummary->setObjectName(QStringLiteral("lblReadinessSummary"));
     mSummary->setTextFormat(Qt::RichText);
@@ -84,6 +91,7 @@ ReadinessPanel::ReadinessPanel(QWidget* parent) : QWidget(parent)
     details->setObjectName(QStringLiteral("btnReadinessDetails"));
     mRecheck = new QPushButton(tr("Recheck"), this);
     mRecheck->setObjectName(QStringLiteral("btnReadinessRecheck"));
+    statusRow->addWidget(mAlertIcon);
     statusRow->addWidget(mSummary, 1);
     statusRow->addWidget(details);
     statusRow->addWidget(mRecheck);
@@ -116,7 +124,8 @@ void ReadinessPanel::refresh(bool refreshRuntime)
     const QString folder = CaptureLocation::root(); // QSettings on the GUI thread
     ++mPending;
     mRecheck->setEnabled(false);
-    mSummary->setText(tr("System readiness: checking…"));
+    mSummary->setText(Readiness::summary({}));
+    mAlertIcon->hide();
     auto checks = systemChecksForTest;
     runInBackground<QList<Item>>([folder, refreshRuntime, checks] {
         return gather(folder, refreshRuntime, checks);
@@ -133,6 +142,7 @@ void ReadinessPanel::setItems(const QList<Item>& items)
     const Level level = items.isEmpty() ? Level::Unknown : Readiness::worst(items);
     mSummary->setText(QStringLiteral("<b style='color:%1'>%2</b>")
                           .arg(levelColor(level), Readiness::summary(items).toHtmlEscaped()));
+    mAlertIcon->setVisible(!items.isEmpty() && !Readiness::ready(items));
     mSummary->setToolTip(Readiness::plainText(items));
     if (mDetailsText) mDetailsText->setHtml(Readiness::html(items));
     emit itemsChanged();

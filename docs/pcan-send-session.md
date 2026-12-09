@@ -28,7 +28,7 @@ session (capture or send) owns the PCAN at a time, the same device worker and
 A send session records TRC as a capture does (maintainer 2026-12-08: active diagnostics must
 record TRC): Trace is enabled and verified at Start, checked while it runs, turned off and
 verified at Stop, and the files are named `<start>_<scenario>_*.trc` in the session folder (the
-capture scenario of its Start; `SendSession` for a session started without one).
+Vehicle State of its Start, formerly the capture scenario; `SendSession` for a session started without one).
 It holds the frames sent and received through the session. The AFM panel's own live input without
 Trace (listen-only or isolated bench active) was removed (issue #4 7537201658). Uploads
 and file checks pause while a send session runs, as for capture. There is no second transmit

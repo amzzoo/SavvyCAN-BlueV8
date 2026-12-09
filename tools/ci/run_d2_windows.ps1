@@ -324,7 +324,7 @@ try {
         'traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal','failedStartDoesNotReportPreviousSession',
         'acceptanceVolumeValid','acceptanceVolumeProblems','acceptanceSessionReport','acceptancePanelAfterStop',
-        'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals','traceSegmentSizeIsASetting','captureStateReceivedCount',
+        'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals','traceSegmentSizeIsASetting','captureStateReceivedCount','captureStateFrameStats',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
         'captureSessionsRestoreAfterRestart','captureSessionsUploadChain','captureSessionsRecheckAfterFail',
@@ -397,11 +397,11 @@ try {
                 'liveInputEndStopsTheRun(start-failed)','liveInputEndStopsTheRun(device-fault)',
                 'liveInputEndStopsTheRun(taken-over)','liveInputEndStopsTheRun(display-dropped)',
                 'mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion','liveChannelUpdate','backlogKeepsTheLogicClock',
-                'startRecordFailureReleasesTheSession','mainWindowLayoutOrder','leftStatsPcanFramesPerSecond',
+                'startRecordFailureReleasesTheSession','mainWindowLayoutOrder','leftStatsPcanFramesPerSecond','leftStatsNotAvailableAndClear','mainWindowLiveTableShowsNewestFifty',
                 'leftStatsDroppedAndFilterDetails','leftStatsLogicStatsFromRun','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','captureDuringUpdateKeepsCurrentLogic','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion',
                 'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing') } elseif ($case -eq 'ui') { @(
-                'senderGetsCopiesNotTheLiveList') } else { @() }
+                'senderGetsCopiesNotTheLiveList','frameColoursByKind','liveViewShowsNewestFifty') } else { @() }
             try {
                 if ($case -eq 'afm') {
                     $env:BLUEV8_AFM_LIVE_CHANNEL = '1'
@@ -550,8 +550,9 @@ What it is
   portable package once and run SavvyCAN.exe. Captures are saved in the "captures" folder next to
   SavvyCAN.exe; "Change..." in the main window picks another folder (remembered). If this folder is not
   writable (e.g. under C:\Program Files), BlueV8 says so before any capture starts.
-- At start the main window shows "System Readiness": PCAN driver/DLL, adapter, capture folder, free disk
-  space and battery/AC. "Details..." explains each item and what to do.
+- At start the main window shows "Ready: Yes" or "Ready: No" (with an alert icon), the System Readiness
+  check of the PCAN driver/DLL, adapter, capture folder, free disk space and battery/AC (no alert at 60%
+  battery or more). "Details..." explains each item and what to do.
 - Connections are saved as soon as they are added or changed, and restored at the next start (not
   started automatically: press Start to capture).
 - Upgrading: run the newer BlueV8-Setup-x64.exe; settings and captures are kept. Uninstalling (Windows

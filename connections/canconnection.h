@@ -81,6 +81,16 @@ public:
         // Issue #2 System Load: the existing receive overrun counters and receive queue backlog.
         qint64 rxOverruns = -1, rxQueueOverruns = -1;
         int queueDepth = -1, queueCapacity = -1;
+
+        // Issue #4 7552123787 item 5: the latest session's counters for the main window's
+        // statistics (0 before the first session). -1: the driver cannot report it (N/A).
+        struct FrameStats {
+            quint64 session = 0; // changes when a new session's counters begin (0: none yet)
+            qint64 diagnosticRx = -1, diagnosticTx = -1, remote = -1, error = -1, overload = -1,
+                   echo = -1, invalid = -1, status = -1, overrun = -1, queueOverrun = -1,
+                   readError = -1, writeError = -1;
+        };
+        FrameStats stats;
     };
     virtual CaptureControlState captureControlState() const { return {}; }
     // True means the asynchronous Start request was accepted; captureStartFinished reports its outcome.

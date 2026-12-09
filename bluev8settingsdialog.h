@@ -8,11 +8,13 @@
 // File > GitHub Account... and the GitHub windows' account button stay as they are.
 //
 // Saving: a field left empty keeps what is saved (and without a saved value the built-in key or the
-// default stays in use); only typed values change. The parameters are checked before anything is
-// saved: a value that is not a whole number in range is refused with its range, never cut to fit,
-// and an empty field is never read as 0. The R2 key is replaced only by a complete pair, never by
-// half of one or by leaving it empty; saved keys are never shown. The explicit Clear saved key, Sign
-// out and Restore defaults stay. SavvyCAN's own Preferences are unchanged.
+// default stays in use); only typed values change. Issue #4 7552123787: while a typed value is not
+// allowed, red text beside its field says what is (the range); on Save each field is taken on its
+// own: an allowed value is saved, one that is not keeps the value in use (never cut to fit, an empty
+// field never read as 0) and does not stop the other fields from being saved. The R2 key is replaced
+// only by a complete pair, never by half of one or by leaving it empty; saved keys are never shown.
+// The explicit Clear saved key, Sign out and Restore defaults stay. SavvyCAN's own Preferences are
+// unchanged.
 #ifndef BLUEV8SETTINGSDIALOG_H
 #define BLUEV8SETTINGSDIALOG_H
 
@@ -43,7 +45,7 @@ public:
     static std::function<void()> changeCaptureFolder;
 
     void showPage(Page page);
-    bool saveAll();         // Save: false (status says why) when nothing was saved
+    bool saveAll();         // Save: false (status says which) when a typed value was not allowed
     void restoreDefaults(); // puts each parameter's default in its field; Save applies them
     QString statusText() const;
     R2SettingsDialog* r2Settings() const { return mR2; }
@@ -64,6 +66,7 @@ private:
         QLineEdit* edit;
         std::function<int()> current; // the value in use: the settings' own load()
         Page page;
+        QLabel* problem; // red, beside the field, while its text is not allowed (7552123787)
     };
     // Issue #4 7535146172 part 2: an on/off setting. The box shows the value in use; Save writes
     // it only when it differs; Restore defaults sets the default.
@@ -80,6 +83,8 @@ private:
     void addToggle(QWidget* page, QFormLayout* form, const char* name, const QString& key, const QString& label,
                    bool defaultValue, const QString& help, std::function<bool()> current);
     void refreshCurrent();
+    QString allowed(const Number& n) const;                            // "16 to 1000000", "at least 1"
+    QString problem(const Number& n, const QString& text, int* value) const; // empty when allowed
     void embed(QDialog* dialog);
 
     QTabWidget* mPages;

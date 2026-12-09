@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -286,6 +287,162 @@ Result pack(const QString& folder, const Progress& progress, const std::atomic_b
         return result;
     }
     written = true;
+    result.ok = true;
+    result.zipPath = target;
+    result.zipBytes = QFileInfo(target).size();
+    return result;
+}
+
+Result packFolder(const QString& folder, const Progress& progress, const std::atomic_bool* cancel,
+                  std::function<qint64(const QString&)> freeBytesForTest)
+{
+    Result result;
+    result.folder = folder;
+    const QDir dir(QDir::cleanPath(folder));
+    if (!dir.exists() || !dir.isReadable()) { result.error = QStringLiteral("the folder cannot be read"); return result; }
+    // The ZIP goes next to the folder; a drive has no "next to it" (the ZIP would be inside it).
+    if (dir.isRoot()) { result.error = QStringLiteral("a whole drive is not packed: choose a folder on it"); return result; }
+    // Every file, and every empty subfolder (a name ending in /), by its path in the ZIP. Linked
+    // folders (symbolic links, junctions) are not followed.
+    QStringList names;
+    const auto entries = QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot;
+    QDirIterator it(dir.absolutePath(), entries, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        const QFileInfo info = it.fileInfo();
+        if (info.isDir()) {
+            if (!info.isSymbolicLink() && !info.isJunction() && QDir(path).isEmpty(entries))
+                names << dir.relativeFilePath(path) + QLatin1Char('/');
+        } else if (info.isFile()) {
+            names << dir.relativeFilePath(path);
+        }
+    }
+    names.sort();
+    qint64 total = 0;
+    for (const auto& name : names)
+        if (!name.endsWith(QLatin1Char('/'))) total += QFileInfo(dir.filePath(name)).size();
+    const QString target = targetPath(dir.absolutePath());
+    const QString partial = target + QStringLiteral(".partial");
+    const QString volume = QFileInfo(target).absolutePath();
+    const qint64 freeBytes = freeBytesForTest ? freeBytesForTest(volume) : QStorageInfo(volume).bytesAvailable();
+    if (freeBytes >= 0 && freeBytes < spaceNeeded(total)) { // as pack(): always checked
+        result.error = QStringLiteral("not enough free space for the ZIP: %1 bytes free, up to %2 bytes needed")
+                           .arg(freeBytes).arg(spaceNeeded(total));
+        return result;
+    }
+
+    QFile out(partial);
+    if (!out.open(QIODevice::ReadWrite | QIODevice::NewOnly)) {
+        result.error = QStringLiteral("cannot create %1: %2").arg(QDir::toNativeSeparators(partial), out.errorString());
+        return result;
+    }
+    auto removePartial = [&] { out.close(); QFile::remove(partial); };
+    mz_zip_archive zip;
+    mz_zip_zero_struct(&zip);
+    zip.m_pWrite = writeToFile;
+    zip.m_pIO_opaque = &out;
+    if (!mz_zip_writer_init_v2(&zip, 0, 0)) { result.error = QStringLiteral("ZIP start: ") + mzError(zip); removePartial(); return result; }
+    auto fail = [&](const QString& why) {
+        result.error = why;
+        mz_zip_writer_end(&zip);
+        removePartial();
+        return result;
+    };
+    qint64 done = 0;
+    for (const auto& name : names) {
+        if (cancelled(cancel)) { result.canceled = true; return fail(QStringLiteral("canceled")); }
+        const QByteArray zipName = name.toUtf8();
+        if (name.endsWith(QLatin1Char('/'))) {
+            if (!mz_zip_writer_add_mem(&zip, zipName.constData(), nullptr, 0, 0))
+                return fail(QStringLiteral("adding %1: %2").arg(name, mzError(zip)));
+            continue;
+        }
+        const QString path = dir.filePath(name);
+        Source s;
+        s.file.setFileName(path); s.cancel = cancel; s.progress = &progress; s.base = done; s.total = total;
+        if (!s.file.open(QIODevice::ReadOnly)) return fail(QStringLiteral("cannot read %1: %2").arg(name, s.file.errorString()));
+        const qint64 size = s.file.size();
+        const MZ_TIME_T modified = MZ_TIME_T(QFileInfo(path).lastModified().toSecsSinceEpoch());
+        if (!mz_zip_writer_add_read_buf_callback(&zip, zipName.constData(), readSource, &s, mz_uint64(size), &modified,
+                                                 nullptr, 0, compression, nullptr, 0, nullptr, 0)) {
+            if (cancelled(cancel)) { result.canceled = true; return fail(QStringLiteral("canceled")); }
+            return fail(QStringLiteral("adding %1: %2").arg(name, mzError(zip)));
+        }
+        QByteArray sha;
+        if (s.outOfOrder || s.hashed != size) {
+            qint64 again = -1;
+            sha = fileSha256(path, &again);
+            if (again != size) return fail(QStringLiteral("%1 changed while packing").arg(name));
+        } else {
+            sha = s.hash.result().toHex();
+        }
+        if (QFileInfo(path).size() != size) return fail(QStringLiteral("%1 changed while packing").arg(name));
+        result.entries.append({name, size, sha});
+        done += size;
+    }
+    if (!mz_zip_writer_finalize_archive(&zip)) return fail(QStringLiteral("finishing ZIP: ") + mzError(zip));
+    mz_zip_writer_end(&zip);
+    if (!out.flush()) { result.error = QStringLiteral("writing ZIP: ") + out.errorString(); removePartial(); return result; }
+    out.close();
+
+    // Read back: every entry (miniz checks CRC and size) against the file as it was packed.
+    {
+        QHash<QString, Entry> packed;
+        for (const auto& e : result.entries) packed.insert(e.name, e);
+        QFile in(partial);
+        QString why;
+        if (!in.open(QIODevice::ReadOnly)) {
+            why = QStringLiteral("cannot open: ") + in.errorString();
+        } else {
+            mz_zip_archive check;
+            mz_zip_zero_struct(&check);
+            check.m_pRead = readFromFile;
+            check.m_pIO_opaque = &in;
+            if (!mz_zip_reader_init(&check, mz_uint64(in.size()), 0)) {
+                why = QStringLiteral("not a readable ZIP: ") + mzError(check);
+            } else {
+                std::unique_ptr<char[]> buffer(new char[1 << 16]);
+                const mz_uint count = mz_zip_reader_get_num_files(&check);
+                if (count != mz_uint(names.size())) why = QStringLiteral("the ZIP holds %1 entries, %2 were packed").arg(count).arg(names.size());
+                for (mz_uint i = 0; why.isEmpty() && i < count; ++i) {
+                    if (cancelled(cancel)) { why = QStringLiteral("canceled"); break; }
+                    if (mz_zip_reader_is_file_a_directory(&check, i)) continue;
+                    mz_zip_archive_file_stat stat;
+                    if (!mz_zip_reader_file_stat(&check, i, &stat)) { why = QStringLiteral("entry %1: ").arg(i) + mzError(check); break; }
+                    const QString name = QString::fromUtf8(stat.m_filename);
+                    auto* reader = mz_zip_reader_extract_iter_new(&check, i, 0);
+                    if (!reader) { why = name + QStringLiteral(": ") + mzError(check); break; }
+                    QCryptographicHash hash(QCryptographicHash::Sha256);
+                    qint64 bytes = 0;
+                    for (size_t n; (n = mz_zip_reader_extract_iter_read(reader, buffer.get(), 1 << 16)) > 0;) {
+                        hash.addData(QByteArrayView(buffer.get(), qsizetype(n)));
+                        bytes += qint64(n);
+                    }
+                    const auto original = packed.constFind(name);
+                    if (!mz_zip_reader_extract_iter_free(reader) || bytes != qint64(stat.m_uncomp_size))
+                        why = name + QStringLiteral(": data does not match its CRC/size");
+                    else if (original == packed.cend() || original->bytes != bytes || original->sha256 != hash.result().toHex())
+                        why = QStringLiteral("%1 differs from the original").arg(name);
+                    else
+                        packed.erase(original);
+                }
+                if (why.isEmpty() && !packed.isEmpty()) why = QStringLiteral("%1 is missing").arg(packed.constBegin().key());
+                mz_zip_reader_end(&check);
+            }
+            in.close();
+        }
+        if (!why.isEmpty()) {
+            result.canceled = cancelled(cancel);
+            result.error = QStringLiteral("ZIP check failed: ") + why;
+            QFile::remove(partial);
+            return result;
+        }
+    }
+    if (QFileInfo::exists(target) || !QFile::rename(partial, target)) {
+        result.error = QStringLiteral("cannot name the ZIP %1").arg(QDir::toNativeSeparators(target));
+        QFile::remove(partial);
+        return result;
+    }
     result.ok = true;
     result.zipPath = target;
     result.zipBytes = QFileInfo(target).size();

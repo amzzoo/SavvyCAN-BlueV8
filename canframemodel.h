@@ -1,7 +1,9 @@
 #ifndef COMMFRAMEMODEL_H
 #define COMMFRAMEMODEL_H
 
+#include <QAbstractProxyModel>
 #include <QAbstractTableModel>
+#include <QColor>
 #include <QList>
 #include <QVector>
 #include <QDebug>
@@ -80,6 +82,19 @@ public:
     const QMap<int, bool> *getLengthFiltersReference() const;
     bool passesFrameFilters(const CommFrame &frame);
 
+    // Issue #4 7552123787 item 6: the text colour of a frame in the table. Error, remote-request
+    // and invalid frames (PCAN status frames are shown as error frames) grey; CAN frames with a
+    // diagnostic ID (bus_protocols/diagnosticids.h) red; the rest as before (DBC or default colour).
+    enum class FrameKind { Normal, Diagnostic, Unusual };
+    static FrameKind frameKind(const CommFrame &frame);
+    static QColor unusualColor() { return QColor(0x80, 0x80, 0x80); }
+    static QColor diagnosticColor() { return QColor(0xc6, 0x28, 0x28); }
+    // Issue #4 7552123787 item 6: the newest rows the main window's table shows (CommFrameLiveView)
+    // while the list holds frames received from connections (addFrames) since the last
+    // clearFrames or insertFrames (a loaded file), and overwrite mode is off.
+    static constexpr int LiveViewRows = 50;
+    bool showsLiveTail() const { return liveFrames && !overwriteDups; }
+
 public slots:
     void addFrame(const CommFrame&, bool);
     void addFrames(const CANConnection*, const QVector<CommFrame>&);
@@ -123,6 +138,33 @@ private:
     bool sortDirAsc;
     int bytesPerLine;
     QString m_searchFilter;
+    bool liveFrames = false; // see showsLiveTail()
+};
+
+// BlueV8 issue #4 7552123787 item 6; Claude Code. The main window's frame table: while its
+// CommFrameModel shows live frames (showsLiveTail), only the newest LiveViewRows rows of the
+// model; otherwise every row, as the plain proxy it replaced. It only maps rows: the model and
+// the lists it hands out (saving, graphs, flow view, search, sender, scripts, diagnostics,
+// replay) keep every frame. The mapping is taken when the model resets or changes its rows.
+class CommFrameLiveView : public QAbstractProxyModel
+{
+    Q_OBJECT
+
+public:
+    explicit CommFrameLiveView(QObject *parent = nullptr) : QAbstractProxyModel(parent) {}
+    void setSourceModel(QAbstractItemModel *source) override;
+    QModelIndex index(int row, int column, const QModelIndex &parent = QModelIndex()) const override;
+    QModelIndex parent(const QModelIndex &) const override { return QModelIndex(); }
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override { return parent.isValid() ? 0 : rows; }
+    int columnCount(const QModelIndex &parent = QModelIndex()) const override;
+    QModelIndex mapToSource(const QModelIndex &proxyIndex) const override;
+    QModelIndex mapFromSource(const QModelIndex &sourceIndex) const override;
+    QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
+    int firstSourceRow() const { return first; }
+
+private:
+    void takeMapping();
+    int first = 0, rows = 0;
 };
 
 

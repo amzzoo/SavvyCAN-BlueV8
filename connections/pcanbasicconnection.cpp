@@ -5,6 +5,7 @@
 #include "pcanruntime.h"
 #include "pcansendsink.h"
 #include "canconmanager.h"
+#include "../bus_protocols/diagnosticids.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -142,6 +143,21 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
     if (info.startInFlight) info.startAgeMs = qMax<qint64>(0, now - mStartRequestedAt.load());
     const auto health = std::atomic_load(&mHealth); // lifetime survives worker session replacement
     info.health = healthSummary(health);
+    {
+        // Issue #4 7552123787 item 5: the existing reader counters and the ones it keeps for the
+        // statistics. PCAN-Basic delivers no overload frames: overload stays -1 (N/A).
+        auto& s = info.stats;
+        const auto n = [&health](std::atomic<quint64> PcanHealth::State::*counter) {
+            return health ? qint64(((*health).*counter).load()) : qint64(0);
+        };
+        s.session = health ? health->serial : 0;
+        s.diagnosticRx = n(&PcanHealth::State::diagnosticRx); s.diagnosticTx = n(&PcanHealth::State::diagnosticTx);
+        s.remote = n(&PcanHealth::State::rtrFrames); s.error = n(&PcanHealth::State::errorFrames);
+        s.echo = n(&PcanHealth::State::echoFrames); s.invalid = n(&PcanHealth::State::invalidFrames);
+        s.status = n(&PcanHealth::State::statusFrames);
+        s.overrun = n(&PcanHealth::State::overruns); s.queueOverrun = n(&PcanHealth::State::queueOverruns);
+        s.readError = n(&PcanHealth::State::readErrors); s.writeError = n(&PcanHealth::State::canWriteErrors);
+    }
     if (health) {
         info.received = health->received.load(); // issue #4 7538044052: the main window's PCAN count
         info.rxOverruns = qint64(health->overruns.load());
@@ -261,6 +277,9 @@ CANConnection::LiveWriteResult PCANBasicConnection::writeActiveFrame(quint64 req
         const auto status = mApi->write(mChannel, &message);
         const qint64 callMs = call.elapsed();
         operation(PcanHealth::Operation::Idle);
+        // Issue #4 7552123787 item 5: what the driver took with a diagnostic ID, and every error status.
+        if (status != PCAN_ERROR_OK) ++mHealth->canWriteErrors;
+        else if (DiagnosticIds::isDiagnostic(message.ID, frame.hasExtendedFrameFormat())) ++mHealth->diagnosticTx;
         ++outcome.attempts;
         outcome.lastStatus = quint32(status);
         outcome.longestCallMs = std::max(outcome.longestCallMs, callMs);
@@ -1014,6 +1033,7 @@ void PCANBasicConnection::piStarted()
                                     "go to the display queue and the AFM simulation; nothing is recorded; completeness=UNKNOWN");
     } else {
         metadata.insert("capture_scenario", scenario);
+        metadata.insert("vehicle_state", scenario); // issue #4 7552123787: the Vehicle State box, the same text
         metadata.insert("trace_filename_prefix", mTracePrefix);
         metadata.insert("trace", "PEAK segmented TRC 1.1; file presence/durability unverified");
         if (js) metadata.insert("js_input", "passive JS (AFM Shadow) also receives every frame read, from the same reader; "
@@ -1155,6 +1175,7 @@ void PCANBasicConnection::setCaptureLabels(const QString& trialId, const QString
 
 void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stamp, TPCANStatus rc)
 {
+    if (msg.MSGTYPE & PCAN_MESSAGE_ECHO) ++mHealth->echoFrames; // issue #4 7552123787: counted only
     if (mActiveSink && (msg.MSGTYPE & PCAN_MESSAGE_ECHO)) return;
     const quint64 us = quint64(stamp.micros) + quint64(stamp.millis)*1000ULL + quint64(stamp.millis_overflow)*0x100000000ULL*1000ULL;
     ++mHealth->received; // accepted API output, including health/RTR; not proof of Trace completeness
@@ -1176,8 +1197,11 @@ void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stam
     }
     if (!health && (msg.LEN > 8 || msg.ID > ((msg.MSGTYPE & PCAN_MESSAGE_EXTENDED) ? 0x1fffffffU : 0x7ffU) ||
                     (msg.MSGTYPE & (PCAN_MESSAGE_FD | PCAN_MESSAGE_ECHO)))) {
+        ++mHealth->invalidFrames; // issue #4 7552123787
         fail("Unexpected non-Classic/passive message",rc); return;
     }
+    if (!health && !(msg.MSGTYPE & PCAN_MESSAGE_RTR) && DiagnosticIds::isDiagnostic(msg.ID, (msg.MSGTYPE & PCAN_MESSAGE_EXTENDED) != 0))
+        ++mHealth->diagnosticRx; // issue #4 7552123787
     CommFrame frame;
     frame.setFrameType(health ? CommFrame::ErrorFrame : (msg.MSGTYPE & PCAN_MESSAGE_RTR) ? CommFrame::RemoteRequestFrame : CommFrame::CANDataFrame);
     if (health) frame.setError(CommFrame::UnknownError);

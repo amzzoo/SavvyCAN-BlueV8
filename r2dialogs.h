@@ -6,13 +6,17 @@
 //   whose Save calls saveAll().
 // - R2UploadDialog: uploads one session ZIP after the operator presses Upload, with total progress,
 //   bytes, speed, time left, status, Cancel/resume, Verify by download and Discard unfinished
-//   upload. The upload runs on its own thread (r2upload.h).
+//   upload. The upload runs on its own thread (r2upload.h). Issue #4 7552123787: File > Upload to
+//   R2 opens it for any ZIP, or for a folder that is packed into a ZIP first (Manual below).
 #ifndef R2DIALOGS_H
 #define R2DIALOGS_H
 #include "r2upload.h"
 #include <QDialog>
+#include <QHash>
 #include <QPointer>
+#include <atomic>
 #include <functional>
+#include <memory>
 #include <optional>
 
 class QCheckBox;
@@ -28,7 +32,9 @@ class R2SettingsDialog : public QDialog
 public:
     explicit R2SettingsDialog(QWidget* parent = nullptr);
     ~R2SettingsDialog() override;
-    bool saveAll();     // Save button; false (with status text) when nothing usable was saved
+    // Save button. Issue #4 7552123787: each typed field on its own: usable ones are saved, one that is
+    // not keeps the value in use and does not stop the others; false (status says what) when any was not.
+    bool saveAll();
     void testConnection(); // one R2 operation at a time, never while a capture is busy (see R2UploadDialog)
     void clearKey();
     void cancelForCapture(); // a capture starts: a running connection test stops
@@ -41,7 +47,12 @@ signals:
 private:
     R2::Settings currentSettings() const;
     void refreshKeyState();
-    QLineEdit *mEndpoint, *mBucket, *mRegion, *mPrefix, *mKeyId, *mSecret;
+    // Issue #4 7552123787: what is wrong with each typed field, in red beside it, while typing.
+    void showProblems();
+    QString keyPairProblem(bool forSecret) const;
+    QHash<QLineEdit*, QLabel*> mProblems;
+    QLineEdit *mEndpoint = nullptr, *mBucket = nullptr, *mRegion = nullptr, *mPrefix = nullptr, *mKeyId = nullptr,
+              *mSecret = nullptr;
     QCheckBox* mShowSecret;
     QLabel *mKeyState, *mStatus;
     QPushButton *mTest, *mSave, *mClear;
@@ -54,7 +65,15 @@ class R2UploadDialog : public QDialog
     Q_OBJECT
 public:
     // sessionId is recorded on the R2 object (x-amz-meta-session); the object has the ZIP's name.
+    // A session ZIP (Capture Sessions): finalZipCheck applies.
     R2UploadDialog(const QString& zipPath, const QString& sessionId, QWidget* parent = nullptr);
+    // Issue #4 7552123787, File > Upload to R2. Zip: any ZIP, uploaded as it is (finalZipCheck does
+    // not apply: no session manifest, SHA-256 list or check result needed). Folder: when Upload is
+    // pressed the folder is packed into a plain ZIP next to it (SessionZip::packFolder; the ZIP is
+    // kept, like a session ZIP), then that ZIP is uploaded. Either way the rest is the same: the
+    // SHA-256 is computed here, resume, the check on R2, no overwrite, capture first, one at a time.
+    enum class Manual { Zip, Folder };
+    R2UploadDialog(Manual kind, const QString& path, QWidget* parent = nullptr);
     ~R2UploadDialog() override;
 
     void startUpload();
@@ -81,7 +100,8 @@ public:
     void verifyByDownload();
     void discardUnfinished();
     bool running() const { return mRunning; }
-    QString zipPath() const { return mZipPath; }
+    bool packing() const { return bool(mPackCancel); } // a folder is being packed (the upload's first step)
+    QString zipPath() const { return mZipPath; } // a folder's ZIP once it is packed; empty before
     QString statusText() const;
     const R2::Uploader::Result& lastResult() const { return mResult; }
 
@@ -113,9 +133,17 @@ private:
     void markRunning(bool upload);
     void pauseForCapture();
     void resumeAfterCapture();
+    bool needsPacking() const { return !mFolder.isEmpty() && mZipPath.isEmpty(); }
+    void startPacking();
+    void packed(bool ok, bool canceled, const QString& zipPath, const QString& error);
+    QString displayName() const;
     QLabel* mNote;
 
     QString mZipPath, mSessionId;
+    bool mManual = false;  // File > Upload to R2 (Manual): finalZipCheck does not apply
+    QString mFolder;       // Manual::Folder: packed into mZipPath when Upload is first pressed
+    std::shared_ptr<std::atomic_bool> mPackCancel; // set while the folder is being packed
+    bool mNetwork = false; // BlueV8Load was told of this window's network operation
     QLabel *mFile, *mDestination, *mPhase, *mBytes, *mSpeed, *mStatus;
     QProgressBar* mBar;
     QPushButton *mUpload, *mCancel, *mVerify, *mDiscard, *mSettings, *mClose;

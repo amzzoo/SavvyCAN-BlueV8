@@ -171,10 +171,12 @@ session next time. Unknown release or unfinished file naming offers Retry Stop,
 never a new Start. Reset remains an explicit restart and preserves the scenario.
 The former capture-pause button is labelled Pause Display / Resume Display.
 
-An editable scenario list defaults to Cruise and includes Idle, Accelerate and Decelerate (English UI, issue #2).
-Custom text is entered directly (1–80 characters); the scenario locks during
-capture and is retained in `session.json` as `capture_scenario`. It does not change
-CAN settings or filter the recording. The save-folder link opens the session.
+Vehicle State (issue #4 7552123787, formerly the capture scenario) has four multi-select dropdowns
+(Door, Key, Bus, Engine / Power); checked options are written into an editable box, empty at start,
+in group and option order, followed by any words typed there. The box's final text (1–80 characters;
+an option that would pass 80 stays unchecked) is the scenario: it locks during capture, names the
+folder, ZIP and R2 object, and is retained in `session.json` as `capture_scenario` and `vehicle_state`.
+It does not change CAN settings or filter the recording. The save-folder link opens the session.
 
 The [SDK fixes the Trace basename](https://www.peak-system.com/documentation/API/PCAN-Basic.Net/html/23dd49ef-09fc-4048-935a-cf6345656ebc.htm).
 After confirmed Trace OFF and device release, completed channel files gain a
