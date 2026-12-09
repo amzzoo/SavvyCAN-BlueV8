@@ -33,7 +33,7 @@ public:
         int retries = 3;              // extra CAN_Write calls, only after "transmit queue/buffer full"; at least 0
         int backoffMs = 10;           // wait before each retry, ms; at least 1
         int writeTimeoutMs = 500;     // a CAN_Write call running longer is UNKNOWN, ms; at least 50
-        int queueCapacity = 256;      // frames waiting for the device worker; at least 16, no upper limit
+        int queueCapacity = 256;      // frames waiting for the device worker; 16 to 1,000,000 (#4 7537201658)
         int maxFramesPerSecond = 0;   // admission and driver-call rate (1 s burst); 0 = unlimited; at most 10000
         // Issue #4 7535146172 part 2: the former fixed values, now settings (defaults unchanged).
         bool stopOnUnknown = true;    // UNKNOWN closes sending and stops the session; off: the frame is
@@ -45,9 +45,9 @@ public:
         // Issue #4 7535146172: no upper limits (the old ones were the former fixed values).
         static constexpr int NoMax = std::numeric_limits<int>::max();
         static constexpr int MinRetries = 0, MaxRetries = NoMax, MinBackoffMs = 1, MaxBackoffMs = NoMax,
-            MinWriteTimeoutMs = 50, MaxWriteTimeoutMs = NoMax, MinQueue = 16, MaxQueue = NoMax,
+            MinWriteTimeoutMs = 50, MaxWriteTimeoutMs = NoMax, MinQueue = 16, MaxQueue = 1000000,
             MinRate = 0, MaxRate = 10000 /* issue #4 7536403933 */, MinRecordQueue = 16, MaxRecordQueue = NoMax, MinDeliveryBuffer = 16,
-            MaxDeliveryBuffer = NoMax;
+            MaxDeliveryBuffer = 1000000; // the two frame queues: at most 1,000,000 (#4 7537201658)
         Settings clamped() const;
         static Settings load();  // QSettings, clamped
         void save() const;

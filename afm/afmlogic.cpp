@@ -63,7 +63,12 @@ bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
             AfmLogicPackage *out, QString *error)
 {
     if (package.isEmpty()) return fail(error, QStringLiteral("empty package"));
-    if (package.size() > maxPackageBytes()) return fail(error, QStringLiteral("package too large"));
+    // Issue #4 7537201658: the refusal names both sizes; the update record (sessions.jsonl) keeps it.
+    const auto tooLarge = [](const char *what, qint64 size, qint64 limit) {
+        return QStringLiteral("%1 too large (%2 KiB; the limit is %3 KiB, File > BlueV8 Settings)")
+            .arg(QLatin1String(what)).arg((size + 1023) / 1024).arg(limit / 1024);
+    };
+    if (package.size() > maxPackageBytes()) return fail(error, tooLarge("package", package.size(), maxPackageBytes()));
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(package, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject())
@@ -79,8 +84,8 @@ bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
     candidate.script = object.value(QStringLiteral("script")).toString();
     if (!validVersion(candidate.version)) return fail(error, QStringLiteral("invalid version"));
     const QByteArray script = candidate.script.toUtf8();
-    if (script.isEmpty() || script.size() > maxScriptBytes())
-        return fail(error, QStringLiteral("script missing or too large"));
+    if (script.isEmpty()) return fail(error, QStringLiteral("script missing"));
+    if (script.size() > maxScriptBytes()) return fail(error, tooLarge("script", script.size(), maxScriptBytes()));
 
     const AfmTrustedKey *key = nullptr;
     for (const AfmTrustedKey &trusted : keys) {

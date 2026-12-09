@@ -4,10 +4,10 @@
 #include <QHash>
 #include <QJSEngine>
 #include <QMutexLocker>
-#include <QScopeGuard>
 #include <QTimer>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace {
 // Runs once in each new engine before the logic. Defines the frozen globals `sim`, `isotp`
@@ -19,6 +19,8 @@ const char Bootstrap[] = R"JS(
     "use strict";
     var S = String, isInteger = Number.isInteger, freeze = Object.freeze;
     var out = [], flags = [], notes = [], overflow = 0;
+    // Issue #4 7537201658: sim.setTickMs(ms) sets the onTick period; at least 1 ms. 0: not called.
+    var tickMs = 0;
     // Issue #4 7528165437: isotp/uds calls, in call order; they share the per-call budget with sim.output.
     var diag = [], diagOverflow = 0, nextRequest = 1, isotpRx = null, udsRx = null;
     function integer(v, lo, hi) { return typeof v === "number" && isInteger(v) && v >= lo && v <= hi; }
@@ -82,7 +84,14 @@ const char Bootstrap[] = R"JS(
             api: 1,
             output: output,
             flagInsufficient: function (reason) { if (flags.length < maxFlags) flags[flags.length] = text(reason); },
-            note: function (message) { if (notes.length < maxNotes) notes[notes.length] = text(message); }
+            note: function (message) { if (notes.length < maxNotes) notes[notes.length] = text(message); },
+            // Below 1 ms counts as 1 ms; returns the period now in use. The upper bound is the timer's.
+            setTickMs: function (ms) {
+                check(typeof ms === "number" && ms > 0 && ms <= 2147483647, "sim.setTickMs",
+                      "ms must be a number above 0 and at most 2147483647");
+                tickMs = ms < 1 ? 1 : ms;
+                return tickMs;
+            }
         }) });
     // The SavvyCAN script interface (scriptcontainer.cpp) on the C++ ISO-TP and UDS handlers.
     // A send returns its request number (results come by onDiagResult), or false over the budget.
@@ -122,8 +131,9 @@ const char Bootstrap[] = R"JS(
         }) });
     return freeze({
         take: function () {
-            var batch = { out: out, flags: flags, notes: notes, overflow: overflow, diag: diag, diagOverflow: diagOverflow };
-            out = []; flags = []; notes = []; overflow = 0; diag = []; diagOverflow = 0;
+            var batch = { out: out, flags: flags, notes: notes, overflow: overflow, diag: diag, diagOverflow: diagOverflow,
+                          tickMs: tickMs };
+            out = []; flags = []; notes = []; overflow = 0; diag = []; diagOverflow = 0; tickMs = 0;
             return batch;
         },
         call: function (fn, arg) {
@@ -286,29 +296,6 @@ bool AfmSimShared::hasDiagEvents() const
     return !mDiagEvents.isEmpty();
 }
 
-void AfmSimShared::flushOutputs(const std::function<CANConnection::LiveWriteResult(const CommFrame&)>& write)
-{
-    using Result = CANConnection::LiveWriteResult;
-    activeFlushRunning = true;
-    mPcanOutputWakePending = false;
-    const auto finish = qScopeGuard([this] { activeFlushRunning = false; });
-    if (!writesAllowed()) return;
-    for (const AfmSimOutput& output : takeOutputs()) {
-        if (!writesAllowed()) break;
-        CommFrame frame;
-        frame.setFrameId(output.id);
-        frame.setExtendedFrameFormat(output.extended);
-        frame.setPayload(output.data);
-        frame.setBus(0);
-        const auto result = write(frame);
-        if (result == Result::Accepted) ++driverAccepted;
-        else {
-            if (result == Result::Failed) ++driverFailed;
-            break;
-        }
-    }
-}
-
 bool AfmSimShared::interruptIfOverdue(qint64 limitMs)
 {
     const qint64 started = mCallStartedMs.load();
@@ -374,8 +361,8 @@ AfmSimSummary AfmSimShared::snapshot() const
 
 // ---- AfmSimWorker ----------------------------------------------------------------------
 
-AfmSimWorker::AfmSimWorker(std::shared_ptr<AfmSimShared> shared, bool pcanOutput)
-    : mShared(std::move(shared)), mPcanOutput(pcanOutput)
+AfmSimWorker::AfmSimWorker(std::shared_ptr<AfmSimShared> shared)
+    : mShared(std::move(shared))
 {
 }
 
@@ -396,6 +383,7 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay
     mLive = live;
     mTransmit = transmit;
     mDiagnostics = diagnostics;
+    mTickUs = mShared->tickUs(); // the setting; the logic may change it (sim.setTickMs)
     mEngine = new QJSEngine; // no extensions: no console, timers, translation or Qt objects
     {
         QMutexLocker lock(&mShared->mEngineMutex);
@@ -452,7 +440,7 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay
         mClock = new QTimer(this);
         mClock->setTimerType(Qt::PreciseTimer);
         connect(mClock, &QTimer::timeout, this, [this] { process(); });
-        mClock->start(int(std::max<qint64>(1, mShared->tickUs() / 1000))); // ms; due ticks catch up
+        mClock->start(clockMs()); // due ticks catch up
         mShared->setWaker([this] { wake(); });
     }
     wake();
@@ -541,10 +529,9 @@ bool AfmSimWorker::deliver(const CommFrame &frame, qint64 arrivalUs)
 bool AfmSimWorker::runTicks(qint64 timeUs)
 {
     if (!mOnTick.isCallable()) return true;
-    const qint64 tickUs = mShared->tickUs();
-    const qint64 maxGapUs = std::max(MaxTickGapUs, tickUs);
+    const qint64 maxGapUs = std::max(MaxTickGapUs, mTickUs);
     if (mNextTickUs < 0 || timeUs + maxGapUs < mNextTickUs) {
-        mNextTickUs = timeUs + tickUs; // first frame, or the clock went back: restart ticks
+        mNextTickUs = timeUs + mTickUs; // first frame, or the clock went back: restart ticks
         return true;
     }
     if (timeUs - mNextTickUs > maxGapUs) { // a gap is skipped, not replayed
@@ -553,9 +540,12 @@ bool AfmSimWorker::runTicks(qint64 timeUs)
     }
     while (mNextTickUs <= timeUs && !mShared->stopping) {
         const double ms = double(mNextTickUs) / 1000.0;
-        if (!guarded(QStringLiteral("onTick"), [&] { return mCall.call({mOnTick, ms}); })) return false;
+        mInTick = true; // a sim.setTickMs() in this call: the next tick is this one + the new period
+        const bool ok = guarded(QStringLiteral("onTick"), [&] { return mCall.call({mOnTick, ms}); });
+        mInTick = false;
+        if (!ok) return false;
         ++mShared->ticks;
-        mNextTickUs += tickUs;
+        mNextTickUs += mTickUs;
     }
     return true;
 }
@@ -600,11 +590,13 @@ QString AfmSimWorker::collect()
             output.data.append(char(int(value)));
         }
         ++mShared->outputs;
-        // Only what the logic asked for is ever sent, and only in Bench virtualcan mode;
-        // otherwise it is counted, not handed to the GUI.
+        // Only what the logic asked for is ever sent, and only on a send session; otherwise
+        // it is counted, not handed to the GUI.
         if (mTransmit && mShared->pushOutput(output)) mOutputsQueued = true;
     }
     mShared->outputOverflow += batch.property(QStringLiteral("overflow")).toUInt();
+    const double tickMs = batch.property(QStringLiteral("tickMs")).toNumber();
+    if (tickMs >= 1 && tickMs <= 2147483647.0) setTickUs(qint64(std::llround(tickMs * 1000.0)));
     const QString diagError = collectDiagnostics(batch);
     if (!diagError.isEmpty()) return diagError;
     const QJSValue flags = batch.property(QStringLiteral("flags"));
@@ -730,7 +722,6 @@ bool AfmSimWorker::fault(const QString &error)
 {
     if (mFaulted) return false;
     mFaulted = true;
-    mShared->mOutputDisarmed = true;
     {
         QMutexLocker lock(&mShared->mInfoMutex);
         mShared->mFault = error;
@@ -743,10 +734,23 @@ void AfmSimWorker::notifyOutputs()
 {
     if (!mOutputsQueued) return;
     mOutputsQueued = false;
-    // A blocked PCAN worker can have only one notification queued behind its current
-    // flush. It clears the flag before taking the batch, so arrivals after the take wake it again.
-    if (!mPcanOutput || (mShared->writesAllowed() && !mShared->mPcanOutputWakePending.exchange(true)))
-        emit outputsReady();
+    emit outputsReady();
+}
+
+int AfmSimWorker::clockMs() const
+{
+    return int(std::clamp<qint64>(mTickUs / 1000, 1, std::numeric_limits<int>::max()));
+}
+
+// Issue #4 7537201658: sim.setTickMs(). Outside onTick the tick already due moves with the period.
+void AfmSimWorker::setTickUs(qint64 tickUs)
+{
+    tickUs = std::max<qint64>(tickUs, AfmSimShared::MinTickUs);
+    if (tickUs == mTickUs) return;
+    if (!mInTick && mNextTickUs >= 0) mNextTickUs += tickUs - mTickUs;
+    mTickUs = tickUs;
+    mShared->tickUsInUse = tickUs;
+    if (mClock) mClock->setInterval(clockMs());
 }
 
 void AfmSimWorker::finish()

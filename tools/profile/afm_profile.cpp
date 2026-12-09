@@ -345,7 +345,7 @@ Run runWorker(const QString &script, const QVector<CommFrame> &replay)
     Run r;
     auto shared = std::make_shared<AfmSimShared>(100000, 4096);
     QThread thread;
-    auto *worker = new AfmSimWorker(shared, false);
+    auto *worker = new AfmSimWorker(shared);
     worker->moveToThread(&thread);
     QObject::connect(&thread, &QThread::finished, worker, &QObject::deleteLater);
     thread.start();
@@ -442,7 +442,7 @@ void profileLive(const QString &name, const QString &script, int rate, int secon
     if (!capture.captureControlState().active) { report("live." + name, {{"error", capture.captureControlState().health}}); return; }
 
     QThread thread;
-    auto *worker = new AfmSimWorker(shared, false);
+    auto *worker = new AfmSimWorker(shared);
     worker->moveToThread(&thread);
     QObject::connect(&thread, &QThread::finished, worker, &QObject::deleteLater);
     thread.start();

@@ -1,5 +1,6 @@
 #include "pcanbasicconnection.h"
 #include "capturelocation.h"
+#include "capturesettings.h"
 #include "pcanruntime.h"
 #include "pcansendsink.h"
 #include "canconmanager.h"
@@ -836,7 +837,9 @@ bool PCANBasicConnection::configureTraceFiles()
             return false;
         }
     }
-    return setChecked(PCAN_TRACE_SIZE,100,"Trace size MB") &&
+    // Issue #4 7537201658: the TRC file size is a setting (Capture/TraceSegmentMb, 1-100 MB, default 100).
+    mTraceSegmentMb = CaptureSettings::load().traceSegmentMb;
+    return setChecked(PCAN_TRACE_SIZE,DWORD(mTraceSegmentMb),"Trace size MB") &&
            setChecked(PCAN_TRACE_CONFIGURE,TRACE_FILE_SEGMENTED,"Trace segmented 1.1");
 }
 void PCANBasicConnection::piStarted()
@@ -1021,7 +1024,8 @@ void PCANBasicConnection::piStarted()
     if (!event(!traced ? "Live input active; Trace not used, nothing recorded; bitrate=" + bitrate +
                       "; API times are Windows boot microseconds"
                     : "Trace active; bitrate=" + bitrate +
-                      "; segmented=100MB; initial pre-Trace interval not covered; API times are Windows boot microseconds")) { release(); return; }
+                      "; segmented=" + QString::number(mTraceSegmentMb) +
+                      "MB; initial pre-Trace interval not covered; API times are Windows boot microseconds")) { release(); return; }
     mBusData[0].mConfigured = true; mBusSettingsValid = true;
     if (!mMonitor) {
         mMonitor = new QTimer(this);

@@ -868,10 +868,12 @@ private slots:
         QCOMPARE(l.retries, 0); QCOMPARE(l.backoffMs, 1); QCOMPARE(l.writeTimeoutMs, 50);
         QCOMPARE(l.queueCapacity, 16); QCOMPARE(l.maxFramesPerSecond, 0);
         PcanSendSink::Settings high; high.retries = 99; high.backoffMs = 60000; high.writeTimeoutMs = 600000;
-        high.queueCapacity = 1000000; high.maxFramesPerSecond = 100000; high.recordQueue = 1000000;
-        const auto h = high.clamped(); // kept as set, but the rate
+        high.queueCapacity = 5000000; high.maxFramesPerSecond = 100000; high.recordQueue = 1000000;
+        high.deliveryBuffer = 5000000;
+        const auto h = high.clamped(); // kept as set, but the rate and the two frame queues (7537201658)
         QCOMPARE(h.retries, 99); QCOMPARE(h.backoffMs, 60000); QCOMPARE(h.writeTimeoutMs, 600000);
         QCOMPARE(h.queueCapacity, 1000000); QCOMPARE(h.maxFramesPerSecond, 10000); QCOMPARE(h.recordQueue, 1000000);
+        QCOMPARE(h.deliveryBuffer, 1000000);
         QCOMPARE(PcanSendSink::Settings::MaxRate, 10000);
         PcanSendSink::Settings few; few.recordQueue = 1;
         QCOMPARE(few.clamped().recordQueue, 16);
@@ -903,7 +905,7 @@ private slots:
         QCOMPARE(d.isotpResponseWindowMs, 5000); QCOMPARE(d.obdReplyTimeoutMs, 50); QCOMPARE(d.obdPendingTimeoutMs, 5000);
         QCOMPARE(d.obdSendTimeoutMs, 1000); QCOMPARE(d.udsSendTimeoutMs, 5000);
         // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
-        QCOMPARE(d.isotpFlowControlMs, 1000); QCOMPARE(d.recordCloseWaitMs, 2000);
+        QCOMPARE(d.isotpFlowControlMs, 1000); QCOMPARE(d.recordCloseWaitMs, 5000); // 5 s: issue #4 7537201658
         QCOMPARE(d.recordQueue, 10000); // issue #4 7536403933 (was 4096)
         DiagnosticSettings low; low.isotpResponseWindowMs = 0; low.obdReplyTimeoutMs = 1; low.obdPendingTimeoutMs = -1;
         low.obdSendTimeoutMs = 49; low.udsSendTimeoutMs = 0;
@@ -4421,13 +4423,11 @@ private slots:
         auto noZip = [&] { return QDir(root.path()).entryList({"*.zip", "*.partial"}, QDir::Files).isEmpty(); };
         auto r = SessionZip::pack(folder, {}, nullptr, [](const QString&) { return qint64(1024); });
         QVERIFY(!r.ok); QVERIFY(r.error.contains("free space")); QVERIFY(noZip());
-        {   // Issue #4 7535146172 part 2: the check can be turned off in BlueV8 Settings (default on).
+        {   // Issue #4 7537201658: the check is always on; the switch an earlier build saved is ignored.
             QSettings().setValue("Capture/ZipCheckFreeSpace", false);
             auto on = qScopeGuard([] { QSettings().remove("Capture/ZipCheckFreeSpace"); });
             const auto unchecked = SessionZip::pack(folder, {}, nullptr, [](const QString&) { return qint64(1024); });
-            QVERIFY2(unchecked.ok, qPrintable(unchecked.error));
-            QVERIFY(QFile::remove(unchecked.zipPath));
-            QVERIFY(noZip());
+            QVERIFY(!unchecked.ok); QVERIFY(unchecked.error.contains("free space")); QVERIFY(noZip());
         }
         std::atomic_bool cancel{true};
         r = SessionZip::pack(folder, {}, &cancel);
@@ -5272,6 +5272,21 @@ private slots:
         worker(c,[&] { api->currentStatus=PCAN_ERROR_QOVERRUN; });
         QTRY_VERIFY_WITH_TIMEOUT(c.hasCaptureFailure(),1200);
         label=model.data(model.index(0,5),Qt::DisplayRole).toString(); QVERIFY(label.contains("FAILED/UNKNOWN"));
+        c.stop();
+    }
+    // Issue #4 7537201658: the TRC file size is the "TRC file size" setting (Capture/TraceSegmentMb,
+    // 1-100 MB, default 100), read when a capture starts.
+    void traceSegmentSizeIsASetting() {
+        QSettings().setValue("Capture/TraceSegmentMb", 20);
+        auto restore = qScopeGuard([] { QSettings().remove("Capture/TraceSegmentMb"); });
+        QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        c.start();
+        worker(c,[&] { QCOMPARE(api->values[PCAN_TRACE_SIZE],DWORD(20)); });
+        c.stop();
+        QSettings().setValue("Capture/TraceSegmentMb", 500); // out of range (saved by hand): the driver's maximum
+        c.start();
+        worker(c,[&] { QCOMPARE(api->values[PCAN_TRACE_SIZE],DWORD(100)); });
         c.stop();
     }
     void traceConfigurationAndIndependentSessions() {

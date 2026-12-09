@@ -23,14 +23,14 @@ vehicle mode, its list of allowed services and its own rate and burst were remov
 limits BlueV8 had added (issue #4 7535146172, below).
 
 Sending modes share the existing PCAN session: the same Start/Stop, the same rule that one
-session (capture, AFM simulation or send) owns the PCAN at a time, the same device worker and
+session (capture or send) owns the PCAN at a time, the same device worker and
 `CAN_Write` call, the same session folder (`session.json`, `events.txt`, `health.jsonl`).
 A send session records TRC as a capture does (maintainer 2026-12-08: active diagnostics must
 record TRC): Trace is enabled and verified at Start, checked while it runs, turned off and
 verified at Stop, and the files are named `<start>_<scenario>_*.trc` in the session folder (the
 capture scenario of its Start; `SendSession` for a session started without one).
-It holds the frames sent and received through the session. Only the AFM live input (listen-only
-or isolated bench active, started from the AFM panel) runs without Trace. Uploads
+It holds the frames sent and received through the session. The AFM panel's own live input without
+Trace (listen-only or isolated bench active) was removed (issue #4 7537201658). Uploads
 and file checks pause while a send session runs, as for capture. There is no second transmit
 path.
 
@@ -84,20 +84,24 @@ it needs to work (for example a queue of at least 16 frames); the upper ends Blu
 (they were the former fixed values) were removed, also the second clamp in the driver layer.
 Issue #4 7536403933: the maintainer bounded two again: the send rate limit is at most 10000 frames/s
 and the record close wait at most 30000 ms; a larger value is refused (nothing saved).
+Issue #4 7537201658: also bounded: the frame queues (*Queue*, *Diagnostic delivery buffer*, the AFM
+input and output queues, the *Display queue*) at most 1,000,000 frames, AFM notes and insufficient
+reasons at most 10,000, *Reads per batch* at most 65,536, the *TRC file size* 1-100 MB. The record
+close wait is 5000 ms by default, the AFM package and script limit 32 MiB.
 
 | Setting | Default | Unit | Allowed | Meaning |
 |---|---|---|---|---|
 | Retries | 3 | calls | ≥ 0 | extra `CAN_Write` calls, **only** after `PCAN_ERROR_QXMTFULL` or `PCAN_ERROR_XMTFULL` |
 | Retry wait | 10 | ms | ≥ 1 | wait before each retry (Stop ends the wait at once) |
 | CAN_Write timeout | 500 | ms | ≥ 50 | a call running longer is UNKNOWN |
-| Queue | 256 | frames | ≥ 16 | frames waiting for the device worker; more are refused |
+| Queue | 256 | frames | 16–1000000 | frames waiting for the device worker; more are refused |
 | Send rate limit | 0 | frames/s | 0–10000 | 0 = unlimited (default); at most 10000. Otherwise frames admitted and `CAN_Write` calls per second, with a 1 s burst; more are refused |
 | Stop sending after UNKNOWN | checked | on/off | — | checked: an UNKNOWN closes sending and stops the session; unchecked: it is recorded and counted and the session goes on (never resent either way) |
 | send-session.jsonl queue | 10000 | entries | ≥ 16 | refused, retried, failed, not-sent and UNKNOWN frame records waiting to be appended to `send-session.jsonl`; when the disk does not keep up and it is full, more are dropped and counted, and the file is incomplete (replaces *Send records kept*, issue #4 7536403933) |
-| Diagnostic delivery buffer | 8192 | frames | ≥ 16 | received frames and send results waiting for the ISO-TP / UDS / OBD-II handlers; more are counted as `receive_dropped` |
+| Diagnostic delivery buffer | 8192 | frames | 16–1000000 | received frames and send results waiting for the ISO-TP / UDS / OBD-II handlers; more are counted as `receive_dropped` |
 
 The same page also holds the settings of runs started elsewhere (issue #4 7526447639), used from
-the next Start of that run; no upper limits either. *Restore defaults* puts all the defaults in the
+the next Start of that run; upper limits only where the table gives one. *Restore defaults* puts all the defaults in the
 fields, used after Save. An AFM run names the values it used in the `settings` field of its start
 record (`afm/API.md`).
 
@@ -105,8 +109,8 @@ record (`afm/API.md`).
 |---|---|---|---|---|---|
 | AFM call limit | `AFM/CallLimitMs` | 250 | ms | ≥ 0 | a logic call running longer is interrupted; 0 = never interrupted (next AFM run) |
 | AFM thread end wait | `AFM/ThreadEndMs` | 5000 | ms | ≥ 100 | after Stop or an interrupted call: how long the logic thread may take to end (next AFM run) |
-| AFM input queue | `AFM/InputQueue` | 100000 | frames | ≥ 1000 | frames waiting for the logic; more are dropped and counted (next AFM run) |
-| AFM output queue | `AFM/OutputQueue` | 4096 | frames | ≥ 16 | logic output waiting to be sent; more are dropped and counted (next AFM run) |
+| AFM input queue | `AFM/InputQueue` | 100000 | frames | 1000–1000000 | frames waiting for the logic; more are dropped and counted (next AFM run) |
+| AFM output queue | `AFM/OutputQueue` | 4096 | frames | 16–1000000 | logic output waiting to be sent; more are dropped and counted (next AFM run) |
 | AFM download idle timeout | `AFM/DownloadIdleTimeoutS` | 30 | s | ≥ 1 | a logic download receiving nothing this long fails (next download) |
 | AFM download deadline | `AFM/DownloadDeadlineS` | 60 | s | ≥ 1 | a logic download not finished after this long fails (next download) |
 | ISO-TP response window | `Diagnostics/IsoTpResponseWindowMs` | 5000 | ms | ≥ 50 | how long an answer is tied to its request, from the driver taking it (or its call going UNKNOWN), again after "response pending" (next OBD-II Poller or UDS Scanner Start, next AFM run; other windows when opened) |
@@ -115,16 +119,15 @@ record (`afm/API.md`).
 | OBD-II driver result wait | `Diagnostics/Obd2DriverResultMs` | 1000 | ms | ≥ 50 | OBD-II Poller: no driver result in time: not sent, UNKNOWN, never resent (same) |
 | ISO-TP flow control wait (N_Bs) | `Diagnostics/IsoTpFlowControlMs` | 1000 | ms | ≥ 50 | after the first frame of a long request: wait for the flow control (next Start of the OBD-II Poller or UDS Scanner, next AFM run) |
 | diagnostics.jsonl queue | `Diagnostics/RecordQueue` | 10000 | entries | ≥ 16 | entries waiting for the disk; more are dropped and counted, and the record is incomplete (next send session) |
-| Record close wait | `Diagnostics/RecordCloseWaitMs` | 2000 | ms | 0–30000 | the window closed during a session: how long it waits for diagnostics.jsonl, then send-session.jsonl; what is not written is marked incomplete (next send session) |
-| AFM notes kept | `AFM/MaxNotes` | 50 | notes | ≥ 0 | `sim.note()` messages kept per run (next AFM run) |
-| AFM insufficient reasons kept | `AFM/MaxInsufficient` | 20 | reasons | ≥ 0 | different `sim.flagInsufficient()` reasons kept per run (next AFM run) |
-| AFM largest logic package | `AFM/MaxPackageKiB` | 65536 (64 MiB) | KiB | ≥ 1 | a larger package (download or file) is refused (next download or file) |
-| AFM largest script | `AFM/MaxScriptKiB` | 65536 (64 MiB) | KiB | ≥ 1 | a package with a larger script is refused (same) |
-| AFM onTick period | `AFM/TickUs` | 1000 (1 ms) | µs | ≥ 100 | how often the logic's `onTick` runs; the Windows timer is about 1 ms, so below 1000 the due ticks run back to back, each with its own time (next AFM run) |
-| AFM bench CAN_Write timeout | `AFM/BenchWriteTimeoutMs` | 2000 | ms | ≥ 50 | AFM panel ACTIVE PCAN bench: a longer `CAN_Write` is UNKNOWN (next AFM run) |
-| Display queue (*Capture* page) | `Capture/DisplayQueue` | 4000 | frames | ≥ 16 | received frames waiting for the display and JS input; more are counted as dropped, the TRC keeps them (when the PCAN connection is created) |
-| Reads per batch (*Capture* page) | `Capture/ReadsPerBatch` | 4096 | reads | ≥ 1 | `CAN_Read` calls per batch before Stop and the health checks are served again (same) |
-| Check free space before ZIP (*Capture* page) | `Capture/ZipCheckFreeSpace` | checked | on/off | — | checked: a ZIP is not started without the files' size + max(64 MiB, 2 %) free (next ZIP) |
+| Record close wait | `Diagnostics/RecordCloseWaitMs` | 5000 | ms | 0–30000 | the window closed during a session: how long it waits for diagnostics.jsonl, then send-session.jsonl; what is not written is marked incomplete (next send session) |
+| AFM notes kept | `AFM/MaxNotes` | 50 | notes | 0–10000 | `sim.note()` messages kept per run (next AFM run) |
+| AFM insufficient reasons kept | `AFM/MaxInsufficient` | 20 | reasons | 0–10000 | different `sim.flagInsufficient()` reasons kept per run (next AFM run) |
+| AFM largest logic package | `AFM/MaxPackageKiB` | 32768 (32 MiB) | KiB | ≥ 1 | a larger package (download or file) is refused; the `update` record in `afm-sim/sessions.jsonl` says so with both sizes (next download or file) |
+| AFM largest script | `AFM/MaxScriptKiB` | 32768 (32 MiB) | KiB | ≥ 1 | a package with a larger script is refused (same) |
+| AFM onTick period | `AFM/TickUs` | 1000 (1 ms) | µs | ≥ 1000 | how often the logic's `onTick` runs; the logic can change it for its run with `sim.setTickMs(ms)`, at least 1 ms (next AFM run) |
+| Display queue (*Capture* page) | `Capture/DisplayQueue` | 4000 | frames | 16–1000000 | received frames waiting for the display and JS input; more are counted as dropped, the TRC keeps them (when the PCAN connection is created) |
+| Reads per batch (*Capture* page) | `Capture/ReadsPerBatch` | 4096 | reads | 1–65536 | `CAN_Read` calls per batch before Stop and the health checks are served again (same) |
+| TRC file size (*Capture* page) | `Capture/TraceSegmentMb` | 100 | MB | 1–100 | the size of each TRC file; the driver starts the next file at this size (next capture) |
 | Problems listed per TRC volume (*Capture* page) | `Capture/AcceptanceIssuesPerVolume` | 100 | problems | ≥ 0 | listed in the acceptance report; all are counted (next check) |
 | UDS Scanner driver result wait | `Diagnostics/UdsScanDriverResultMs` | 5000 | ms | ≥ 50 | UDS Scanner: no driver result in time: UNKNOWN, never resent (next scan) |
 
@@ -238,7 +241,7 @@ The "Send session record" row passes when `send-session.jsonl` is closed and com
 cannot be read or is closed with records missing, and is UNKNOWN without its final line.
 
 Closing (issue #4 7522133770 item 3): closing the window or a record waits for its writer at most
-the *Record close wait* (default 2 s, at most 30 s): first `diagnostics.jsonl`, then
+the *Record close wait* (default 5 s, at most 30 s): first `diagnostics.jsonl`, then
 `send-session.jsonl`. A writer stuck in the disk is not killed: it keeps the record and ends the file when the disk
 returns. Until then the file has no final line (UNKNOWN), and the summary written in between says
 it is not finalized.
@@ -246,7 +249,9 @@ it is not finalized.
 When the record is closed the acceptance panel checks the ended session by itself (its TRC files
 as for a capture), and `send-session.jsonl` and `diagnostics.jsonl` are hashed by
 the check and packed by Pack ZIP with the manifest and SHA256 list. Packing and uploading stay
-operator actions; nothing is uploaded by itself.
+operator actions; nothing is uploaded by itself. Pack ZIP always checks the free space first: the
+volume must have the files' size plus max(64 MiB, 2 %) free, or the ZIP is not started (issue #4
+7537201658 removed the switch that turned this off).
 
 ## Answers and send results (issue #4 audit 7514603428)
 
@@ -287,8 +292,8 @@ operator actions; nothing is uploaded by itself.
 - `PcanSendSink` (`connections/pcansendsink.h`): mode, settings, `submit`, `close`,
   `markUnknownIfOverdue` (the watchdog), counters, records, `writeReport`.
 - `CANConnection::ActiveLiveInputSink::writePolicy()/writeFinished()`: the retry bound and the
-  per-frame outcome for any active sink. The AFM simulation keeps its previous behaviour (no
-  retries, its own write timeout).
+  per-frame outcome for any active sink. The AFM simulation's own active bench (no retries, its
+  own write timeout) was removed (issue #4 7537201658).
 
 ## Verified, and not
 

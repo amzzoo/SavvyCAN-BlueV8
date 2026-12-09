@@ -168,6 +168,7 @@ private:
     bool mFinalDrain = false; // piStop's drain is running and its outcome is not yet published
     int mDrainReads = 0;      // CAN_Read calls of the running batch, for a release inside it
     std::atomic<int> mReadsPerBatch{4096};
+    int mTraceSegmentMb = 100; // worker only: the TRC file size of this session (configureTraceFiles)
     quint64 mGeneration = 0;
     TPCANStatus mLastStatus = PCAN_ERROR_OK;
     quint64 mReportedDisplayDropped = 0;
