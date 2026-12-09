@@ -23,7 +23,9 @@ QLabel* valueLabel(const QString& name, QWidget* parent)
 
 using Stats = CANConnection::CaptureControlState::FrameStats;
 // Issue #4 7552123787 item 5: the PCAN statistics in screen order; the first is the existing
-// Frames read (state->received). Rows 0-6 in the left half of the box, the rest in the right half.
+// Frames read (state->received). Rows 0-6 in the left column of the box, the next 6 in the middle
+// one; issue #17: the send confirmation and diagnostic outcome counts in a third column, so the box
+// is no taller.
 struct MetricDef
 {
     const char *object, *name, *tip;
@@ -56,8 +58,18 @@ const MetricDef metricDefs[] = {
      QT_TRANSLATE_NOOP("LeftStatsPanel", "CAN_Read calls that returned an error status"), &Stats::readError},
     {"pcanWriteError", QT_TRANSLATE_NOOP("LeftStatsPanel", "Write Error"),
      QT_TRANSLATE_NOOP("LeftStatsPanel", "CAN_Write calls that returned an error status"), &Stats::writeError},
+    // Issue #17 (a PCAN send session)
+    {"pcanTxAccepted", QT_TRANSLATE_NOOP("LeftStatsPanel", "TX Accepted"),
+     QT_TRANSLATE_NOOP("LeftStatsPanel", "Frames the driver took for sending (CAN_Write returned OK)"), &Stats::txAccepted},
+    {"pcanTxConfirmed", QT_TRANSLATE_NOOP("LeftStatsPanel", "TX Confirmed"),
+     QT_TRANSLATE_NOOP("LeftStatsPanel", "Frames taken for sending whose echo came back from the driver: sent on the bus"), &Stats::txConfirmed},
+    {"pcanDiagnosticResponse", QT_TRANSLATE_NOOP("LeftStatsPanel", "Diagnostic Response"),
+     QT_TRANSLATE_NOOP("LeftStatsPanel", "Send Logic diagnostic requests (isotp/uds) that got their answer"), &Stats::diagnosticResponse},
+    {"pcanDiagnosticTimeout", QT_TRANSLATE_NOOP("LeftStatsPanel", "Diagnostic Timeout"),
+     QT_TRANSLATE_NOOP("LeftStatsPanel", "Send Logic diagnostic requests confirmed sent on the bus that got no answer within the "
+                                         "ISO-TP response window, each attempt (sent again up to Diagnostic attempts in all)"), &Stats::diagnosticTimeout},
 };
-constexpr int metricsLeft = 7;
+constexpr int metricsLeft = 7, metricsMiddle = 6;
 }
 
 LeftStatsPanel::LeftStatsPanel(QWidget* parent) : QWidget(parent)
@@ -70,7 +82,7 @@ LeftStatsPanel::LeftStatsPanel(QWidget* parent) : QWidget(parent)
     auto* grid = new QGridLayout(pcan);
     grid->setHorizontalSpacing(8);
     grid->setVerticalSpacing(2);
-    for (int half : {0, 4}) {
+    for (int half : {0, 4, 8}) {
         auto* count = new QLabel(tr("Count"), pcan);
         auto* rate = new QLabel(tr("f/s"), pcan); // issue #4 7552123787 item 4: was "Frames per second"
         count->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -79,10 +91,12 @@ LeftStatsPanel::LeftStatsPanel(QWidget* parent) : QWidget(parent)
         grid->addWidget(rate, 0, half + 2);
     }
     grid->setColumnMinimumWidth(3, 12);
+    grid->setColumnMinimumWidth(7, 12);
     int index = 0;
     for (const MetricDef& def : metricDefs) {
-        const int row = 1 + (index < metricsLeft ? index : index - metricsLeft);
-        const int column = index < metricsLeft ? 0 : 4;
+        const int group = index < metricsLeft ? 0 : index < metricsLeft + metricsMiddle ? 1 : 2;
+        const int row = 1 + index - (group == 0 ? 0 : group == 1 ? metricsLeft : metricsLeft + metricsMiddle);
+        const int column = 4 * group;
         ++index;
         Metric metric;
         metric.field = def.field;

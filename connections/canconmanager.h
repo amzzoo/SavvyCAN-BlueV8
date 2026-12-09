@@ -61,6 +61,8 @@ public:
     // GUI thread. Connection-local bus numbers; fixed up here as for the display path.
     void deliverProtocolFrames(CANConnection* pConn_p, QVector<CommFrame> frames);
     void deliverTransmitResults(const QList<CANConnection::SendTicket>& results);
+    // Issue #17: echo confirmations of a PCAN send session (frameConfirmed), GUI thread.
+    void deliverConfirmations(const QList<SendConfirmation>& confirmations);
 
     /**
      * @brief Add a new filter for the targetted frames. If a frame matches it will immediately be sent via the targettedFrameReceived signal
@@ -88,6 +90,8 @@ signals:
     void framesReceived(CANConnection* pConn_p, QVector<CommFrame>& pFrames);
     void protocolFramesReceived(CANConnection* pConn_p, const QVector<CommFrame>& pFrames);
     void frameTransmitResult(const CANConnection::SendTicket& result);
+    // Issue #17: the frame with this ticket was sent on the bus at pcanUs (the driver's echo).
+    void frameConfirmed(quint64 ticket, qint64 pcanUs);
     void connectionStatusUpdated(int conns);
     void connectionListChanged();
 

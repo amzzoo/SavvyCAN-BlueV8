@@ -166,12 +166,14 @@ var onFrameFilter = {
     - 对方 1000 ms（ISO 15765-2 的 N_Bs；默认值，`Diagnostics/IsoTpFlowControlMs` 可调）内没回流控（FC）、回了溢出或无效的流控时，`state` 为 `failed`（#4 7533156359 第 3 项；原 SavvyCAN 等 200 ms 后照发）。流控帧在回答 ID 上，发多帧请求时 isotp 或 uds 的过滤要包含回答 ID。
     - 流控说等待时，再等最多同样的时间（默认 1000 ms）。
     - 上一个多帧请求还没发完就发下一个请求时，上一个剩下的帧不再发；上一个请求照下面的超时规则结束。
-  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（默认 5000 ms，可调，至少 50 ms，从驱动接受请求或调用 UNKNOWN 时算起，在发送队列里等的时间不算；ECU 回 `7F xx 78` 时顺延；#4 7533156359 第 2 项）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。回答帧本身（如 0x7E8 的首帧、连续帧）也会进 `onFrame`：在 `onFrame` 里发请求的逻辑要先认清触发帧，否则多帧回答收到一半就发了下一个请求，前一个请求按超时结束、回答记为 unrelated。
+  - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（默认 5000 ms，可调，至少 50 ms，从驱动接受请求或调用 UNKNOWN 时算起，在发送队列里等的时间不算；ECU 回 `7F xx 78` 时顺延；#4 7533156359 第 2 项）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。
+    - 重发（#17）：请求有驱动的 echo（已确认发上总线）而窗口内没有回答时，立即重发同一请求，总共最多 *Diagnostic attempts* 次（Settings「Send and diagnostics」页，`Diagnostics/RequestAttempts`，默认 3，1–10，含首次）。每次重发先来一次 `send` 结果，`detail` 以 "attempt N of M (sent again: no answer to the previous one)" 开头；任何一次有回答，请求就结束；最后一次也没有回答才来 `timeout`，`detail` 为 "no answer within the response window (attempt M of M, confirmed sent on the bus)"。
+    - 没有 echo 的请求不重发，`detail` 写 "no echo: not confirmed sent on the bus, not sent again"。被下一个请求替换的请求、会话已不收帧时（Stop、发送关闭）的请求也不重发。回答帧本身（如 0x7E8 的首帧、连续帧）也会进 `onFrame`：在 `onFrame` 里发请求的逻辑要先认清触发帧，否则多帧回答收到一半就发了下一个请求，前一个请求按超时结束、回答记为 unrelated。
 - 回调里抛异常和其他回调一样：本次运行 FAULT 并停止。Stop 之后不再调用任何诊断回调，晚到的回答不处理、不发 FC。
 
 ### 记录
 
-停止记录里有 `diag` 段（有诊断调用时）：`requests`、`refused`、`answered`（有 matched 最终回答的请求）、`timeouts`、`eventsDropped`（回调队列满而没送给逻辑的消息/结果）、`overflow`、`notSent`（运行的诊断已结束后才取到的请求）。请求和回答的原始字节在发送会话的诊断记录里（`docs/pcan-send-session.md`）。
+停止记录里有 `diag` 段（有诊断调用时）：`requests`、`refused`、`answered`（有 matched 最终回答的请求）、`timeouts`（给逻辑的 timeout 次数）、`resent`（#17：确认发出而没有回答后重发的次数）、`eventsDropped`（回调队列满而没送给逻辑的消息/结果）、`overflow`、`notSent`（运行的诊断已结束后才取到的请求）。请求和回答的原始字节在发送会话的诊断记录里（`docs/pcan-send-session.md`）。
 
 ### 示例：读 VIN（UDS 22 F190）
 

@@ -60,6 +60,7 @@ public:
     std::shared_ptr<PcanSendSink> sendSession() const override { return std::atomic_load(&mSendSink); }
     // Issue #4 7540360218: that send session's window has finished its records in the session folder.
     void releaseSessionFolder(std::shared_ptr<PcanSendSink> sink) override;
+    void countDiagnosticOutcome(bool response) override; // issue #17
     bool submitActiveFrames(const QList<CommFrame>& frames) override;
     SendTicket submitFrame(const CommFrame& frame) override;
     void flushActiveOutput(quint64 request) override;
@@ -116,6 +117,7 @@ private:
     bool configureTraceFiles(); // worker only, capture sessions: location/size/segmented 1.1
     void publishStatus(CANCon::status);
     void release(const char* reason = "capture_failure");
+    void stopOnAckErrors(quint64 streak, int threshold, qint64 lastUs); // issue #17, Reader
     void publishFinalDrain(int exit, int reads);
     void recordError(TPCANStatus);
     void operation(PcanHealth::Operation);

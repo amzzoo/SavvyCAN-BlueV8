@@ -267,6 +267,11 @@ void CANConManager::deliverTransmitResults(const QList<CANConnection::SendTicket
     for (const CANConnection::SendTicket& result : results) emit frameTransmitResult(result);
 }
 
+void CANConManager::deliverConfirmations(const QList<SendConfirmation>& confirmations)
+{
+    for (const SendConfirmation& c : confirmations) emit frameConfirmed(c.id, c.pcanUs);
+}
+
 CANConnection::SendTicket CANConManager::submitFrame(const CommFrame& pFrame)
 {
     CANConnection::SendTicket ticket;

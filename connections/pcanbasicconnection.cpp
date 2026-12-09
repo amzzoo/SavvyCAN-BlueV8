@@ -162,6 +162,9 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
         s.status = n(&PcanHealth::State::statusFrames);
         s.overrun = n(&PcanHealth::State::overruns); s.queueOverrun = n(&PcanHealth::State::queueOverruns);
         s.readError = n(&PcanHealth::State::readErrors); s.writeError = n(&PcanHealth::State::canWriteErrors);
+        // Issue #17
+        s.txAccepted = n(&PcanHealth::State::txAccepted); s.txConfirmed = n(&PcanHealth::State::txConfirmed);
+        s.diagnosticResponse = n(&PcanHealth::State::diagResponses); s.diagnosticTimeout = n(&PcanHealth::State::diagTimeouts);
     }
     if (health) {
         info.received = health->received.load(); // issue #4 7538044052: the main window's PCAN count
@@ -284,7 +287,10 @@ CANConnection::LiveWriteResult PCANBasicConnection::writeActiveFrame(quint64 req
         operation(PcanHealth::Operation::Idle);
         // Issue #4 7552123787 item 5: what the driver took with a diagnostic ID, and every error status.
         if (status != PCAN_ERROR_OK) ++mHealth->canWriteErrors;
-        else if (DiagnosticIds::isDiagnostic(message.ID, frame.hasExtendedFrameFormat())) ++mHealth->diagnosticTx;
+        else {
+            ++mHealth->txAccepted; // issue #17
+            if (DiagnosticIds::isDiagnostic(message.ID, frame.hasExtendedFrameFormat())) ++mHealth->diagnosticTx;
+        }
         ++outcome.attempts;
         outcome.lastStatus = quint32(status);
         outcome.longestCallMs = std::max(outcome.longestCallMs, callMs);
@@ -344,8 +350,10 @@ bool PCANBasicConnection::startSendSession(std::shared_ptr<PcanSendSink> sink)
             if (!owner) return;
             auto delivery = owner->takeDelivery();
             auto* manager = CANConManager::getInstance();
-            // Results first: a frame's driver result precedes any answer to it.
+            // Results first: a frame's driver result precedes any answer to it; then (issue #17)
+            // the echo confirmations, which also precede the answers read after them.
             manager->deliverTransmitResults(delivery.results);
+            manager->deliverConfirmations(delivery.confirmations);
             if (self) manager->deliverProtocolFrames(self.data(), std::move(delivery.frames));
         }, Qt::QueuedConnection);
     });
@@ -714,6 +722,11 @@ void PCANBasicConnection::nameSessionFolders()
     for (const QString& message : std::as_const(failures)) emit error(message);
 }
 
+void PCANBasicConnection::countDiagnosticOutcome(bool response)
+{
+    if (const auto health = std::atomic_load(&mHealth)) ++(response ? health->diagResponses : health->diagTimeouts);
+}
+
 void PCANBasicConnection::releaseSessionFolder(std::shared_ptr<PcanSendSink> sink)
 {
     if (!sink) return;
@@ -896,6 +909,32 @@ void PCANBasicConnection::fail(const QString& reason, TPCANStatus code, bool sto
         : reason + QString(" (PCAN 0x%1); completeness FAILED/UNKNOWN").arg(quint32(code),8,16,QChar('0'))) + storage);
     if (stopCapture) release();
     else if (!alreadyFailed) publishStatus(getStatus()); // refresh the visible integrity warning
+}
+// Issue #17: the frame no node acknowledges is resent by the controller until the channel is
+// released; closing sending alone would not end that. So the session ends here (the TRC files so
+// far are kept and named as at any end), and why is written where every session end is: events.txt,
+// last_failure in health.jsonl and session.json, end_reason "ack_error_stop" and "ack_error_stop"
+// (the counts and times) in session.json, a record line in send-session.jsonl, and the error signal.
+void PCANBasicConnection::stopOnAckErrors(quint64 streak, int threshold, qint64 lastUs)
+{
+    const qint64 firstUs = mHealth->ackErrorStreakFirstUs.load();
+    const QString why = QString("ACK error stop: %1 transmit ACK errors in a row (threshold %2, BlueV8 Settings), no node "
+                                "acknowledged the frame being sent; sending closed and the session stopped to end the "
+                                "controller's resending; the Trace ends with the session (its files are kept)")
+                            .arg(streak).arg(threshold);
+    if (mActiveSink) mActiveSink->stopSending(why);
+    if (mDiagnostics)
+        mDiagnostics->addMetadata(QStringLiteral("ack_error_stop"), QJsonObject{
+            {"consecutive_ack_errors", qint64(streak)}, {"threshold", threshold},
+            {"first_pcan_us", firstUs}, {"last_pcan_us", lastUs},
+            {"ack_errors_total", qint64(mHealth->txAckErrors.load())},
+            {"utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+            {"cause", "transmit ACK errors (PCAN error frames: transmit direction, ACK slot) without an echo of a sent frame between them"},
+            {"result", "sending closed (queued frames not sent); session released, which ends the controller's resending; Trace ended with the session, TRC files kept"}});
+    { QMutexLocker lock(&mHealth->textMutex); mHealth->lastFailure = why; }
+    event(why, PCAN_ERROR_OK);
+    emit error(why);
+    release("ack_error_stop");
 }
 bool PCANBasicConnection::setChecked(TPCANParameter p, DWORD value, const char* name)
 {
@@ -1133,6 +1172,9 @@ void PCANBasicConnection::piStarted()
         !setChecked(PCAN_ALLOW_RTR_FRAMES,PCAN_PARAMETER_ON,"RTR frames") ||
         !setChecked(PCAN_ALLOW_ERROR_FRAMES,PCAN_PARAMETER_ON,"error frames") ||
         !setChecked(PCAN_ALLOW_STATUS_FRAMES,PCAN_PARAMETER_ON,"status frames")) return;
+    // Issue #17: a send session confirms what was sent on the bus by the driver's echo of each frame.
+    // Like the parameters above it is required: Start fails when the driver cannot give it.
+    if (active && !setChecked(PCAN_ALLOW_ECHO_FRAMES,PCAN_PARAMETER_ON,"echo frames")) return;
     if (traced && !configureTraceFiles()) return;
 #ifdef Q_OS_WIN
     mReceiveEvent = CreateEventW(nullptr,FALSE,FALSE,nullptr);
@@ -1204,8 +1246,23 @@ void PCANBasicConnection::setCaptureLabels(const QString& trialId, const QString
 void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stamp, TPCANStatus rc)
 {
     if (msg.MSGTYPE & PCAN_MESSAGE_ECHO) ++mHealth->echoFrames; // issue #4 7552123787: counted only
-    if (mActiveSink && (msg.MSGTYPE & PCAN_MESSAGE_ECHO)) return;
     const quint64 us = quint64(stamp.micros) + quint64(stamp.millis)*1000ULL + quint64(stamp.millis_overflow)*0x100000000ULL*1000ULL;
+    if (mActiveSink && (msg.MSGTYPE & PCAN_MESSAGE_ECHO)) {
+        // Issue #17: the echo of a frame this session sent says it went out on the bus. It is not
+        // a received frame: not counted as received, not displayed, not given to the JS logic.
+        mHealth->ackErrorStreak = 0; // a frame was acknowledged
+        mHealth->ackErrorStreakFirstUs = -1;
+        if (msg.LEN <= 8 && !(msg.MSGTYPE & (PCAN_MESSAGE_RTR | PCAN_MESSAGE_FD | PCAN_MESSAGE_STATUS | PCAN_MESSAGE_ERRFRAME))) {
+            CommFrame echo;
+            echo.setFrameType(CommFrame::CANDataFrame);
+            echo.setFrameId(msg.ID);
+            echo.setExtendedFrameFormat(msg.MSGTYPE & PCAN_MESSAGE_EXTENDED);
+            echo.setPayload(QByteArray(reinterpret_cast<const char*>(msg.DATA), msg.LEN));
+            echo.setTimeStamp(CommFrame::TimeStamp(0, qint64(us)));
+            if (mActiveSink->echoed(echo)) ++mHealth->txConfirmed;
+        }
+        return;
+    }
     ++mHealth->received; // accepted API output, including health/RTR; not proof of Trace completeness
     PcanHealth::observeClock(*mHealth, qint64(us), PcanHealth::nowMs()); // issue #2 time base pairs
     // Exclusive classification matches the existing Status-before-Error handling.
@@ -1221,7 +1278,19 @@ void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stam
             const DWORD bits = (DWORD(msg.DATA[0])<<24) | (DWORD(msg.DATA[1])<<16) | (DWORD(msg.DATA[2])<<8) | msg.DATA[3];
             if (bits) { fail("status frame bits",bits,false); }
             if (bits & PCAN_ERROR_BUSOFF) { release(); return; }
-        } else { fail("CAN error frame; raw counters retained",rc,false); }
+        } else {
+            fail("CAN error frame; raw counters retained",rc,false);
+            // Issue #17: PCAN error frame: ID = error type, DATA[0] = direction (0 transmit),
+            // DATA[1] = position in the bit stream (25 = ACK slot): nobody acknowledged the frame
+            // being sent, and the controller sends it again by itself.
+            if (mActiveSink && msg.ID != 0 && msg.LEN >= 2 && msg.DATA[0] == 0 && msg.DATA[1] == 25) {
+                ++mHealth->txAckErrors;
+                if (mHealth->ackErrorStreakFirstUs.load() < 0) mHealth->ackErrorStreakFirstUs = qint64(us);
+                const quint64 streak = ++mHealth->ackErrorStreak;
+                const int threshold = std::max(1, mActiveSink->writePolicy().ackErrorStop);
+                if (streak >= quint64(threshold)) { stopOnAckErrors(streak, threshold, qint64(us)); return; }
+            }
+        }
     }
     if (!health && (msg.LEN > 8 || msg.ID > ((msg.MSGTYPE & PCAN_MESSAGE_EXTENDED) ? 0x1fffffffU : 0x7ffU) ||
                     (msg.MSGTYPE & (PCAN_MESSAGE_FD | PCAN_MESSAGE_ECHO)))) {

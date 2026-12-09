@@ -6,7 +6,9 @@
 #include "connections/sendticket.h"
 
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 #include <QTimer>
 #include <QVector>
 #include <functional>
@@ -25,6 +27,12 @@ class UDS_MESSAGE;
 //
 // One request at a time is tied to its answer (the ISO-TP handler's rule): a new request
 // replaces the one still waiting, which then gets a timeout result.
+//
+// Issue #17: a request whose first frame the driver's echo confirmed sent on the bus and that got
+// no answer within the response window is a diagnostic timeout; it is sent again at once, up to
+// requestAttempts in all (the first included), and the logic gets its timeout only after the
+// last. A matched answer is a diagnostic response. Both are counted in the session's statistics
+// and written to diagnostics.jsonl (source "send_logic") with the send and answer times.
 class AfmDiagBridge : public QObject
 {
     Q_OBJECT
@@ -32,7 +40,8 @@ public:
     // busBase, buses: the session's global bus numbers. responseWindowMs: the ISO-TP response
     // window (DiagnosticSettings, issue #4 7526447639). allowed: whether the run may send now.
     AfmDiagBridge(std::shared_ptr<AfmSimShared> shared, CANConnection *session, int busBase, int buses,
-                  int responseWindowMs, std::function<bool()> allowed, QObject *parent = nullptr);
+                  int responseWindowMs, std::function<bool()> allowed, QObject *parent = nullptr,
+                  int requestAttempts = 1);
     ~AfmDiagBridge() override;
 
     void run(const QVector<AfmDiagCommand> &commands);
@@ -42,6 +51,10 @@ private:
     SendTicket submit(const CommFrame &frame);
     void applyFilters();
     void send(const AfmDiagCommand &command);
+    void transmit(const AfmDiagCommand &command, int attempt);
+    void confirmed(quint64 ticket, qint64 pcanUs);
+    void note(const QString &event, QJsonObject fields) const;
+    QString attemptText(int attempt, const QString &detail) const;
     void sendResult(const SendTicket &ticket);
     void isoMessage(const ISOTP_MESSAGE &message);
     void udsMessage(const UDS_MESSAGE &message);
@@ -52,7 +65,9 @@ private:
 
     std::shared_ptr<AfmSimShared> mShared;
     CANConnection *mSession; // compared only
+    QPointer<CANConnection> mCounting; // issue #17: the session's statistics
     const int mBusBase, mBuses;
+    const int mAttempts, mResponseWindowMs;
     std::function<bool()> mAllowed;
     QVector<CommFrame> mNoFrames; // the ISO-TP handler keeps a reference to a frame list
     ISOTP_HANDLER *mIso = nullptr; // owned by mUds
@@ -63,8 +78,12 @@ private:
         QString protocol;
         quint64 ticket = 0;
         bool open = false, answered = false;
+        int attempt = 1;
+        bool confirmed = false; // issue #17: the echo of its first frame came back
+        qint64 sentUs = -1;     // that echo's PCAN timestamp
+        AfmDiagCommand command; // sent again on a timeout
     } mCurrent;
-    struct Issued { quint64 request; QString protocol; };
+    struct Issued { quint64 request; QString protocol; int attempt; };
     QHash<quint64, Issued> mTickets; // first-frame tickets whose final state is still to come
     struct Received { QString attribution; quint64 request; };
     const Received *mReceiving = nullptr; // the ISO-TP message being handed to UDS

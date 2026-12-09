@@ -42,12 +42,17 @@ public:
         // a full queue drops (counted, an "overflow" line), so a slow disk never holds the capture back.
         int recordQueue = JsonlLog::DefaultQueueCapacity;
         int deliveryBuffer = 8192;    // received frames / send results waiting for the diagnostic windows
+        // Issue #17: this many transmit ACK errors in a row (no echo of a sent frame between them)
+        // stop the session: sending closes and the channel is released, which ends the controller's
+        // resending of the frame nobody acknowledges. 1 to 10000 (about 3 s of resending at 500 kbit/s).
+        int ackErrorStop = 100;
         // Issue #4 7535146172: no upper limits (the old ones were the former fixed values).
         static constexpr int NoMax = std::numeric_limits<int>::max();
         static constexpr int MinRetries = 0, MaxRetries = NoMax, MinBackoffMs = 1, MaxBackoffMs = NoMax,
             MinWriteTimeoutMs = 50, MaxWriteTimeoutMs = NoMax, MinQueue = 16, MaxQueue = 1000000,
             MinRate = 0, MaxRate = 10000 /* issue #4 7536403933 */, MinRecordQueue = 16, MaxRecordQueue = NoMax, MinDeliveryBuffer = 16,
-            MaxDeliveryBuffer = 1000000; // the two frame queues: at most 1,000,000 (#4 7537201658)
+            MaxDeliveryBuffer = 1000000, // the two frame queues: at most 1,000,000 (#4 7537201658)
+            MinAckErrorStop = 1, MaxAckErrorStop = 10000; // issue #17
         Settings clamped() const;
         static Settings load();  // QSettings, clamped
         void save() const;
@@ -60,6 +65,10 @@ public:
         quint64 unknown = 0, lateAccepted = 0, lateFailed = 0;
         quint64 received = 0, receiveDropped = 0, resultsDropped = 0; // the delivery below
         quint64 writeWaits = 0; // times the device worker held a queued frame back for the rate limit
+        // Issue #17: accepted frames whose echo came back (sent on the bus); accepted frames passed
+        // by a later frame's echo or dropped from the bounded wait (no echo seen); echoes that
+        // matched no waiting frame; confirmations the delivery had no room for.
+        quint64 confirmed = 0, echoMissing = 0, echoUnmatched = 0, confirmationsDropped = 0;
         quint32 lastStatus = 0;
         QString lastResult, lastRejection;
     };
@@ -127,6 +136,7 @@ public:
     {
         QVector<CommFrame> frames;
         QList<CANConnection::SendTicket> results;
+        QList<SendConfirmation> confirmations; // issue #17: after results, before frames
     };
     void setDeliveryWake(std::function<void()> wake);
     Delivery takeDelivery();
@@ -138,6 +148,12 @@ public:
     CANConnection::LiveWritePolicy writePolicy() const override;
     QString sessionMode() const override;
     void writeFinished(const CommFrame& frame, const CANConnection::LiveWriteOutcome& outcome) override;
+    // Issue #17: the echo is matched to the oldest accepted frames waiting for theirs (the driver
+    // sends in order; the first EchoSearch are looked at). Earlier ones it passes are counted as
+    // echoMissing. At most MaxUnconfirmed wait; the oldest goes first (echoMissing).
+    bool echoed(const CommFrame& echo) override;
+    void stopSending(const QString& why) override; // a record line, then close(why)
+    static constexpr int EchoSearch = 16, MaxUnconfirmed = 32768;
 
     // For tests: a monotonic ms clock that can be replaced.
     std::function<qint64()> nowMs;
@@ -164,6 +180,7 @@ private:
     std::function<void()> pushResult(quint64 id, CANConnection::TransmitState state, const QString& detail);
     std::function<void()> deliveryWake(); // under mMutex
     void addRecord(const CommFrame* frame, int attempts, quint32 status, const QString& result); // under mMutex
+    void awaitEcho(quint64 ticket, const CommFrame& frame); // under mMutex
 
     const Mode mMode;
     const Settings mSettings;
@@ -175,6 +192,9 @@ private:
     quint64 mUnknownInFlight = 0; // stopOnUnknown off: the ticket marked UNKNOWN, until its call returns
     QVector<CommFrame> mReceived;
     QList<CANConnection::SendTicket> mResults;
+    QList<SendConfirmation> mConfirmations;
+    struct Unconfirmed { quint64 ticket = 0; quint32 id = 0; bool extended = false; QByteArray data; };
+    std::deque<Unconfirmed> mUnconfirmed; // accepted, echo still to come (device worker)
     std::function<void()> mDeliveryWake;
     bool mDeliveryPending = false;
     Counters mCounters;
