@@ -47,6 +47,21 @@ QString keyOf(const QString& path)
 #endif
 }
 
+// Issue #4 7539704374: each ZIP the Upload chain drops (a resumed one that no longer verifies, a broken
+// or outdated one, a .zip.partial left by an interrupted pack) is logged with why. The log is in the
+// capture folder beside the sessions, so the files a session check stands for are never written.
+const QString kSessionsLog = QStringLiteral("capture-sessions.log");
+
+void logDropped(const QString& folder, const QString& file, const QString& level, const QString& why)
+{
+    const QFileInfo info(QDir::cleanPath(folder));
+    QFile log(info.dir().filePath(kSessionsLog));
+    if (!log.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) return; // the upload goes on without it
+    log.write(QStringLiteral("%1 %2 %3 %4: %5\n")
+                  .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs), level, info.fileName(), file, why)
+                  .toUtf8());
+}
+
 enum class Beside { Zip, Partial, Any };
 // The session's files beside its folder (SessionZip::targetPath): <name>.zip, <name>_N.zip, their
 // .partial and .r2upload.json. Zip: finished ZIPs in name order; Partial: half-made ones; Any: all.
@@ -317,27 +332,45 @@ CaptureSessionsPanel::WorkResult CaptureSessionsPanel::runFileWork(const QString
         r.ok = true;
         return r;
     };
-    QStringList stale;
+    struct Dropped { QString path, level, why; }; // for capture-sessions.log
+    QList<Dropped> stale;
     for (const QString& zip : resumable) {
         QList<SessionZip::Entry> entries;
+        why.clear();
         if (SessionZip::verify(zip, &why, &entries, cancel)) return reuse(zip, entries, sameFiles(entries));
         if (cancel->load()) return stop(Stage::Zip);
-        stale << zip;
+        // It verified when it was packed; since then it was changed, cut short or partly deleted.
+        const R2::UploadState state = R2::UploadState::load(zip);
+        QString what = QStringLiteral("the ZIP of an unfinished upload no longer verifies (%1); it and its upload record "
+                                      "are deleted and the session is packed and uploaded again").arg(why);
+        if (!state.uploadId.isEmpty())
+            what += QStringLiteral("; its unfinished R2 multipart upload %1 (%2) is left on R2").arg(state.uploadId, state.key);
+        stale.append({zip, QStringLiteral("ERROR"), what});
     }
     for (const QString& zip : others) {
         QList<SessionZip::Entry> entries;
-        if (SessionZip::isFinalZip(zip, &why) && SessionZip::verify(zip, &why, &entries, cancel) && sameFiles(entries))
-            return reuse(zip, entries, true);
+        why.clear();
+        const bool valid = SessionZip::isFinalZip(zip, &why) && SessionZip::verify(zip, &why, &entries, cancel);
+        if (valid && sameFiles(entries)) return reuse(zip, entries, true);
         if (cancel->load()) return stop(Stage::Zip);
-        stale << zip;
+        if (valid)
+            stale.append({zip, QStringLiteral("INFO"), QStringLiteral("it does not hold the session files as they are now; "
+                                                                      "deleted, the session is packed again")});
+        else
+            stale.append({zip, QStringLiteral("ERROR"),
+                          QStringLiteral("it does not verify (%1); deleted, the session is packed again").arg(why)});
     }
+    for (const QString& partial : besideFiles(folder, Beside::Partial))
+        stale.append({partial, QStringLiteral("INFO"), QStringLiteral("left by an interrupted pack; deleted, the session is packed again")});
     // A half-made .partial (crash, power loss) and ZIPs that are not valid for the session now go
     // first, so the new ZIP takes the session's name and no second ZIP is made.
     progress.step = 4;
-    for (const QString& path : stale + besideFiles(folder, Beside::Partial))
-        for (const QString& file : {path, R2::UploadState::pathFor(path)})
+    for (const Dropped& d : stale) {
+        for (const QString& file : {d.path, R2::UploadState::pathFor(d.path)})
             if (QFileInfo::exists(file) && !removeFile(file))
                 return stop(Stage::Zip, tr("cannot remove the old %1").arg(QFileInfo(file).fileName()));
+        logDropped(folder, QFileInfo(d.path).fileName(), d.level, d.why);
+    }
     r.zip = SessionZip::pack(folder, [&progress](qint64 done, qint64 total) { progress.done = done; progress.total = total; }, cancel);
     if (!r.zip.ok) return stop(Stage::Zip, r.zip.error);
     if (r.zip.acceptance != QStringLiteral("current")) { // a file changed between the check and the ZIP
