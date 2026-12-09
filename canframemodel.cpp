@@ -875,6 +875,7 @@ void CommFrameModel::addFrame(const CommFrame& frame, bool autoRefresh = false)
     tempFrame.setTimeStamp(CommFrame::TimeStamp(0, tempFrame.timeStamp().microSeconds() - timeOffset));
 
     lastUpdateNumFrames++;
+    newFrameCount++;
 
     //if this ID isn't found in the filters list then add it and show it enabled by default
     if (!filters.contains(tempFrame.frameId()))
@@ -1083,6 +1084,7 @@ void CommFrameModel::sendRefresh()
         filteredFrames.append(tempContainer);
         filteredFrames.reserve(preallocSize);
         lastUpdateNumFrames = 0;
+        newFrameCount = 0;
         endResetModel();
         mutex.unlock();
     }
@@ -1116,6 +1118,13 @@ int CommFrameModel::sendBulkRefresh()
     return num;
 }
 
+int CommFrameModel::takeNewFrameCount()
+{
+    const int num = newFrameCount;
+    newFrameCount = 0;
+    return num;
+}
+
 void CommFrameModel::clearFrames()
 {
     mutex.lock();
@@ -1135,6 +1144,7 @@ void CommFrameModel::clearFrames()
     liveFrames = false;
     this->endResetModel();
     lastUpdateNumFrames = 0;
+    newFrameCount = 0;
     mutex.unlock();
 
     emit updatedFiltersList();
@@ -1180,6 +1190,7 @@ void CommFrameModel::insertFrames(const QVector<CommFrame> &newFrames)
         }
     }
     lastUpdateNumFrames = newFrames.count();
+    newFrameCount = newFrames.count();
     mutex.unlock();
     //endResetModel();
     //beginInsertRows(QModelIndex(), filteredFrames.count() + 1, filteredFrames.count() + insertedFiltered);
@@ -1331,8 +1342,8 @@ void CommFrameLiveView::setSourceModel(QAbstractItemModel *source)
     QAbstractProxyModel::setSourceModel(source);
     if (source)
     {
-        // The model refreshes the table with a reset (sendBulkRefresh, at most four times a
-        // second); any other change of its rows or columns is a reset here too.
+        // The model refreshes the table with a reset (sendBulkRefresh, every UI Frame Refresh);
+        // any other change of its rows or columns is a reset here too.
         const auto begin = [this] { beginResetModel(); };
         const auto end = [this] { takeMapping(); endResetModel(); };
         connect(source, &QAbstractItemModel::modelAboutToBeReset, this, begin);
@@ -1370,8 +1381,18 @@ void CommFrameLiveView::takeMapping()
 {
     const auto *frames = qobject_cast<const CommFrameModel *>(sourceModel());
     const int total = sourceModel() ? sourceModel()->rowCount() : 0;
-    first = frames && frames->showsLiveTail() ? std::max(0, total - CommFrameModel::LiveViewRows) : 0;
+    first = frames && frames->showsLiveTail() ? std::max(0, total - live) : 0;
     rows = total - first;
+}
+
+void CommFrameLiveView::setLiveRows(int count)
+{
+    count = std::max(1, count);
+    if (count == live) return;
+    beginResetModel();
+    live = count;
+    takeMapping();
+    endResetModel();
 }
 
 QModelIndex CommFrameLiveView::index(int row, int column, const QModelIndex &parent) const

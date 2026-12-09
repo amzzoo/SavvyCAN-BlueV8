@@ -6,6 +6,7 @@
 #include "connections/capturelocation.h"
 #include "connections/capturesettings.h"
 #include "connections/pcansendsink.h"
+#include "displaysettings.h"
 #include "github/githubaccountdialog.h"
 #include "r2dialogs.h"
 
@@ -26,6 +27,7 @@
 #include <QVBoxLayout>
 
 std::function<void()> BlueV8SettingsDialog::changeCaptureFolder;
+std::function<void()> BlueV8SettingsDialog::displaySaved;
 
 namespace {
 QPointer<BlueV8SettingsDialog> gShared; // the window every entry opens
@@ -128,6 +130,38 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
                                capture);
     zipNote->setWordWrap(true);
     captureForm->addRow(zipNote);
+    // Issue #15 item 7: the main window's display, defaults unchanged. Only what the main window
+    // keeps and shows and how often: not the TRC files, sending or diagnostics.
+    const DisplaySettings v;
+    using V = DisplaySettings;
+    captureForm->addRow(heading(capture, tr("Main window display (not the TRC files, sending or diagnostics)")));
+    addNumber(capture, captureForm, "maximumFrames", QStringLiteral("Main/MaximumFrames"), tr("Maximum Frames"),
+              V::MinMaximumFrames, V::MaxMaximumFrames, v.maximumFrames, tr("frames"),
+              tr("Frames the main window's frame list keeps; when it is full the oldest go first. Room for this "
+                 "many is reserved when BlueV8 starts. SavvyCAN's Preferences show the same value as \"CAN Frame "
+                 "Pre-allocation Size\". Default %1, %2 to %3. Used when BlueV8 starts (start BlueV8 again).")
+                  .arg(v.maximumFrames).arg(V::MinMaximumFrames).arg(V::MaxMaximumFrames),
+              [] { return V::load().maximumFrames; }, Page::Capture);
+    addNumber(capture, captureForm, "liveRows", QStringLiteral("Display/LiveRows"), tr("Live Display Frames"),
+              V::MinLiveRows, V::MaxLiveRows, v.liveRows, tr("frames"),
+              tr("The newest frames the frame table shows while frames come in; the frame list keeps every frame "
+                 "(up to Maximum Frames), and a loaded file shows every row. Default %1, at least %2, no upper "
+                 "limit. From Save.").arg(v.liveRows).arg(V::MinLiveRows),
+              [] { return V::load().liveRows; }, Page::Capture);
+    addNumber(capture, captureForm, "statisticsRefreshMs", QStringLiteral("Display/StatisticsRefreshMs"),
+              tr("UI Statistics Refresh"), V::MinStatisticsRefreshMs, V::MaxStatisticsRefreshMs, v.statisticsRefreshMs,
+              tr("ms"),
+              tr("How often the PCAN counts and f/s on the left change. They are read every 250 ms, so not more "
+                 "often (the Send Logic counters below the table change every 250 ms, as before). Default %1 ms, "
+                 "%2 to %3 ms. From Save.")
+                  .arg(v.statisticsRefreshMs).arg(V::MinStatisticsRefreshMs).arg(V::MaxStatisticsRefreshMs),
+              [] { return V::load().statisticsRefreshMs; }, Page::Capture);
+    addNumber(capture, captureForm, "frameRefreshMs", QStringLiteral("Display/FrameRefreshMs"), tr("UI Frame Refresh"),
+              V::MinFrameRefreshMs, V::MaxFrameRefreshMs, v.frameRefreshMs, tr("ms"),
+              tr("How often the frame table, its frame count and f/s are refreshed. Only the table: the other "
+                 "windows (Frame Sender, graphs, scripts, ...) still hear of new frames every 250 ms. Default %1 ms, "
+                 "%2 to %3 ms. From Save.").arg(v.frameRefreshMs).arg(V::MinFrameRefreshMs).arg(V::MaxFrameRefreshMs),
+              [] { return V::load().frameRefreshMs; }, Page::Capture);
     captureLayout->addStretch(1);
     mPages->addTab(capture, tr("Capture"));
 
@@ -448,8 +482,13 @@ void BlueV8SettingsDialog::addToggle(QWidget* page, QFormLayout* form, const cha
 }
 
 namespace {
-// No upper limit (int maximum, or seconds held as int milliseconds).
-template <typename N> bool openEnded(const N& n) { return n.maximum >= std::numeric_limits<int>::max() / 1000; }
+// No upper limit (int maximum, or seconds held as int milliseconds). Issue #15 item 7: exactly
+// these, so a large bound (Maximum Frames, 1000000000) is shown and checked as one.
+template <typename N> bool openEnded(const N& n)
+{
+    constexpr int noMax = std::numeric_limits<int>::max();
+    return n.maximum == noMax || n.maximum == noMax / 1000;
+}
 } // namespace
 
 void BlueV8SettingsDialog::refreshCurrent()
@@ -521,6 +560,7 @@ bool BlueV8SettingsDialog::saveAll()
         changed << t.label;
     }
     refreshCurrent();
+    if (displaySaved) displaySaved(); // issue #15 item 7: the main window takes the display values now
     const QString r2 = r2Saved ? mR2->statusText() : tr("R2: %1").arg(mR2->statusText());
     QString text = changed.isEmpty() ? (refused.isEmpty() && r2Saved ? tr("Saved.") : QString())
                                      : tr("Saved: %1.").arg(changed.join(QStringLiteral(", ")));

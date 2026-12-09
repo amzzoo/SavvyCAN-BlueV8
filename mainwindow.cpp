@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include "mainwindow.h"
 #include "bluev8settingsdialog.h"
+#include "displaysettings.h"
 #include "connections/pcansendsink.h"
 #include "sendsessionwindow.h"
 #include "ui_mainwindow.h"
@@ -40,6 +41,8 @@
 #include <QClipboard>
 #include <QInputDialog>
 #include <QTimer>
+#include <QSignalBlocker>
+#include <QSpinBox>
 #include <QPointer>
 #include <QMutex>
 #include "captureerrorslot.h"
@@ -980,6 +983,12 @@ MainWindow::MainWindow(QWidget *parent) :
 
     elapsedTime = new QElapsedTimer;
     elapsedTime->start();
+    // Issue #15 item 7: the frame table on its own timer (UI Frame Refresh); the display values are
+    // taken now and after each BlueV8 Settings Save.
+    connect(&frameRefreshTimer, &QTimer::timeout, this, &MainWindow::refreshFrameTable);
+    applyDisplaySettings();
+    frameRefreshTimer.start();
+    BlueV8SettingsDialog::displaySaved = [this] { applyDisplaySettings(); };
 
     isConnected = false;
     allowCapture = true;
@@ -995,7 +1004,7 @@ MainWindow::MainWindow(QWidget *parent) :
     model->addFrame(temp, true);
     ui->canFramesView->resizeRowToContents(0);      // Resize the row to fit the contents so we get a proper height value
     qApp->processEvents();
-    tickGUIUpdate(); //force a GUI refresh so that the row exists to measure
+    refreshFrameTable(); //force a GUI refresh so that the row exists to measure
     normalRowHeight = ui->canFramesView->rowHeight(0);
     if (normalRowHeight == 0) normalRowHeight = 30; //should not be necessary but provides a sane number if something stupid happened.
     qDebug() << "normal row height = " << normalRowHeight;
@@ -1044,6 +1053,7 @@ MainWindow::~MainWindow()
 {
     // The settings hooks call into this window.
     BlueV8SettingsDialog::changeCaptureFolder = nullptr;
+    BlueV8SettingsDialog::displaySaved = nullptr;
     R2UploadDialog::openSettings = nullptr;
     // Child removal/destruction can deliver events after the Ui helper is freed.
     removeEventFilter(this);
@@ -1052,6 +1062,7 @@ MainWindow::~MainWindow()
     ui->listDirFilters->removeEventFilter(this);
     ui->listLengthFilters->removeEventFilter(this);
     updateTimer.stop();
+    frameRefreshTimer.stop();
     if (continuousLogging && !FrameFileIO::closeContinuousNative())
         qWarning() << "Continuous log finalization failed:" << FrameFileIO::continuousLogError();
     frameSender->finalize();
@@ -2219,28 +2230,18 @@ void MainWindow::logReceivedFrame(CANConnection* conn, QVector<CommFrame> frames
     }
 }
 
+// Issue #15 item 7: every 250 ms as before, without the frame table (refreshFrameTable, on its own
+// interval): the other windows (Frame Sender, bridge, graphs, scripts, ...) still hear of new frames
+// here, and the filters, continuous logging and the GUI tick health stay on this tick.
 void MainWindow::tickGUIUpdate()
 {
-    rxFrames = model->sendBulkRefresh();
+    rxFrames = model->takeNewFrameCount();
     //if(rxFrames>0)
     //{
-        int elapsed = elapsedTime->elapsed();
-        if(elapsed) {
-            framesPerSec = (framesPerSec + (rxFrames * 1000 / elapsed)) / 2;
-            elapsedTime->restart();
-        }
-        else
-            framesPerSec = 0;
-
-        ui->lbNumFrames->setText(QString::number(model->rowCount()));
-        if (rxFrames > 0 && /*allowCapture && */ ui->cbAutoScroll->isChecked())
-                ui->canFramesView->scrollToBottom();
-        ui->lbFPS->setText(QString::number(framesPerSec));
         if (rxFrames > 0)
         {
             bDirty = true;
             emit framesUpdated(rxFrames); //anyone care that frames were updated?
-            manageRowExpansion();
         }
 
         if (model->needsFilterRefresh()) updateFilterList();
@@ -2285,6 +2286,42 @@ void MainWindow::tickGUIUpdate()
 #ifdef BLUEV8_NATIVE_PCAN
     PcanHealth::guiTickCompleted();
 #endif
+}
+
+// Issue #15 item 7: the frame table, its frame count and f/s, every UI Frame Refresh (BlueV8
+// Settings; default 250 ms, as on the GUI tick before). Only the display: the model already holds
+// the frames.
+void MainWindow::refreshFrameTable()
+{
+    const int shown = model->sendBulkRefresh();
+    const qint64 elapsed = elapsedTime->elapsed();
+    if (elapsed > 0) {
+        // in 64 bits: a long refresh interval can see more than int max / 1000 frames
+        framesPerSec = int((qint64(framesPerSec) + qint64(shown) * 1000 / elapsed) / 2);
+        elapsedTime->restart();
+    }
+    else
+        framesPerSec = 0;
+    ui->lbNumFrames->setText(QString::number(model->rowCount()));
+    if (shown > 0 && ui->cbAutoScroll->isChecked()) ui->canFramesView->scrollToBottom();
+    ui->lbFPS->setText(QString::number(framesPerSec));
+    if (shown > 0) manageRowExpansion();
+}
+
+// Issue #15 item 7: BlueV8 Settings' display values, at start and after each Save. Maximum Frames is
+// read by the model when it is made (start BlueV8 again); a SavvyCAN Preferences window made
+// already shows the saved value, so closing it does not write its older one back.
+void MainWindow::applyDisplaySettings()
+{
+    const DisplaySettings display = DisplaySettings::load();
+    frameRefreshTimer.setInterval(display.frameRefreshMs);
+    if (leftStats) leftStats->setRefreshMs(display.statisticsRefreshMs);
+    if (auto* live = qobject_cast<CommFrameLiveView*>(ui->canFramesView->model())) live->setLiveRows(display.liveRows);
+    if (settingsDialog)
+        if (auto* spin = settingsDialog->findChild<QSpinBox*>(QStringLiteral("spinMaximumFrames"))) {
+            const QSignalBlocker quiet(spin); // its valueChanged writes every Preferences value
+            spin->setValue(display.maximumFrames);
+        }
 }
 
 void MainWindow::gotFrames(int framesSinceLastUpdate)

@@ -43,6 +43,9 @@
 #include "capturesessionspanel.h"
 #include "systemload.h"
 #include "leftstatspanel.h"
+#include "displaysettings.h"
+#include <QLineEdit>
+#include <QSpinBox>
 #include "vehiclestate.h"
 #include <QPlainTextEdit>
 #include <QToolButton>
@@ -1782,6 +1785,43 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(rate->text(), QStringLiteral("0"));
     }
 
+    // Issue #15 item 7: UI Statistics Refresh sets how often the numbers change (f/s over the time
+    // between two refreshes); the first values and a connection that goes are shown at once as before.
+    void leftStatsRefreshIsASetting()
+    {
+        LeftStatsPanel panel;
+        QCOMPARE(panel.refreshMs(), LeftStatsPanel::RefreshMs);
+        panel.setRefreshMs(2000);
+        QCOMPARE(panel.refreshMs(), qint64(2000));
+        auto *total = panel.findChild<QLabel *>(QStringLiteral("pcanFramesRead"));
+        auto *rate = panel.findChild<QLabel *>(QStringLiteral("pcanFramesPerSecond"));
+        QVERIFY(total && rate);
+        CANConnection::CaptureControlState state;
+        state.supported = true;
+        auto at = [&](qint64 ms, quint64 received) {
+            state.received = received;
+            panel.updatePcan(&state, ms);
+        };
+        at(10000, 0); // the first values at once
+        QCOMPARE(total->text(), QStringLiteral("0"));
+        at(11000, 1000); // a second: not yet
+        at(11750, 1750);
+        QCOMPARE(total->text(), QStringLiteral("0"));
+        at(12000, 2000); // 2000 frames in 2000 ms
+        QCOMPARE(total->text(), QStringLiteral("2000"));
+        QCOMPARE(rate->text(), QStringLiteral("1000"));
+        panel.setRefreshMs(250);
+        at(12250, 2500); // 500 frames in 250 ms
+        QCOMPARE(total->text(), QStringLiteral("2500"));
+        QCOMPARE(rate->text(), QStringLiteral("2000"));
+        panel.setRefreshMs(0); // never 0: no f/s over 0 ms
+        QCOMPARE(panel.refreshMs(), qint64(1));
+        at(12250, 2600);
+        QCOMPARE(total->text(), QStringLiteral("2500"));
+        panel.updatePcan(nullptr); // a connection that goes: at once
+        QCOMPARE(total->text(), QStringLiteral("-"));
+    }
+
     // Issue #4 7552123787 items 5 and 7: every statistic shows its count and f/s; one the driver cannot
     // report (-1) is N/A, never 0; a value of 0 is 0. Clear starts the counts shown from 0 and changes
     // nothing it was given; a new session after Clear shows all of its own counts.
@@ -1876,7 +1916,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             frames.append(f);
         }
         window->model->addFrames(nullptr, frames);
-        window->tickGUIUpdate();
+        window->refreshFrameTable(); // issue #15 item 7: the table's own refresh
         QCOMPARE(window->model->getListReference()->size(), 120);
         QCOMPARE(window->model->getFilteredListReference()->size(), 120);
         QCOMPARE(view->model()->rowCount(), 50);
@@ -1899,9 +1939,98 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
 
         window->model->clearFrames(); // as loading a file
         window->model->insertFrames(frames);
-        window->tickGUIUpdate();
+        window->refreshFrameTable(); // issue #15 item 7: the table's own refresh
         QCOMPARE(view->model()->rowCount(), 120);
         QCOMPARE(id(view->model(), 0), id(window->model, 0));
+    }
+
+    // Issue #15 item 7: BlueV8 Settings' display values apply to the main window on Save, and only
+    // to the display: the GUI tick (the other windows, filters, logging, health) stays at 250 ms and
+    // announces new frames before the table is refreshed. Maximum Frames is the model's at the next
+    // start; a SavvyCAN Preferences window made already shows the saved value and does not write
+    // its older one back when closed.
+    void displaySettingsApplyOnSave()
+    {
+        const QVariant maximumBefore = QSettings().value("Main/MaximumFrames");
+        auto restore = qScopeGuard([&] {
+            QSettings q;
+            q.remove("Display");
+            q.setValue("Main/MaximumFrames", maximumBefore);
+            if (window->settingsDialog)
+                if (auto *spin = window->settingsDialog->findChild<QSpinBox *>(QStringLiteral("spinMaximumFrames"))) {
+                    const QSignalBlocker quiet(spin);
+                    spin->setValue(maximumBefore.toInt());
+                }
+            window->applyDisplaySettings();
+            window->model->clearFrames();
+            window->refreshFrameTable();
+        });
+        auto *view = window->ui->canFramesView;
+        auto *live = qobject_cast<CommFrameLiveView *>(view->model());
+        QVERIFY(live);
+        QCOMPARE(window->updateTimer.interval(), 250); // the defaults: as before
+        QCOMPARE(window->frameRefreshTimer.interval(), 250);
+        QVERIFY(window->frameRefreshTimer.isActive());
+        QCOMPARE(live->liveRows(), 50);
+        QCOMPARE(window->leftStats->refreshMs(), LeftStatsPanel::RefreshMs);
+        QCOMPARE(qint64(DisplaySettings().statisticsRefreshMs), LeftStatsPanel::RefreshMs);
+
+        window->showSettingsDialog(); // SavvyCAN's Preferences, made before the Save below
+        QVERIFY(window->settingsDialog);
+        auto *spin = window->settingsDialog->findChild<QSpinBox *>(QStringLiteral("spinMaximumFrames"));
+        QVERIFY(spin);
+        const int maximum = spin->value() == 300000 ? 400000 : 300000;
+        BlueV8SettingsDialog dialog(BlueV8SettingsDialog::Page::Capture);
+        auto edit = [&dialog](const char *name) { return dialog.findChild<QLineEdit *>(QLatin1String(name)); };
+        edit("maximumFrames")->setText(QString::number(maximum));
+        edit("liveRows")->setText("10");
+        edit("statisticsRefreshMs")->setText("2000");
+        edit("frameRefreshMs")->setText("1000");
+        QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
+        QCOMPARE(live->liveRows(), 10);
+        QCOMPARE(window->leftStats->refreshMs(), qint64(2000));
+        QCOMPARE(window->frameRefreshTimer.interval(), 1000);
+        QVERIFY(window->frameRefreshTimer.isActive());
+        QCOMPARE(window->updateTimer.interval(), 250); // not the GUI tick
+        QCOMPARE(spin->value(), maximum);
+        window->settingsDialog->close(); // writes every Preferences value
+        QCOMPARE(QSettings().value("Main/MaximumFrames").toInt(), maximum);
+        QCOMPARE(DisplaySettings::load().maximumFrames, maximum);
+
+        window->model->clearFrames();
+        window->refreshFrameTable();
+        QSignalSpy updated(window, &MainWindow::framesUpdated);
+        QVector<CommFrame> frames;
+        for (int i = 0; i < 30; ++i) {
+            CommFrame f;
+            f.setFrameId(0x200 + i);
+            f.setBus(0);
+            f.setPayload(QByteArray::fromHex("0102"));
+            f.setTimeStamp(CommFrame::TimeStamp(0, 1000 * (i + 1)));
+            frames.append(f);
+        }
+        // New IDs refresh the filter list on the GUI tick, and with it the table (as before); so the
+        // IDs are seen first.
+        window->model->addFrames(nullptr, frames);
+        window->tickGUIUpdate();
+        window->refreshFrameTable();
+        QCOMPARE(view->model()->rowCount(), 10);
+        QCOMPARE(live->firstSourceRow(), 20);
+        QCOMPARE(updated.size(), 1);
+        QCOMPARE(updated.at(0).at(0).toInt(), 30);
+        window->model->addFrames(nullptr, frames);
+        window->tickGUIUpdate(); // the other windows hear of the 30 new frames now
+        QCOMPARE(updated.size(), 2);
+        QCOMPARE(updated.at(1).at(0).toInt(), 30);
+        QCOMPARE(live->firstSourceRow(), 20); // the table: on its own refresh
+        QCOMPARE(window->ui->lbNumFrames->text(), QStringLiteral("30"));
+        window->refreshFrameTable();
+        QCOMPARE(view->model()->rowCount(), 10);
+        QCOMPARE(live->firstSourceRow(), 50);
+        QCOMPARE(window->ui->lbNumFrames->text(), QStringLiteral("60"));
+        QCOMPARE(window->model->getListReference()->size(), 60);
+        window->tickGUIUpdate(); // nothing new
+        QCOMPARE(updated.size(), 2);
     }
 
     // Issue #4 7538044052: Send Logic on the left side: Dropped is red only above 0; Input Filter

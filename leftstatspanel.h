@@ -2,8 +2,9 @@
 // statistics and the Send Logic counters. It shows the existing counters it is given and
 // counts nothing itself (f/s is the difference of a count over time).
 // Issue #4 7552123787 items 4, 5, 7: each PCAN statistic shows its count and f/s, N/A when the
-// driver cannot report it; the numbers change once a second; Clear starts the counts shown
-// here from 0 (the connection's counters, acceptance and logs are not touched).
+// driver cannot report it; the numbers change once a second (issue #15 item 7: by default; UI
+// Statistics Refresh in BlueV8 Settings); Clear starts the counts shown here from 0 (the
+// connection's counters, acceptance and logs are not touched).
 #ifndef LEFTSTATSPANEL_H
 #define LEFTSTATSPANEL_H
 #include "afm/afmsimpanel.h"
@@ -24,13 +25,16 @@ public:
 
     // Call periodically (the main window's GUI tick) with the PCAN capture connection's state,
     // or nullptr when there is none ("-" everywhere). The numbers change when the connection
-    // comes or goes, on Clear, and otherwise at most once every RefreshMs: each statistic's
+    // comes or goes, on Clear, and otherwise at most once every refreshMs(): each statistic's
     // count in the latest session (since Clear when that came later) and its f/s, the change of
     // the count since the previous refresh over the time measured between them.
     void updatePcan(const CANConnection::CaptureControlState* state);
     // As above at nowMs on a monotonic millisecond clock (tests).
     void updatePcan(const CANConnection::CaptureControlState* state, qint64 nowMs);
-    static constexpr qint64 RefreshMs = 1000;
+    static constexpr qint64 RefreshMs = 1000; // the default
+    // Issue #15 item 7: UI Statistics Refresh in BlueV8 Settings, from the next refresh on (at least 1 ms).
+    void setRefreshMs(qint64 ms) { mRefreshInterval = qMax<qint64>(1, ms); }
+    qint64 refreshMs() const { return mRefreshInterval; }
     // The Clear button: the counts shown start again from 0 at the latest values given.
     void clearPcan();
     // AfmSimPanel::logicStats(): JS Received, Filtered, Dropped and the input filter rules.
@@ -55,6 +59,7 @@ private:
     bool mAvailable = false;
     quint64 mSession = 0;
     qint64 mRefreshMs = -1; // the previous refresh
+    qint64 mRefreshInterval = RefreshMs;
     QLabel *mJsReceived, *mFiltered, *mDropped;
     QToolButton* mFilterToggle;
     QPlainTextEdit* mFilterText;
