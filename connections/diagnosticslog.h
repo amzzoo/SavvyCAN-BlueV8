@@ -21,13 +21,15 @@
 class DiagnosticsLog
 {
 public:
-    static constexpr int MaxQueued = 4096;
+    // Issue #4 7535146172 part 2: the queue and the close wait are settings (BlueV8 Settings,
+    // Diagnostics/RecordQueue and RecordCloseWaitMs); these are their defaults.
+    static constexpr int DefaultQueueCapacity = 4096;
     // Issue #4 7522133770 item 3: how long the destructor waits for the writer.
-    static constexpr int CloseWaitMs = 2000;
+    static constexpr int DefaultCloseWaitMs = 2000;
     static QString fileName() { return QStringLiteral("diagnostics.jsonl"); }
 
-    DiagnosticsLog();
-    // Finishes ("record closed") and waits up to CloseWaitMs for the writer. A writer stuck in
+    explicit DiagnosticsLog(int queueCapacity = DefaultQueueCapacity, int closeWaitMs = DefaultCloseWaitMs);
+    // Finishes ("record closed") and waits up to the close wait for the writer. A writer stuck in
     // the disk is neither killed nor waited for: it keeps the record's state, ends the file when
     // the disk returns and then frees it. Until then the file has no final line (UNKNOWN to the
     // session check), and summary() taken before said finalized false: never complete.
@@ -63,6 +65,7 @@ public:
 
     struct State; // the writer's: shared with it, so it can outlive this object
 private:
+    const int mQueueCapacity, mCloseWaitMs;
     std::shared_ptr<State> mS;
     std::thread mThread;
 

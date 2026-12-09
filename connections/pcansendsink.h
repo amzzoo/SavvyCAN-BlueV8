@@ -33,11 +33,17 @@ public:
         int writeTimeoutMs = 500;     // a CAN_Write call running longer is UNKNOWN, ms; at least 50
         int queueCapacity = 256;      // frames waiting for the device worker; at least 16, no upper limit
         int maxFramesPerSecond = 0;   // admission and driver-call rate (1 s burst); 0 = unlimited
+        // Issue #4 7535146172 part 2: the former fixed values, now settings (defaults unchanged).
+        bool stopOnUnknown = true;    // UNKNOWN closes sending and stops the session; off: the frame is
+                                      // still never resent, later frames go out once the call returns
+        int recordLimit = 1000;       // noteworthy-frame records kept for send-session.json; later ones counted
+        int deliveryBuffer = 8192;    // received frames / send results waiting for the diagnostic windows
         // Issue #4 7535146172: no upper limits (the old ones were the former fixed values).
         static constexpr int NoMax = std::numeric_limits<int>::max();
         static constexpr int MinRetries = 0, MaxRetries = NoMax, MinBackoffMs = 1, MaxBackoffMs = NoMax,
             MinWriteTimeoutMs = 50, MaxWriteTimeoutMs = NoMax, MinQueue = 16, MaxQueue = NoMax,
-            MinRate = 0, MaxRate = NoMax;
+            MinRate = 0, MaxRate = NoMax, MinRecordLimit = 0, MaxRecordLimit = NoMax, MinDeliveryBuffer = 16,
+            MaxDeliveryBuffer = NoMax;
         Settings clamped() const;
         static Settings load();  // QSettings, clamped
         void save() const;
@@ -55,7 +61,7 @@ public:
     };
 
     // One noteworthy frame result: refused, retried, failed, not sent or UNKNOWN. Plain first-try
-    // acceptances are only counted. At most MaxRecords are kept; later ones are counted as dropped.
+    // acceptances are only counted. At most Settings::recordLimit are kept; later ones are counted as dropped.
     struct Record
     {
         QString utc;
@@ -68,7 +74,6 @@ public:
     };
     // Per session, cumulative; past it records are only counted (records_dropped). Maintainer
     // 2026-12-08 (#4 7522881382): 1000, still bounded, no full per-frame writer.
-    static constexpr int MaxRecords = 1000;
 
     PcanSendSink(Mode mode, const Settings& settings);
     static QString modeName(Mode mode);
@@ -123,7 +128,6 @@ public:
         QVector<CommFrame> frames;
         QList<CANConnection::SendTicket> results;
     };
-    static constexpr int MaxReceived = 8192, MaxResults = 8192;
     void setDeliveryWake(std::function<void()> wake);
     Delivery takeDelivery();
 
@@ -168,6 +172,7 @@ private:
     struct Pending { CommFrame frame; quint64 ticket = 0; };
     std::deque<Pending> mQueue;
     quint64 mInFlight = 0; // ticket the device worker is writing
+    quint64 mUnknownInFlight = 0; // stopOnUnknown off: the ticket marked UNKNOWN, until its call returns
     QVector<CommFrame> mReceived;
     QList<CANConnection::SendTicket> mResults;
     std::function<void()> mDeliveryWake;

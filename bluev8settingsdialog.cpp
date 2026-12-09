@@ -4,11 +4,13 @@
 #include "afm/afmrunsettings.h"
 #include "bus_protocols/diagnosticsettings.h"
 #include "connections/capturelocation.h"
+#include "connections/capturesettings.h"
 #include "connections/pcansendsink.h"
 #include "github/githubaccountdialog.h"
 #include "r2dialogs.h"
 
 #include <limits>
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFormLayout>
@@ -92,6 +94,35 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     folderRow->addWidget(mFolder, 1);
     folderRow->addWidget(mChangeFolder);
     captureLayout->addLayout(folderRow);
+    // Issue #4 7535146172 part 2: former fixed values of the capture and its session tools.
+    const CaptureSettings c;
+    using C = CaptureSettings;
+    auto* captureForm = new QFormLayout;
+    captureLayout->addLayout(captureForm);
+    captureForm->addRow(heading(capture, tr("Capture and session tools (TRC files are not affected)")));
+    addNumber(capture, captureForm, "displayQueue", QStringLiteral("Capture/DisplayQueue"), tr("Display queue"),
+              C::MinDisplayQueue, C::MaxDisplayQueue, c.displayQueue, tr("frames"),
+              tr("Received frames waiting for the display and the JS input; more are counted as dropped (the TRC file "
+                 "is written by the driver and keeps them). Default %1, at least %2, no upper limit. Used when the PCAN "
+                 "connection is created (start BlueV8 again).").arg(c.displayQueue).arg(C::MinDisplayQueue),
+              [] { return C::load().displayQueue; }, Page::Capture);
+    addNumber(capture, captureForm, "readsPerBatch", QStringLiteral("Capture/ReadsPerBatch"), tr("Reads per batch"),
+              C::MinReadsPerBatch, C::MaxReadsPerBatch, c.readsPerBatch, tr("reads"),
+              tr("CAN_Read calls in one batch before the reader serves Stop and the health checks again. Default %1, "
+                 "at least %2, no upper limit. Used when the PCAN connection is created (start BlueV8 again).")
+                  .arg(c.readsPerBatch).arg(C::MinReadsPerBatch),
+              [] { return C::load().readsPerBatch; }, Page::Capture);
+    addToggle(capture, captureForm, "zipCheckFreeSpace", QStringLiteral("Capture/ZipCheckFreeSpace"),
+              tr("Check free space before ZIP"), c.zipCheckFreeSpace,
+              tr("Checked (default): a ZIP is not started when the volume has less free space than the files plus "
+                 "max(64 MiB, 2 %). Unchecked: no check; a full disk then ends the ZIP with an error."),
+              [] { return C::load().zipCheckFreeSpace; });
+    addNumber(capture, captureForm, "acceptanceIssues", QStringLiteral("Capture/AcceptanceIssuesPerVolume"),
+              tr("Problems listed per TRC volume"), C::MinAcceptanceIssues, C::MaxAcceptanceIssues, c.acceptanceIssues,
+              tr("problems"),
+              tr("The acceptance report lists this many problems of each TRC volume; all are counted. Default %1, "
+                 "at least %2, no upper limit. From the next check.").arg(c.acceptanceIssues).arg(C::MinAcceptanceIssues),
+              [] { return C::load().acceptanceIssues; }, Page::Capture);
     captureLayout->addStretch(1);
     mPages->addTab(capture, tr("Capture"));
 
@@ -139,7 +170,24 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
               tr("Frames admitted and written per second (1 s burst); more are refused. 0 = unlimited (the "
                  "default), no upper limit (issue #4 7535146172)."),
               [] { return S::load().maxFramesPerSecond; });
-    auto* fixed = new QLabel(tr("Always on: stop on any driver error and on UNKNOWN (a CAN_Write call that did not return)."), send);
+    addToggle(send, form, "stopOnUnknown", QStringLiteral("ActiveSend/StopOnUnknown"), tr("Stop sending after UNKNOWN"),
+              d.stopOnUnknown,
+              tr("Checked (default): a CAN_Write call that does not return within the CAN_Write timeout (UNKNOWN) "
+                 "closes sending and stops the session. Unchecked: the session goes on and later frames are sent once "
+                 "the call returns. Either way the UNKNOWN frame is never resent and is recorded."),
+              [] { return S::load().stopOnUnknown; });
+    addNumber(send, form, "recordLimit", QStringLiteral("ActiveSend/RecordLimit"), tr("Send records kept"),
+              S::MinRecordLimit, S::MaxRecordLimit, d.recordLimit, tr("records"),
+              tr("Noteworthy frame results (refused, retried, failed, not sent, UNKNOWN) kept in send-session.json; "
+                 "later ones are counted. Default %1, at least %2, no upper limit.").arg(d.recordLimit).arg(S::MinRecordLimit),
+              [] { return S::load().recordLimit; });
+    addNumber(send, form, "deliveryBuffer", QStringLiteral("ActiveSend/DeliveryBuffer"), tr("Diagnostic delivery buffer"),
+              S::MinDeliveryBuffer, S::MaxDeliveryBuffer, d.deliveryBuffer, tr("frames"),
+              tr("Received frames and send results waiting for the ISO-TP / UDS handlers and diagnostic windows; more "
+                 "are counted as receiveDropped. Default %1, at least %2, no upper limit.")
+                  .arg(d.deliveryBuffer).arg(S::MinDeliveryBuffer),
+              [] { return S::load().deliveryBuffer; });
+    auto* fixed = new QLabel(tr("Always on: stop on any driver error."), send);
     fixed->setWordWrap(true);
     form->addRow(fixed);
 
@@ -185,6 +233,34 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
                  "logic in use is kept. Default %1 s, at least %2 s, no upper limit. From the next download.")
                   .arg(a.downloadDeadlineS).arg(A::MinDownloadDeadlineS),
               [] { return A::load().downloadDeadlineS; });
+    // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
+    addNumber(send, afmForm, "afmMaxNotes", QStringLiteral("AFM/MaxNotes"), tr("Notes kept"), A::MinNotes, A::MaxNotes,
+              a.maxNotes, tr("notes"),
+              tr("sim.note() messages kept per run and shown in the result; later ones are not kept. Default %1, "
+                 "at least %2, no upper limit. From the next run.").arg(a.maxNotes).arg(A::MinNotes),
+              [] { return A::load().maxNotes; });
+    addNumber(send, afmForm, "afmMaxInsufficient", QStringLiteral("AFM/MaxInsufficient"), tr("Insufficient reasons kept"),
+              A::MinInsufficient, A::MaxInsufficient, a.maxInsufficient, tr("reasons"),
+              tr("Different sim.flagInsufficient() reasons kept per run; later ones are not kept. Default %1, at least "
+                 "%2, no upper limit. From the next run.").arg(a.maxInsufficient).arg(A::MinInsufficient),
+              [] { return A::load().maxInsufficient; });
+    addNumber(send, afmForm, "afmMaxPackageKiB", QStringLiteral("AFM/MaxPackageKiB"), tr("Largest logic package"),
+              A::MinPackageKiB, A::MaxPackageKiB, a.maxPackageKiB, tr("KiB"),
+              tr("A larger logic package (download or file) is refused before it is read. Default %1 KiB, at least "
+                 "%2 KiB, no upper limit. From the next download or file.").arg(a.maxPackageKiB).arg(A::MinPackageKiB),
+              [] { return A::load().maxPackageKiB; });
+    addNumber(send, afmForm, "afmMaxScriptKiB", QStringLiteral("AFM/MaxScriptKiB"), tr("Largest script"),
+              A::MinScriptKiB, A::MaxScriptKiB, a.maxScriptKiB, tr("KiB"),
+              tr("A package whose script is larger is refused. Default %1 KiB, at least %2 KiB, no upper limit. From "
+                 "the next download or file.").arg(a.maxScriptKiB).arg(A::MinScriptKiB),
+              [] { return A::load().maxScriptKiB; });
+    addNumber(send, afmForm, "afmBenchWriteTimeoutMs", QStringLiteral("AFM/BenchWriteTimeoutMs"),
+              tr("Bench CAN_Write timeout"), A::MinBenchWriteTimeoutMs, A::MaxBenchWriteTimeoutMs, a.benchWriteTimeoutMs,
+              tr("ms"),
+              tr("AFM panel ACTIVE PCAN bench: a CAN_Write call that does not return in time is UNKNOWN (never "
+                 "resent) and the bench output stops. Default %1 ms, at least %2 ms, no upper limit. From the next run.")
+                  .arg(a.benchWriteTimeoutMs).arg(A::MinBenchWriteTimeoutMs),
+              [] { return A::load().benchWriteTimeoutMs; });
 
     const DiagnosticSettings g;
     using G = DiagnosticSettings;
@@ -223,6 +299,27 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
                  "never resent. Default %1 ms, at least %2 ms, no upper limit. From the next scan.")
                   .arg(g.udsSendTimeoutMs).arg(G::MinMs),
               [] { return G::load().udsSendTimeoutMs; });
+    // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
+    addNumber(send, diagForm, "isotpFlowControlMs", QStringLiteral("Diagnostics/IsoTpFlowControlMs"),
+              tr("ISO-TP flow control wait (N_Bs)"), G::MinMs, G::MaxMs, g.isotpFlowControlMs, tr("ms"),
+              tr("After the first frame of a long request, how long the sender waits for the ECU's flow control; "
+                 "none in time ends that request. Default %1 ms, at least %2 ms, no upper limit. From the next Start "
+                 "of the OBD-II Poller or the UDS Scanner and the next AFM run.")
+                  .arg(g.isotpFlowControlMs).arg(G::MinMs),
+              [] { return G::load().isotpFlowControlMs; });
+    addNumber(send, diagForm, "recordQueue", QStringLiteral("Diagnostics/RecordQueue"), tr("diagnostics.jsonl queue"),
+              G::MinRecordQueue, std::numeric_limits<int>::max(), g.recordQueue, tr("entries"),
+              tr("diagnostics.jsonl entries waiting for the disk; more are counted as dropped and the record is "
+                 "marked incomplete. Default %1, at least %2, no upper limit. From the next send session.")
+                  .arg(g.recordQueue).arg(G::MinRecordQueue),
+              [] { return G::load().recordQueue; });
+    addNumber(send, diagForm, "recordCloseWaitMs", QStringLiteral("Diagnostics/RecordCloseWaitMs"),
+              tr("diagnostics.jsonl close wait"), G::MinCloseWaitMs, std::numeric_limits<int>::max(), g.recordCloseWaitMs,
+              tr("ms"),
+              tr("At the end of a send session, how long it waits for diagnostics.jsonl to be written; what is not "
+                 "written by then is marked incomplete. Default %1 ms, at least %2 ms, no upper limit. From the next "
+                 "send session.").arg(g.recordCloseWaitMs).arg(G::MinCloseWaitMs),
+              [] { return G::load().recordCloseWaitMs; });
 
     auto* defaults = new QPushButton(tr("Restore defaults"), send);
     defaults->setObjectName(QStringLiteral("restoreDefaults"));
@@ -301,13 +398,26 @@ bool BlueV8SettingsDialog::eventFilter(QObject* watched, QEvent* event)
 
 void BlueV8SettingsDialog::addNumber(QWidget* page, QFormLayout* form, const char* name, const QString& key,
                                      const QString& label, int minimum, int maximum, int defaultValue,
-                                     const QString& unit, const QString& help, std::function<int()> current)
+                                     const QString& unit, const QString& help, std::function<int()> current, Page tab)
 {
     auto* edit = new QLineEdit(page);
     edit->setObjectName(QLatin1String(name));
     edit->setToolTip(help);
     form->addRow(label + QLatin1Char(':'), edit);
-    mNumbers.append({key, label, minimum, maximum, defaultValue, unit, edit, std::move(current)});
+    mNumbers.append({key, label, minimum, maximum, defaultValue, unit, edit, std::move(current), tab});
+}
+
+void BlueV8SettingsDialog::addToggle(QWidget* page, QFormLayout* form, const char* name, const QString& key,
+                                     const QString& label, bool defaultValue, const QString& help,
+                                     std::function<bool()> current)
+{
+    auto* box = new QCheckBox(page);
+    box->setObjectName(QLatin1String(name));
+    box->setToolTip(help);
+    box->setChecked(current());
+    box->setText(defaultValue ? tr("(default: checked)") : tr("(default: unchecked)"));
+    form->addRow(label + QLatin1Char(':'), box);
+    mToggles.append({key, label, defaultValue, box, std::move(current)});
 }
 
 namespace {
@@ -336,6 +446,7 @@ void BlueV8SettingsDialog::refreshCurrent()
 void BlueV8SettingsDialog::restoreDefaults()
 {
     for (const Number& n : mNumbers) n.edit->setText(QString::number(n.defaultValue));
+    for (const Toggle& t : mToggles) t.box->setChecked(t.defaultValue);
     mStatus->setText(tr("The defaults are in the fields. Press Save to use them."));
 }
 
@@ -349,7 +460,7 @@ bool BlueV8SettingsDialog::saveAll()
         bool ok = false;
         const int value = text.toInt(&ok);
         if (!ok || value < n.minimum || value > n.maximum) {
-            showPage(Page::Send);
+            showPage(n.page);
             n.edit->setFocus();
             mStatus->setText(openEnded(n) ? tr("Nothing saved: %1 must be a whole number of at least %2 (at most %3), not \"%4\".")
                                                 .arg(n.label).arg(n.minimum).arg(n.maximum).arg(text)
@@ -370,6 +481,11 @@ bool BlueV8SettingsDialog::saveAll()
     for (const auto& [n, value] : typed) {
         settings.setValue(n->key, value); // the key the settings' own load() reads and clamps
         changed << n->label;
+    }
+    for (const Toggle& t : mToggles) {
+        if (t.box->isChecked() == t.current()) continue; // kept
+        settings.setValue(t.key, t.box->isChecked());
+        changed << t.label;
     }
     for (const Number& n : mNumbers) n.edit->clear();
     refreshCurrent();

@@ -90,6 +90,9 @@ it needs to work (for example a queue of at least 16 frames); the upper ends Blu
 | CAN_Write timeout | 500 | ms | ≥ 50 | a call running longer is UNKNOWN |
 | Queue | 256 | frames | ≥ 16 | frames waiting for the device worker; more are refused |
 | Send rate limit | 0 | frames/s | ≥ 0 | 0 = unlimited (default). Otherwise frames admitted and `CAN_Write` calls per second, with a 1 s burst; more are refused |
+| Stop sending after UNKNOWN | checked | on/off | — | checked: an UNKNOWN closes sending and stops the session; unchecked: it is recorded and counted and the session goes on (never resent either way) |
+| Send records kept | 1000 | records | ≥ 0 | refused, retried, failed, not-sent and UNKNOWN frames kept in `send-session.json`; later ones are counted |
+| Diagnostic delivery buffer | 8192 | frames | ≥ 16 | received frames and send results waiting for the ISO-TP / UDS / OBD-II handlers; more are counted as `receive_dropped` |
 
 The same page also holds the settings of runs started elsewhere (issue #4 7526447639), used from
 the next Start of that run; no upper limits either. *Restore defaults* puts all the defaults in the
@@ -108,12 +111,25 @@ record (`afm/API.md`).
 | OBD-II P2 | `Diagnostics/Obd2ReplyTimeoutMs` | 50 | ms | ≥ 50 | OBD-II Poller: answer wait before a timeout (next Discover, Start polling or Read VIN) |
 | OBD-II P2* | `Diagnostics/Obd2PendingTimeoutMs` | 5000 | ms | ≥ 50 | OBD-II Poller: wait after "response pending" (same) |
 | OBD-II driver result wait | `Diagnostics/Obd2DriverResultMs` | 1000 | ms | ≥ 50 | OBD-II Poller: no driver result in time: not sent, UNKNOWN, never resent (same) |
+| ISO-TP flow control wait (N_Bs) | `Diagnostics/IsoTpFlowControlMs` | 1000 | ms | ≥ 50 | after the first frame of a long request: wait for the flow control (next Start of the OBD-II Poller or UDS Scanner, next AFM run) |
+| diagnostics.jsonl queue | `Diagnostics/RecordQueue` | 4096 | entries | ≥ 16 | entries waiting for the disk; more are counted as dropped (next send session) |
+| diagnostics.jsonl close wait | `Diagnostics/RecordCloseWaitMs` | 2000 | ms | ≥ 0 | at the session end: wait for the writer; what is not written is marked incomplete (next send session) |
+| AFM notes kept | `AFM/MaxNotes` | 50 | notes | ≥ 0 | `sim.note()` messages kept per run (next AFM run) |
+| AFM insufficient reasons kept | `AFM/MaxInsufficient` | 20 | reasons | ≥ 0 | different `sim.flagInsufficient()` reasons kept per run (next AFM run) |
+| AFM largest logic package | `AFM/MaxPackageKiB` | 512 | KiB | ≥ 1 | a larger package (download or file) is refused (next download or file) |
+| AFM largest script | `AFM/MaxScriptKiB` | 256 | KiB | ≥ 1 | a package with a larger script is refused (same) |
+| AFM bench CAN_Write timeout | `AFM/BenchWriteTimeoutMs` | 2000 | ms | ≥ 50 | AFM panel ACTIVE PCAN bench: a longer `CAN_Write` is UNKNOWN (next AFM run) |
+| Display queue (*Capture* page) | `Capture/DisplayQueue` | 4000 | frames | ≥ 16 | received frames waiting for the display and JS input; more are counted as dropped, the TRC keeps them (when the PCAN connection is created) |
+| Reads per batch (*Capture* page) | `Capture/ReadsPerBatch` | 4096 | reads | ≥ 1 | `CAN_Read` calls per batch before Stop and the health checks are served again (same) |
+| Check free space before ZIP (*Capture* page) | `Capture/ZipCheckFreeSpace` | checked | on/off | — | checked: a ZIP is not started without the files' size + max(64 MiB, 2 %) free (next ZIP) |
+| Problems listed per TRC volume (*Capture* page) | `Capture/AcceptanceIssuesPerVolume` | 20 | problems | ≥ 0 | listed in the acceptance report; all are counted (next check) |
 | UDS Scanner driver result wait | `Diagnostics/UdsScanDriverResultMs` | 5000 | ms | ≥ 50 | UDS Scanner: no driver result in time: UNKNOWN, never resent (next scan) |
 
 The OBD-II Poller's request rate stays in its own window (*Rate*, SavvyCAN's own setting).
 
-Always on: stop on any driver error and the UNKNOWN stop (a `CAN_Write` call that did not return
-is never resent).
+Always on: stop on any driver error. A `CAN_Write` call that did not return (UNKNOWN) is never
+resent; whether it also stops the session is the *Stop sending after UNKNOWN* setting (default on,
+issue #4 7535146172 part 2).
 
 ### Send rate limit (issue #4 7535146172)
 
@@ -147,7 +163,7 @@ not done — see issue #4.)
 end: mode, settings, counters (submitted, queued, refused, queue full, rate limited, accepted,
 accepted after retry, retries, failed, not sent, UNKNOWN, late accepted, late failed; the file also has
 write waits), last status
-and result, and up to 1000 records per session of every refused, retried, failed, not-sent or UNKNOWN frame
+and result, and up to *Send records kept* (default 1000) records per session of every refused, retried, failed, not-sent or UNKNOWN frame
 (UTC, ID, data, attempts, status, result). `events.txt` names the session mode at its start. The
 window shows the same counters.
 
@@ -165,7 +181,7 @@ suspended and with no OBD-II or UDS window open. One JSON object per line:
   `request_ticket`), which is also the ticket of `send-session.json`; nothing is stored twice;
 - the last line is `"type":"final"` with the reason and the counters, written once Stop is complete.
 
-The record is bounded and asynchronous: handlers hand an entry to a queue of 4096 and never wait
+The record is bounded and asynchronous: handlers hand an entry to a queue (*diagnostics.jsonl queue*, default 4096) and never wait
 for the disk. An entry that does not fit is counted, leaves a gap in `seq` and an `overflow` line;
 a write failure stops the record, counts what was lost and leaves no final line. Both are shown in
 the window, summarized under `diagnostics` in `send-session.json`, and fail the session check. A
@@ -217,11 +233,11 @@ operator actions; nothing is uploaded by itself.
 ## Answers and send results (issue #4 audit 7514603428)
 
 - **Answers do not depend on the display.** Every frame the send session receives goes, on the
-  reader's thread, into the session's bounded delivery (8192 frames) and from there to the ISO-TP,
+  reader's thread, into the session's bounded delivery (*Diagnostic delivery buffer*, default 8192 frames) and from there to the ISO-TP,
   UDS and OBD-II handlers (`CANConManager::protocolFramesReceived`). Pausing the display or a full
   display queue no longer drops a diagnostic answer. For a connection in a send session the
   handlers get frames only this way, never also from the display path, so no frame is handled
-  twice; other sessions (capture, AFM) keep the display path. If the GUI falls 8192 frames behind,
+  twice; other sessions (capture, AFM) keep the display path. If the GUI falls that many frames behind,
   the rest are counted as `receive_dropped` (and recorded once), never passed off as received.
 - **Queued is not sent.** `CANConManager::submitFrame` returns a ticket: *refused* (with the reason:
   no send session, not a valid Classic CAN frame, queue full, rate limit, sending closed), *queued* (admitted

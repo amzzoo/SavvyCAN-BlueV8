@@ -45,6 +45,9 @@ public:
                                 QString captureRoot = {}, std::shared_ptr<PCANBasicApi> api = {},
                                 int displayQueueSize = 4000);
     ~PCANBasicConnection() override;
+    // Issue #4 7535146172 part 2: CAN_Read calls per batch (CaptureSettings, default 4096);
+    // set before Start.
+    void setReadsPerBatch(int reads) { mReadsPerBatch = reads < 1 ? 1 : reads; }
     CaptureControlState captureControlState() const override;
     bool startCapture(const QString& scenario) override;
     bool startLiveInput(std::shared_ptr<LiveInputSink> sink) override;
@@ -164,6 +167,7 @@ private:
     int mLastDrainExit = 0, mLastDrainReads = 0; // worker only; see PcanHealth::State::finalDrainExit
     bool mFinalDrain = false; // piStop's drain is running and its outcome is not yet published
     int mDrainReads = 0;      // CAN_Read calls of the running batch, for a release inside it
+    std::atomic<int> mReadsPerBatch{4096};
     quint64 mGeneration = 0;
     TPCANStatus mLastStatus = PCAN_ERROR_OK;
     quint64 mReportedDisplayDropped = 0;

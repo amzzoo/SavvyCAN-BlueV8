@@ -292,6 +292,7 @@ class TestP1Afm : public QObject
     Q_OBJECT
     QTemporaryDir temp;
     MainWindow *window = nullptr;
+    bool sendFramesCheckedAtStart = false; // the "Send frames" default, before initTestCase unchecks it
     int dirNumber = 0;
     int fetches = 0;
     QByteArray nextPackage;
@@ -446,6 +447,13 @@ private slots:
         PcanRuntime::setCheckForTest([](bool) { return QList<Readiness::Item>{}; });
 #endif
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket *>()) socket->close();
+        // Issue #4 7534909702: "Send frames" is checked by default; Start then needs a PCAN that can
+        // transmit, which the FakeConnection captures cannot. The other tests are the capture-only
+        // path; mainWindowStartCaptureSendSession checks it again and tests the default.
+        auto *sendFrames = window->findChild<QCheckBox *>(QStringLiteral("sendFrames"));
+        QVERIFY(sendFrames);
+        sendFramesCheckedAtStart = sendFrames->isChecked();
+        sendFrames->setChecked(false);
         window->show();
     }
 
@@ -628,7 +636,7 @@ private slots:
         case 7: object["format"] = QStringLiteral("bluev8-afm-logic/2"); break;
         case 8: data = "not json"; break;
         case 9: object["signature"] = QStringLiteral("***"); break;
-        case 10: data = QByteArray(int(AfmLogic::MaxPackageBytes) + 1, ' '); break;
+        case 10: data = QByteArray(int(AfmLogic::DefaultMaxPackageBytes) + 1, ' '); break;
         case 11: data = QByteArray(); break;
         }
         if (kind < 8 || kind == 9) data = packageBytes(object);
@@ -2124,18 +2132,24 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const AfmRunSettings d;
         QCOMPARE(d.callLimitMs, 250); QCOMPARE(d.threadEndMs, 5000); QCOMPARE(d.inputQueue, 100000);
         QCOMPARE(d.outputQueue, 4096); QCOMPARE(d.downloadIdleS, 30); QCOMPARE(d.downloadDeadlineS, 60);
+        // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
+        QCOMPARE(d.maxNotes, AfmSimShared::DefaultMaxNotes); QCOMPARE(d.maxInsufficient, AfmSimShared::DefaultMaxInsufficient);
+        QCOMPARE(qint64(d.maxPackageKiB) * 1024, AfmLogic::DefaultMaxPackageBytes);
+        QCOMPARE(qint64(d.maxScriptKiB) * 1024, AfmLogic::DefaultMaxScriptBytes);
+        QCOMPARE(d.benchWriteTimeoutMs, AfmSimPanel::Config().pcanWriteTimeoutMs);
         QCOMPARE(AfmSimPanel::Config().run.callLimitMs, 250); // a Config of its own: the defaults, as given
         QVERIFY(!AfmSimPanel::Config().loadRun);
-        AfmRunSettings low; low.callLimitMs = 1; low.threadEndMs = 0; low.inputQueue = 10; low.outputQueue = 0;
+        AfmRunSettings low; low.callLimitMs = -1; low.threadEndMs = 0; low.inputQueue = 10; low.outputQueue = 0;
         low.downloadIdleS = 0; low.downloadDeadlineS = -5;
         const auto l = low.clamped();
-        QCOMPARE(l.callLimitMs, 10); QCOMPARE(l.threadEndMs, 100); QCOMPARE(l.inputQueue, 1000);
+        QCOMPARE(l.callLimitMs, 0); QCOMPARE(l.threadEndMs, 100); QCOMPARE(l.inputQueue, 1000);
         QCOMPARE(l.outputQueue, 16); QCOMPARE(l.downloadIdleS, 1); QCOMPARE(l.downloadDeadlineS, 1);
         AfmRunSettings high; high.callLimitMs = 1000; high.threadEndMs = 99999; high.inputQueue = 1 << 30;
         high.outputQueue = 1000000; high.downloadIdleS = 600; high.downloadDeadlineS = 3600;
         const auto h = high.clamped();
-        QCOMPARE(h.callLimitMs, 250); QCOMPARE(h.threadEndMs, 5000); QCOMPARE(h.inputQueue, 100000);
-        QCOMPARE(h.outputQueue, 4096); QCOMPARE(h.downloadIdleS, 30); QCOMPARE(h.downloadDeadlineS, 60);
+        // Issue #4 7535146172: no upper limits.
+        QCOMPARE(h.callLimitMs, 1000); QCOMPARE(h.threadEndMs, 99999); QCOMPARE(h.inputQueue, 1 << 30);
+        QCOMPARE(h.outputQueue, 1000000); QCOMPARE(h.downloadIdleS, 600); QCOMPARE(h.downloadDeadlineS, 3600);
         const auto none = AfmRunSettings::load(); // nothing saved: the defaults
         QCOMPARE(none.callLimitMs, 250); QCOMPARE(none.outputQueue, 4096); QCOMPARE(none.downloadDeadlineS, 60);
         AfmRunSettings custom; custom.callLimitMs = 100; custom.threadEndMs = 2000; custom.inputQueue = 5000;
@@ -2144,9 +2158,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const auto loaded = AfmRunSettings::load();
         QCOMPARE(loaded.callLimitMs, 100); QCOMPARE(loaded.threadEndMs, 2000); QCOMPARE(loaded.inputQueue, 5000);
         QCOMPARE(loaded.outputQueue, 16); QCOMPARE(loaded.downloadIdleS, 10); QCOMPARE(loaded.downloadDeadlineS, 20);
-        QSettings().setValue("AFM/CallLimitMs", 5000); // hand-edited settings are clamped on load
+        QSettings().setValue("AFM/CallLimitMs", -7); // hand-edited settings are clamped on load
         QSettings().setValue("AFM/InputQueue", 0);
-        QCOMPARE(AfmRunSettings::load().callLimitMs, 250);
+        QCOMPARE(AfmRunSettings::load().callLimitMs, 0);
         QCOMPARE(AfmRunSettings::load().inputQueue, 1000);
         custom.save();
 
@@ -2929,7 +2943,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                 const auto s = capture.captureControlState();
                 return !s.active && !s.startInFlight && !s.stopInFlight;
             }, 7000);
-            send->findChild<QCheckBox *>("sendFrames")->setChecked(true);
+            send->findChild<QCheckBox *>("sendFrames")->setChecked(false); // back to the capture-only path
             manager->remove(&capture);
             capture.prepareForDestruction();
         });
@@ -2954,7 +2968,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(!send->isWindow());
         QVERIFY(window->ui->rightPanelWidget->isAncestorOf(send));
         auto *sendFrames = send->findChild<QCheckBox *>("sendFrames");
-        QVERIFY(sendFrames && sendFrames->isChecked() && sendFrames->isVisibleTo(window));
+        QVERIFY(sendFramesCheckedAtStart); // the default (initTestCase unchecks it for the capture-only tests)
+        QVERIFY(sendFrames);
+        sendFrames->setChecked(true);
+        QVERIFY(sendFrames->isChecked() && sendFrames->isVisibleTo(window));
         for (const char *name : {"modePassive", "modeBench", "modeVehicle", "confirmBench", "confirmAuthorized",
                                  "confirmStationary", "confirmRisk", "startButton", "stopButton"})
             QVERIFY2(!send->findChild<QWidget *>(QLatin1String(name)), name);

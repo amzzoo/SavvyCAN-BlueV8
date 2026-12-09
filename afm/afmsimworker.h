@@ -88,7 +88,9 @@ struct AfmSimSummary
 class AfmSimShared : public CANConnection::ActiveLiveInputSink
 {
 public:
-    static constexpr int MaxNotes = 50, MaxInsufficient = 20;
+    // Issue #4 7535146172 part 2: notes / insufficient reasons kept per run are settings
+    // (AFM/MaxNotes, AFM/MaxInsufficient); these are their defaults.
+    static constexpr int DefaultMaxNotes = 50, DefaultMaxInsufficient = 20;
     // Live arrival-to-onFrame delay buckets: up to 1 ms, over 1 up to 2 ms, ... and a last
     // bucket for over 1000 ms.
     static constexpr int LatencyBounds = 10;
@@ -100,7 +102,10 @@ public:
     };
 
     // Created at Start: the run clock starts here.
-    explicit AfmSimShared(int inputCapacity, int outputCapacity = 4096);
+    explicit AfmSimShared(int inputCapacity, int outputCapacity = 4096, int maxNotes = DefaultMaxNotes,
+                          int maxInsufficient = DefaultMaxInsufficient);
+    int maxNotes() const { return mMaxNotes; }
+    int maxInsufficient() const { return mMaxInsufficient; }
 
     // Any thread: one received live frame of this run (local echoes are not input). It is
     // stamped with the run clock in queue order (so arrival times never go back); what does
@@ -181,6 +186,7 @@ private:
     mutable QMutex mOutputMutex;
     QVector<AfmSimOutput> mOutput;
     int mOutputCapacity;
+    const int mMaxNotes, mMaxInsufficient;
     quint64 mOutputDropped = 0;
     std::atomic<bool> mOutputDisarmed{false};
     std::atomic<bool> mPcanOutputWakePending{false};

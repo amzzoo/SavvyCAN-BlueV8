@@ -1,5 +1,6 @@
 #include "afm/afmdiagbridge.h"
 
+#include "bus_protocols/diagnosticsettings.h"
 #include "bus_protocols/isotp_handler.h"
 #include "bus_protocols/uds_handler.h"
 #include "connections/canconmanager.h"
@@ -46,6 +47,7 @@ AfmDiagBridge::AfmDiagBridge(std::shared_ptr<AfmSimShared> shared, CANConnection
     mIso->setReception(true);
     // The ISO-TP handler's response window decides when a request is no longer answered.
     mIso->setResponseWindow(responseWindowMs);
+    mIso->setFlowControlTimeout(DiagnosticSettings::load().isotpFlowControlMs); // N_Bs (issue #4 7535146172)
     mTimer.setInterval(50);
     connect(&mTimer, &QTimer::timeout, this, &AfmDiagBridge::checkTimeout);
     mTimer.start();

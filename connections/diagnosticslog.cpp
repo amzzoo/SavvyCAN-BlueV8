@@ -32,8 +32,9 @@ struct DiagnosticsLog::State
     void run();
 };
 
-DiagnosticsLog::DiagnosticsLog()
-    : mS(std::make_shared<State>()),
+DiagnosticsLog::DiagnosticsLog(int queueCapacity, int closeWaitMs)
+    : mQueueCapacity(queueCapacity < 1 ? 1 : queueCapacity), mCloseWaitMs(closeWaitMs < 0 ? 0 : closeWaitMs),
+      mS(std::make_shared<State>()),
       failAfterLinesForTest(mS->failAfterLinesForTest),
       holdWriterForTest(mS->holdWriterForTest)
 {
@@ -45,7 +46,7 @@ DiagnosticsLog::~DiagnosticsLog()
     mS->holdWriterForTest = false;
     mS->wake.notify_all();
     if (!mThread.joinable()) return;
-    if (waitFinished(CloseWaitMs)) mThread.join(); // done or about to return
+    if (waitFinished(mCloseWaitMs)) mThread.join(); // done or about to return
     else mThread.detach(); // stuck in the disk: it owns the state (mS is shared) and ends by itself
 }
 
@@ -64,7 +65,7 @@ void DiagnosticsLog::add(QJsonObject entry)
         if (mS->finishing) return;
         ++mS->counters.added;
         entry.insert(QStringLiteral("seq"), qint64(++mS->seq));
-        if (mS->queue.size() >= size_t(MaxQueued)) { ++mS->counters.dropped; ++mS->droppedSinceMarker; return; }
+        if (mS->queue.size() >= size_t(mQueueCapacity)) { ++mS->counters.dropped; ++mS->droppedSinceMarker; return; }
         mS->queue.push_back(std::move(entry));
     }
     mS->wake.notify_one();
@@ -87,7 +88,7 @@ bool DiagnosticsLog::open(const QString& folder, const QString& mode, QString* e
     }
     const QJsonObject header{{"type", "header"}, {"schema", 1}, {"tool", "BlueV8 diagnostics record (issue #4)"},
         {"opened_utc", nowUtc()}, {"session_folder", QFileInfo(QDir::cleanPath(folder)).fileName()}, {"mode", mode},
-        {"queue_capacity", MaxQueued},
+        {"queue_capacity", mQueueCapacity},
         {"privacy", "recognized vehicle identification (OBD-II 49 02 / 49 0D, UDS DID F190 / F18C / F198 anywhere in a read "
                     "answer or write, KWP 5A 90, answers to requests for them) and every answer not matched to a request of "
                     "this session: payload REDACTED, length kept; not a promise that nothing else identifies a vehicle"},

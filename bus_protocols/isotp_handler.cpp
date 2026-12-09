@@ -666,9 +666,9 @@ void ISOTP_HANDLER::checkNeedFlush(const ReceptionKey &key)
 void ISOTP_HANDLER::waitForFlow()
 {
     waitingForFlow = true;
-    flowDeadline = steadyMs() + FlowControlTimeoutMs;
+    flowDeadline = steadyMs() + flowControlTimeoutMs;
     frameTimer.setTimerType(Qt::PreciseTimer);
-    frameTimer.start(FlowControlTimeoutMs);
+    frameTimer.start(flowControlTimeoutMs);
 }
 
 // The rest of the multi-frame request being sent is not sent, and the request waits for no answer
@@ -696,7 +696,7 @@ void ISOTP_HANDLER::frameTimerTick()
         // sent it anyway at 20 ms intervals). A tick before then keeps waiting.
         const qint64 left = flowDeadline - steadyMs();
         if (left > 0) frameTimer.start(int(left));
-        else abortTransfer(TransmitState::Failed, QStringLiteral("no flow control within %1 ms (N_Bs)").arg(FlowControlTimeoutMs));
+        else abortTransfer(TransmitState::Failed, QStringLiteral("no flow control within %1 ms (N_Bs)").arg(flowControlTimeoutMs));
         return;
     }
     if (sendingFrames.isEmpty()) //no more frames to send

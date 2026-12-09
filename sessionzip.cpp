@@ -1,6 +1,7 @@
 // BlueV8 issue #2; Claude Code. See sessionzip.h.
 #include "sessionzip.h"
 #include "sessionacceptance.h"
+#include "connections/capturesettings.h"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -188,7 +189,8 @@ Result pack(const QString& folder, const Progress& progress, const std::atomic_b
     const QString partial = target + QStringLiteral(".partial");
     const QString volume = QFileInfo(target).absolutePath();
     const qint64 freeBytes = freeBytesForTest ? freeBytesForTest(volume) : QStorageInfo(volume).bytesAvailable();
-    if (freeBytes >= 0 && freeBytes < spaceNeeded(total)) {
+    // Issue #4 7535146172 part 2: the check can be turned off in BlueV8 Settings (default on).
+    if (CaptureSettings::load().zipCheckFreeSpace && freeBytes >= 0 && freeBytes < spaceNeeded(total)) {
         result.error = QStringLiteral("not enough free space for the ZIP: %1 bytes free, up to %2 bytes needed")
                            .arg(freeBytes).arg(spaceNeeded(total));
         return result;

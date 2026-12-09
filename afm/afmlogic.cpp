@@ -1,4 +1,5 @@
 #include "afm/afmlogic.h"
+#include "afm/afmrunsettings.h"
 #include "third_party/monocypher/monocypher-ed25519.h"
 
 #include <QCryptographicHash>
@@ -18,6 +19,9 @@ bool fail(QString *error, const QString &text)
 }
 
 namespace AfmLogic {
+
+qint64 maxPackageBytes() { return qint64(AfmRunSettings::load().maxPackageKiB) * 1024; }
+qint64 maxScriptBytes() { return qint64(AfmRunSettings::load().maxScriptKiB) * 1024; }
 
 QList<AfmTrustedKey> builtInKeys()
 {
@@ -59,7 +63,7 @@ bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
             AfmLogicPackage *out, QString *error)
 {
     if (package.isEmpty()) return fail(error, QStringLiteral("empty package"));
-    if (package.size() > MaxPackageBytes) return fail(error, QStringLiteral("package too large"));
+    if (package.size() > maxPackageBytes()) return fail(error, QStringLiteral("package too large"));
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(package, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject())
@@ -75,7 +79,7 @@ bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
     candidate.script = object.value(QStringLiteral("script")).toString();
     if (!validVersion(candidate.version)) return fail(error, QStringLiteral("invalid version"));
     const QByteArray script = candidate.script.toUtf8();
-    if (script.isEmpty() || script.size() > MaxScriptBytes)
+    if (script.isEmpty() || script.size() > maxScriptBytes())
         return fail(error, QStringLiteral("script missing or too large"));
 
     const AfmTrustedKey *key = nullptr;
@@ -118,7 +122,7 @@ QString AfmLogicStore::removeLegacyCache(const QString &dataDirectory)
     if (!file.exists()) return {};
     // Only this program's own package file: anything else under that name is left alone.
     QByteArray head;
-    if (file.size() <= AfmLogic::MaxPackageBytes && file.open(QIODevice::ReadOnly)) head = file.readAll();
+    if (file.size() <= AfmLogic::maxPackageBytes() && file.open(QIODevice::ReadOnly)) head = file.readAll();
     file.close();
     const QJsonObject object = QJsonDocument::fromJson(head).object();
     if (object.value(QStringLiteral("format")).toString() != QLatin1String(AfmLogic::Format))

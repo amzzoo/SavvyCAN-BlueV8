@@ -23,6 +23,7 @@ struct Issue {
 // One TRC volume, checked on its own. Nothing is assumed about how volumes relate.
 struct Volume {
     QString name;          // file name only
+    int issueLimit = 20;   // problems listed (all counted): CaptureSettings::acceptanceIssues
     int index = 0;         // numeric _N suffix; 0 when the name has none
     qint64 bytes = 0;      // actual size read now, not the size sampled during capture
     QString version;       // from ;$FILEVERSION=, empty when missing

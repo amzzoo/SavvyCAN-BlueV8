@@ -105,8 +105,8 @@ var onFrameFilter = {
   - `data` 最多 8 个字节。
   - 参数不合法时抛出 RangeError。
   - 每次回调输出的帧数不设上限（原来 64，#4 7535146172 删掉）；输出队列满了才返回 `false` 并计数。
-- `sim.flagInsufficient(reason)`：报告输入不足。最多 20 条，重复内容只记一次。
-- `sim.note(text)`：写入停止记录的说明。最多 50 条。
+- `sim.flagInsufficient(reason)`：报告输入不足。默认最多 20 条（`AFM/MaxInsufficient`，见“运行参数”），重复内容只记一次。
+- `sim.note(text)`：写入停止记录的说明。默认最多 50 条（`AFM/MaxNotes`）。
 
 `flagInsufficient` 和 `note` 的内容各截断为 200 字。
 
@@ -164,8 +164,8 @@ var onFrameFilter = {
 - `onDiagResult(r)`：
   - 发送结果 `r = {request, protocol: "isotp"|"uds", event: "send", state, detail}`。`state` 为 `"queued"`（已进会话队列）、`"accepted"`（驱动接受）、`"refused"`（会话、处理器拒绝，或没有发送会话）、`"failed"`、`"not sent"`、`"UNKNOWN"`、`"late accepted"`、`"late failed"`。每个请求先来一次（通常 `queued` 或 `refused`），`queued` 的随后再来最终状态。多帧请求的状态是首帧的。之后传输中止时再来一次，`detail` 以 "ISO-TP transfer aborted" 开头，剩下的帧不发，这个请求不再等回答：
     - 有连续帧被会话拒绝时，`state` 为 `refused`。
-    - 对方 1000 ms（ISO 15765-2 的 N_Bs）内没回流控（FC）、回了溢出或无效的流控时，`state` 为 `failed`（#4 7533156359 第 3 项；原 SavvyCAN 等 200 ms 后照发）。流控帧在回答 ID 上，发多帧请求时 isotp 或 uds 的过滤要包含回答 ID。
-    - 流控说等待时，再等最多 1000 ms。
+    - 对方 1000 ms（ISO 15765-2 的 N_Bs；默认值，`Diagnostics/IsoTpFlowControlMs` 可调）内没回流控（FC）、回了溢出或无效的流控时，`state` 为 `failed`（#4 7533156359 第 3 项；原 SavvyCAN 等 200 ms 后照发）。流控帧在回答 ID 上，发多帧请求时 isotp 或 uds 的过滤要包含回答 ID。
+    - 流控说等待时，再等最多同样的时间（默认 1000 ms）。
     - 上一个多帧请求还没发完就发下一个请求时，上一个剩下的帧不再发；上一个请求照下面的超时规则结束。
   - 超时 `r = {request, protocol, event: "timeout", detail}`：响应窗口（默认 5000 ms，可调，至少 50 ms，从驱动接受请求或调用 UNKNOWN 时算起，在发送队列里等的时间不算；ECU 回 `7F xx 78` 时顺延；#4 7533156359 第 2 项）内没有 matched 回答，或者回答前就发了下一个请求（同一时间只有最后一个请求等回答）。回答帧本身（如 0x7E8 的首帧、连续帧）也会进 `onFrame`：在 `onFrame` 里发请求的逻辑要先认清触发帧，否则多帧回答收到一半就发了下一个请求，前一个请求按超时结束、回答记为 unrelated。
 - 回调里抛异常和其他回调一样：本次运行 FAULT 并停止。Stop 之后不再调用任何诊断回调，晚到的回答不处理、不发 FC。
@@ -234,6 +234,12 @@ Stop 之后，只有以下三件事都确认完成，本次运行才算结束，
 | 下载空闲超时 | `AFM/DownloadIdleTimeoutS` | 30 s | ≥ 1 s |
 | 下载总时限 | `AFM/DownloadDeadlineS` | 60 s | ≥ 1 s |
 | isotp / uds 响应窗口 | `Diagnostics/IsoTpResponseWindowMs` | 5000 ms | ≥ 50 ms |
+| isotp 等流控（N_Bs） | `Diagnostics/IsoTpFlowControlMs` | 1000 ms | ≥ 50 ms |
+| `sim.note` 保留条数 | `AFM/MaxNotes` | 50 条 | ≥ 0 |
+| `sim.flagInsufficient` 保留条数 | `AFM/MaxInsufficient` | 20 条 | ≥ 0 |
+| 逻辑包最大 | `AFM/MaxPackageKiB` | 512 KiB | ≥ 1 KiB |
+| 脚本最大 | `AFM/MaxScriptKiB` | 256 KiB | ≥ 1 KiB |
+| ACTIVE PCAN 台架 CAN_Write 超时 | `AFM/BenchWriteTimeoutMs` | 2000 ms | ≥ 50 ms |
 
 tick 间隔（10 ms）不可调。单次回调不再限制输出帧数（#4 7535146172）。
 

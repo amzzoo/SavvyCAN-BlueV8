@@ -80,6 +80,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     connections/canconmanager.cpp connections/canconmanager.h
     connections/canconnection.cpp connections/canconnection.h connections/sendticket.h
     connections/pcansendsink.cpp connections/pcansendsink.h
+    connections/capturesettings.h
     connections/diagnosticslog.cpp connections/diagnosticslog.h
     connections/canconnectionmodel.cpp connections/canconnectionmodel.h
     connections/canlogserver.cpp connections/canlogserver.h

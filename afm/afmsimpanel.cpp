@@ -417,9 +417,13 @@ void AfmSimPanel::startSending()
     const QVector<CommFrame> replay = !live && mConfig.offlineFrames ? mConfig.offlineFrames() : QVector<CommFrame>();
     // Issue #4 7526447639: the run settings and the ISO-TP response window saved in the PCAN Send
     // and Diagnostics Session window apply from this Start; the start record names them.
-    if (mConfig.loadRun) mConfig.run = mConfig.loadRun();
+    if (mConfig.loadRun) {
+        mConfig.run = mConfig.loadRun();
+        mConfig.pcanWriteTimeoutMs = mConfig.run.benchWriteTimeoutMs; // issue #4 7535146172 part 2
+    }
     const int responseWindowMs = DiagnosticSettings::load().isotpResponseWindowMs;
-    auto shared = std::make_shared<AfmSimShared>(mConfig.run.inputQueue, mConfig.run.outputQueue);
+    auto shared = std::make_shared<AfmSimShared>(mConfig.run.inputQueue, mConfig.run.outputQueue, mConfig.run.maxNotes,
+                                                 mConfig.run.maxInsufficient);
     CANConnection *pcan = nullptr; // startBlocker allows at most one capture backend
     QString captureDirectory;
     int busBase = 0, pcanBusBase = 0;

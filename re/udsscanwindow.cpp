@@ -614,6 +614,7 @@ void UDSScanWindow::startScan()
     const DiagnosticSettings diagnostics = DiagnosticSettings::load();
     sendDeadline->setInterval(diagnostics.udsSendTimeoutMs);
     udsHandler->setResponseWindow(diagnostics.isotpResponseWindowMs);
+    udsHandler->setFlowControlTimeout(diagnostics.isotpFlowControlMs);
 
     waitTimer->setInterval(ui->spinDelay->value());
 

@@ -69,7 +69,9 @@ public:
         // the saved settings) each Start replaces them with what it returns.
         AfmRunSettings run;
         std::function<AfmRunSettings()> loadRun;
-        int pcanWriteTimeoutMs = 2000; // close output admission and report the pending SDK result as UNKNOWN
+        // ACTIVE PCAN bench: a longer CAN_Write closes output admission and reports the pending SDK
+        // result as UNKNOWN. With loadRun set, each Start takes AfmRunSettings::benchWriteTimeoutMs.
+        int pcanWriteTimeoutMs = 2000;
         // Issue #4 7522801141: the run controls (input, bench, with-capture option, Start/Stop,
         // mode) are for development and bench tests only; the daily view is the logic status,
         // Update Logic and the main window's capture. Setting AFM/DeveloperControls shows them.

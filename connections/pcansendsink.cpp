@@ -28,6 +28,8 @@ PcanSendSink::Settings PcanSendSink::Settings::clamped() const
     s.writeTimeoutMs = std::clamp(s.writeTimeoutMs, MinWriteTimeoutMs, MaxWriteTimeoutMs);
     s.queueCapacity = std::clamp(s.queueCapacity, MinQueue, MaxQueue);
     s.maxFramesPerSecond = std::clamp(s.maxFramesPerSecond, MinRate, MaxRate);
+    s.recordLimit = std::clamp(s.recordLimit, MinRecordLimit, MaxRecordLimit);
+    s.deliveryBuffer = std::clamp(s.deliveryBuffer, MinDeliveryBuffer, MaxDeliveryBuffer);
     return s;
 }
 
@@ -41,6 +43,9 @@ PcanSendSink::Settings PcanSendSink::Settings::load()
     s.writeTimeoutMs = q.value("ActiveSend/WriteTimeoutMs", d.writeTimeoutMs).toInt();
     s.queueCapacity = q.value("ActiveSend/QueueCapacity", d.queueCapacity).toInt();
     s.maxFramesPerSecond = q.value("ActiveSend/MaxFramesPerSecond", d.maxFramesPerSecond).toInt();
+    s.stopOnUnknown = q.value("ActiveSend/StopOnUnknown", d.stopOnUnknown).toBool();
+    s.recordLimit = q.value("ActiveSend/RecordLimit", d.recordLimit).toInt();
+    s.deliveryBuffer = q.value("ActiveSend/DeliveryBuffer", d.deliveryBuffer).toInt();
     return s.clamped();
 }
 
@@ -53,6 +58,9 @@ void PcanSendSink::Settings::save() const
     q.setValue("ActiveSend/WriteTimeoutMs", s.writeTimeoutMs);
     q.setValue("ActiveSend/QueueCapacity", s.queueCapacity);
     q.setValue("ActiveSend/MaxFramesPerSecond", s.maxFramesPerSecond);
+    q.setValue("ActiveSend/StopOnUnknown", s.stopOnUnknown);
+    q.setValue("ActiveSend/RecordLimit", s.recordLimit);
+    q.setValue("ActiveSend/DeliveryBuffer", s.deliveryBuffer);
 }
 
 PcanSendSink::PcanSendSink(Mode mode, const Settings& settings)
@@ -115,7 +123,7 @@ std::function<void()> PcanSendSink::deliveryWake()
 std::function<void()> PcanSendSink::pushResult(quint64 id, CANConnection::TransmitState state, const QString& detail)
 {
     if (!id) return {};
-    if (mResults.size() >= MaxResults) { ++mCounters.resultsDropped; return {}; }
+    if (mResults.size() >= mSettings.deliveryBuffer) { ++mCounters.resultsDropped; return {}; }
     CANConnection::SendTicket result;
     result.id = id;
     result.state = state;
@@ -140,10 +148,10 @@ void PcanSendSink::offer(const CommFrame& frame)
     {
         QMutexLocker lock(&mMutex);
         ++mCounters.received;
-        if (mReceived.size() >= MaxReceived) {
+        if (mReceived.size() >= mSettings.deliveryBuffer) {
             if (++mCounters.receiveDropped == 1)
                 addRecord(&frame, 0, 0, QStringLiteral("receive delivery full (%1 frames waiting): received frames "
-                                                       "not given to the diagnostic windows are counted as receiveDropped").arg(MaxReceived));
+                                                       "not given to the diagnostic windows are counted as receiveDropped").arg(mSettings.deliveryBuffer));
         } else {
             mReceived.append(frame);
         }
@@ -229,6 +237,24 @@ bool PcanSendSink::markUnknownIfOverdue(const CANConnection::CaptureControlState
 {
     if (mUnknown.load() || !state.activeWriteInFlight || state.operationAgeMs < mSettings.writeTimeoutMs)
         return false;
+    if (!mSettings.stopOnUnknown) {
+        // Issue #4 7535146172 part 2, "Stop sending after UNKNOWN" off: the call is still UNKNOWN
+        // and its frame is never resent, but sending stays open; the frames behind it go out once
+        // the call returns (its late result is recorded as below). Returns false: no stop.
+        std::function<void()> wake;
+        {
+            QMutexLocker lock(&mMutex);
+            if (mInFlight == 0 || mInFlight == mUnknownInFlight) return false; // marked once per call
+            mUnknownInFlight = mInFlight;
+            ++mCounters.unknown;
+            mCounters.lastResult = QStringLiteral("UNKNOWN: CAN_Write did not return within %1 ms; not resent, sending goes on "
+                                                  "(Stop sending after UNKNOWN is off)").arg(mSettings.writeTimeoutMs);
+            addRecord(nullptr, 0, 0, mCounters.lastResult);
+            wake = pushResult(mInFlight, CANConnection::TransmitState::Unknown, mCounters.lastResult);
+        }
+        if (wake) wake();
+        return false;
+    }
     if (mUnknown.exchange(true)) return false;
     std::function<void()> wake;
     {
@@ -317,9 +343,12 @@ void PcanSendSink::writeFinished(const CommFrame& frame, const CANConnection::Li
     mInFlight = 0;
     if (outcome.attempts > 1) mCounters.retries += quint64(outcome.attempts - 1);
     if (outcome.attempts > 0) mCounters.lastStatus = outcome.lastStatus;
-    if (mUnknown.load() && outcome.attempts > 0) {
-        // UNKNOWN is marked only while a driver call is running and closes sending, so the only
-        // frame finishing after it is the call the watchdog gave up on: record it, send nothing.
+    const bool lateUnknown = mUnknown.load() || (ticket != 0 && ticket == mUnknownInFlight);
+    if (lateUnknown && outcome.attempts > 0) {
+        mUnknownInFlight = 0;
+        // UNKNOWN is marked only while a driver call is running. With the stop on it closes sending,
+        // so the only frame finishing after it is that call; with the stop off, mUnknownInFlight
+        // names it. Either way: record its late result, resend nothing.
         if (outcome.result == R::Accepted) {
             ++mCounters.lateAccepted;
             mCounters.lastResult = QStringLiteral("UNKNOWN resolved late: driver accepted the frame after %1 ms; not resent")
@@ -376,7 +405,7 @@ QString PcanSendSink::sessionMode() const
 
 void PcanSendSink::addRecord(const CommFrame* frame, int attempts, quint32 status, const QString& result)
 {
-    if (mRecords.size() >= MaxRecords) { ++mDroppedRecords; return; }
+    if (mRecords.size() >= mSettings.recordLimit) { ++mDroppedRecords; return; }
     Record r;
     r.utc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     if (frame) { r.id = frame->frameId(); r.extended = frame->hasExtendedFrameFormat(); r.data = frame->payload(); }
@@ -409,6 +438,8 @@ QJsonObject PcanSendSink::report() const
         {"settings", QJsonObject{{"retries", mSettings.retries}, {"backoff_ms", mSettings.backoffMs},
                                  {"write_timeout_ms", mSettings.writeTimeoutMs}, {"queue_capacity", mSettings.queueCapacity},
                                  {"max_frames_per_second", mSettings.maxFramesPerSecond},
+                                 {"stop_on_unknown", mSettings.stopOnUnknown}, {"record_limit", mSettings.recordLimit},
+                                 {"delivery_buffer", mSettings.deliveryBuffer},
                                  {"effective_frames_per_second", effectiveRate()}, {"effective_burst", effectiveBurst()}}},
         {"rate_rule", "the effective rate and burst bound both admission and the CAN_Write calls: a frame admitted while the device worker was busy waits in the queue for its turn (counted as write_waits) and is not sent with the backlog at once"},
         {"retry_rule", "only PCAN_ERROR_QXMTFULL / PCAN_ERROR_XMTFULL (driver did not take the frame); a call that does not return is UNKNOWN and never resent"},

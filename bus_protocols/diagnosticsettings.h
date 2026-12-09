@@ -3,6 +3,7 @@
 
 #include "bus_protocols/isotp_handler.h"
 #include "bus_protocols/obd2_poller.h"
+#include "connections/diagnosticslog.h"
 
 #include <QSettings>
 #include <algorithm>
@@ -22,14 +23,21 @@ struct DiagnosticSettings
     int obdPendingTimeoutMs = Obd2Poller::DEFAULT_PENDING_TIMEOUT_MS;     // OBD-II Poller P2* (after "response pending")
     int obdSendTimeoutMs = Obd2Poller::DEFAULT_SEND_TIMEOUT_MS;           // OBD-II Poller: wait for the driver result
     int udsSendTimeoutMs = 5000;                                          // UDS Scanner: wait for the driver result
+    // Issue #4 7535146172 part 2: former fixed values, now settings (defaults unchanged).
+    int isotpFlowControlMs = ISOTP_HANDLER::DefaultFlowControlTimeoutMs;  // N_Bs: wait for flow control after a first frame
+    int recordQueue = DiagnosticsLog::DefaultQueueCapacity;               // diagnostics.jsonl entries waiting for the disk
+    int recordCloseWaitMs = DiagnosticsLog::DefaultCloseWaitMs;           // at the session end, wait for the writer
+    static constexpr int MinRecordQueue = 16, MinCloseWaitMs = 0;
     static constexpr int MinMs = 50, MaxMs = std::numeric_limits<int>::max(); // no upper limit (issue #4 7535146172)
 
     DiagnosticSettings clamped() const
     {
         DiagnosticSettings s = *this;
         for (int *ms : {&s.isotpResponseWindowMs, &s.obdReplyTimeoutMs, &s.obdPendingTimeoutMs, &s.obdSendTimeoutMs,
-                        &s.udsSendTimeoutMs})
+                        &s.udsSendTimeoutMs, &s.isotpFlowControlMs})
             *ms = std::clamp(*ms, MinMs, MaxMs);
+        s.recordQueue = std::max(s.recordQueue, int(MinRecordQueue));
+        s.recordCloseWaitMs = std::max(s.recordCloseWaitMs, int(MinCloseWaitMs));
         return s;
     }
 
@@ -43,6 +51,9 @@ struct DiagnosticSettings
         s.obdPendingTimeoutMs = q.value("Diagnostics/Obd2PendingTimeoutMs", d.obdPendingTimeoutMs).toInt();
         s.obdSendTimeoutMs = q.value("Diagnostics/Obd2DriverResultMs", d.obdSendTimeoutMs).toInt();
         s.udsSendTimeoutMs = q.value("Diagnostics/UdsScanDriverResultMs", d.udsSendTimeoutMs).toInt();
+        s.isotpFlowControlMs = q.value("Diagnostics/IsoTpFlowControlMs", d.isotpFlowControlMs).toInt();
+        s.recordQueue = q.value("Diagnostics/RecordQueue", d.recordQueue).toInt();
+        s.recordCloseWaitMs = q.value("Diagnostics/RecordCloseWaitMs", d.recordCloseWaitMs).toInt();
         return s.clamped();
     }
 
@@ -55,6 +66,9 @@ struct DiagnosticSettings
         q.setValue("Diagnostics/Obd2PendingTimeoutMs", s.obdPendingTimeoutMs);
         q.setValue("Diagnostics/Obd2DriverResultMs", s.obdSendTimeoutMs);
         q.setValue("Diagnostics/UdsScanDriverResultMs", s.udsSendTimeoutMs);
+        q.setValue("Diagnostics/IsoTpFlowControlMs", s.isotpFlowControlMs);
+        q.setValue("Diagnostics/RecordQueue", s.recordQueue);
+        q.setValue("Diagnostics/RecordCloseWaitMs", s.recordCloseWaitMs);
     }
 
     // The OBD-II Poller's waits (its request rate stays the OBD-II window's own setting).
@@ -64,6 +78,7 @@ struct DiagnosticSettings
         poller.setPendingTimeout(obdPendingTimeoutMs);
         poller.setSendTimeout(obdSendTimeoutMs);
         poller.setResponseWindow(isotpResponseWindowMs);
+        poller.setFlowControlTimeout(isotpFlowControlMs);
     }
 };
 

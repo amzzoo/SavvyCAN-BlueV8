@@ -235,6 +235,7 @@ HEADERS  += mainwindow.h \
     connections/canconnection.h \
     connections/sendticket.h \
     connections/pcansendsink.h \
+    connections/capturesettings.h \
     connections/diagnosticslog.h \
     connections/serialbusconnection.h \
     connections/canconconst.h \

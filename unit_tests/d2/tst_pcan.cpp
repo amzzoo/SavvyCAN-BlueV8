@@ -770,8 +770,15 @@ private slots:
     // ---- Issue #4 7511654223: manual sending / diagnostics through the active PCAN session ----
     // 【Claude Code（Opus 5.5）】Issue #4 7522881382: the noteworthy-frame records are bounded per
     // session at 1000; later ones are only counted, and the counters still see every frame.
+    // Issue #4 7535146172 part 2: 1000 is the default of the "Send records kept" setting.
     void sendRecordsBoundedAt1000() {
-        QCOMPARE(PcanSendSink::MaxRecords, 1000);
+        QCOMPARE(PcanSendSink::Settings().recordLimit, 1000);
+        PcanSendSink::Settings three; three.recordLimit = 3;
+        PcanSendSink small(PcanSendSink::Mode::IsolatedBench, three);
+        for (int i = 0; i < 5; ++i) QCOMPARE(small.submit(canFrame(0x800, QByteArray(1, 0x01), false)), PcanSendSink::Submit::Rejected);
+        QCOMPARE(small.records().size(), 3);
+        QCOMPARE(small.report()["records_dropped"].toInt(), 2);
+        QCOMPARE(small.report()["settings"].toObject()["record_limit"].toInt(), 3);
         PcanSendSink bench(PcanSendSink::Mode::IsolatedBench, {});
         const CommFrame invalid = canFrame(0x800, QByteArray(1, 0x01), false); // over 11 bits: refused
         for (int i = 0; i < 1005; ++i) QCOMPARE(bench.submit(invalid), PcanSendSink::Submit::Rejected);
@@ -821,16 +828,21 @@ private slots:
         const DiagnosticSettings d;
         QCOMPARE(d.isotpResponseWindowMs, 5000); QCOMPARE(d.obdReplyTimeoutMs, 50); QCOMPARE(d.obdPendingTimeoutMs, 5000);
         QCOMPARE(d.obdSendTimeoutMs, 1000); QCOMPARE(d.udsSendTimeoutMs, 5000);
+        // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
+        QCOMPARE(d.isotpFlowControlMs, 1000); QCOMPARE(d.recordQueue, 4096); QCOMPARE(d.recordCloseWaitMs, 2000);
         DiagnosticSettings low; low.isotpResponseWindowMs = 0; low.obdReplyTimeoutMs = 1; low.obdPendingTimeoutMs = -1;
         low.obdSendTimeoutMs = 49; low.udsSendTimeoutMs = 0;
+        low.isotpFlowControlMs = 0; low.recordQueue = 1; low.recordCloseWaitMs = -1;
         const auto l = low.clamped();
+        QCOMPARE(l.isotpFlowControlMs, 50); QCOMPARE(l.recordQueue, 16); QCOMPARE(l.recordCloseWaitMs, 0);
         QCOMPARE(l.isotpResponseWindowMs, 50); QCOMPARE(l.obdReplyTimeoutMs, 50); QCOMPARE(l.obdPendingTimeoutMs, 50);
         QCOMPARE(l.obdSendTimeoutMs, 50); QCOMPARE(l.udsSendTimeoutMs, 50);
         DiagnosticSettings high; high.isotpResponseWindowMs = 60000; high.obdReplyTimeoutMs = 5001; high.obdPendingTimeoutMs = 99999;
         high.obdSendTimeoutMs = 10000; high.udsSendTimeoutMs = 1 << 30;
         const auto h = high.clamped();
-        QCOMPARE(h.isotpResponseWindowMs, 5000); QCOMPARE(h.obdReplyTimeoutMs, 5000); QCOMPARE(h.obdPendingTimeoutMs, 5000);
-        QCOMPARE(h.obdSendTimeoutMs, 5000); QCOMPARE(h.udsSendTimeoutMs, 5000);
+        // Issue #4 7535146172: no upper limits.
+        QCOMPARE(h.isotpResponseWindowMs, 60000); QCOMPARE(h.obdReplyTimeoutMs, 5001); QCOMPARE(h.obdPendingTimeoutMs, 99999);
+        QCOMPARE(h.obdSendTimeoutMs, 10000); QCOMPARE(h.udsSendTimeoutMs, 1 << 30);
         QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 50); // nothing saved: the defaults
         QCOMPARE(DiagnosticSettings::load().isotpResponseWindowMs, 5000);
         DiagnosticSettings custom; custom.isotpResponseWindowMs = 1000; custom.obdReplyTimeoutMs = 300;
@@ -839,9 +851,9 @@ private slots:
         const auto loaded = DiagnosticSettings::load();
         QCOMPARE(loaded.isotpResponseWindowMs, 1000); QCOMPARE(loaded.obdReplyTimeoutMs, 300);
         QCOMPARE(loaded.obdPendingTimeoutMs, 800); QCOMPARE(loaded.obdSendTimeoutMs, 2000); QCOMPARE(loaded.udsSendTimeoutMs, 3000);
-        QSettings().setValue("Diagnostics/Obd2ReplyTimeoutMs", 20000); // hand-edited settings are clamped on load
-        QSettings().setValue("Diagnostics/UdsScanDriverResultMs", 1);
-        QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 5000);
+        QSettings().setValue("Diagnostics/Obd2ReplyTimeoutMs", 20000); // hand-edited: kept (no upper limit)
+        QSettings().setValue("Diagnostics/UdsScanDriverResultMs", 1); // below the minimum: clamped on load
+        QCOMPARE(DiagnosticSettings::load().obdReplyTimeoutMs, 20000);
         QCOMPARE(DiagnosticSettings::load().udsSendTimeoutMs, 50);
         custom.save();
 
@@ -1246,6 +1258,40 @@ private slots:
         QVERIFY(records[1].result.startsWith("UNKNOWN resolved late"));
         QCOMPARE(records[1].id, 0x321u); QCOMPARE(records[1].attempts, 1); QCOMPARE(records[1].status, quint32(late));
     }
+    // Issue #4 7535146172 part 2: "Stop sending after UNKNOWN" off. The overdue call is UNKNOWN
+    // (recorded, its ticket UNKNOWN, never resent) but the session goes on: the frame behind it is
+    // written once the call returns, and the late result is recorded.
+    void sendUnknownGoesOnWhenStopOff() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        api->holdCall = true;
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto finish=qScopeGuard([&] { api->heldCall.release(); (void)stopAndWait(c); c.prepareForDestruction(); });
+        PcanSendSink::Settings s = fastRetry(3, 1); s.writeTimeoutMs = 50; s.stopOnUnknown = false;
+        QVERIFY(PcanSendSink::Settings().stopOnUnknown); // the default stops
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, s);
+        QVERIFY(sendStartAndWait(c, sink));
+        QVERIFY(c.sendFrames({canFrame(0x321, "a"), canFrame(0x322, "b")}));
+        QVERIFY(api->writeEntered.tryAcquire(1, 3000));
+        QTRY_VERIFY_WITH_TIMEOUT([&] { (void)sink->markUnknownIfOverdue(c.captureControlState()); return sink->counters().unknown == 1; }(), 3000);
+        QVERIFY(!sink->isClosed()); QVERIFY(!sink->unknownRecorded());
+        QVERIFY(sink->counters().lastResult.contains("sending goes on"));
+        QVERIFY(!sink->markUnknownIfOverdue(c.captureControlState())); // once per call, and never a stop
+        QCOMPARE(sink->counters().unknown, quint64(1));
+        api->heldCall.release(); // the call returns late; the second frame follows
+        QTRY_COMPARE_WITH_TIMEOUT(api->sentCount(), 2, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(sink->counters().accepted, quint64(1), 3000);
+        const auto n = sink->counters();
+        QCOMPARE(api->calls.load(), 2); // the UNKNOWN frame was not resent
+        QCOMPARE(n.lateAccepted, quint64(1));
+        QVERIFY(c.captureControlState().active);
+        QCOMPARE(sink->submit(canFrame(0x323, "c")), PcanSendSink::Submit::Queued);
+        QTRY_COMPARE_WITH_TIMEOUT(api->sentCount(), 3, 3000);
+        const auto records = sink->records();
+        QVERIFY(records.size() >= 2);
+        QVERIFY(records[0].result.startsWith("UNKNOWN: CAN_Write did not return within 50 ms"));
+        QVERIFY(records[1].result.startsWith("UNKNOWN resolved late"));
+        QCOMPARE(sink->report()["settings"].toObject()["stop_on_unknown"].toBool(), false);
+    }
     // ---- Issue #4 audit 7514603428: diagnostic answers and send results ----
     void sendDiagnosticAnswersBypassDisplay() {
         QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
@@ -1287,13 +1333,15 @@ private slots:
         PcanSendSink sink(PcanSendSink::Mode::IsolatedBench, fastRetry());
         int wakes = 0;
         sink.setDeliveryWake([&] { ++wakes; });
-        for (int i = 0; i < PcanSendSink::MaxReceived + 5; ++i) sink.offer(canFrame(0x7E8, "ab")); // the GUI is not taking them
+        const int buffer = PcanSendSink::Settings().deliveryBuffer;
+        QCOMPARE(buffer, 8192); // the default of the setting (issue #4 7535146172 part 2)
+        for (int i = 0; i < buffer + 5; ++i) sink.offer(canFrame(0x7E8, "ab")); // the GUI is not taking them
         QCOMPARE(wakes, 1); // one wake until the owner takes the delivery
         const auto n = sink.counters();
-        QCOMPARE(n.received, quint64(PcanSendSink::MaxReceived + 5));
+        QCOMPARE(n.received, quint64(buffer + 5));
         QCOMPARE(n.receiveDropped, quint64(5));
         QVERIFY(!sink.records().isEmpty() && sink.records().constLast().result.startsWith("receive delivery full"));
-        QCOMPARE(sink.takeDelivery().frames.size(), PcanSendSink::MaxReceived);
+        QCOMPARE(sink.takeDelivery().frames.size(), buffer);
         sink.offer(canFrame(0x7E8, "cd"));
         QCOMPARE(wakes, 2);
         QCOMPARE(sink.takeDelivery().frames.size(), 1);
@@ -1562,8 +1610,10 @@ private slots:
             // The queue is bounded. With the writer held back, what does not fit is counted and
             // marked in the file; the gap in seq shows which entries are missing.
             const QString folder = folderFor("full");
-            const int capacity = DiagnosticsLog::MaxQueued, extra = 10;
-            DiagnosticsLog log;
+            // Issue #4 7535146172 part 2: the capacity is a setting (default 4096); here 64.
+            QCOMPARE(DiagnosticsLog::DefaultQueueCapacity, 4096);
+            const int capacity = 64, extra = 10;
+            DiagnosticsLog log(capacity);
             log.holdWriterForTest = true;
             QVERIFY2(log.open(folder, "send", &error), qPrintable(error));
             for (int i = 0; i < capacity + extra; ++i) log.add(QJsonObject{{"n", i}});
@@ -1915,8 +1965,8 @@ private slots:
         QVERIFY(!summary.value("finalized").toBool()); QVERIFY(!summary.value("complete").toBool());
         QElapsedTimer closing; closing.start();
         log.reset();
-        QVERIFY2(closing.elapsed() < DiagnosticsLog::CloseWaitMs + 1500, qPrintable(QString::number(closing.elapsed())));
-        QVERIFY(closing.elapsed() >= DiagnosticsLog::CloseWaitMs - 100);
+        QVERIFY2(closing.elapsed() < DiagnosticsLog::DefaultCloseWaitMs + 1500, qPrintable(QString::number(closing.elapsed())));
+        QVERIFY(closing.elapsed() >= DiagnosticsLog::DefaultCloseWaitMs - 100);
         auto lines = diagnosticsLines(dir.path());
         QVERIFY(!lines.isEmpty()); QVERIFY(lines.last().value("type").toString() != QStringLiteral("final"));
         resume.release(100); // the disk returns: the writer writes what it had and the final line
@@ -4005,6 +4055,12 @@ private slots:
         QCOMPARE(v.timeBackwards, qint64(1)); QVERIFY(!v.lastLineComplete); QCOMPARE(v.records, qint64(5));
         QList<qint64> lines; for (const auto& i : v.issues) lines << i.line;
         QCOMPARE(lines, (QList<qint64>{7, 8, 9, 10, 11, 12}));
+        {   // Issue #4 7535146172 part 2: problems listed per volume is a setting (default 20); all are counted.
+            QSettings().setValue("Capture/AcceptanceIssuesPerVolume", 2);
+            auto restore = qScopeGuard([] { QSettings().remove("Capture/AcceptanceIssuesPerVolume"); });
+            const auto two = Acceptance::checkVolume(path);
+            QCOMPARE(two.issues.size(), 2); QCOMPARE(two.issueCount, v.issueCount);
+        }
         // Headers missing entirely.
         const QString bare = dir.filePath("bare.trc"); writeFile(bare, trcRecord(1, 0.0));
         const auto b = Acceptance::checkVolume(bare);
@@ -4268,6 +4324,14 @@ private slots:
         auto noZip = [&] { return QDir(root.path()).entryList({"*.zip", "*.partial"}, QDir::Files).isEmpty(); };
         auto r = SessionZip::pack(folder, {}, nullptr, [](const QString&) { return qint64(1024); });
         QVERIFY(!r.ok); QVERIFY(r.error.contains("free space")); QVERIFY(noZip());
+        {   // Issue #4 7535146172 part 2: the check can be turned off in BlueV8 Settings (default on).
+            QSettings().setValue("Capture/ZipCheckFreeSpace", false);
+            auto on = qScopeGuard([] { QSettings().remove("Capture/ZipCheckFreeSpace"); });
+            const auto unchecked = SessionZip::pack(folder, {}, nullptr, [](const QString&) { return qint64(1024); });
+            QVERIFY2(unchecked.ok, qPrintable(unchecked.error));
+            QVERIFY(QFile::remove(unchecked.zipPath));
+            QVERIFY(noZip());
+        }
         std::atomic_bool cancel{true};
         r = SessionZip::pack(folder, {}, &cancel);
         QVERIFY(!r.ok); QVERIFY(r.canceled); QVERIFY(noZip());

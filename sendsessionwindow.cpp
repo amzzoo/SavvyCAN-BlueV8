@@ -3,6 +3,7 @@
 #include "bus_protocols/diagnosticnotes.h"
 #include "connections/canconmanager.h"
 #include "connections/canconnection.h"
+#include "bus_protocols/diagnosticsettings.h"
 #include "connections/diagnosticslog.h"
 #include "connections/pcansendsink.h"
 
@@ -135,7 +136,8 @@ bool SendSessionWindow::startSession(const QString& scenario)
     // Issue #4 7516969432: the session's own record of its diagnostic requests and answers.
     // The handlers add to it whether or not a window shows the result; entries wait in its
     // bounded queue until the session folder is known (tick()).
-    mLog = std::make_shared<DiagnosticsLog>();
+    const DiagnosticSettings diagnostics = DiagnosticSettings::load(); // File > BlueV8 Settings
+    mLog = std::make_shared<DiagnosticsLog>(diagnostics.recordQueue, diagnostics.recordCloseWaitMs);
     mRecordFinal = false;
     DiagnosticNotes::setSink([log = mLog](QJsonObject entry) { log->add(std::move(entry)); });
     mMessage = tr("Starting…");

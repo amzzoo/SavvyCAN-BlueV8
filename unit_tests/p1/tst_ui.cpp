@@ -17,6 +17,7 @@
 #include "r2dialogs.h"
 #include "afm/afmrunsettings.h"
 #include "bus_protocols/diagnosticsettings.h"
+#include "connections/capturesettings.h"
 #include "connections/pcansendsink.h"
 #include <QLineEdit>
 #include <QPushButton>
@@ -312,19 +313,40 @@ private slots:
             QSettings q;
             q.remove("ActiveSend"); q.remove("Diagnostics"); q.remove("R2");
             for (const char* key : {"AFM/CallLimitMs", "AFM/ThreadEndMs", "AFM/InputQueue", "AFM/OutputQueue",
-                                    "AFM/DownloadIdleTimeoutS", "AFM/DownloadDeadlineS"})
+                                    "AFM/DownloadIdleTimeoutS", "AFM/DownloadDeadlineS", "AFM/MaxNotes",
+                                    "AFM/MaxInsufficient", "AFM/MaxPackageKiB", "AFM/MaxScriptKiB",
+                                    "AFM/BenchWriteTimeoutMs", "Capture/DisplayQueue", "Capture/ReadsPerBatch",
+                                    "Capture/ZipCheckFreeSpace", "Capture/AcceptanceIssuesPerVolume"})
                 q.remove(QLatin1String(key));
         };
         clearSaved();
         auto restore = qScopeGuard(clearSaved);
         using S = PcanSendSink::Settings; using A = AfmRunSettings; using G = DiagnosticSettings;
-        const S s; const A a; const G g;
-        const struct { const char* name; const char* key; int def, min, max; } fields[] = {
+        using C = CaptureSettings;
+        const S s; const A a; const G g; const C c;
+        constexpr int NoMax = std::numeric_limits<int>::max();
+        // tab 2 = Send and diagnostics, 1 = Capture
+        const struct { const char* name; const char* key; int def, min, max, tab = 2; } fields[] = {
             {"retries", "ActiveSend/Retries", s.retries, S::MinRetries, S::MaxRetries},
             {"backoffMs", "ActiveSend/BackoffMs", s.backoffMs, S::MinBackoffMs, S::MaxBackoffMs},
             {"writeTimeoutMs", "ActiveSend/WriteTimeoutMs", s.writeTimeoutMs, S::MinWriteTimeoutMs, S::MaxWriteTimeoutMs},
             {"queueCapacity", "ActiveSend/QueueCapacity", s.queueCapacity, S::MinQueue, S::MaxQueue},
             {"maxFramesPerSecond", "ActiveSend/MaxFramesPerSecond", s.maxFramesPerSecond, S::MinRate, S::MaxRate},
+            // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
+            {"recordLimit", "ActiveSend/RecordLimit", s.recordLimit, S::MinRecordLimit, S::MaxRecordLimit},
+            {"deliveryBuffer", "ActiveSend/DeliveryBuffer", s.deliveryBuffer, S::MinDeliveryBuffer, S::MaxDeliveryBuffer},
+            {"afmMaxNotes", "AFM/MaxNotes", a.maxNotes, A::MinNotes, A::MaxNotes},
+            {"afmMaxInsufficient", "AFM/MaxInsufficient", a.maxInsufficient, A::MinInsufficient, A::MaxInsufficient},
+            {"afmMaxPackageKiB", "AFM/MaxPackageKiB", a.maxPackageKiB, A::MinPackageKiB, A::MaxPackageKiB},
+            {"afmMaxScriptKiB", "AFM/MaxScriptKiB", a.maxScriptKiB, A::MinScriptKiB, A::MaxScriptKiB},
+            {"afmBenchWriteTimeoutMs", "AFM/BenchWriteTimeoutMs", a.benchWriteTimeoutMs, A::MinBenchWriteTimeoutMs, A::MaxBenchWriteTimeoutMs},
+            {"isotpFlowControlMs", "Diagnostics/IsoTpFlowControlMs", g.isotpFlowControlMs, G::MinMs, G::MaxMs},
+            {"recordQueue", "Diagnostics/RecordQueue", g.recordQueue, G::MinRecordQueue, NoMax},
+            {"recordCloseWaitMs", "Diagnostics/RecordCloseWaitMs", g.recordCloseWaitMs, G::MinCloseWaitMs, NoMax},
+            {"displayQueue", "Capture/DisplayQueue", c.displayQueue, C::MinDisplayQueue, C::MaxDisplayQueue, 1},
+            {"readsPerBatch", "Capture/ReadsPerBatch", c.readsPerBatch, C::MinReadsPerBatch, C::MaxReadsPerBatch, 1},
+            {"acceptanceIssues", "Capture/AcceptanceIssuesPerVolume", c.acceptanceIssues, C::MinAcceptanceIssues,
+             C::MaxAcceptanceIssues, 1},
             {"afmCallLimitMs", "AFM/CallLimitMs", a.callLimitMs, A::MinCallLimitMs, A::MaxCallLimitMs},
             {"afmThreadEndMs", "AFM/ThreadEndMs", a.threadEndMs, A::MinThreadEndMs, A::MaxThreadEndMs},
             {"afmInputQueue", "AFM/InputQueue", a.inputQueue, A::MinInputQueue, A::MaxInputQueue},
@@ -339,7 +361,12 @@ private slots:
         // The defaults are the ones before (issue #4 7526447639), except the send rate: 0 = unlimited.
         // Issue #4 7535146172: no upper limits, only lower bounds; no vehicle rate or burst any more.
         QCOMPARE(s.retries, 3); QCOMPARE(s.writeTimeoutMs, 500); QCOMPARE(s.maxFramesPerSecond, 0);
-        constexpr int NoMax = std::numeric_limits<int>::max();
+        QCOMPARE(s.recordLimit, 1000); QCOMPARE(s.deliveryBuffer, 8192); QVERIFY(s.stopOnUnknown);
+        QCOMPARE(a.maxNotes, 50); QCOMPARE(a.maxInsufficient, 20); QCOMPARE(a.maxPackageKiB, 512);
+        QCOMPARE(a.maxScriptKiB, 256); QCOMPARE(a.benchWriteTimeoutMs, 2000);
+        QCOMPARE(g.isotpFlowControlMs, 1000); QCOMPARE(g.recordQueue, 4096); QCOMPARE(g.recordCloseWaitMs, 2000);
+        QCOMPARE(c.displayQueue, 4000); QCOMPARE(c.readsPerBatch, 4096); QVERIFY(c.zipCheckFreeSpace);
+        QCOMPARE(c.acceptanceIssues, 20);
         QCOMPARE(S::MaxQueue, NoMax); QCOMPARE(S::MaxRate, NoMax); QCOMPARE(A::MaxCallLimitMs, NoMax);
         QCOMPARE(A::MinCallLimitMs, 0); QCOMPARE(G::MaxMs, NoMax);
 
@@ -367,11 +394,24 @@ private slots:
         // range); in installer-bf32af4 the first two columns cut it off.
         dialog.show();
         QVERIFY(QTest::qWaitForWindowExposed(&dialog));
-        for (const auto& f : fields) {
-            QLineEdit* e = edit(f.name);
-            QVERIFY2(e->width() >= e->fontMetrics().horizontalAdvance(e->placeholderText()) + 8,
-                     qPrintable(QStringLiteral("%1: %2 px for \"%3\"").arg(QLatin1String(f.name)).arg(e->width()).arg(e->placeholderText())));
+        auto* pages = dialog.findChild<QTabWidget*>("settingsPages");
+        for (int tab : {1, 2}) {
+            pages->setCurrentIndex(tab); // a page is laid out when it is shown
+            for (const auto& f : fields) {
+                if (f.tab != tab) continue;
+                QLineEdit* e = edit(f.name);
+                QTRY_VERIFY2(e->width() >= e->fontMetrics().horizontalAdvance(e->placeholderText()) + 8,
+                             qPrintable(QStringLiteral("%1: %2 px for \"%3\"").arg(QLatin1String(f.name)).arg(e->width()).arg(e->placeholderText())));
+            }
         }
+        pages->setCurrentIndex(2);
+
+        // Issue #4 7535146172 part 2: the two on/off settings show the value in use; Save writes one
+        // only when it was changed; Restore defaults checks both again.
+        auto box = [&dialog](const char* name) { return dialog.findChild<QCheckBox*>(QLatin1String(name)); };
+        QVERIFY(box("stopOnUnknown") && box("stopOnUnknown")->isChecked());
+        QVERIFY(box("zipCheckFreeSpace") && box("zipCheckFreeSpace")->isChecked());
+        QVERIFY(box("stopOnUnknown")->toolTip().contains("never resent"));
 
         // Nothing typed: Save writes no parameter; the defaults (and the older 30) stay in use.
         QVERIFY(dialog.saveAll());
@@ -379,6 +419,23 @@ private slots:
             if (QLatin1String(f.name) != QLatin1String("maxFramesPerSecond")) QVERIFY2(!QSettings().contains(f.key), f.key);
         QCOMPARE(S::load().maxFramesPerSecond, 30);
         QVERIFY(!QSettings().contains("R2/Endpoint") && !QSettings().contains("R2/Bucket")); // built-in R2 values stay in use
+        QVERIFY(!QSettings().contains("ActiveSend/StopOnUnknown") && !QSettings().contains("Capture/ZipCheckFreeSpace"));
+        box("stopOnUnknown")->setChecked(false);
+        box("zipCheckFreeSpace")->setChecked(false);
+        QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
+        QVERIFY(!S::load().stopOnUnknown && !C::load().zipCheckFreeSpace);
+        QVERIFY2(dialog.statusText().contains("Stop sending after UNKNOWN"), qPrintable(dialog.statusText()));
+        // A refused value in the Capture tab saves nothing and shows that tab.
+        edit("displayQueue")->setText("15");
+        QVERIFY(!dialog.saveAll());
+        QCOMPARE(pages->currentIndex(), 1);
+        QVERIFY2(dialog.statusText().contains("Display queue") && dialog.statusText().contains("at least 16"),
+                 qPrintable(dialog.statusText()));
+        QVERIFY(!QSettings().contains("Capture/DisplayQueue"));
+        edit("displayQueue")->setText("100000");
+        QVERIFY(dialog.saveAll());
+        QCOMPARE(C::load().displayQueue, 100000);
+        pages->setCurrentIndex(2);
 
         // 0 is a value (Retries at least 0); only the typed keys change; large values are kept as
         // typed (no upper limit, 7535146172).
@@ -418,13 +475,17 @@ private slots:
         // Restore defaults fills the fields; Save uses them.
         dialog.findChild<QPushButton*>("restoreDefaults")->click();
         for (const auto& f : fields) QCOMPARE(edit(f.name)->text(), QString::number(f.def));
+        QVERIFY(box("stopOnUnknown")->isChecked() && box("zipCheckFreeSpace")->isChecked());
         QCOMPARE(S::load().retries, 0); // not before Save
+        QVERIFY(!S::load().stopOnUnknown);
         QVERIFY(dialog.saveAll());
         QCOMPARE(S::load().retries, s.retries);
         QCOMPARE(S::load().maxFramesPerSecond, s.maxFramesPerSecond);
         QCOMPARE(S::load().writeTimeoutMs, s.writeTimeoutMs);
         QCOMPARE(A::load().outputQueue, a.outputQueue);
         QCOMPARE(G::load().obdReplyTimeoutMs, g.obdReplyTimeoutMs);
+        QVERIFY(S::load().stopOnUnknown && C::load().zipCheckFreeSpace);
+        QCOMPARE(C::load().displayQueue, c.displayQueue);
 
         // R2, in the same window: the key only as a complete pair, and then nothing else is saved
         // either; the R2 fields show the value in use and only typed ones are written; the parts' own

@@ -1,5 +1,8 @@
 // BlueV8 issue #2; Claude Code. See sessionacceptance.h.
 #include "sessionacceptance.h"
+#include "connections/capturesettings.h"
+#include <QSettings>
+#include <algorithm>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -15,13 +18,12 @@
 
 namespace Acceptance {
 namespace {
-constexpr int maxIssuesPerVolume = 20;
 constexpr qint64 maxLineBytes = 4096; // a TRC 1.1 record is under 100 bytes
 
 void addIssue(Volume& v, qint64 line, const QString& what)
 {
     ++v.issueCount;
-    if (v.issues.size() < maxIssuesPerVolume) v.issues.append({v.name, line, what});
+    if (v.issues.size() < v.issueLimit) v.issues.append({v.name, line, what});
 }
 
 bool cancelled(const std::atomic_bool* cancel) { return cancel && cancel->load(); }
@@ -112,7 +114,10 @@ QJsonObject readRecord(const QString& folder, const QString& name, bool& ok)
 {
     QFile f(QDir(folder).filePath(name));
     ok = false;
-    if (!f.open(QIODevice::ReadOnly) || f.size() > 64 * 1024 * 1024) return {};
+    // Issue #4 7535146172 part 2: send-session.json grows with the "Send records kept" setting;
+    // the read bound follows it (4 KiB a record, never under 64 MiB).
+    const qint64 records = QSettings().value(QStringLiteral("ActiveSend/RecordLimit"), 1000).toLongLong();
+    if (!f.open(QIODevice::ReadOnly) || f.size() > std::max<qint64>(64LL * 1024 * 1024, records * 4096)) return {};
     QJsonParseError e;
     const auto doc = QJsonDocument::fromJson(f.readAll(), &e);
     ok = e.error == QJsonParseError::NoError && doc.isObject();
@@ -164,6 +169,7 @@ qint64 TraceResult::totalRecords() const { qint64 n = 0; for (const auto& v : vo
 Volume checkVolume(const QString& path, const std::atomic_bool* cancel)
 {
     Volume v;
+    v.issueLimit = CaptureSettings::load().acceptanceIssues; // BlueV8 Settings (issue #4 7535146172)
     v.name = QFileInfo(path).fileName();
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) { v.readError = true; addIssue(v, 0, QStringLiteral("cannot open: ") + f.errorString()); return v; }

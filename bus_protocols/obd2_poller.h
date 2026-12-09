@@ -86,6 +86,7 @@ public:
     void setMaxRequestRate(int perSecond);
     //Issue #4 7526447639: the ISO-TP handler's response window (ISOTP_HANDLER::setResponseWindow)
     void setResponseWindow(int ms);
+    void setFlowControlTimeout(int ms); // N_Bs of its ISO-TP handler (issue #4 7535146172)
     void setPollList(const QList<PollItem> &items);
 
     const QList<Ecu> &ecus() const { return ecuList; }

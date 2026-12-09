@@ -1110,16 +1110,17 @@ void PCANBasicConnection::drain()
     bool empty = false;
     int reads = 0;
     mDrainReads = 0;
-    // Record how this batch ended and publish it when this is the final drain, without
-    // changing the existing 4096-call bound.
-    auto recordExit = qScopeGuard([this, &empty, &reads] {
+    // Issue #4 7535146172 part 2: the bound is the "reads per batch" setting (default 4096).
+    const int batchReads = mReadsPerBatch.load();
+    // Record how this batch ended and publish it when this is the final drain.
+    auto recordExit = qScopeGuard([this, &empty, &reads, batchReads] {
         mLastDrainReads = reads;
-        mLastDrainExit = empty ? 1 : (reads >= 4096 && mInitialized && mReading) ? 2 : 3;
+        mLastDrainExit = empty ? 1 : (reads >= batchReads && mInitialized && mReading) ? 2 : 3;
         // Declared after measureBatch, so this runs first: publish before any deferred requestStop().
         publishFinalDrain(mLastDrainExit, mLastDrainReads);
     });
     // Yield only to this worker's event loop: stop/health checks must remain serviceable under load.
-    for (int n=0; n<4096 && mInitialized && mReading; ++n) {
+    for (int n=0; n<batchReads && mInitialized && mReading; ++n) {
         ++reads;
         mDrainReads = reads;
         TPCANMsg msg{}; TPCANTimestamp stamp{};

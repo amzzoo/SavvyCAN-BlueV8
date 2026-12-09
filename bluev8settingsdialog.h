@@ -21,6 +21,7 @@
 #include <QString>
 #include <functional>
 
+class QCheckBox;
 class GitHubAccountDialog;
 class QFormLayout;
 class QLabel;
@@ -62,10 +63,22 @@ private:
         QString unit;
         QLineEdit* edit;
         std::function<int()> current; // the value in use: the settings' own load()
+        Page page;
+    };
+    // Issue #4 7535146172 part 2: an on/off setting. The box shows the value in use; Save writes
+    // it only when it differs; Restore defaults sets the default.
+    struct Toggle
+    {
+        QString key, label;
+        bool defaultValue;
+        QCheckBox* box;
+        std::function<bool()> current;
     };
     void addNumber(QWidget* page, QFormLayout* form, const char* name, const QString& key, const QString& label,
                    int minimum, int maximum, int defaultValue, const QString& unit, const QString& help,
-                   std::function<int()> current);
+                   std::function<int()> current, Page tab = Page::Send);
+    void addToggle(QWidget* page, QFormLayout* form, const char* name, const QString& key, const QString& label,
+                   bool defaultValue, const QString& help, std::function<bool()> current);
     void refreshCurrent();
     void embed(QDialog* dialog);
 
@@ -75,6 +88,7 @@ private:
     QLabel *mFolder, *mStatus;
     QPushButton* mChangeFolder;
     QList<Number> mNumbers;
+    QList<Toggle> mToggles;
 };
 
 #endif // BLUEV8SETTINGSDIALOG_H
