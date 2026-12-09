@@ -1,6 +1,15 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#4 7540360218（采集目录、ZIP、R2 统一命名）已合并 main c5daa10（installer-c5daa10，回报 7542013190）（2026-12-09）
+
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（一个开发子代理：命名）。
+- main：`c5daa10`（CI 48236198030）。最新公开安装包：Releases [installer-c5daa10](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-c5daa10)。
+- 已合并 [7539704374](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7539704374)：Upload 链丢掉的 ZIP 逐个写进采集文件夹的 `capture-sessions.log`（main `b01ce67`，回报 [7540237632](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7540237632)）；检查中的会话不能删，按维护者保留（#13 已关）。
+- 已合并 [7540360218](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7540360218)：采集目录 Start 时叫 `本地时间_send|listen_Snn`，所有写入方关闭后改名为 `本地时间_场景_send|listen_Snn_N秒`；ZIP、R2 对象同名；同名加 `-2`…，不覆盖；`session.json` 加 `app_started_utc`、`capture_sequence`、`session_folder_at_start`；旧目录、ZIP、续传记录照旧可用；上传记录保存遇 Windows 占用短暂重试。回报 [7542013190](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7542013190)（列了 7 项保护待审计）。
+- 等维护者：#14（规则改法；改规则源被权限拦下，未绕过）；7542013190 里「中文场景名在 R2 对象名里变 `_`」要不要改。
+- 未验收：真实 PCAN、台架、实车。
+
 ## 当前 Checkpoint：#4 7538044052（主界面改版）已合并 main 88637d8（installer-88637d8，回报 7539605255）（2026-12-09）
 
 - 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（两个开发子代理：会话列表、左侧统计；用户 2026-12-09 要求独立任务开子代理）。
