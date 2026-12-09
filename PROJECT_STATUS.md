@@ -1,13 +1,29 @@
 # BlueV8 当前状态
 
 
+## 当前 Checkpoint：#4 7552123787（八项）分支 `codex/d2-windows-claude-issue4-batch-20261209`（2026-12-09）
+
+- 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（三个开发子代理 vstate / stats / r2settings，合成一条分支）。
+- main：`b56cfe0`（规则同步：防误操作的保护不算需求外的限制，规则源 616f8f5，#14 已关）。最新公开安装包仍是 installer-c5daa10。
+- 进行中：[7552123787](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7552123787)（认领 7552168775）：
+  - 1 Vehicle State：`vehiclestate.*` 四组多选下拉 + 可编辑框，以框内文字为准进目录名/ZIP/R2/session.json；session.json 保留 `capture_scenario`，加 `vehicle_state`。
+  - 2 Settings：输入框旁实时红字 + 允许范围；逐项保存，不合规的保留原值，不挡其他项。
+  - 3 电池：用电池且 ≥60% 不报警（`batteryNoAlertPercent`）；60% 以下原有保护不变。
+  - 4 主界面：Capture Sessions 改名 Capture Status，移到左侧 Send Logic 上方；System Load 只显示盘符、去掉 Read/Write 字样；Ready: Yes/No（No 带警报图标）+ Details；f/s。
+  - 5 报文统计：各项数量/f/s，每秒刷新；PCAN 拿不到的（Overload）显示 N/A；新计数只在内存。
+  - 6 报文显示：错误/远程/无效灰色，诊断 ID（ISO 15765-4，`bus_protocols/diagnosticids.h`）红色；实时表格只显示最近 50 行（`CommFrameLiveView` 只映射行，模型、保存、图表、TRC、JS、诊断、日志拿到的仍是全部帧；加载文件显示全部）。
+  - 7 Clear：只改界面起点，不动底层计数、验收、日志。
+  - 8 Upload to R2：File → Upload to R2 → Folder… / ZIP…；手动路径不再要求采集 ZIP 的清单；文件夹打包到同级 `<文件夹>.zip`（保留，续传记录在旁）；SHA-256、续传、远端核对、防覆盖不变；Capture Status 的上传流程不变。
+- 本机测试（MSVC Release，合成后）：P1 afm/ui/logging/isolation/afm_isolation 5/5 过；D2 r2 28 过；d2_fake 297 过 1 败（`diagnosticsRecoverySkipsLinks`：本机没有建目录符号链接的权限，与本批无关，看 CI）。
+- 未做（不宣称）：真实 PCAN、台架、实车都没验收过。
+
 ## 当前 Checkpoint：#4 7540360218（采集目录、ZIP、R2 统一命名）已合并 main c5daa10（installer-c5daa10，回报 7542013190）（2026-12-09）
 
 - 更新：2026-12-09（UTC），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（一个开发子代理：命名）。
 - main：`c5daa10`（CI 48236198030）。最新公开安装包：Releases [installer-c5daa10](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-c5daa10)。
 - 已合并 [7539704374](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7539704374)：Upload 链丢掉的 ZIP 逐个写进采集文件夹的 `capture-sessions.log`（main `b01ce67`，回报 [7540237632](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7540237632)）；检查中的会话不能删，按维护者保留（#13 已关）。
 - 已合并 [7540360218](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7540360218)：采集目录 Start 时叫 `本地时间_send|listen_Snn`，所有写入方关闭后改名为 `本地时间_场景_send|listen_Snn_N秒`；ZIP、R2 对象同名；同名加 `-2`…，不覆盖；`session.json` 加 `app_started_utc`、`capture_sequence`、`session_folder_at_start`；旧目录、ZIP、续传记录照旧可用；上传记录保存遇 Windows 占用短暂重试。回报 [7542013190](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/4#issuecomment-7542013190)（列了 7 项保护待审计）。
-- 等维护者：#14（规则改法；改规则源被权限拦下，未绕过）；7542013190 里「中文场景名在 R2 对象名里变 `_`」要不要改。
+- 等维护者：7542013190 里「中文场景名在 R2 对象名里变 `_`」要不要改。
 - 未验收：真实 PCAN、台架、实车。
 
 ## 当前 Checkpoint：#4 7538044052（主界面改版）已合并 main 88637d8（installer-88637d8，回报 7539605255）（2026-12-09）
