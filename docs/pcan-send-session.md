@@ -165,8 +165,9 @@ frame: it is not counted as received, not shown, and not given to the JS logic, 
 OBD-II handlers or the frame list. Before issue #17 echoes were off; one arriving would have failed
 the session as an unexpected message, and that still holds for a listen-only capture.
 
-The four counts are shown in the left PCAN statistics box, with a count and f/s for each; the
-existing Clear resets them too. They are also in each `health.jsonl` line, and the frame counts are
+The four counts are shown with a count and f/s for each; the existing Clear resets them too. TX
+Accepted and TX Confirmed are in the PCAN statistics box, Diagnostic Response and Diagnostic
+Timeout in one row under Send Logic, after Diagnostic Tx (issue #18). They are also in each `health.jsonl` line, and the frame counts are
 in `send-session.jsonl`:
 
 | Row | `health.jsonl` | Counts |

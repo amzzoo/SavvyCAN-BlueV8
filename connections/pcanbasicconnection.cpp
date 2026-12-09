@@ -156,7 +156,9 @@ CANConnection::CaptureControlState PCANBasicConnection::captureControlState() co
             return health ? qint64(((*health).*counter).load()) : qint64(0);
         };
         s.session = health ? health->serial : 0;
-        s.diagnosticRx = n(&PcanHealth::State::diagnosticRx); s.diagnosticTx = n(&PcanHealth::State::diagnosticTx);
+        s.diagnosticRequestRx = n(&PcanHealth::State::diagnosticRequestRx); // issue #18
+        s.diagnosticResponseRx = n(&PcanHealth::State::diagnosticResponseRx);
+        s.diagnosticTx = n(&PcanHealth::State::diagnosticTx);
         s.remote = n(&PcanHealth::State::rtrFrames); s.error = n(&PcanHealth::State::errorFrames);
         s.echo = n(&PcanHealth::State::echoFrames); s.invalid = n(&PcanHealth::State::invalidFrames);
         s.status = n(&PcanHealth::State::statusFrames);
@@ -1297,8 +1299,12 @@ void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stam
         ++mHealth->invalidFrames; // issue #4 7552123787
         fail("Unexpected non-Classic/passive message",rc); return;
     }
-    if (!health && !(msg.MSGTYPE & PCAN_MESSAGE_RTR) && DiagnosticIds::isDiagnostic(msg.ID, (msg.MSGTYPE & PCAN_MESSAGE_EXTENDED) != 0))
-        ++mHealth->diagnosticRx; // issue #4 7552123787
+    if (const bool extended = (msg.MSGTYPE & PCAN_MESSAGE_EXTENDED) != 0;
+        !health && !(msg.MSGTYPE & PCAN_MESSAGE_RTR) && DiagnosticIds::isDiagnostic(msg.ID, extended)) {
+        // Issue #4 7552123787; issue #18: requests and answers apart.
+        if (DiagnosticIds::isDiagnosticResponse(msg.ID, extended)) ++mHealth->diagnosticResponseRx;
+        else ++mHealth->diagnosticRequestRx;
+    }
     CommFrame frame;
     frame.setFrameType(health ? CommFrame::ErrorFrame : (msg.MSGTYPE & PCAN_MESSAGE_RTR) ? CommFrame::RemoteRequestFrame : CommFrame::CANDataFrame);
     if (health) frame.setError(CommFrame::UnknownError);

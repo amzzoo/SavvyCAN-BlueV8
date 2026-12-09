@@ -6257,10 +6257,12 @@ private slots:
             QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
             PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,64);
             auto none=c.captureControlState().stats;
-            QCOMPARE(none.session,quint64(0)); QCOMPARE(none.diagnosticRx,qint64(0)); QCOMPARE(none.writeError,qint64(0));
+            QCOMPARE(none.session,quint64(0)); QCOMPARE(none.diagnosticRequestRx,qint64(0)); QCOMPARE(none.diagnosticResponseRx,qint64(0));
+            QCOMPARE(none.writeError,qint64(0));
             QCOMPARE(none.overload,qint64(-1));
             FakeApi::Record r; r.msg.ID=0x7E8; r.msg.LEN=2; api->records.push_back(r); // diagnostic answer
-            r.msg.ID=0x18DAF110; r.msg.MSGTYPE=PCAN_MESSAGE_EXTENDED; r.msg.LEN=8; api->records.push_back(r); // 29-bit diagnostic
+            r.msg.ID=0x18DAF110; r.msg.MSGTYPE=PCAN_MESSAGE_EXTENDED; r.msg.LEN=8; api->records.push_back(r); // 29-bit diagnostic answer
+            r.msg.ID=0x18DA10F1; api->records.push_back(r); // issue #18: a 29-bit request (to ECU 0x10 from the tester 0xF1)
             r.msg.ID=0x123; r.msg.MSGTYPE=PCAN_MESSAGE_STANDARD; api->records.push_back(r); // not diagnostic
             r.msg.ID=0x7E0; r.msg.MSGTYPE=PCAN_MESSAGE_RTR; r.msg.LEN=0; api->records.push_back(r); // remote, not diagnostic
             r={}; r.msg.MSGTYPE=PCAN_MESSAGE_STATUS; r.msg.DATA[3]=PCAN_ERROR_BUSLIGHT; r.result=PCAN_ERROR_BUSLIGHT; api->records.push_back(r);
@@ -6272,7 +6274,7 @@ private slots:
             QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.invalid,qint64(1),3000);
             const auto s=c.captureControlState().stats;
             QVERIFY(s.session!=0);
-            QCOMPARE(s.diagnosticRx,qint64(2)); QCOMPARE(s.diagnosticTx,qint64(0));
+            QCOMPARE(s.diagnosticResponseRx,qint64(2)); QCOMPARE(s.diagnosticRequestRx,qint64(1)); QCOMPARE(s.diagnosticTx,qint64(0)); // issue #18
             QCOMPARE(s.remote,qint64(1)); QCOMPARE(s.error,qint64(1)); QCOMPARE(s.status,qint64(1));
             QCOMPARE(s.echo,qint64(1)); QCOMPARE(s.invalid,qint64(1)); QCOMPARE(s.overload,qint64(-1));
             QCOMPARE(s.overrun,qint64(1)); QCOMPARE(s.queueOverrun,qint64(1));
@@ -6280,13 +6282,13 @@ private slots:
             // The existing counters these come from, unchanged.
             QCOMPARE(c.captureControlState().rxOverruns,qint64(1)); QCOMPARE(c.captureControlState().rxQueueOverruns,qint64(1));
             c.stop();
-            QCOMPARE(c.captureControlState().stats.diagnosticRx,qint64(2)); // the latest session's, after it ended
+            QCOMPARE(c.captureControlState().stats.diagnosticResponseRx,qint64(2)); // the latest session's, after it ended
             r={}; r.msg.ID=0x7DF; r.msg.LEN=3; api->records.push_back(r);
             c.start(); // a new session: its own counters
             QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().received,quint64(1),3000);
             const auto next=c.captureControlState().stats;
             QVERIFY(next.session!=0 && next.session!=s.session);
-            QCOMPARE(next.diagnosticRx,qint64(1)); QCOMPARE(next.remote,qint64(0)); QCOMPARE(next.readError,qint64(0));
+            QCOMPARE(next.diagnosticRequestRx,qint64(1)); QCOMPARE(next.diagnosticResponseRx,qint64(0)); QCOMPARE(next.remote,qint64(0)); QCOMPARE(next.readError,qint64(0));
             c.stop(); QVERIFY(c.prepareForDestruction());
         }
         // A send session: frames the driver took with a diagnostic ID, every CAN_Write error status
@@ -6310,7 +6312,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.echo,qint64(1),3000);
         const auto s=c.captureControlState().stats;
         QCOMPARE(s.diagnosticTx,qint64(2)); QCOMPARE(s.writeError,qint64(1));
-        QCOMPARE(s.diagnosticRx,qint64(0)); QCOMPARE(s.invalid,qint64(0));
+        QCOMPARE(s.diagnosticRequestRx,qint64(0)); QCOMPARE(s.diagnosticResponseRx,qint64(0)); QCOMPARE(s.invalid,qint64(0));
         QCOMPARE(s.txAccepted,qint64(3)); QCOMPARE(s.txConfirmed,qint64(0)); // issue #17: that echo is of none of them
         QCOMPARE(c.captureControlState().received,quint64(0));
         QVERIFY(c.captureControlState().active); QVERIFY(!c.captureControlState().failed);

@@ -18,6 +18,7 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QGridLayout>
+#include <QGroupBox>
 #include <QCheckBox>
 #include <QRadioButton>
 #include <QLabel>
@@ -1923,7 +1924,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     void leftStatsNotAvailableAndClear()
     {
         LeftStatsPanel panel;
-        const QStringList names{QStringLiteral("pcanDiagnosticRx"), QStringLiteral("pcanDiagnosticTx"), QStringLiteral("pcanRemote"),
+        const QStringList names{QStringLiteral("pcanDiagnosticRequestRx"), QStringLiteral("pcanDiagnosticResponseRx"), // issue #18
+                                QStringLiteral("pcanDiagnosticTx"), QStringLiteral("pcanRemote"),
                                 QStringLiteral("pcanError"), QStringLiteral("pcanOverload"), QStringLiteral("pcanEcho"),
                                 QStringLiteral("pcanInvalid"), QStringLiteral("pcanStatus"), QStringLiteral("pcanOverrun"),
                                 QStringLiteral("pcanQueueOverrun"), QStringLiteral("pcanReadError"), QStringLiteral("pcanWriteError"),
@@ -1938,18 +1940,42 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         auto *clear = panel.findChild<QPushButton *>(QStringLiteral("pcanStatsClear"));
         QVERIFY(clear);
         QCOMPARE(clear->text(), QStringLiteral("Clear"));
-        // Issue #17: the four send confirmation rows are a third column (rows 1-4), so the box is no taller.
+        // Issue #17: the send confirmation rows are a third column (rows 1-2), so the box is no taller.
         auto *grid = qobject_cast<QGridLayout *>(panel.pcanBox()->layout());
         QVERIFY(grid);
         QCOMPARE(grid->rowCount(), 8); // the headings and 7 rows, as before
-        const QStringList third{QStringLiteral("pcanTxAccepted"), QStringLiteral("pcanTxConfirmed"),
-                                QStringLiteral("pcanDiagnosticResponse"), QStringLiteral("pcanDiagnosticTimeout")};
-        for (int i = 0; i < third.size(); ++i) {
+        const auto position = [&](const QString &name) {
             int row = -1, column = -1, rows = 0, columns = 0;
-            grid->getItemPosition(grid->indexOf(panel.findChild<QLabel *>(third[i])), &row, &column, &rows, &columns);
-            QCOMPARE(row, i + 1);
-            QCOMPARE(column, 9);
+            grid->getItemPosition(grid->indexOf(panel.pcanBox()->findChild<QLabel *>(name)), &row, &column, &rows, &columns);
+            return QPair<int, int>(row, column);
+        };
+        QCOMPARE(position(QStringLiteral("pcanTxAccepted")), qMakePair(1, 9));
+        QCOMPARE(position(QStringLiteral("pcanTxConfirmed")), qMakePair(2, 9));
+        // Issue #18: the diagnostic frames read below Frames read, requests then answers ...
+        QCOMPARE(position(QStringLiteral("pcanDiagnosticRequestRx")), qMakePair(2, 1));
+        QCOMPARE(position(QStringLiteral("pcanDiagnosticResponseRx")), qMakePair(3, 1));
+        QCOMPARE(grid->itemAtPosition(2, 0)->widget()->property("text").toString(), QStringLiteral("Diagnostic:"));
+        QCOMPARE(grid->itemAtPosition(3, 0)->widget()->property("text").toString(), QStringLiteral("Diagnostic Response:"));
+        // ... and the diagnostic frames sent and the Send Logic requests' outcomes in one row under Send Logic.
+        const QStringList sent{QStringLiteral("pcanDiagnosticTx"), QStringLiteral("pcanDiagnosticResponse"),
+                               QStringLiteral("pcanDiagnosticTimeout")};
+        QGroupBox *logic = nullptr;
+        for (auto *box : panel.findChildren<QGroupBox *>())
+            if (box->title() == QStringLiteral("Send Logic")) logic = box;
+        QVERIFY(logic);
+        int previousX = -1;
+        panel.resize(1400, 400);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        for (const QString &name : sent) {
+            QVERIFY2(!panel.pcanBox()->findChild<QLabel *>(name), qPrintable(name));
+            auto *count = logic->findChild<QLabel *>(name);
+            QVERIFY2(count && logic->findChild<QLabel *>(name + QStringLiteral("Rate")), qPrintable(name));
+            QCOMPARE(count->y(), logic->findChild<QLabel *>(sent.first())->y());
+            QVERIFY(count->x() > previousX);
+            previousX = count->x();
         }
+        QVERIFY(logic->findChild<QLabel *>(sent.first())->y() > logic->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->y());
 
         CANConnection::CaptureControlState state; // a backend without these counters: all -1
         state.supported = true;
@@ -1962,7 +1988,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
 
         auto &s = state.stats; // as PCAN gives them: everything but overload
         s.session = 7;
-        s.diagnosticRx = 10; s.diagnosticTx = 4; s.remote = 0; s.error = 2; s.echo = 0; s.invalid = 0;
+        s.diagnosticRequestRx = 10; s.diagnosticResponseRx = 7; s.diagnosticTx = 4; s.remote = 0; s.error = 2; s.echo = 0; s.invalid = 0;
         s.status = 1; s.overrun = 0; s.queueOverrun = 0; s.readError = 1; s.writeError = 0;
         s.txAccepted = 6; s.txConfirmed = 5; s.diagnosticResponse = 1; s.diagnosticTimeout = 0; // issue #17
         state.received = 100;
@@ -1970,8 +1996,10 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(text(QStringLiteral("pcanOverload")), QStringLiteral("N/A"));
         QCOMPARE(text(QStringLiteral("pcanOverloadRate")), QStringLiteral("N/A"));
         QCOMPARE(text(QStringLiteral("pcanRemote")), QStringLiteral("0")); // a real 0
-        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("10"));
-        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("10")); // from 0 (N/A) to 10 in 1000 ms
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRequestRx")), QStringLiteral("10"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRequestRxRate")), QStringLiteral("10")); // from 0 (N/A) to 10 in 1000 ms
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticResponseRx")), QStringLiteral("7"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticTx")), QStringLiteral("4"));
         QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("100"));
         QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("100"));
         QCOMPARE(text(QStringLiteral("pcanTxAccepted")), QStringLiteral("6"));
@@ -1987,29 +2015,31 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("0"));
         QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("100")); // the speed, not a count
         QCOMPARE(state.received, before.received); // only what is shown
-        QCOMPARE(state.stats.diagnosticRx, before.stats.diagnosticRx);
+        QCOMPARE(state.stats.diagnosticRequestRx, before.stats.diagnosticRequestRx);
 
-        s.diagnosticRx = 25; s.error = 3; state.received = 400;
+        s.diagnosticRequestRx = 25; s.diagnosticTimeout = 2; s.error = 3; state.received = 400;
         panel.updatePcan(&state, 2500);
-        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("0")); // the next refresh is due at 3000
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRequestRx")), QStringLiteral("0")); // the next refresh is due at 3000
         panel.updatePcan(&state, 3000);
-        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("15")); // since Clear
-        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("15"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRequestRx")), QStringLiteral("15")); // since Clear
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRequestRxRate")), QStringLiteral("15"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticTimeout")), QStringLiteral("2")); // under Send Logic, Clear as before
         QCOMPARE(text(QStringLiteral("pcanError")), QStringLiteral("1"));
         QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("300"));
         QCOMPARE(text(QStringLiteral("pcanFramesPerSecond")), QStringLiteral("300"));
 
         // A new session (new counters, here already above the Clear values): all of its counts.
-        s.session = 8; s.diagnosticRx = 30; s.error = 0; state.received = 500;
+        s.session = 8; s.diagnosticRequestRx = 30; s.error = 0; state.received = 500;
         panel.updatePcan(&state, 4000);
-        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("30"));
-        QCOMPARE(text(QStringLiteral("pcanDiagnosticRxRate")), QStringLiteral("30"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRequestRx")), QStringLiteral("30"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRequestRxRate")), QStringLiteral("30"));
         QCOMPARE(text(QStringLiteral("pcanError")), QStringLiteral("0"));
         QCOMPARE(text(QStringLiteral("pcanFramesRead")), QStringLiteral("500"));
 
         panel.updatePcan(nullptr, 4100); // no connection: "-", Clear changes nothing
         clear->click();
-        QCOMPARE(text(QStringLiteral("pcanDiagnosticRx")), QStringLiteral("-"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticRequestRx")), QStringLiteral("-"));
+        QCOMPARE(text(QStringLiteral("pcanDiagnosticTx")), QStringLiteral("-"));
     }
 
     // Issue #4 7552123787 item 6: the main window's table shows the newest 50 frames received live,
