@@ -142,7 +142,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     const bool sendOpen = liveOpen && send && !send->isClosed();
     ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
     if ((info.active || stopping || starting) && !info.liveInput) ui->cbCaptureScenario->setCurrentText(info.scenario);
-    ui->btnTraceCapture->setText(liveOpen && !sendOpen ? QObject::tr("AFM Live Input") : starting ? QObject::tr("Starting…") :
+    ui->btnTraceCapture->setText(liveOpen && !sendOpen ? QObject::tr("Send Logic Live Input") : starting ? QObject::tr("Starting…") :
         info.stopInFlight ? QObject::tr("Stopping…") : stopping ? QObject::tr("Retry Stop") :
         info.active ? QObject::tr("Stop") : QObject::tr("Start"));
     if (liveOpen && !sendOpen) ui->btnTraceCapture->setEnabled(false);
@@ -150,7 +150,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     // the headline must say whether Trace is still confirmed ON, so a valid capture is not abandoned.
     QString failed;
     if (info.failed) {
-        failed = (info.liveInput && !info.active) ? QObject::tr("AFM live input ended with an error; not recording") :
+        failed = (info.liveInput && !info.active) ? QObject::tr("Send Logic live input ended with an error; not recording") :
                  info.traceOn ? QObject::tr("Capture continues; an error occurred") :
                  info.active ? QObject::tr("Capture error; Trace state UNKNOWN/stale") : QObject::tr("Capture error; not recording");
         if (info.storageSuspect) failed += QObject::tr("; storage suspect");
@@ -159,7 +159,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     QString status = starting ? QObject::tr("Starting; not recording yet") :
                      stopping ? QObject::tr("Stop not complete; please retry Stop") : info.failed ? failed :
                      (info.startCompleted && !info.startSucceeded) ? (info.liveInput ?
-                         QObject::tr("AFM live input failed to start; see the diagnostics log") : QObject::tr("Start failed; see the diagnostics log, then retry")) :
+                         QObject::tr("Send Logic live input failed to start; see the diagnostics log") : QObject::tr("Start failed; see the diagnostics log, then retry")) :
                      (info.active && info.storageSuspect) ? QObject::tr("Capturing; storage suspect (details below), recording reliability not confirmed") :
                      info.traceReady ? QObject::tr("Trace Ready, recording; integrity not verified") :
                      info.active ? QObject::tr("Capturing; Trace state UNKNOWN/stale") :
@@ -171,8 +171,8 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     // input runs without Trace.
     const bool noTrace = info.liveInput && info.traceClosure == CANConnection::TraceClosure::NotStarted;
     if (liveOpen && noTrace) {
-        status = (starting ? QObject::tr("AFM live input starting") : QObject::tr("AFM simulation running: PCAN live input")) +
-                 QObject::tr(" (Trace not used, no TRC recorded; stop it in the AFM panel)");
+        status = (starting ? QObject::tr("Send Logic live input starting") : QObject::tr("Send Logic running: PCAN live input")) +
+                 QObject::tr(" (Trace not used, no TRC recorded; stop it in the Send Logic panel)");
         if (info.failed) status += QObject::tr("; an error occurred (details below), input integrity not confirmed");
     } else if (liveOpen && !starting && !info.failed) {
         status = QObject::tr("Capturing and sending (Send frames): ") + status + QObject::tr(" (Stop ends it and the logic)");
@@ -208,7 +208,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     }
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
-    if (simulationBlocks) status = QObject::tr("AFM simulation running; capture cannot start; ") + status;
+    if (simulationBlocks) status = QObject::tr("Send Logic running; capture cannot start; ") + status;
     ui->lblTraceCaptureStatus->setText(status);
     const QString folderLink = QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped();
     const bool previousSession = !starting && !info.directory.isEmpty() && info.directory == state.priorDirectory;
@@ -415,7 +415,7 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!stopping && !preflightPassed) captureUi->priorDirectory = info.directory;
         const QString scenario = ui->cbCaptureScenario->currentText().simplified();
         if (!stopping && afmPanel && afmPanel->isBusy()) {
-            captureUi->error = tr("AFM simulation running; stop the simulation first"); refreshCaptureControls(ui, *captureUi, true); return;
+            captureUi->error = tr("Send Logic running; stop it first"); refreshCaptureControls(ui, *captureUi, true); return;
         }
         if (!stopping && scenario.isEmpty()) {
             captureUi->error = tr("Enter a capture scenario"); refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;

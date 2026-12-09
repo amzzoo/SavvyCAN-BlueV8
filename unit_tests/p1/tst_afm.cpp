@@ -948,6 +948,33 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY2(status.contains("interrupted") && status.contains(expected), qPrintable(status));
     }
 
+    // Issue #4 7535146172: call limit 0 = a call is never cut short. A call longer than the thread end
+    // wait is not a fault; Stop still ends a call that never returns, after the thread end wait.
+    void noCallLimitIsNotAFault()
+    {
+        const auto noLimit = [](AfmSimPanel::Config &c) { c.run.callLimitMs = 0; c.run.threadEndMs = 100; };
+        {
+            auto panel = panelWith(QStringLiteral("function onFrame(f) { var t = Date.now(); while (Date.now() - t < 400) {} }"),
+                                   frames(2), Input::Replay, noLimit);
+            panel->startButton->click();
+            QTRY_COMPARE_WITH_TIMEOUT(processed(*panel), quint64(2), 5000);
+            if (panel->isBusy()) panel->stopButton->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 5000);
+            QCOMPARE(lastStop(*panel)["fault"].toString(), QString());
+        }
+        {
+            auto panel = panelWith(QStringLiteral("function onFrame(f) { for (;;) {} }"), frames(1), Input::Replay, noLimit);
+            panel->startButton->click();
+            QTest::qWait(400);
+            QVERIFY(panel->isBusy()); // not cut short
+            QElapsedTimer elapsed;
+            elapsed.start();
+            panel->stopButton->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 5000);
+            QVERIFY(elapsed.elapsed() < 4000);
+        }
+    }
+
     // Issue #4 7535146172: no per-call output cap (it was 64): 70 outputs in one call all count.
     void outputsPerCallUnlimited()
     {
@@ -2337,7 +2364,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     {
         auto *original = window->afmPanel;
         QVERIFY(original);
-        QCOMPARE(original->title(), QStringLiteral("AFM Simulation"));
+        QCOMPARE(original->title(), QStringLiteral("Send Logic")); // renamed (maintainer 7535439840)
         QVERIFY(window->ui->rightPanelWidget->isAncestorOf(original));
         QVERIFY(original->versionLabel->text().contains("none installed")); // no trusted key is built in
         auto *manager = CANConManager::getInstance();
@@ -2363,8 +2390,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(panel->isBusy());
         QCOMPARE(capture.liveStarts, 1); // the run owns the backend's live-input session
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
-        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("AFM Live Input"));
-        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("AFM simulation running")));
+        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("Send Logic Live Input"));
+        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("Send Logic running")));
         QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("no TRC recorded")));
         QCOMPARE(window->ui->cbCaptureScenario->currentText(), scenario); // not replaced by the session
         emit window->ui->btnTraceCapture->clicked(); // the click handler refuses on its own as well
@@ -3286,7 +3313,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(state.traceClosure, CANConnection::TraceClosure::NotStarted);
         QCOMPARE(api->initializes.load(), 1);
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
-        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("AFM Live Input"));
+        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("Send Logic Live Input"));
         emit window->ui->btnTraceCapture->clicked(); // refused: the simulation owns the session
         QVERIFY(capture.captureControlState().active);
         QTest::qWait(100);

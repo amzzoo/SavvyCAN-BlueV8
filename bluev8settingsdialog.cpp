@@ -197,7 +197,7 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     left->addSpacing(12);
     left->addLayout(afmForm);
     left->addStretch(1);
-    afmForm->addRow(heading(send, tr("AFM logic (next run; downloads: next download)")));
+    afmForm->addRow(heading(send, tr("Send Logic (next run; downloads: next download)")));
     addNumber(send, afmForm, "afmCallLimitMs", QStringLiteral("AFM/CallLimitMs"), tr("Call limit"), A::MinCallLimitMs,
               A::MaxCallLimitMs, a.callLimitMs, tr("ms"),
               tr("A logic call (onFrame, onTick, onStop, ...) running longer is interrupted and the run stops "
@@ -257,7 +257,7 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     addNumber(send, afmForm, "afmBenchWriteTimeoutMs", QStringLiteral("AFM/BenchWriteTimeoutMs"),
               tr("Bench CAN_Write timeout"), A::MinBenchWriteTimeoutMs, A::MaxBenchWriteTimeoutMs, a.benchWriteTimeoutMs,
               tr("ms"),
-              tr("AFM panel ACTIVE PCAN bench: a CAN_Write call that does not return in time is UNKNOWN (never "
+              tr("Send Logic panel, ACTIVE PCAN bench: a CAN_Write call that does not return in time is UNKNOWN (never "
                  "resent) and the bench output stops. Default %1 ms, at least %2 ms, no upper limit. From the next run.")
                   .arg(a.benchWriteTimeoutMs).arg(A::MinBenchWriteTimeoutMs),
               [] { return A::load().benchWriteTimeoutMs; });
@@ -266,7 +266,7 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
     using G = DiagnosticSettings;
     auto* diagForm = new QFormLayout;
     columns->addLayout(diagForm);
-    diagForm->addRow(heading(send, tr("Diagnostics (next OBD-II Poller or UDS Scanner Start, next AFM run)")));
+    diagForm->addRow(heading(send, tr("Diagnostics (next OBD-II Poller or UDS Scanner Start, next Send Logic run)")));
     addNumber(send, diagForm, "isotpResponseWindowMs", QStringLiteral("Diagnostics/IsoTpResponseWindowMs"),
               tr("ISO-TP response window"), G::MinMs, G::MaxMs, g.isotpResponseWindowMs, tr("ms"),
               tr("How long after a diagnostic request (or after an ECU's \"response pending\") an answer is "

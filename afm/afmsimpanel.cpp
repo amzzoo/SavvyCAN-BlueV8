@@ -177,7 +177,8 @@ CANConnection *AfmSimPanel::runningSendSession(const QList<CANConnection *> &con
 }
 
 AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
-    : QGroupBox(tr("AFM Simulation"), parent),
+    // Maintainer 7535439840 (issue #4): the panel sends frames and is not tied to AFM: "Send Logic".
+    : QGroupBox(tr("Send Logic"), parent),
       mConfig(std::move(config)),
       mStoreHolder(mConfig.store ? mConfig.store : std::make_shared<AfmLogicStore>(mConfig.keys)),
       mStore(*mStoreHolder)
@@ -613,7 +614,7 @@ std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QStr
     if (cancelled) *cancelled = false;
     if (!withCaptureBox->isChecked()) return {}; // capture only, chosen beforehand
     if (mState != State::Idle) {
-        if (refused) *refused = tr("the AFM simulation is running; stop it first");
+        if (refused) *refused = tr("Send Logic is running; stop it first");
         return {};
     }
     const AfmLogicPackage asked = logicForStart(cancelled);
@@ -627,7 +628,7 @@ std::shared_ptr<CANConnection::LiveInputSink> AfmSimPanel::startWithCapture(QStr
     auto sink = std::move(mCaptureSink);
     mCaptureSink.reset();
     if (!sink) {
-        if (refused) *refused = tr("the logic did not start (see the AFM panel)");
+        if (refused) *refused = tr("the logic did not start (see the Send Logic panel)");
         if (mState != State::Idle) stopSending(); // started without a sink: never leave it running
     }
     return sink;
@@ -660,7 +661,7 @@ bool AfmSimPanel::startOnSendSession(const AfmLogicPackage &logic, QString *refu
 {
     if (refused) refused->clear();
     if (mState != State::Idle || !logic.isValid()) {
-        if (refused) *refused = mState != State::Idle ? tr("the AFM simulation is running") : tr("no verified AFM logic");
+        if (refused) *refused = mState != State::Idle ? tr("Send Logic is running") : tr("no verified AFM logic");
         return false;
     }
     mStartingWithSession = true;
@@ -1098,7 +1099,10 @@ void AfmSimPanel::watch()
     // the counts as they stand. The thread is kept and watched (ThreadStuck), and whatever it
     // reports later is ignored. `ended` set: the answer is already queued for this thread.
     const qint64 allowanceMs = 2 * qint64(qMax(0, mConfig.run.callLimitMs)) + qMax(0, mConfig.run.threadEndMs);
-    const bool callHung = (mState == State::Running || mState == State::Stopping) && mShared->callRunningMs() > allowanceMs;
+    // Call limit 0 (issue #4 7535146172): a call is never cut short, so its length is not a fault;
+    // after Stop only the time since Stop counts (below).
+    const bool callHung = mConfig.run.callLimitMs > 0 && (mState == State::Running || mState == State::Stopping)
+                          && mShared->callRunningMs() > allowanceMs;
     if (mState == State::Running && callHung) {
         mFault = tr("a logic call did not return after it was interrupted");
         requestStop(tr("logic fault"));

@@ -5711,10 +5711,12 @@ private slots:
         QCOMPARE(start(), 1); QVERIFY(shown.isEmpty());
         pcan = pcanItems(Level::Ok, Level::Ok);
         system[1] = item("disk_space", Level::Warning); system[2] = item("power", Level::Severe);
-        // Issue #4 7535146172: warnings are shown in the panel, Start does not ask about them.
+        // Maintainer 7535439840 (issue #4): the "Start the capture anyway?" question stays; it is the warning.
         answer = QMessageBox::No;
-        QCOMPARE(start(), 1); QVERIFY(shown.isEmpty());
-        QVERIFY(Readiness::find(panel.items(), QStringLiteral("disk_space"))->level == Level::Warning);
+        QCOMPARE(start(), 0); QCOMPARE(shown.size(), 1); QVERIFY(shown[0].startsWith("Start capture?"));
+        QVERIFY(shown[0].contains("fix disk_space")); QVERIFY(shown[0].contains("fix power"));
+        answer = QMessageBox::Yes;
+        QCOMPARE(start(), 1);
         system[0] = item("capture_folder", Level::ActionRequired); // not writable: no question, refused
         QCOMPARE(start(), 0); QVERIFY(shown[0].startsWith("Capture not started"));
         // A connection whose adapter could not load PCANBasic.dll at creation is refused even

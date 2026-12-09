@@ -317,15 +317,14 @@ void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<v
         --mPending;
         mRecheck->setEnabled(mPending == 0);
         setItems(items);
-        // Issue #4 7535146172: warnings are shown in the panel only; Start does not ask about them
-        // (the "Start the capture anyway?" prompt was removed). Blocking items still stop Start.
-        QList<Item> blocking;
+        QList<Item> blocking, warnings;
         for (const auto& item : items) {
             bool blocks = item.level == Level::ActionRequired;
 #ifdef BLUEV8_NATIVE_PCAN
             blocks = blocks || PcanRuntime::blocksStart(item);
 #endif
             if (blocks) blocking << item;
+            else if (item.level == Level::Warning || item.level == Level::Severe) warnings << item;
         }
         const Item* runtime = Readiness::find(items, QStringLiteral("pcan_runtime"));
         if (!runtimeLoaded && runtime && runtime->level == Level::Ok) {
@@ -338,6 +337,12 @@ void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<v
             message(tr("Capture not started"),
                     tr("The capture was not started; nothing was recorded.\n\n%1").arg(itemLines(blocking)), false);
             done(false);
+            return;
+        }
+        if (!warnings.isEmpty()) {
+            const int answer = message(tr("Start capture?"),
+                tr("Check before starting:\n\n%1\n\nStart the capture anyway?").arg(itemLines(warnings)), true);
+            done(answer == QMessageBox::Yes);
             return;
         }
         done(true);
