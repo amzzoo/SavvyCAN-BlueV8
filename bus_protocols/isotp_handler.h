@@ -57,7 +57,9 @@ public:
     void setResponseWindow(int ms) { responseWindowMs = ms; }
     // Issue #4 7533156359 item 3: how long a multi-frame request waits for the receiver's flow
     // control after its first frame or a block (N_Bs, ISO 15765-2); without one the rest is not sent.
-    static constexpr int FlowControlTimeoutMs = 1000;
+    // N_Bs. Issue #4 7535146172 part 2: a setting (Diagnostics/IsoTpFlowControlMs), this default.
+    static constexpr int DefaultFlowControlTimeoutMs = 1000;
+    void setFlowControlTimeout(int ms) { flowControlTimeoutMs = ms; }
     // Whether a received message answers the request this handler is waiting for. Physical
     // requests (0x7E0-0x7E7, 0x18DAttss) wait for one final answer, functional ones (0x7DF,
     // 0x18DBttss) for answers until the window ends; a new request replaces the old one.
@@ -157,6 +159,7 @@ private:
     void dropEnded(qint64 now);
     void requestTransmitted(const SendTicket& result);
     int responseWindowMs = DefaultResponseWindowMs;
+    int flowControlTimeoutMs = DefaultFlowControlTimeoutMs;
     void notePartialDiscarded(const ISOTP_MESSAGE& msg);
     static qint64 steadyMs();
     GetNoOfBusesCallback getNoOfBusesCallback;

@@ -235,7 +235,7 @@
         </item>
         <item>
          <widget class="QPushButton" name="btnTraceCapture">
-          <property name="text"><string>Start Capture</string></property>
+          <property name="text"><string>Start</string></property>
           <property name="enabled"><bool>false</bool></property>
          </widget>
         </item>

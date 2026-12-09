@@ -1,6 +1,7 @@
 // BlueV8 issue #2; Claude Code. See sessionzip.h.
 #include "sessionzip.h"
 #include "sessionacceptance.h"
+#include "connections/capturesettings.h"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -188,7 +189,8 @@ Result pack(const QString& folder, const Progress& progress, const std::atomic_b
     const QString partial = target + QStringLiteral(".partial");
     const QString volume = QFileInfo(target).absolutePath();
     const qint64 freeBytes = freeBytesForTest ? freeBytesForTest(volume) : QStorageInfo(volume).bytesAvailable();
-    if (freeBytes >= 0 && freeBytes < spaceNeeded(total)) {
+    // Issue #4 7535146172 part 2: the check can be turned off in BlueV8 Settings (default on).
+    if (CaptureSettings::load().zipCheckFreeSpace && freeBytes >= 0 && freeBytes < spaceNeeded(total)) {
         result.error = QStringLiteral("not enough free space for the ZIP: %1 bytes free, up to %2 bytes needed")
                            .arg(freeBytes).arg(spaceNeeded(total));
         return result;
@@ -397,21 +399,21 @@ bool verify(const QString& zipPath, QString* error, QList<Entry>* entries, const
         auto* it = mz_zip_reader_extract_iter_new(&zip, i, 0);
         if (!it) return failed(name + QStringLiteral(": ") + mzError(zip));
         QCryptographicHash hash(QCryptographicHash::Sha256);
-        QByteArray small; // manifest.json is kept to read the list
+        QByteArray manifestBytes; // manifest.json is kept to read the list
         qint64 bytes = 0;
         for (;;) {
             if (cancelled(cancel)) { mz_zip_reader_extract_iter_free(it); return failed(QStringLiteral("canceled")); }
             const size_t n = mz_zip_reader_extract_iter_read(it, buffer.get(), 1 << 16);
             if (n == 0) break;
             hash.addData(QByteArrayView(buffer.get(), qsizetype(n)));
-            if (name == manifestJson && small.size() < 16 * 1024 * 1024) small.append(buffer.get(), qsizetype(n));
+            if (name == manifestJson && manifestBytes.size() < 16 * 1024 * 1024) manifestBytes.append(buffer.get(), qsizetype(n));
             bytes += qint64(n);
         }
         // Frees the iterator and reports a CRC or size mismatch found while reading.
         if (!mz_zip_reader_extract_iter_free(it) || bytes != qint64(stat.m_uncomp_size))
             return failed(name + QStringLiteral(": data does not match its CRC/size"));
         if (name == manifestJson) {
-            for (const auto& v : QJsonDocument::fromJson(small).object().value(QStringLiteral("files")).toArray()) {
+            for (const auto& v : QJsonDocument::fromJson(manifestBytes).object().value(QStringLiteral("files")).toArray()) {
                 const auto o = v.toObject();
                 listed.insert(o.value(QStringLiteral("name")).toString(), o.value(QStringLiteral("sha256")).toString().toLatin1());
                 listedBytes.insert(o.value(QStringLiteral("name")).toString(), o.value(QStringLiteral("bytes")).toInteger(-1));

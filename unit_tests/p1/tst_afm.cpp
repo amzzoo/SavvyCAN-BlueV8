@@ -292,6 +292,7 @@ class TestP1Afm : public QObject
     Q_OBJECT
     QTemporaryDir temp;
     MainWindow *window = nullptr;
+    bool sendFramesCheckedAtStart = false; // the "Send frames" default, before initTestCase unchecks it
     int dirNumber = 0;
     int fetches = 0;
     QByteArray nextPackage;
@@ -446,12 +447,44 @@ private slots:
         PcanRuntime::setCheckForTest([](bool) { return QList<Readiness::Item>{}; });
 #endif
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket *>()) socket->close();
+        // Issue #4 7534909702: "Send frames" is checked by default; Start then needs a PCAN that can
+        // transmit, which the FakeConnection captures cannot. The other tests are the capture-only
+        // path; mainWindowStartCaptureSendSession checks it again and tests the default.
+        auto *sendFrames = window->findChild<QCheckBox *>(QStringLiteral("sendFrames"));
+        QVERIFY(sendFrames);
+        sendFramesCheckedAtStart = sendFrames->isChecked();
+        sendFrames->setChecked(false);
         window->show();
     }
 
     // Issue #4 7533130257: one entry for BlueV8's own settings, File > BlueV8 Settings...; BlueV8's
     // older R2 Upload Settings entry is gone, SavvyCAN's Preferences and GitHub Account stay; the
     // readiness panel's Change... opens the same window on its Capture page.
+    // Issue #4 7534491302: the status panels above the frame list get only the height they need; the
+    // rest goes to the frame list and the capture controls (Start Capture, AFM, the send mode). In
+    // installer-bf32af4, maximized, they shared it, and the send mode was only reached by scrolling.
+    void mainWindowCaptureControlsGetTheHeight() {
+        auto *outer = window->ui->verticalLayout_2;
+        QCOMPARE(outer->stretch(outer->indexOf(window->ui->splitterMain)), 1);
+        const QSize before = window->size();
+        const auto restore = qScopeGuard([&] { window->resize(before); });
+        window->resize(1600, 1000);
+        QTest::qWait(100);
+        outer->activate();
+        int others = 0;
+        for (int i = 0; i < outer->count(); ++i) {
+            QWidget *w = outer->itemAt(i)->widget();
+            if (!w || w == window->ui->splitterMain || w->isHidden()) continue;
+            const int need = qMax(w->sizeHint().height(), w->hasHeightForWidth() ? w->heightForWidth(w->width()) : 0);
+            QVERIFY2(w->height() <= need + 2, qPrintable(QStringLiteral("%1: %2 px, needs %3")
+                                                             .arg(QLatin1String(w->metaObject()->className())).arg(w->height()).arg(need)));
+            others += w->height();
+        }
+        QVERIFY2(window->ui->splitterMain->height() > others,
+                 qPrintable(QStringLiteral("frame list and capture controls %1 px, panels above %2 px")
+                                .arg(window->ui->splitterMain->height()).arg(others)));
+    }
+
     void bluev8SettingsEntries() {
         QStringList file;
         for (QAction *action : window->findChild<QMenu *>("menuFile")->actions()) file << action->text();
@@ -603,7 +636,7 @@ private slots:
         case 7: object["format"] = QStringLiteral("bluev8-afm-logic/2"); break;
         case 8: data = "not json"; break;
         case 9: object["signature"] = QStringLiteral("***"); break;
-        case 10: data = QByteArray(int(AfmLogic::MaxPackageBytes) + 1, ' '); break;
+        case 10: data = QByteArray(int(AfmLogic::DefaultMaxPackageBytes) + 1, ' '); break;
         case 11: data = QByteArray(); break;
         }
         if (kind < 8 || kind == 9) data = packageBytes(object);
@@ -915,7 +948,39 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY2(status.contains("interrupted") && status.contains(expected), qPrintable(status));
     }
 
-    void outputOverflowIsCountedNotSent()
+    // Issue #4 7535146172: call limit 0 = a call is never cut short. A call longer than the thread end
+    // wait is not a fault; Stop still ends a call that never returns, after the thread end wait.
+    void noCallLimitIsNotAFault()
+    {
+        const auto noLimit = [](AfmSimPanel::Config &c) { c.run.callLimitMs = 0; c.run.threadEndMs = 100; };
+        {
+            auto panel = panelWith(QStringLiteral("function onFrame(f) { var t = Date.now(); while (Date.now() - t < 400) {} }"),
+                                   frames(2), Input::Replay, noLimit);
+            panel->startButton->click();
+            QTRY_COMPARE_WITH_TIMEOUT(processed(*panel), quint64(2), 5000);
+            // Both calls (400 ms each, longer than the 100 ms thread end wait) ran while Running
+            // without a fault; Stop after the last one has returned (a call still running at Stop
+            // gets the thread end wait, then the run ends as "did not end after Stop").
+            QTest::qWait(600);
+            if (panel->isBusy()) panel->stopButton->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 5000);
+            QCOMPARE(lastStop(*panel)["fault"].toString(), QString());
+        }
+        {
+            auto panel = panelWith(QStringLiteral("function onFrame(f) { for (;;) {} }"), frames(1), Input::Replay, noLimit);
+            panel->startButton->click();
+            QTest::qWait(400);
+            QVERIFY(panel->isBusy()); // not cut short
+            QElapsedTimer elapsed;
+            elapsed.start();
+            panel->stopButton->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 5000);
+            QVERIFY(elapsed.elapsed() < 4000);
+        }
+    }
+
+    // Issue #4 7535146172: no per-call output cap (it was 64): 70 outputs in one call all count.
+    void outputsPerCallUnlimited()
     {
         auto panel = panelWith(QStringLiteral("function onFrame(f) { for (var i = 0; i < 70; i++) sim.output(i, []); }"), frames(2));
         panel->startButton->click();
@@ -923,9 +988,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
         const QJsonObject stop = lastStop(*panel);
-        QCOMPARE(stop["output"]["produced"].toInt(), 128);
-        QCOMPARE(stop["output"]["overflow"].toInt(), 12);
-        QCOMPARE(stop["output"]["notSent"].toInt(), 128);
+        QCOMPARE(stop["output"]["produced"].toInt(), 140);
+        QCOMPARE(stop["output"]["overflow"].toInt(), 0);
+        QCOMPARE(stop["output"]["notSent"].toInt(), 140);
         QCOMPARE(stop["fault"].toString(), QString());
     }
 
@@ -1399,13 +1464,12 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QVERIFY2(!parse(c.first, &kept, &error), qPrintable(c.first));
             QVERIFY2(error.startsWith("onFrameFilter: ") && error.contains(c.second), qPrintable(c.first + " -> " + error));
         }
-        // Bounded: more than MaxRules rules or MaxItems ids is refused, not precomputed.
+        // Issue #4 7535146172: no cap on rules or items (it was 256 rules / 4096 items).
         QStringList many;
-        for (int i = 0; i <= AfmFrameFilter::MaxRules; ++i) many << QStringLiteral("{id: %1}").arg(i);
-        QVERIFY(!parse(QStringLiteral("{mode: 'INCLUDE', rules: [%1]}").arg(many.join(',')), &f, &error));
-        QVERIFY2(error.contains("more than 256 rules"), qPrintable(error));
-        QVERIFY(!parse(QStringLiteral("{mode: 'INCLUDE', rules: [{id: Array.from({length: 4097}, (_, i) => i)}]}"), &f, &error));
-        QVERIFY2(error.contains("more than 4096"), qPrintable(error));
+        for (int i = 0; i <= 300; ++i) many << QStringLiteral("{id: %1}").arg(i);
+        QVERIFY2(parse(QStringLiteral("{mode: 'INCLUDE', rules: [%1]}").arg(many.join(',')), &f, &error), qPrintable(error));
+        QVERIFY2(parse(QStringLiteral("{mode: 'INCLUDE', rules: [{id: Array.from({length: 5000}, (_, i) => i)}]}"), &f, &error),
+                 qPrintable(error));
     }
 
     // 【Claude Code（Opus 5.5）】Issue #4 7516969432 item 2: offline replay with an onFrameFilter.
@@ -2099,18 +2163,24 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const AfmRunSettings d;
         QCOMPARE(d.callLimitMs, 250); QCOMPARE(d.threadEndMs, 5000); QCOMPARE(d.inputQueue, 100000);
         QCOMPARE(d.outputQueue, 4096); QCOMPARE(d.downloadIdleS, 30); QCOMPARE(d.downloadDeadlineS, 60);
+        // Issue #4 7535146172 part 2: former fixed values, defaults unchanged.
+        QCOMPARE(d.maxNotes, AfmSimShared::DefaultMaxNotes); QCOMPARE(d.maxInsufficient, AfmSimShared::DefaultMaxInsufficient);
+        QCOMPARE(qint64(d.maxPackageKiB) * 1024, AfmLogic::DefaultMaxPackageBytes);
+        QCOMPARE(qint64(d.maxScriptKiB) * 1024, AfmLogic::DefaultMaxScriptBytes);
+        QCOMPARE(d.benchWriteTimeoutMs, AfmSimPanel::Config().pcanWriteTimeoutMs);
         QCOMPARE(AfmSimPanel::Config().run.callLimitMs, 250); // a Config of its own: the defaults, as given
         QVERIFY(!AfmSimPanel::Config().loadRun);
-        AfmRunSettings low; low.callLimitMs = 1; low.threadEndMs = 0; low.inputQueue = 10; low.outputQueue = 0;
+        AfmRunSettings low; low.callLimitMs = -1; low.threadEndMs = 0; low.inputQueue = 10; low.outputQueue = 0;
         low.downloadIdleS = 0; low.downloadDeadlineS = -5;
         const auto l = low.clamped();
-        QCOMPARE(l.callLimitMs, 10); QCOMPARE(l.threadEndMs, 100); QCOMPARE(l.inputQueue, 1000);
+        QCOMPARE(l.callLimitMs, 0); QCOMPARE(l.threadEndMs, 100); QCOMPARE(l.inputQueue, 1000);
         QCOMPARE(l.outputQueue, 16); QCOMPARE(l.downloadIdleS, 1); QCOMPARE(l.downloadDeadlineS, 1);
         AfmRunSettings high; high.callLimitMs = 1000; high.threadEndMs = 99999; high.inputQueue = 1 << 30;
         high.outputQueue = 1000000; high.downloadIdleS = 600; high.downloadDeadlineS = 3600;
         const auto h = high.clamped();
-        QCOMPARE(h.callLimitMs, 250); QCOMPARE(h.threadEndMs, 5000); QCOMPARE(h.inputQueue, 100000);
-        QCOMPARE(h.outputQueue, 4096); QCOMPARE(h.downloadIdleS, 30); QCOMPARE(h.downloadDeadlineS, 60);
+        // Issue #4 7535146172: no upper limits.
+        QCOMPARE(h.callLimitMs, 1000); QCOMPARE(h.threadEndMs, 99999); QCOMPARE(h.inputQueue, 1 << 30);
+        QCOMPARE(h.outputQueue, 1000000); QCOMPARE(h.downloadIdleS, 600); QCOMPARE(h.downloadDeadlineS, 3600);
         const auto none = AfmRunSettings::load(); // nothing saved: the defaults
         QCOMPARE(none.callLimitMs, 250); QCOMPARE(none.outputQueue, 4096); QCOMPARE(none.downloadDeadlineS, 60);
         AfmRunSettings custom; custom.callLimitMs = 100; custom.threadEndMs = 2000; custom.inputQueue = 5000;
@@ -2119,9 +2189,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const auto loaded = AfmRunSettings::load();
         QCOMPARE(loaded.callLimitMs, 100); QCOMPARE(loaded.threadEndMs, 2000); QCOMPARE(loaded.inputQueue, 5000);
         QCOMPARE(loaded.outputQueue, 16); QCOMPARE(loaded.downloadIdleS, 10); QCOMPARE(loaded.downloadDeadlineS, 20);
-        QSettings().setValue("AFM/CallLimitMs", 5000); // hand-edited settings are clamped on load
+        QSettings().setValue("AFM/CallLimitMs", -7); // hand-edited settings are clamped on load
         QSettings().setValue("AFM/InputQueue", 0);
-        QCOMPARE(AfmRunSettings::load().callLimitMs, 250);
+        QCOMPARE(AfmRunSettings::load().callLimitMs, 0);
         QCOMPARE(AfmRunSettings::load().inputQueue, 1000);
         custom.save();
 
@@ -2298,7 +2368,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
     {
         auto *original = window->afmPanel;
         QVERIFY(original);
-        QCOMPARE(original->title(), QStringLiteral("AFM Simulation"));
+        QCOMPARE(original->title(), QStringLiteral("Send Logic")); // renamed (maintainer 7535439840)
         QVERIFY(window->ui->rightPanelWidget->isAncestorOf(original));
         QVERIFY(original->versionLabel->text().contains("none installed")); // no trusted key is built in
         auto *manager = CANConManager::getInstance();
@@ -2324,8 +2394,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(panel->isBusy());
         QCOMPARE(capture.liveStarts, 1); // the run owns the backend's live-input session
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
-        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("AFM Live Input"));
-        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("AFM simulation running")));
+        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("Send Logic Live Input"));
+        QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("Send Logic running")));
         QVERIFY(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("no TRC recorded")));
         QCOMPARE(window->ui->cbCaptureScenario->currentText(), scenario); // not replaced by the session
         emit window->ui->btnTraceCapture->clicked(); // the click handler refuses on its own as well
@@ -2775,11 +2845,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(api->writes.load(), expectedWrites);
     }
 
-    // Maintainer 2026-12-08: active vehicle diagnostics by the logic. With an authorized vehicle
-    // send session running, Start runs the logic on that session: its
-    // received frames in, its outputs to the session, whose read-only policy refuses the write.
-    // The run's Stop leaves the session open; the session's Stop ends the run.
-    void sendSessionVehicleDiagnostics()
+    // Maintainer 2026-12-08: diagnostics by the logic. With a send session running, Start runs the
+    // logic on that session: its received frames in, its outputs to the session, which sends any
+    // valid Classic CAN frame (issue #4 7535146172: no read-only list any more, the write goes out
+    // too). The run's Stop leaves the session open; the session's Stop ends the run.
+    void sendSessionDiagnostics()
     {
         class WriteApi : public FakeApi
         {
@@ -2813,16 +2883,16 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             manager->remove(&capture);
             capture.prepareForDestruction();
         });
-        // Per received frame: UDS ReadDataByIdentifier F190 (read-only) and WriteDataByIdentifier F190.
+        // Per received frame: UDS ReadDataByIdentifier F190 and WriteDataByIdentifier F190.
         const QString script = QStringLiteral(
             "function onFrame(f) { sim.output(0x7E0,[0x03,0x22,0xF1,0x90]); sim.output(0x7E0,[0x04,0x2E,0xF1,0x90,f.data[0]]); }");
         auto panel = panelWith(script, {}, Input::Live);
         QVERIFY(panel->startButton->isHidden()); // daily view, no send session: no run controls
 
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, PcanSendSink::Settings());
         QVERIFY(capture.startSendSession(sink));
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
-        QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (vehicle-diagnostics-read-only)")));
+        QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (send)")));
         // Issue #4 7533294804: no Start Sending in the daily view; Start Capture starts the run with
         // the session (mainWindowStartCaptureSendSession). Its slots are what the main window uses.
         QVERIFY(panel->startButton->isHidden() && panel->stopButton->isHidden());
@@ -2834,12 +2904,13 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
             QVERIFY(QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection));
             QTRY_COMPARE(processed(*panel), quint64(1));
-            QTRY_COMPARE(api->writes.load(), before + 1);
+            QTRY_COMPARE(api->writes.load(), before + 2); // the read and the write both go out
             QTest::qWait(200);
-            QCOMPARE(api->writes.load(), before + 1); // the write request was refused, never sent
+            QCOMPARE(api->writes.load(), before + 2);
+            QCOMPARE(api->sent.at(api->sent.size() - 2).DATA[1], BYTE(0x22));
             QCOMPARE(api->sent.last().ID, DWORD(0x7E0));
-            QCOMPARE(api->sent.last().LEN, BYTE(4));
-            QCOMPARE(api->sent.last().DATA[1], BYTE(0x22));
+            QCOMPARE(api->sent.last().LEN, BYTE(5));
+            QCOMPARE(api->sent.last().DATA[1], BYTE(0x2E));
             if (run == 0) {
                 panel->stopButton->click(); // the run ends; the session stays open
                 QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
@@ -2854,11 +2925,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QCOMPARE(stop["mode"].toString(), QStringLiteral("send-session"));
             QCOMPARE(stop["input"]["processed"].toInt(), 1);
             QCOMPARE(stop["output"]["produced"].toInt(), 2);
-            QCOMPARE(stop["output"]["sent"].toInt(), 1);
-            QCOMPARE(stop["output"]["sendFailed"].toInt(), 1);
-            QCOMPARE(stop["output"]["sendSessionMode"].toString(), QStringLiteral("vehicle-diagnostics-read-only"));
-            QVERIFY2(stop["output"]["lastRefusal"].toString().contains(QStringLiteral("not a read-only service")),
-                     qPrintable(stop["output"]["lastRefusal"].toString()));
+            QCOMPARE(stop["output"]["sent"].toInt(), 2);
+            QCOMPARE(stop["output"]["sendFailed"].toInt(), 0);
+            QCOMPARE(stop["output"]["sendSessionMode"].toString(), QStringLiteral("send"));
             if (run == 1) QVERIFY2(stop["reason"].toString().contains(QStringLiteral("send session ended")),
                                    qPrintable(stop["reason"].toString()));
         }
@@ -2866,12 +2935,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY(!panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION"))); // the session ended
     }
 
-    // Issue #4 7533294804: one Start Capture / Stop Capture in the main window (Fake PCAN API, not a
-    // device). Passive (the default): a capture with the logic passive on it, nothing written. A
-    // sending mode with its conditions not confirmed: nothing starts. Confirmed (isolated bench):
-    // the same Start starts the send session (Trace ON, the capture's scenario) and then the logic
-    // on it, whose output is written; Stop Capture ends the logic and the session, nothing is
-    // written after it, and the confirmations are cleared for the next session.
+    // Issue #4 7534909702: one Start / Stop in the main window and "Send frames" (Fake PCAN API, not
+    // a device). Checked (the default, no modes or confirmations): Start starts the send session
+    // (Trace ON, the capture's scenario) and then the logic on it, whose output is written; Stop ends
+    // the logic and the session, nothing is written after it. Unchecked: Start only captures
+    // (listen-only), the logic passive on it, nothing written.
     void mainWindowStartCaptureSendSession()
     {
         class WriteApi : public FakeApi
@@ -2906,7 +2974,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                 const auto s = capture.captureControlState();
                 return !s.active && !s.startInFlight && !s.stopInFlight;
             }, 7000);
-            send->findChild<QRadioButton *>("modePassive")->setChecked(true);
+            send->findChild<QCheckBox *>("sendFrames")->setChecked(false); // back to the capture-only path
             manager->remove(&capture);
             capture.prepareForDestruction();
         });
@@ -2926,66 +2994,44 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const QString scenario = window->ui->cbCaptureScenario->currentText().simplified();
         QVERIFY(!scenario.isEmpty());
 
-        // The send session panel is in the capture controls, without its own Start/Stop; the old
-        // Send Frames entry is gone.
+        // The send session panel is in the capture controls: "Send frames", checked by default, and no
+        // modes, confirmations, own Start/Stop or Send Frames entry.
         QVERIFY(!send->isWindow());
         QVERIFY(window->ui->rightPanelWidget->isAncestorOf(send));
-        QVERIFY(send->findChild<QPushButton *>("startButton")->isHidden());
-        QVERIFY(send->findChild<QPushButton *>("stopButton")->isHidden());
+        auto *sendFrames = send->findChild<QCheckBox *>("sendFrames");
+        QVERIFY(sendFramesCheckedAtStart); // the default (initTestCase unchecks it for the capture-only tests)
+        QVERIFY(sendFrames);
+        sendFrames->setChecked(true);
+        QVERIFY(sendFrames->isChecked() && sendFrames->isVisibleTo(window));
+        for (const char *name : {"modePassive", "modeBench", "modeVehicle", "confirmBench", "confirmAuthorized",
+                                 "confirmStationary", "confirmRisk", "startButton", "stopButton"})
+            QVERIFY2(!send->findChild<QWidget *>(QLatin1String(name)), name);
         QVERIFY(!window->findChild<QAction *>("actionPcanSendSession"));
-        QVERIFY(send->findChild<QRadioButton *>("modePassive")->isChecked()); // the default
+        // The controls refresh on the window's timer: a "Stop" left from the previous test's
+        // session is enabled too, so wait for the text itself (CI 48197324547).
+        QTRY_COMPARE(button->text(), QStringLiteral("Start"));
+        QTRY_VERIFY(button->isEnabled());
 
-        // 1. Passive: a capture (Trace ON) with the logic passive on it; nothing is written.
-        QTRY_VERIFY(button->isEnabled());
-        QTest::mouseClick(button, Qt::LeftButton);
-        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight, 7000);
-        QVERIFY(capture.captureControlState().jsInput);
-        QVERIFY(!capture.captureControlState().liveInput);
-        QVERIFY(!send->running());
-        QVERIFY(panel->runsWithCapture());
-        QVERIFY(receive(2));
-        QTRY_COMPARE(processed(*panel), quint64(2));
-        QTest::qWait(200);
-        QCOMPARE(api->writes.load(), 0);
-        QTRY_VERIFY(button->isEnabled());
-        QTest::mouseClick(button, Qt::LeftButton); // Stop Capture
-        QTRY_VERIFY_WITH_TIMEOUT(idle(), 7000);
-        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
-        QCOMPARE(api->writes.load(), 0);
-
-        // 2. Isolated bench, not confirmed: Start Capture starts nothing.
-        send->findChild<QRadioButton *>("modeBench")->setChecked(true);
-        QTRY_VERIFY(button->isEnabled());
-        QTest::mouseClick(button, Qt::LeftButton);
-        QTRY_VERIFY2(window->ui->lblTraceCaptureStatus->text().contains(QStringLiteral("confirm every condition")),
-                     qPrintable(window->ui->lblTraceCaptureStatus->text()));
-        QTest::qWait(300);
-        QVERIFY(idle());
-        QVERIFY(!send->running());
-        QVERIFY(!panel->isBusy());
-
-        // 3. Confirmed: one Start Capture starts the send session and the logic on it.
-        send->findChild<QCheckBox *>("confirmBench")->setChecked(true);
-        send->findChild<QCheckBox *>("confirmRisk")->setChecked(true);
-        QTRY_VERIFY(button->isEnabled());
+        // 1. Send frames (the default): one Start starts the send session and the logic on it.
         QTest::mouseClick(button, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(panel->isBusy(), 7000);
         QVERIFY(send->running());
+        QVERIFY(!sendFrames->isEnabled()); // fixed while the session runs
         QVERIFY(capture.sendSession() && capture.sendSession() == send->session());
         QCOMPARE(send->session()->mode(), PcanSendSink::Mode::IsolatedBench);
         auto state = capture.captureControlState();
         QVERIFY(state.active && state.liveInput);
         QCOMPARE(state.scenario, scenario); // the capture's scenario names its TRC files
         QTRY_COMPARE(capture.captureControlState().traceClosure, CANConnection::TraceClosure::Active);
-        QVERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (isolated-bench)")));
+        QVERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (send)")));
         QTRY_VERIFY(button->isEnabled());
-        QCOMPARE(button->text(), QStringLiteral("Stop Capture"));
+        QCOMPARE(button->text(), QStringLiteral("Stop"));
         QVERIFY(receive(1));
         QTRY_COMPARE(processed(*panel), quint64(1));
         QTRY_COMPARE(api->writes.load(), 1);
         QCOMPARE(api->sent.last().ID, DWORD(0x123));
 
-        // 4. One Stop Capture ends the logic and the session; nothing is written after it.
+        // 2. One Stop ends the logic and the session; nothing is written after it.
         QTest::mouseClick(button, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
         QTRY_VERIFY_WITH_TIMEOUT(!send->running(), 7000);
@@ -2994,18 +3040,38 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         const QJsonObject stop = lastStop(*panel);
         QCOMPARE(stop["mode"].toString(), QStringLiteral("send-session"));
         QCOMPARE(stop["output"]["sent"].toInt(), 1);
-        const int written = api->writes.load();
+        int written = api->writes.load();
         QVERIFY(receive(2));
         QTest::qWait(300);
         QCOMPARE(api->writes.load(), written);
-        QTRY_VERIFY(!send->findChild<QCheckBox *>("confirmBench")->isChecked()); // confirmed again next time
-        QVERIFY(!send->findChild<QCheckBox *>("confirmRisk")->isChecked());
+        QTRY_VERIFY(sendFrames->isEnabled());
+
+        // 3. Unchecked: Start only captures (Trace ON, listen-only), the logic passive on it.
+        sendFrames->setChecked(false);
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active && !capture.captureControlState().startInFlight, 7000);
+        QVERIFY(capture.captureControlState().jsInput);
+        QVERIFY(!capture.captureControlState().liveInput);
+        QVERIFY(!send->running());
+        QVERIFY(panel->runsWithCapture());
+        written = api->writes.load();
+        QVERIFY(receive(2));
+        QTRY_COMPARE(processed(*panel), quint64(2));
+        QTest::qWait(200);
+        QCOMPARE(api->writes.load(), written);
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton); // Stop
+        QTRY_VERIFY_WITH_TIMEOUT(idle(), 7000);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        QCOMPARE(api->writes.load(), written);
     }
 
     // Issue #4 7528165437: isotp/uds in the logic, on the C++ ISO-TP and UDS handlers and the
-    // vehicle send session (Fake PCAN). Single-frame request, multi-frame VIN answer (flow
-    // control sent by the handler), a write request refused by the read-only session, a request
-    // without an answer (timeout), an exception in a callback (FAULT), and Stop with a request open.
+    // send session (Fake PCAN). Single-frame request, multi-frame VIN answer (flow control sent by
+    // the handler), a write request sent and answered (no read-only list since 7535146172), a
+    // request without an answer (timeout), an exception in a callback (FAULT), and Stop with a
+    // request open.
     void sendSessionDiagnosticProtocols()
     {
         class WriteApi : public FakeApi
@@ -3064,7 +3130,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             }
         )JS");
         auto panel = panelWith(script, {}, Input::Live);
-        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::VehicleReadOnly, PcanSendSink::Settings());
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, PcanSendSink::Settings());
         QVERIFY(capture.startSendSession(sink));
         QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
         QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION")));
@@ -3113,15 +3179,16 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(notes().contains(QStringLiteral("isotp 7e8 20 matched 1")));
         QVERIFY(notes().contains(QStringLiteral("request 1")));
         QVERIFY(notes().contains(QStringLiteral("send 1 uds queued")));
-        // 2: a write request: the read-only session refuses it, nothing goes out.
+        // 2: a write request: sent (no read-only list since 7535146172) and answered.
         before = api->writes.load();
         QVERIFY(frame());
-        QTRY_VERIFY2(notes().contains(QStringLiteral("send 2 isotp refused")), qPrintable(notes().join('|')));
-        QTest::qWait(200);
-        QCOMPARE(api->writes.load(), before);
+        QTRY_COMPARE(api->writes.load(), before + 1);
+        QCOMPARE(api->sent.last().DATA[1], BYTE(0x2E));
+        QVERIFY(answer({0x03, 0x6E, 0xF1, 0x90}));
+        QTRY_VERIFY2(notes().contains(QStringLiteral("isotp 7e8 3 matched 2")), qPrintable(notes().join('|')));
         // 3: a read nobody answers: timeout when the handler's response window (1000 ms, above) ends.
         QVERIFY(frame());
-        QTRY_COMPARE(api->writes.load(), before + 1);
+        QTRY_COMPARE(api->writes.load(), before + 2);
         QElapsedTimer unanswered;
         unanswered.start();
         QCOMPARE(api->sent.last().DATA[1], BYTE(0x22));
@@ -3130,7 +3197,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
                  qPrintable(QString::number(unanswered.elapsed())));
         // 4: tester present; the answer's callback throws: FAULT, the run ends.
         QVERIFY(frame());
-        QTRY_COMPARE(api->writes.load(), before + 2);
+        QTRY_COMPARE(api->writes.load(), before + 3);
         QVERIFY(answer({0x02, 0x7E, 0x00}));
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
         const QJsonObject stop = lastStop(*panel);
@@ -3138,8 +3205,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(stop["fault"].toString().contains(QStringLiteral("boom")));
         QVERIFY(stop["notes"].toArray().contains(QStringLiteral("isotp 7e8 2 matched 4")));
         QCOMPARE(stop["diag"]["requests"].toInt(), 4);
-        QCOMPARE(stop["diag"]["refused"].toInt(), 1);
-        QCOMPARE(stop["diag"]["answered"].toInt(), 2);
+        QCOMPARE(stop["diag"]["refused"].toInt(), 0);
+        QCOMPARE(stop["diag"]["answered"].toInt(), 3);
         QCOMPARE(stop["diag"]["timeouts"].toInt(), 1);
         QVERIFY(!sink->isClosed()); // the run's end leaves the session open
 
@@ -3252,7 +3319,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(state.traceClosure, CANConnection::TraceClosure::NotStarted);
         QCOMPARE(api->initializes.load(), 1);
         QTRY_VERIFY(!window->ui->btnTraceCapture->isEnabled());
-        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("AFM Live Input"));
+        QTRY_COMPARE(window->ui->btnTraceCapture->text(), QStringLiteral("Send Logic Live Input"));
         emit window->ui->btnTraceCapture->clicked(); // refused: the simulation owns the session
         QVERIFY(capture.captureControlState().active);
         QTest::qWait(100);

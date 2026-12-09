@@ -14,7 +14,7 @@ namespace {
 // since the last take; call(fn, arg) runs a handler and returns a description of any exception
 // it threw; dispatch(e) gives the logic one diagnostic message or result the same way.
 const char Bootstrap[] = R"JS(
-(function (global, maxPerCall) {
+(function (global, maxPerCall, maxNotes, maxFlags) {
     "use strict";
     var S = String, isInteger = Number.isInteger, freeze = Object.freeze;
     var out = [], flags = [], notes = [], overflow = 0;
@@ -80,8 +80,8 @@ const char Bootstrap[] = R"JS(
         value: freeze({
             api: 1,
             output: output,
-            flagInsufficient: function (reason) { if (flags.length < 20) flags[flags.length] = text(reason); },
-            note: function (message) { if (notes.length < 50) notes[notes.length] = text(message); }
+            flagInsufficient: function (reason) { if (flags.length < maxFlags) flags[flags.length] = text(reason); },
+            note: function (message) { if (notes.length < maxNotes) notes[notes.length] = text(message); }
         }) });
     // The SavvyCAN script interface (scriptcontainer.cpp) on the C++ ISO-TP and UDS handlers.
     // A send returns its request number (results come by onDiagResult), or false over the budget.
@@ -163,8 +163,9 @@ void raiseTo(std::atomic<qint64> &value, qint64 candidate)
 
 // ---- AfmSimShared ----------------------------------------------------------------------
 
-AfmSimShared::AfmSimShared(int inputCapacity, int outputCapacity)
-    : mStartUs(nowUs()), mCapacity(inputCapacity), mOutputCapacity(outputCapacity)
+AfmSimShared::AfmSimShared(int inputCapacity, int outputCapacity, int maxNotes, int maxInsufficient)
+    : mStartUs(nowUs()), mCapacity(inputCapacity), mOutputCapacity(outputCapacity),
+      mMaxNotes(maxNotes < 0 ? 0 : maxNotes), mMaxInsufficient(maxInsufficient < 0 ? 0 : maxInsufficient)
 {
 }
 
@@ -309,6 +310,7 @@ void AfmSimShared::flushOutputs(const std::function<CANConnection::LiveWriteResu
 bool AfmSimShared::interruptIfOverdue(qint64 limitMs)
 {
     const qint64 started = mCallStartedMs.load();
+    if (limitMs <= 0) return false; // 0: no call limit (issue #4 7535146172)
     if (started < 0 || nowMs() - started <= limitMs) return false;
     QMutexLocker lock(&mEngineMutex);
     if (!mEngine || mCallStartedMs.load() != started) return false;
@@ -399,7 +401,7 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay
     }
     if (!live) mReplay = replay;
     const QJSValue runtime = mEngine->evaluate(QString::fromLatin1(Bootstrap), QStringLiteral("afm-sim-runtime.js"))
-                                 .call({mEngine->globalObject(), MaxOutputsPerCall});
+                                 .call({mEngine->globalObject(), MaxOutputsPerCall, mShared->maxNotes(), mShared->maxInsufficient()});
     mTake = runtime.property(QStringLiteral("take"));
     mCall = runtime.property(QStringLiteral("call"));
     mDispatch = runtime.property(QStringLiteral("dispatch"));
@@ -603,14 +605,14 @@ QString AfmSimWorker::collect()
     if (!diagError.isEmpty()) return diagError;
     const QJSValue flags = batch.property(QStringLiteral("flags"));
     const QJSValue notes = batch.property(QStringLiteral("notes"));
-    const quint32 flagCount = qMin(flags.property(QStringLiteral("length")).toUInt(), quint32(AfmSimShared::MaxInsufficient));
-    const quint32 noteCount = qMin(notes.property(QStringLiteral("length")).toUInt(), quint32(AfmSimShared::MaxNotes));
+    const quint32 flagCount = qMin(flags.property(QStringLiteral("length")).toUInt(), quint32(mShared->maxInsufficient()));
+    const quint32 noteCount = qMin(notes.property(QStringLiteral("length")).toUInt(), quint32(mShared->maxNotes()));
     if (flagCount || noteCount) {
         QMutexLocker lock(&mShared->mInfoMutex);
         for (quint32 i = 0; i < flagCount; ++i)
-            appendBounded(mShared->mInsufficient, flags.property(i).toString(), AfmSimShared::MaxInsufficient, true);
+            appendBounded(mShared->mInsufficient, flags.property(i).toString(), mShared->maxInsufficient(), true);
         for (quint32 i = 0; i < noteCount; ++i)
-            appendBounded(mShared->mNotes, notes.property(i).toString(), AfmSimShared::MaxNotes, false);
+            appendBounded(mShared->mNotes, notes.property(i).toString(), mShared->maxNotes(), false);
     }
     return {};
 }
@@ -655,7 +657,7 @@ QString AfmSimWorker::collectDiagnostics(const QJSValue &batch)
         if (!mDiagnostics) {
             if (command.isSend())
                 refuseLocally(command, QStringLiteral("no PCAN send session (isotp/uds run only on a send "
-                                                      "session: Start Capture in a sending mode)"));
+                                                      "session: Start with Send frames checked)"));
         } else if (mShared->pushDiagCommand(command)) {
             mOutputsQueued = true;
         } else if (command.isSend()) {

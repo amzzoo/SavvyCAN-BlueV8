@@ -5,6 +5,7 @@
 #include "can_structs.h"
 #include "connections/canconnection.h"
 
+#include <limits>
 #include <QJSValue>
 #include <QMetaType>
 #include <QMutex>
@@ -70,7 +71,7 @@ struct AfmSimSummary
     // frames that are not a valid Classic CAN data frame (FD, over 8 bytes, invalid).
     quint64 errorFrames = 0, remoteFrames = 0, invalidFrames = 0;
     quint64 outputs = 0;        // sim.output calls accepted
-    quint64 outputOverflow = 0; // sim.output calls refused: over MaxOutputsPerCall in one call
+    quint64 outputOverflow = 0; // sim.output calls refused: over MaxOutputsPerCall in one call (none since 7535146172)
     quint64 outputDropped = 0;  // accepted for sending, lost because the output queue was full
     quint64 ticks = 0, tickGaps = 0; // tickGaps: clock jumps over MaxTickGapUs, skipped
     quint64 maxBacklog = 0;     // largest live input queue seen
@@ -87,7 +88,9 @@ struct AfmSimSummary
 class AfmSimShared : public CANConnection::ActiveLiveInputSink
 {
 public:
-    static constexpr int MaxNotes = 50, MaxInsufficient = 20;
+    // Issue #4 7535146172 part 2: notes / insufficient reasons kept per run are settings
+    // (AFM/MaxNotes, AFM/MaxInsufficient); these are their defaults.
+    static constexpr int DefaultMaxNotes = 50, DefaultMaxInsufficient = 20;
     // Live arrival-to-onFrame delay buckets: up to 1 ms, over 1 up to 2 ms, ... and a last
     // bucket for over 1000 ms.
     static constexpr int LatencyBounds = 10;
@@ -99,7 +102,10 @@ public:
     };
 
     // Created at Start: the run clock starts here.
-    explicit AfmSimShared(int inputCapacity, int outputCapacity = 4096);
+    explicit AfmSimShared(int inputCapacity, int outputCapacity = 4096, int maxNotes = DefaultMaxNotes,
+                          int maxInsufficient = DefaultMaxInsufficient);
+    int maxNotes() const { return mMaxNotes; }
+    int maxInsufficient() const { return mMaxInsufficient; }
 
     // Any thread: one received live frame of this run (local echoes are not input). It is
     // stamped with the run clock in queue order (so arrival times never go back); what does
@@ -180,6 +186,7 @@ private:
     mutable QMutex mOutputMutex;
     QVector<AfmSimOutput> mOutput;
     int mOutputCapacity;
+    const int mMaxNotes, mMaxInsufficient;
     quint64 mOutputDropped = 0;
     std::atomic<bool> mOutputDisarmed{false};
     std::atomic<bool> mPcanOutputWakePending{false};
@@ -218,7 +225,8 @@ class AfmSimWorker : public QObject
     Q_OBJECT
 public:
     static constexpr int ChunkFrames = 500;
-    static constexpr int MaxOutputsPerCall = 64;
+    // Issue #4 7535146172: no per-call cap any more (it was 64); the output queue still counts drops.
+    static constexpr int MaxOutputsPerCall = std::numeric_limits<int>::max();
     static constexpr qint64 TickUs = 10000;         // onTick every 10 ms
     static constexpr qint64 MaxTickGapUs = 1000000; // larger gaps are skipped, not filled
 

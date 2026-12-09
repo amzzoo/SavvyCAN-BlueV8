@@ -112,11 +112,11 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     const bool displayControl = count == 0 || otherConnections;
     ui->btnCaptureToggle->setVisible(displayControl);
     ui->btnCaptureToggle->setEnabled(displayControl);
-    ui->btnCaptureToggle->setToolTip(count ? QObject::tr("Pauses the display of other connections only; use Start/Stop Capture for PCAN") : QString());
+    ui->btnCaptureToggle->setToolTip(count ? QObject::tr("Pauses the display of other connections only; use Start/Stop for PCAN") : QString());
     ui->btnTraceCapture->setEnabled(connection != nullptr);
     if (!connection) {
         ui->cbCaptureScenario->setEnabled(count == 0);
-        ui->btnTraceCapture->setText(QObject::tr("Start Capture"));
+        ui->btnTraceCapture->setText(QObject::tr("Start"));
         ui->lblTraceCaptureStatus->setText(count ? QObject::tr("Keep only one PCAN connection") : QObject::tr("Set up a PCAN connection first"));
         ui->lblTraceCaptureDirectory->clear(); return;
     }
@@ -137,20 +137,20 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     // Issue #4: an open AFM live-input session records nothing and belongs to the simulation;
     // the AFM panel ends it. A failed release still shows the usual retry below.
     const bool liveOpen = info.liveInput && (info.active || starting) && !info.stopInFlight;
-    // Issue #4 7533294804: a send session is started and ended by Start/Stop Capture.
+    // Issue #4 7534909702: with "Send frames" checked, Start starts a send session and Stop ends it.
     const auto send = connection->sendSession();
     const bool sendOpen = liveOpen && send && !send->isClosed();
     ui->cbCaptureScenario->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
     if ((info.active || stopping || starting) && !info.liveInput) ui->cbCaptureScenario->setCurrentText(info.scenario);
-    ui->btnTraceCapture->setText(liveOpen && !sendOpen ? QObject::tr("AFM Live Input") : starting ? QObject::tr("Starting…") :
+    ui->btnTraceCapture->setText(liveOpen && !sendOpen ? QObject::tr("Send Logic Live Input") : starting ? QObject::tr("Starting…") :
         info.stopInFlight ? QObject::tr("Stopping…") : stopping ? QObject::tr("Retry Stop") :
-        info.active ? QObject::tr("Stop Capture") : QObject::tr("Start Capture"));
+        info.active ? QObject::tr("Stop") : QObject::tr("Start"));
     if (liveOpen && !sendOpen) ui->btnTraceCapture->setEnabled(false);
     // A latched non-fatal failure (error frame, bus warning, overrun) does not stop the capture:
     // the headline must say whether Trace is still confirmed ON, so a valid capture is not abandoned.
     QString failed;
     if (info.failed) {
-        failed = (info.liveInput && !info.active) ? QObject::tr("AFM live input ended with an error; not recording") :
+        failed = (info.liveInput && !info.active) ? QObject::tr("Send Logic live input ended with an error; not recording") :
                  info.traceOn ? QObject::tr("Capture continues; an error occurred") :
                  info.active ? QObject::tr("Capture error; Trace state UNKNOWN/stale") : QObject::tr("Capture error; not recording");
         if (info.storageSuspect) failed += QObject::tr("; storage suspect");
@@ -159,7 +159,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     QString status = starting ? QObject::tr("Starting; not recording yet") :
                      stopping ? QObject::tr("Stop not complete; please retry Stop") : info.failed ? failed :
                      (info.startCompleted && !info.startSucceeded) ? (info.liveInput ?
-                         QObject::tr("AFM live input failed to start; see the diagnostics log") : QObject::tr("Start failed; see the diagnostics log, then retry")) :
+                         QObject::tr("Send Logic live input failed to start; see the diagnostics log") : QObject::tr("Start failed; see the diagnostics log, then retry")) :
                      (info.active && info.storageSuspect) ? QObject::tr("Capturing; storage suspect (details below), recording reliability not confirmed") :
                      info.traceReady ? QObject::tr("Trace Ready, recording; integrity not verified") :
                      info.active ? QObject::tr("Capturing; Trace state UNKNOWN/stale") :
@@ -171,11 +171,11 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     // input runs without Trace.
     const bool noTrace = info.liveInput && info.traceClosure == CANConnection::TraceClosure::NotStarted;
     if (liveOpen && noTrace) {
-        status = (starting ? QObject::tr("AFM live input starting") : QObject::tr("AFM simulation running: PCAN live input")) +
-                 QObject::tr(" (Trace not used, no TRC recorded; stop it in the AFM panel)");
+        status = (starting ? QObject::tr("Send Logic live input starting") : QObject::tr("Send Logic running: PCAN live input")) +
+                 QObject::tr(" (Trace not used, no TRC recorded; stop it in the Send Logic panel)");
         if (info.failed) status += QObject::tr("; an error occurred (details below), input integrity not confirmed");
     } else if (liveOpen && !starting && !info.failed) {
-        status = QObject::tr("Send session running: ") + status + QObject::tr(" (Stop Capture ends it and the logic)");
+        status = QObject::tr("Capturing and sending (Send frames): ") + status + QObject::tr(" (Stop ends it and the logic)");
     }
     if (info.jsInput && info.active && !info.stopInFlight)
         status += QObject::tr("; logic running on this capture (passive JS; Trace records every frame)");
@@ -208,7 +208,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     }
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
-    if (simulationBlocks) status = QObject::tr("AFM simulation running; capture cannot start; ") + status;
+    if (simulationBlocks) status = QObject::tr("Send Logic running; capture cannot start; ") + status;
     ui->lblTraceCaptureStatus->setText(status);
     const QString folderLink = QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped();
     const bool previousSession = !starting && !info.directory.isEmpty() && info.directory == state.priorDirectory;
@@ -302,6 +302,9 @@ MainWindow::MainWindow(QWidget *parent) :
     // Issue #2: System Load beside the capture controls; its own low-priority sampler thread.
     systemLoadBar = new SystemLoadBar(this);
     ui->verticalLayout_2->insertWidget(2, systemLoadBar);
+    // Issue #4 7534491302: the height the status panels above do not need goes to the frame list
+    // and the capture controls (Start, AFM, Send frames), not to empty space between panels.
+    ui->verticalLayout_2->setStretchFactor(ui->splitterMain, 1);
     {
         // Issue #2: the panels above the splitter (wrapped Stop/health text, readiness, System Load,
         // acceptance) can need more height than the screen has; the right panel then scrolls instead
@@ -374,8 +377,8 @@ MainWindow::MainWindow(QWidget *parent) :
         // removed right after its retirement cannot leave the panel's busy state latched.
         acceptancePanel->observe(observed, haveConnection && checkSession);
         R2UploadDialog::setCaptureBusy(captureBusy); // capture first: uploads pause, resume after Stop
-        // Issue #4 7533294804: the logic of a Start Capture in a sending mode starts once its session
-        // runs. If it cannot, the session is ended too (as a capture does not start without its logic).
+        // Issue #4 7533294804 / 7534909702: the logic of a Start with "Send frames" starts once its
+        // session runs. If it cannot, the session is ended too (as a capture does not start without its logic).
         if (captureUi->sessionLogic.isValid()) {
             CANConnection* session = captureUi->logicSession.data();
             const bool sessionOpen = session && sendSessionWindow && sendSessionWindow->running();
@@ -402,7 +405,7 @@ MainWindow::MainWindow(QWidget *parent) :
         if (captureUi->owner != connection) { captureUi->owner = connection; captureUi->error.clear(); }
         const auto info = connection->captureControlState();
         if (info.stopInFlight || info.startInFlight) return;
-        // Issue #4 7533294804: a send session (started by Start Capture) is ended by Stop Capture.
+        // Issue #4 7533294804 / 7534909702: a send session (started by Start) is ended by Stop.
         const bool sendSession = sendSessionWindow && sendSessionWindow->running();
         if (info.liveInput && info.active && !sendSession) { // the AFM simulation owns this session
             captureUi->error.clear(); // AFM already supplies the live session status and Stop guidance.
@@ -412,12 +415,13 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!stopping && !preflightPassed) captureUi->priorDirectory = info.directory;
         const QString scenario = ui->cbCaptureScenario->currentText().simplified();
         if (!stopping && afmPanel && afmPanel->isBusy()) {
-            captureUi->error = tr("AFM simulation running; stop the simulation first"); refreshCaptureControls(ui, *captureUi, true); return;
+            captureUi->error = tr("Send Logic running; stop it first"); refreshCaptureControls(ui, *captureUi, true); return;
         }
         if (!stopping && scenario.isEmpty()) {
             captureUi->error = tr("Enter a capture scenario"); refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); return;
         }
-        // Issue #4 7533294804: a sending mode starts only with every condition confirmed for this session.
+        // Issue #4 7534909702: with "Send frames", Start needs the one PCAN connection that can transmit
+        // and the last send session's records closed (readyToStart says which is missing).
         QString sendRefused;
         if (!stopping && sendSessionWindow && sendSessionWindow->sendingChosen() && !sendSessionWindow->readyToStart(&sendRefused)) {
             captureUi->error = tr("Not started: %1").arg(sendRefused);
@@ -460,9 +464,9 @@ MainWindow::MainWindow(QWidget *parent) :
             static_cast<PCANBasicConnection*>(connection)->setNextSessionRoot(readinessPanel->sessionRoot());
         }
 #endif
-        // Issue #4 7533294804: in a sending mode (the send session panel in the capture controls)
-        // Start Capture starts the send session (Trace ON, the capture's scenario and labels) and,
-        // once it runs, the logic on it; Stop Capture ends the logic first, then the session.
+        // Issue #4 7534909702: with "Send frames" checked (the default) Start starts the send session
+        // (Trace ON, the capture's scenario and labels) and, once it runs, the logic on it; Stop ends
+        // the logic first, then the session. Unchecked: the capture below, listen-only.
         if (stopping && sendSession) {
             captureUi->logicSession.clear();
             captureUi->sessionLogic = AfmLogicPackage();
@@ -526,14 +530,10 @@ MainWindow::MainWindow(QWidget *parent) :
     afmPanel = new AfmSimPanel(AfmSimPanel::defaultConfig([this] { return *model->getListReference(); }),
                                ui->rightPanelWidget);
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), afmPanel);
-    // Issue #4 7533294804: the sending mode of the next Start Capture (passive by default) and its
-    // confirmations sit with the capture controls; Start/Stop Capture start and end the session with
-    // the logic, so the window's own Start/Stop are not shown. (It was Send Frames > PCAN Send and
-    // Diagnostics Session..., issue #4 7511654223.)
+    // Issue #4 7534909702: "Send frames" (checked by default) sits with the capture controls; the
+    // main window's Start/Stop start and end the capture, the send session and the logic.
     sendSessionWindow = new SendSessionWindow(ui->rightPanelWidget);
     sendSessionWindow->setWindowFlags(Qt::Widget);
-    for (const char* name : {"startButton", "stopButton"})
-        if (auto* own = sendSessionWindow->findChild<QPushButton*>(QLatin1String(name))) own->hide();
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), sendSessionWindow);
     connect(sendSessionWindow, &SendSessionWindow::openSettings, this,
             [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Send); });

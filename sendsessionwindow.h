@@ -18,8 +18,6 @@ class DiagnosticsLog;
 class PcanSendSink;
 class QCheckBox;
 class QLabel;
-class QPushButton;
-class QRadioButton;
 class QTimer;
 
 class SendSessionWindow : public QDialog
@@ -35,21 +33,20 @@ public:
     // The running or last session's diagnostics record (null before the first session).
     std::shared_ptr<DiagnosticsLog> diagnostics() const { return mLog; }
     bool running() const;
-    // Issue #4 7533294804: the main window's Start Capture starts the session of the mode chosen
-    // here (with the capture's scenario) and its Stop Capture ends it; this window is shown in the
-    // capture controls without its own Start/Stop. Passive (the default): Start Capture captures.
+    // Issue #4 7534909702 (maintainer): the main window's Start starts the capture and, with "Send
+    // frames" checked (the default), this send session (Trace ON, the capture's scenario): the
+    // signed JS logic's frames go to the bus through it. Unchecked: Start only captures. There are
+    // no sending modes or confirmations; Stop ends the logic and the session.
     bool sendingChosen() const;
-    // Starts a session as Start does: only in a sending mode with every condition confirmed, and
-    // only after the last session's records are closed. False: not started, message() says why.
+    // Starts a session once the last session's records are closed. False: not started,
+    // message() says why.
     bool startSession(const QString& scenario);
     // Whether startSession would start now; the reason when not.
     bool readyToStart(QString* why = nullptr) const;
     void reject() override;
     QString message() const { return mMessage; }
 
-    // Widgets are reachable by objectName for tests: modePassive, modeBench, modeVehicle,
-    // confirmBench, confirmAuthorized, confirmStationary, confirmRisk, startButton, stopButton,
-    // openSettings, statusLabel.
+    // Widgets are reachable by objectName for tests: sendFrames, openSettings, statusLabel.
 
 signals:
     void openSettings(); // File > BlueV8 Settings, Send and diagnostics
@@ -58,7 +55,6 @@ signals:
     void sessionRecorded(const QString& folder);
 
 public slots:
-    void start();
     void stop();
 
 private:
@@ -67,10 +63,8 @@ private:
     void saveReport();
     void endRecord(const QString& reason);
 
-    QRadioButton *mPassive = nullptr, *mBench = nullptr, *mVehicle = nullptr;
-    QCheckBox *mConfirmBench = nullptr, *mConfirmAuthorized = nullptr, *mConfirmStationary = nullptr, *mConfirmRisk = nullptr;
-    QPushButton *mStart = nullptr, *mStop = nullptr;
-    QLabel *mConnection = nullptr, *mStatus = nullptr, *mRisk = nullptr;
+    QCheckBox* mSendFrames = nullptr;
+    QLabel *mConnection = nullptr, *mStatus = nullptr;
     QTimer* mTimer = nullptr;
     QPointer<CANConnection> mConnectionUsed;
     std::shared_ptr<PcanSendSink> mSink;

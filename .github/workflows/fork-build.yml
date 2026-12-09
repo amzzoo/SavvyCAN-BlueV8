@@ -155,9 +155,15 @@ jobs:
           python-version: '3.14'
 
       # Seconds, before the long MSVC build: GCC accepts a directive inside a macro argument,
-      # MSVC fails with C2121 (CI 48027718709, 48088863667).
-      - name: Check no preprocessor directive inside a macro argument
+      # MSVC fails with C2121 (CI 48027718709, 48088863667); a Windows-header macro used as a name
+      # (small, near, far, hyper) fails only with MSVC (CI 48195137632).
+      - name: Check MSVC-only compile errors (directive in a macro argument, Windows macro names)
         run: python tools/ci/check_macro_directives.py
+
+      # Seconds too: a required Qt Test case that was removed fails only after the whole run
+      # (CI 48197324547).
+      - name: Check every required test case still exists
+        run: python tools/ci/check_required_cases.py
 
       - name: Prepare Qt Libraries
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4

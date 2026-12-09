@@ -154,9 +154,7 @@ bool AfmFrameFilter::parse(const QVariant &value, AfmFrameFilter *out, QString *
         return true;
     }
     if (rules.isEmpty()) return fail(QStringLiteral("mode \"%1\" needs at least one rule").arg(mode));
-    if (rules.size() > MaxRules) return fail(QStringLiteral("more than %1 rules").arg(MaxRules));
     filter.mMode = mode == QLatin1String("INCLUDE") ? Mode::Include : Mode::Exclude;
-    int items = 0;
     QStringList described;
     for (int r = 0; r < rules.size(); ++r) {
         const QString where = QStringLiteral("rule %1").arg(r + 1);
@@ -182,7 +180,6 @@ bool AfmFrameFilter::parse(const QVariant &value, AfmFrameFilter *out, QString *
             rule.anyId = false;
             QStringList shownIds;
             for (const QVariant &item : list) {
-                if (++items > MaxItems) return fail(QStringLiteral("more than %1 id/dlc items").arg(MaxItems));
                 const QString what = where + QStringLiteral(" id");
                 quint32 lowest = 0; // the smallest ID the item can match, for the 11-bit check
                 if (isMap(item)) {
@@ -263,7 +260,6 @@ bool AfmFrameFilter::parse(const QVariant &value, AfmFrameFilter *out, QString *
             rule.lengths = 0;
             QStringList shownLengths;
             for (const QVariant &item : list) {
-                if (++items > MaxItems) return fail(QStringLiteral("more than %1 id/dlc items").arg(MaxItems));
                 const QString what = where + QStringLiteral(" dlc");
                 quint32 from = 0, to = 0;
                 QString a, b;

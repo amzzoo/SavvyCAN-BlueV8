@@ -3,57 +3,30 @@
 #include "bus_protocols/diagnosticnotes.h"
 #include "connections/canconmanager.h"
 #include "connections/canconnection.h"
+#include "bus_protocols/diagnosticsettings.h"
 #include "connections/diagnosticslog.h"
 #include "connections/pcansendsink.h"
 
-#include <QButtonGroup>
 #include <QCheckBox>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QRadioButton>
 #include <QTimer>
 #include <QVBoxLayout>
-
-namespace {
-QCheckBox* check(QWidget* parent, const char* name, const QString& text)
-{
-    auto* box = new QCheckBox(text, parent);
-    box->setObjectName(QLatin1String(name));
-    return box;
-}
-} // namespace
 
 SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
 {
     setWindowTitle(tr("PCAN Send and Diagnostics Session"));
     auto* layout = new QVBoxLayout(this);
 
-    auto* modes = new QGroupBox(tr("Mode"), this);
-    auto* modeLayout = new QVBoxLayout(modes);
-    mPassive = new QRadioButton(tr("Passive capture (default): listen-only, nothing is sent"), modes);
-    mPassive->setObjectName(QStringLiteral("modePassive"));
-    mBench = new QRadioButton(tr("Isolated bench: raw frames and diagnostic requests, NOT on a vehicle"), modes);
-    mBench->setObjectName(QStringLiteral("modeBench"));
-    mVehicle = new QRadioButton(tr("Vehicle diagnostics: authorized, read-only requests only"), modes);
-    mVehicle->setObjectName(QStringLiteral("modeVehicle"));
-    auto* group = new QButtonGroup(this);
-    for (auto* b : {mPassive, mBench, mVehicle}) { group->addButton(b); modeLayout->addWidget(b); }
-    mPassive->setChecked(true);
-    mRisk = new QLabel(modes);
-    mRisk->setWordWrap(true);
-    modeLayout->addWidget(mRisk);
-    mConfirmBench = check(modes, "confirmBench", tr("This PCAN is connected to an isolated bench, not to a vehicle"));
-    mConfirmAuthorized = check(modes, "confirmAuthorized", tr("I am authorized by the vehicle's owner to run diagnostics on it"));
-    mConfirmStationary = check(modes, "confirmStationary",
-                               tr("The vehicle is stationary and secured (parked, parking brake on), not being driven"));
-    mConfirmRisk = check(modes, "confirmRisk",
-                         tr("I understand the PCAN now transmits and acknowledges frames on this bus, and I will Stop at "
-                            "anything unexpected"));
-    for (auto* b : {mConfirmBench, mConfirmAuthorized, mConfirmStationary, mConfirmRisk}) modeLayout->addWidget(b);
-    layout->addWidget(modes);
-
+    // Issue #4 7534909702 (maintainer): one choice, no modes or confirmations. Checked (the
+    // default): Start also sends what the signed JS logic sends; unchecked: Start only captures.
+    mSendFrames = new QCheckBox(tr("Send frames"), this);
+    mSendFrames->setObjectName(QStringLiteral("sendFrames"));
+    mSendFrames->setChecked(true);
+    mSendFrames->setToolTip(tr("Checked: Start captures and sends the frames of the signed JS logic (the PCAN transmits and "
+                               "acknowledges frames on the bus). Unchecked: Start only captures, listen-only."));
+    layout->addWidget(mSendFrames);
     // Issue #4 7533130257: the send-session settings (with the AFM and diagnostic parameters) are in
     // File > BlueV8 Settings, Send and diagnostics; a session uses the saved ones from its Start.
     auto* settings = new QPushButton(tr("Send settings (BlueV8 Settings)…"), this);
@@ -66,14 +39,6 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     mConnection = new QLabel(this);
     mConnection->setWordWrap(true);
     layout->addWidget(mConnection);
-    auto* buttons = new QHBoxLayout;
-    mStart = new QPushButton(tr("Start send session"), this);
-    mStart->setObjectName(QStringLiteral("startButton"));
-    mStop = new QPushButton(tr("Stop"), this);
-    mStop->setObjectName(QStringLiteral("stopButton"));
-    buttons->addWidget(mStart);
-    buttons->addWidget(mStop);
-    layout->addLayout(buttons);
     mStatus = new QLabel(this);
     mStatus->setObjectName(QStringLiteral("statusLabel"));
     mStatus->setWordWrap(true);
@@ -81,12 +46,6 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     layout->addWidget(mStatus);
 
     connect(settings, &QPushButton::clicked, this, &SendSessionWindow::openSettings);
-    for (auto* b : {mPassive, mBench, mVehicle})
-        connect(b, &QRadioButton::toggled, this, &SendSessionWindow::refresh);
-    for (auto* b : {mConfirmBench, mConfirmAuthorized, mConfirmStationary, mConfirmRisk})
-        connect(b, &QCheckBox::toggled, this, &SendSessionWindow::refresh);
-    connect(mStart, &QPushButton::clicked, this, &SendSessionWindow::start);
-    connect(mStop, &QPushButton::clicked, this, &SendSessionWindow::stop);
     mTimer = new QTimer(this);
     mTimer->setInterval(50); // the UNKNOWN watchdog; the rest is refreshed every 5th tick
     connect(mTimer, &QTimer::timeout, this, &SendSessionWindow::tick);
@@ -102,7 +61,7 @@ SendSessionWindow::~SendSessionWindow()
         // The record is closed with the window: what is queued and the final line are written
         // (the writer is given a moment), then the report gets the record's last summary.
         endRecord(QStringLiteral("window closed"));
-        mLog->waitFinished(2000);
+        mLog->waitFinished(mLog->closeWaitMs()); // BlueV8 Settings, default 2000 ms (issue #4 7535146172)
         saveReport();
     }
 }
@@ -135,26 +94,16 @@ bool SendSessionWindow::running() const
     return mSink && !mSessionEnded;
 }
 
-void SendSessionWindow::start()
-{
-    startSession(QString());
-}
-
 bool SendSessionWindow::sendingChosen() const
 {
-    return !mPassive->isChecked();
+    return mSendFrames->isChecked();
 }
 
 bool SendSessionWindow::readyToStart(QString* why) const
 {
     QString reason;
-    const bool vehicle = mVehicle->isChecked();
-    const bool confirmed = vehicle ? (mConfirmAuthorized->isChecked() && mConfirmStationary->isChecked() && mConfirmRisk->isChecked())
-                                   : (mBench->isChecked() && mConfirmBench->isChecked() && mConfirmRisk->isChecked());
     if (running() || !mRecordFinal) // the last session's records are closed first
         reason = tr("The last send session's records are still being closed; Start again in a moment.");
-    else if (mPassive->isChecked() || !confirmed)
-        reason = tr("Choose a sending mode and confirm every condition first.");
     else
         sendConnection(&reason);
     if (why) *why = reason;
@@ -170,11 +119,10 @@ bool SendSessionWindow::startSession(const QString& scenario)
 {
     QString why;
     if (!readyToStart(&why)) { mMessage = why; refresh(); return false; }
-    const bool vehicle = mVehicle->isChecked();
     CANConnection* connection = sendConnection();
     const PcanSendSink::Settings settings = PcanSendSink::Settings::load(); // File > BlueV8 Settings
-    auto sink = std::make_shared<PcanSendSink>(vehicle ? PcanSendSink::Mode::VehicleReadOnly : PcanSendSink::Mode::IsolatedBench,
-                                               settings);
+    // Any valid Classic CAN frame the logic sends (no read-only list: 7534909702).
+    auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, settings);
     sink->setScenario(scenario);
     if (!connection->startSendSession(sink)) {
         mMessage = tr("Start refused: stop any capture or simulation on this PCAN connection first.");
@@ -188,7 +136,8 @@ bool SendSessionWindow::startSession(const QString& scenario)
     // Issue #4 7516969432: the session's own record of its diagnostic requests and answers.
     // The handlers add to it whether or not a window shows the result; entries wait in its
     // bounded queue until the session folder is known (tick()).
-    mLog = std::make_shared<DiagnosticsLog>();
+    const DiagnosticSettings diagnostics = DiagnosticSettings::load(); // File > BlueV8 Settings
+    mLog = std::make_shared<DiagnosticsLog>(diagnostics.recordQueue, diagnostics.recordCloseWaitMs);
     mRecordFinal = false;
     DiagnosticNotes::setSink([log = mLog](QJsonObject entry) { log->add(std::move(entry)); });
     mMessage = tr("Starting…");
@@ -241,8 +190,6 @@ void SendSessionWindow::tick()
                 mSessionEnded = true;
                 // Stop is complete: no more entries, the writer finishes the record (final line).
                 endRecord(mStopRequested ? QStringLiteral("session ended after Stop") : QStringLiteral("session ended"));
-                // Every new session is confirmed again, after a fault or UNKNOWN most of all.
-                for (auto* b : {mConfirmBench, mConfirmAuthorized, mConfirmStationary, mConfirmRisk}) b->setChecked(false);
                 saveReport();
                 refresh();
             }
@@ -264,33 +211,10 @@ void SendSessionWindow::tick()
 
 void SendSessionWindow::refresh()
 {
-    const bool vehicle = mVehicle->isChecked(), bench = mBench->isChecked();
-    if (vehicle)
-        mRisk->setText(tr("Only read-only diagnostic requests are sent: OBD-II services 01, 02, 03, 06, 07, 09, 0A and UDS 22, "
-                          "19, 3E, 10 01, as ISO-TP single frames to 0x7DF/0x7E0-0x7E7 or 0x18DB33F1/0x18DAxxF1, plus ISO-TP "
-                          "flow control. Raw frames, clearing codes, writes, routines, security access, communication or "
-                          "I/O control and any engine or emission control are refused and recorded. Even reading puts the "
-                          "PCAN on the bus: use it only with authorization, on a stationary vehicle, and within the law."));
-    else if (bench)
-        mRisk->setText(tr("Any valid Classic CAN frame is sent, including diagnostic writes. Only for ECUs or simulators "
-                          "that are not connected to a vehicle."));
-    else
-        mRisk->setText(tr("Capture stays passive and listen-only from the main window. Nothing is sent from here."));
-    mConfirmBench->setVisible(bench);
-    mConfirmAuthorized->setVisible(vehicle);
-    mConfirmStationary->setVisible(vehicle);
-    mConfirmRisk->setVisible(bench || vehicle);
-    const bool confirmed = vehicle ? (mConfirmAuthorized->isChecked() && mConfirmStationary->isChecked() && mConfirmRisk->isChecked())
-                                   : (bench && mConfirmBench->isChecked() && mConfirmRisk->isChecked());
     QString why;
     CANConnection* connection = running() ? mConnectionUsed.data() : sendConnection(&why);
     mConnection->setText(connection ? tr("Connection: %1").arg(connection->getPort()) : why);
-    const bool active = running();
-    mStart->setEnabled(!active && mRecordFinal && confirmed && connection);
-    mStop->setEnabled(active && !mStopRequested);
-    for (QWidget* w : std::initializer_list<QWidget*>{mPassive, mBench, mVehicle, mConfirmBench, mConfirmAuthorized,
-                                                      mConfirmStationary, mConfirmRisk})
-        w->setEnabled(!active);
+    mSendFrames->setEnabled(!running());
     QString text;
     if (mSink) {
         const auto c = mSink->counters();

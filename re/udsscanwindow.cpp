@@ -609,11 +609,12 @@ void UDSScanWindow::startScan()
     udsHandler->setReception(true);
     udsHandler->setProcessAllIDs(true);
     udsHandler->setFlowCtrl(true);
-    //Issue #4 7526447639: the driver-result wait and the ISO-TP response window saved in the PCAN
-    //Send and Diagnostics Session window, from this scan on
+    //Issue #4 7526447639: the driver-result wait and the ISO-TP response window saved in File >
+    //BlueV8 Settings, from this scan on
     const DiagnosticSettings diagnostics = DiagnosticSettings::load();
     sendDeadline->setInterval(diagnostics.udsSendTimeoutMs);
     udsHandler->setResponseWindow(diagnostics.isotpResponseWindowMs);
+    udsHandler->setFlowControlTimeout(diagnostics.isotpFlowControlMs);
 
     waitTimer->setInterval(ui->spinDelay->value());
 

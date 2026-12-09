@@ -240,7 +240,7 @@ CANConnection::LiveWriteResult PCANBasicConnection::writeActiveFrame(quint64 req
     // return is the owner's watchdog's (UNKNOWN); here its late result is only recorded.
     const auto sink = mActiveSink; // a failure below can release the session and reset mActiveSink
     const LiveWritePolicy policy = sink->writePolicy();
-    const int retries = std::clamp(policy.retries, 0, 5), backoffMs = std::clamp(policy.backoffMs, 0, 100);
+    const int retries = std::max(policy.retries, 0), backoffMs = std::max(policy.backoffMs, 0); // no upper limit (7535146172)
     LiveWriteOutcome outcome;
     const auto finish = [&](LiveWriteResult result) {
         outcome.result = result;
@@ -335,7 +335,7 @@ CANConnection::SendTicket PCANBasicConnection::submitFrame(const CommFrame& fram
     SendTicket ticket;
     const auto sink = std::atomic_load(&mSendSink);
     if (!sink) {
-        ticket.detail = QStringLiteral("PCAN sends only through an armed send session (Start Capture in a sending mode)");
+        ticket.detail = QStringLiteral("PCAN sends only through a send session (Start with Send frames checked)");
         return ticket;
     }
     switch (sink->submit(frame, &ticket.id)) {
@@ -850,7 +850,7 @@ void PCANBasicConnection::piStarted()
     const bool live = bool(mStartLiveSink);
     const bool active = bool(mStartActiveSink);
     // Maintainer 2026-12-08 (Windows session, "主动诊断期间仍不记录 TRC ... 立即修改"): a send
-    // session (Start Capture in a sending mode, issue #4 7533294804) enables and verifies Trace and
+    // session (Start with Send frames checked, issue #4 7534909702) enables and verifies Trace and
     // records TRC as a capture does. Only the AFM live input (listen-only or isolated bench
     // active) runs without Trace.
     const auto send = std::atomic_load(&mSendSink);
@@ -1110,16 +1110,17 @@ void PCANBasicConnection::drain()
     bool empty = false;
     int reads = 0;
     mDrainReads = 0;
-    // Record how this batch ended and publish it when this is the final drain, without
-    // changing the existing 4096-call bound.
-    auto recordExit = qScopeGuard([this, &empty, &reads] {
+    // Issue #4 7535146172 part 2: the bound is the "reads per batch" setting (default 4096).
+    const int batchReads = mReadsPerBatch.load();
+    // Record how this batch ended and publish it when this is the final drain.
+    auto recordExit = qScopeGuard([this, &empty, &reads, batchReads] {
         mLastDrainReads = reads;
-        mLastDrainExit = empty ? 1 : (reads >= 4096 && mInitialized && mReading) ? 2 : 3;
+        mLastDrainExit = empty ? 1 : (reads >= batchReads && mInitialized && mReading) ? 2 : 3;
         // Declared after measureBatch, so this runs first: publish before any deferred requestStop().
         publishFinalDrain(mLastDrainExit, mLastDrainReads);
     });
     // Yield only to this worker's event loop: stop/health checks must remain serviceable under load.
-    for (int n=0; n<4096 && mInitialized && mReading; ++n) {
+    for (int n=0; n<batchReads && mInitialized && mReading; ++n) {
         ++reads;
         mDrainReads = reads;
         TPCANMsg msg{}; TPCANTimestamp stamp{};

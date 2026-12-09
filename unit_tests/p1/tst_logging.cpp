@@ -19,6 +19,7 @@
 #else
 #include <unistd.h>
 #endif
+#include <QCheckBox>
 #include "mainwindow.h"
 #include "captureerrorslot.h"
 #include "framefileio.h"
@@ -195,6 +196,10 @@ private slots:
         PcanRuntime::setCheckForTest([](bool) { return QList<Readiness::Item>{}; });
 #endif
         window = new MainWindow;
+        // Issue #4 7534909702: "Send frames" is checked by default and then Start needs a PCAN that
+        // can transmit (the FakeApi one cannot). These tests are the capture-only path (unchecked);
+        // Start with sending is covered by tst_afm mainWindowStartCaptureSendSession.
+        if (auto *send = window->findChild<QCheckBox*>(QStringLiteral("sendFrames"))) send->setChecked(false);
         // Issue #2: the pre-Start check itself is covered by the D2 suite. Here it must not
         // depend on the runner's disk, battery or PCAN runtime, and must never open a dialog.
         window->readinessPanel->systemChecksForTest = [](const QString&) { return QList<Readiness::Item>{}; };

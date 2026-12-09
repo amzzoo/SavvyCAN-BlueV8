@@ -47,7 +47,7 @@
 - 本批（分支 `codex/d2-windows-claude-issue4-prefilter-20261208` 头 8078565（代码在 99e1ee3，8078565 只加报告 §3.1），普通 merge 9ef6559 进 main）：
   - 逻辑脚本可选声明 `onFrameFilter = {mode, rules}`：`ALL`（默认，旧包不受影响）、`INCLUDE`、`EXCLUDE`；条件只有 CAN ID（精确值、列表、范围、掩码、十六进制通配）、ID 类型（11/29 位）和 DLC（值或范围）；同一条规则内 AND，规则之间 OR。规则写在逻辑脚本里，受包签名保护；加载时检查并预计算，非法规则（未知字段、超过 29 位、范围反了等）一律拒绝，运行报 fault。新文件 `afm/afmframefilter.{h,cpp}`。
   - 只决定是否调用 onFrame：帧照常接收、记录、显示，照常推进逻辑时钟，onTick 时序不变。`filtered` 和 `dropped` 分开计数。适用于离线回放和被动 Shadow。
-  - `tools/ci/check_macro_directives.py`：宏参数里有 `#ifdef` 等指令就报错（GCC 不报、MSVC C2121），D2 Windows CI 编译前先跑；今天出过两次（CI 48027718709、48088863667）。用法在 `scripts/README.md`。
+  - `tools/ci/check_macro_directives.py`：宏参数里有 `#ifdef` 等指令就报错（GCC 不报、MSVC C2121）；2026-12-09 起也挡 Windows 头里的小写宏当名字（`small` 等，CI 48195137632），D2 Windows CI 编译前先跑；今天出过两次（CI 48027718709、48088863667）。用法在 `scripts/README.md`。
   - Profile 工具：实时阶段追平时把被筛掉的帧也算上（原来白等 30 秒超时），每帧 CPU 按注入帧数平均。
 - 验证：Windows CI [Run 48091778581](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48091778581)（99e1ee3；新的宏检查一步也跑了）通过。本机 Linux（Qt 6.8.3）`bluev8_p1_afm` 78 过 / 1 跳过，`bluev8_p1_afm_isolation` 88 过 / 2 跳过。
 - 收益（本机 Linux 实测各一次，见 `reports/Development/AFM_Send_Profile_2026-12-08.md` §3.1 和 #4 留言 7521509966）：200000 帧里只有 15000 帧是逻辑要的 3 个 ID 时，离线回放 worker CPU 4.64 → 0.46 µs/帧；实时 8000 帧/秒时 worker 7.59 → 2.59 µs/帧、整个进程 10.03 → 5.38 µs/帧；输出和 onTick 次数不变，丢帧 0。

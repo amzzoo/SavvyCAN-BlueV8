@@ -117,6 +117,11 @@ void Obd2Poller::setResponseWindow(int ms)
     isotp->setResponseWindow(ms);
 }
 
+void Obd2Poller::setFlowControlTimeout(int ms)
+{
+    isotp->setFlowControlTimeout(ms);
+}
+
 void Obd2Poller::setPollList(const QList<PollItem> &items)
 {
     pollList = items;

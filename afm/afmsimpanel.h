@@ -41,7 +41,7 @@ class QThread;
 // consume a bounded output queue. Records summarize each run without storing frames.
 //
 // Active vehicle diagnostics by the logic (maintainer 2026-12-08): with a PCAN send session
-// running (Start Capture in a sending mode, issue #4 7533294804: startOnSendSession), the run is on
+// running (Start with Send frames checked, issue #4 7534909702: startOnSendSession), the run is on
 // that session (SendSession mode): its input is the frames the session receives, and every
 // sim.output goes to the session like a Frame Sender frame. The session's own rules decide
 // what is sent (an authorized vehicle session: read-only diagnostic requests only, its rate
@@ -69,7 +69,9 @@ public:
         // the saved settings) each Start replaces them with what it returns.
         AfmRunSettings run;
         std::function<AfmRunSettings()> loadRun;
-        int pcanWriteTimeoutMs = 2000; // close output admission and report the pending SDK result as UNKNOWN
+        // ACTIVE PCAN bench: a longer CAN_Write closes output admission and reports the pending SDK
+        // result as UNKNOWN. With loadRun set, each Start takes AfmRunSettings::benchWriteTimeoutMs.
+        int pcanWriteTimeoutMs = 2000;
         // Issue #4 7522801141: the run controls (input, bench, with-capture option, Start/Stop,
         // mode) are for development and bench tests only; the daily view is the logic status,
         // Update Logic and the main window's capture. Setting AFM/DeveloperControls shows them.
@@ -100,7 +102,7 @@ public:
     // verified logic, or while a newer one downloads, it asks first (7524658816/7524744899);
     // No sets *cancelled and the capture does not start.
     std::shared_ptr<CANConnection::LiveInputSink> startWithCapture(QString *refused, bool *cancelled = nullptr);
-    // Issue #4 7533294804: Start Capture in a sending mode (the send session window in the capture
+    // Issue #4 7534909702: Start with Send frames checked (the send session panel in the capture
     // controls). logicForStart asks the capture's logic question and returns the logic the run will
     // use: invalid when the session runs without it ("Run the logic with Trace Capture" unchecked,
     // no verified logic and Yes to going on without it); *cancelled: No, nothing starts. Once the
