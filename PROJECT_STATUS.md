@@ -1,7 +1,32 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#18（统计分收到 / 发送两块、突然关机的问答）已交付（2026-12-10）
+## 当前 Checkpoint：#18 7586310248（X / 关机先 Stop、打开即标中断会话、TRC 尾截断可传、代码审计修复）已交付（2026-12-10）
+
+- 更新：2026-12-10 ~14:50 UTC，Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（审计用了 3 个只读子代理）。
+- main：`a922564`。
+  - 第一批：先合 `1d4007e`，即分支 `codex/d2-windows-claude-issue18-shutdown-20261210` 的 `7f52316`，CI [48555203283](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48555203283)。
+  - 第二批：再合审计修复，分支 `codex/d2-windows-claude-issue18-audit-20261210` 的 `705cbe9`，CI [48556635816](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48556635816)。
+  - 安装包 [installer-a922564](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-a922564)（SHA-256 `f72c8712…`，不登录下载核对过，latest 指向它）。之前还发过 installer-1d4007e（只有 a/b/c）。
+- 已交付、等维护者看：[#18](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/18)（回报 [7588187948](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/18#issuecomment-7588187948)）。
+  - X / File → Exit：先像 Stop 一样收尾（停逻辑、Stop 采集、发送会话记录写完、文件夹改成 Stop 后的名字），再关。
+  - a. Windows 关机 / 注销：拦下关机（ShutdownBlockReason），等 Stop 做完。
+  - b. 一打开就在后台标出上次没正常结束的会话（session.json 标 interrupted），并补改文件夹名，时长算到最后一条 TRC 记录。
+  - c. 检查失败只因为 TRC 尾巴截断时：那一项标 UNKNOWN，截断的那行不进检查、不进 ZIP，可以 Upload。
+  - 审计修复：
+    - 发送 UNKNOWN 看门狗改为在锁内复核；
+    - ISO-TP 多帧请求的窗口从最后一帧算起；
+    - 多帧应答从第一帧起给一个完整窗口；
+    - 功能寻址的流控发给物理地址；
+    - STmin 保留值按 127 ms；
+    - 面板不动 Folder… 打的 ZIP（没有 manifest 的）；
+    - Delete 确认框列出不在会话包里的文件。
+  - 审计第 3 条（左侧统计 Clear 基线）、第 11 条（R2 单次 PUT 412）影响小，没改。
+  - 保护清单见回报，等维护者审计：等待上限是"记录关闭等待"的 3 倍；Stop 失败时不等；b 不动被占用的、本次运行自己建的、链接的文件夹。
+- 本机测试（MSVC Release）：P1 五组 5/5 过；d2_fake 305 过、1 败（`diagnosticsRecoverySkipsLinks`，本机没有符号链接权限）；r2 29 过。
+- 未做（不宣称）：真实 PCAN、台架、实车；真正关机 / 注销和断电后打开，都没有实测（测试用的是 Fake PCAN 和模拟的中断文件夹）。
+
+## 上一个 Checkpoint：#18（统计分收到 / 发送两块、突然关机的问答）已交付（2026-12-10）
 
 - 更新：2026-12-10（UTC 2026-12-09），Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（一个只读调查子代理）。
 - main：`72652d2`（分支 `codex/d2-windows-claude-issue18-diagsplit-20261210` 的 `c41ef26`，CI [48402826028](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48402826028)）。安装包 [installer-72652d2](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-72652d2)（SHA-256 `3c6ad20c…`，不登录下载核对过）；截图分支 `codex/d2-windows-claude-screenshots-20261209` `0614690`。
