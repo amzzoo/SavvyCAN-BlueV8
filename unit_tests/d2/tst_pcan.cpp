@@ -2937,6 +2937,73 @@ private slots:
         QCOMPARE(sent.size(), 4);
         QCOMPARE(aborted.size(), before);
     }
+    // Issue #18 7586310248 (audit): a multi-frame request's window starts when its last frame is out,
+    // not with its first frame (a slow flow control used it up); a multi-frame answer that begins
+    // inside the window is its answer even when its last frame comes after the window; the flow
+    // control for an answer to a functional request goes to the ECU's physical ID; a reserved STmin
+    // counts as 127 ms.
+    void isotpMultiFrameWindowsAndFlowControl() {
+        QVector<CommFrame> model; quint64 nextTicket = 0;
+        QList<CommFrame> sent; QList<qint64> sentAt; QElapsedTimer clock; clock.start();
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame& f) {
+                sent << f; sentAt << clock.elapsed(); SendTicket t; t.id = ++nextTicket; t.state = TransmitState::Accepted; return t; }),
+            [] { return 1; }, {}, 0);
+        isotp.setProcessAll(true);
+        isotp.setFlowCtrl(true);
+        isotp.setResponseWindow(200);
+        QList<ISOTP_MESSAGE> got;
+        QObject ctx;
+        connect(&isotp, &ISOTP_HANDLER::newISOMessage, &ctx, [&](const ISOTP_MESSAGE& m) { got << m; });
+        const auto receive = [&](quint32 id, const char* hex) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(0); f.setFrameId(id); f.setReceived(true);
+            f.setExtendedFrameFormat(id > 0x7FF);
+            QByteArray p = QByteArray::fromHex(hex); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            isotp.rapidFrames({f});
+        };
+        using A = ISOTP_MESSAGE::Attribution;
+        // 1. 20-byte request; its flow control comes after 300 ms (longer than the window).
+        QByteArray request = QByteArray::fromHex("2E0105");
+        for (int i = 0; i < 17; ++i) request.append(char(i));
+        const SendTicket t1 = isotp.sendISOTPFrame(0, 0x7E0, request);
+        QTest::qWait(300);
+        QVERIFY(isotp.awaitingAnswer(t1.id)); // not all of it sent: no window yet
+        receive(0x7E8, "300000");
+        QTRY_COMPARE(sent.size(), 3);
+        QVERIFY(isotp.awaitingAnswer(t1.id)); // the window starts with the last frame
+        receive(0x7E8, "036E0105");
+        QCOMPARE(got.last().attribution, A::Matched); QCOMPARE(got.last().requestTicket, t1.id);
+        // 2. A 20-byte answer to a functional request: its first frame inside the window, its last
+        // frame after it. The flow control goes to 0x7E0, the ECU's physical ID.
+        sent.clear();
+        const SendTicket t2 = isotp.sendISOTPFrame(0, 0x7DF, QByteArray::fromHex("0902"));
+        QTest::qWait(150);
+        receive(0x7E8, "1014490201544553");
+        QCOMPARE(sent.size(), 2);
+        QCOMPARE(sent.last().frameId(), quint32(0x7E0)); QVERIFY(!sent.last().hasExtendedFrameFormat());
+        QCOMPARE(quint8(sent.last().payload().at(0)), quint8(0x30));
+        QTest::qWait(150); // 300 ms after the request
+        QVERIFY(isotp.awaitingAnswer(t2.id));
+        receive(0x7E8, "2154564930303030");
+        receive(0x7E8, "2230303030303031");
+        QCOMPARE(got.last().payload().size(), 20);
+        QCOMPARE(got.last().attribution, A::Matched); QCOMPARE(got.last().requestTicket, t2.id);
+        // 29-bit functional request: the flow control goes to 0x18DA10F1 for an answer from 0x18DAF110.
+        sent.clear();
+        isotp.sendISOTPFrame(0, 0x18DB33F1, QByteArray::fromHex("0902"));
+        receive(0x18DAF110, "1014490201544553");
+        QCOMPARE(sent.size(), 2);
+        QCOMPARE(sent.last().frameId(), quint32(0x18DA10F1)); QVERIFY(sent.last().hasExtendedFrameFormat());
+        // 3. STmin 0xF0 (reserved): 127 ms between consecutive frames, not 240.
+        sent.clear(); sentAt.clear();
+        QByteArray longer = QByteArray::fromHex("2E0105");
+        for (int i = 0; i < 24; ++i) longer.append(char(i));
+        isotp.sendISOTPFrame(0, 0x7E0, longer); // a first frame and three consecutive frames
+        receive(0x7E8, "3000F0");
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 4, 2000);
+        for (int i = 2; i < 4; ++i)
+            QVERIFY2(sentAt[i] - sentAt[i - 1] >= 110 && sentAt[i] - sentAt[i - 1] < 200, qPrintable(QString::number(sentAt[i] - sentAt[i - 1])));
+    }
     // Issue #4 7522363555 item 2: what the record redacts. By content (also a DID not first in a
     // read of several), by the request an answer was matched to (also truncated), and every
     // answer not matched to a request. Negative answers and other answers stay as hex.
@@ -5653,6 +5720,54 @@ private slots:
         QVERIFY(!panel.deleteButton(d)->isEnabled());
         QVERIFY(!panel.deleteSession(d)); QVERIFY(asked.isEmpty());
         QVERIFY2(panel.error(d).contains("being uploaded"), qPrintable(panel.error(d))); QVERIFY(QFileInfo::exists(d));
+    }
+    // Issue #18 7586310248 (audit): the ZIP Upload to R2 > Folder makes of a session folder (no
+    // manifest, under the session's name) is that window's: the panel's Upload neither resumes nor
+    // deletes it (nor its R2 record), and its upload does not make the session Uploaded; the session's
+    // own ZIP takes the next name. Delete names the folder's files that no session ZIP holds.
+    void captureSessionsLeaveFolderZip() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(8, 0), QTimeZone::UTC);
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        QVERIFY(saveCheck(s));
+        const QString name = QFileInfo(s).fileName();
+        const QString plain = QDir(root.path()).filePath(name + ".zip");
+        QVERIFY(SessionZip::packFolder(s).ok);
+        QVERIFY(QFileInfo::exists(plain)); QVERIFY(SessionZip::isPlainZip(plain));
+        QVERIFY(!SessionZip::isPlainZip(QDir(s).filePath("session.json"))); // not a ZIP: not another window's
+        const R2::Settings settings = R2::Settings::load();
+        for (const bool done : {false, true}) {
+            R2::UploadState state;
+            state.fileName = name + ".zip"; state.bytes = QFileInfo(plain).size();
+            state.endpoint = settings.endpoint; state.bucket = settings.bucket; state.key = "folder/" + name + ".zip";
+            state.uploadId = done ? QString() : QStringLiteral("folder-upload"); state.partSize = 64 * 1024;
+            if (done) { state.completeSent = true; state.completedUtc = QStringLiteral("2026-12-09T08:10:00Z"); }
+            QVERIFY(state.save(plain));
+            const QByteArray zipBytes = contents(plain), record = contents(R2::UploadState::pathFor(plain));
+            CaptureSessionsPanel panel;
+            QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ActionColumn), QString("Upload / Delete"));
+            QVERIFY2(uploadAndWait(panel, s), qPrintable(panel.error(s)));
+            QCOMPARE(contents(plain), zipBytes); QCOMPARE(contents(R2::UploadState::pathFor(plain)), record);
+            const QString own = QDir(root.path()).filePath(name + "_2.zip");
+            QVERIFY(SessionZip::isFinalZip(own));
+            QVERIFY(!R2::UploadState::load(own).completedUtc.isEmpty());
+            QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+            QVERIFY(!QFileInfo::exists(QDir(root.path()).filePath("capture-sessions.log"))); // nothing dropped
+            QVERIFY(QFile::remove(own)); QVERIFY(QFile::remove(R2::UploadState::pathFor(own)));
+        }
+        // Delete names what is in no session ZIP: a file added to the folder and a subfolder.
+        writeFile(QDir(s).filePath("copied_PCAN_USBBUS2_1.trc"), "foreign");
+        QVERIFY(QDir(s).mkpath("photos"));
+        QStringList asked;
+        CaptureSessionsPanel::answerForTest = [&](const QString& q) { asked << q; return false; };
+        const auto resetAnswer = qScopeGuard([] { CaptureSessionsPanel::answerForTest = {}; });
+        CaptureSessionsPanel panel;
+        QVERIFY(!panel.deleteSession(s));
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked[0].contains("in no session ZIP and are deleted too:\ncopied_PCAN_USBBUS2_1.trc\nphotos/"), qPrintable(asked[0]));
+        QVERIFY2(!asked[0].contains("session.json") && !asked[0].contains("acceptance.json"), qPrintable(asked[0]));
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.

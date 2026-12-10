@@ -480,6 +480,20 @@ Result packFolder(const QString& folder, const Progress& progress, const std::at
     return result;
 }
 
+bool isPlainZip(const QString& zipPath)
+{
+    QFile in(zipPath);
+    if (!in.open(QIODevice::ReadOnly)) return false;
+    mz_zip_archive zip;
+    mz_zip_zero_struct(&zip);
+    zip.m_pRead = readFromFile;
+    zip.m_pIO_opaque = &in;
+    if (!mz_zip_reader_init(&zip, mz_uint64(in.size()), 0)) return false; // broken: not known to be another window's
+    const bool plain = mz_zip_reader_locate_file(&zip, manifestJson.toUtf8().constData(), nullptr, 0) < 0;
+    mz_zip_reader_end(&zip);
+    return plain;
+}
+
 bool isFinalZip(const QString& zipPath, QString* why)
 {
     auto no = [why](const QString& text) { if (why) *why = text; return false; };
