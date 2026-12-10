@@ -4,6 +4,7 @@
 // new acceptance.json beside them. Qt Core only; run it off the GUI thread.
 #ifndef SESSIONACCEPTANCE_H
 #define SESSIONACCEPTANCE_H
+#include <QDateTime>
 #include <QJsonObject>
 #include <QList>
 #include <QPair>
@@ -62,6 +63,9 @@ struct TraceResult {
 // Issue #18 7586310248 c: how many bytes of a TRC volume are checked and packed: up to and including
 // its last line end (0 when it has none; -1 when it cannot be read). A cut-off last line is left out.
 qint64 completeBytes(const QString& path);
+// Issue #18 7586310248 b: the PC local date and time of a TRC volume's last complete record (its
+// $STARTTIME plus the record's time offset); invalid without either. Reads the head and the tail only.
+QDateTime lastRecordTime(const QString& path);
 // This session's TRC volumes: (suffix index, absolute path) in suffix order; index 0 is a
 // name without _N. Foreign or duplicate .trc names go to unexpected. Nothing is read.
 QList<QPair<int, QString>> traceFiles(const QString& folder, const QString& prefix, QStringList* unexpected = nullptr);

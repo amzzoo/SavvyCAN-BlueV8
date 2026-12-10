@@ -140,6 +140,13 @@ public:
     // Issue #16: a session.json value known only as the session ends (the JS Logic versions run on
     // it); any thread, written with the next metadata commit. Call before markEnded.
     void addMetadata(const QString& key, const QJsonValue& value);
+    // Issue #18 7586310248 b: as the program opens, the sessions in root an earlier run left unfinished
+    // (a crash, power loss or kill: session.json not closed, active.lock free) are marked interrupted
+    // and their folders get the name a Stop gives (Vehicle State, jsv, send/listen, S<nn>, duration);
+    // the duration runs to the last TRC record, to the files' last change when no TRC has a record.
+    // Folders marked so earlier but still under their name at Start are renamed too. Any thread.
+    // Returns the folders renamed (their paths now); problems go to *errors and capture-sessions.log.
+    static QStringList recoverInterrupted(const QString& root, QStringList* errors = nullptr);
 signals:
     void diagnosticError(const QString& message);
 public:

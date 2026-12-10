@@ -2,6 +2,7 @@
 #include "capturenaming.h"
 #include "../systemloadstate.h"
 #include "../systemreadiness.h"
+#include "../sessionacceptance.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QTimeZone>
@@ -9,6 +10,7 @@
 #include <QDirIterator>
 #include <QDeadlineTimer>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QMutexLocker>
 #include <QSaveFile>
@@ -16,6 +18,7 @@
 #include <QStorageInfo>
 #include <QRegularExpression>
 #include <QUuid>
+#include <algorithm>
 #include <chrono>
 #include <limits>
 #ifdef Q_OS_WIN
@@ -666,7 +669,9 @@ void PcanDiagnostics::run()
 }
 
 namespace {
-QJsonObject readRecoveryMetadata(const QString& directory)
+// marked: a folder already marked interrupted that still has its name at Start (a session's
+// diagnostics thread marks such folders and does not rename them; issue #18 7586310248 b).
+QJsonObject readRecoveryMetadata(const QString& directory, bool marked = false)
 {
     const QFileInfo info(QDir(directory).filePath("session.json"));
     if (!info.isFile() || info.isSymLink() || info.isJunction() || info.size() > 1024*1024) return {};
@@ -685,9 +690,34 @@ QJsonObject readRecoveryMetadata(const QString& directory)
         o.value("schema") != QJsonValue(2) || o.value("recovery_protocol") != QJsonValue(1) || o.value("lock_file") != QJsonValue("active.lock") ||
         (o.value("session_id") != folder && o.value("session_folder_at_start") != folder) ||
         !o.value("closed_normally").isBool() || o.value("closed_normally").toBool() ||
-        !o.value("interrupted").isBool() || o.value("interrupted").toBool() ||
-        o.value("recovery_status") != QJsonValue("not_needed")) return {};
+        !o.value("interrupted").isBool()) return {};
+    if (!marked && (o.value("interrupted").toBool() || o.value("recovery_status") != QJsonValue("not_needed"))) return {};
+    if (marked && (!o.value("interrupted").toBool() || o.value("recovery_status") != QJsonValue("recovered_interrupted") ||
+                   o.value("session_folder_at_start") != folder)) return {};
     return o;
+}
+
+// Issue #18 7586310248 b: the end of an interrupted session: the time of the last record of its
+// last TRC volume with one (PC local time), else the last change of its files.
+QDateTime interruptedEnd(const QString& directory, const QString& prefix, QString* from)
+{
+    const QRegularExpression own(QStringLiteral("^(?:%1)?PCAN_USBBUS1(?:_([0-9]+))?\\.trc$").arg(QRegularExpression::escape(prefix)),
+                                 QRegularExpression::CaseInsensitiveOption);
+    QList<QPair<qint64, QString>> volumes;
+    QDateTime changed;
+    for (const QFileInfo& f : QDir(directory).entryInfoList(QDir::Files | QDir::Hidden | QDir::System)) {
+        if (f.isSymLink() || f.fileName() == QLatin1String("active.lock")) continue;
+        if (!changed.isValid() || f.lastModified() > changed) changed = f.lastModified();
+        const auto m = own.match(f.fileName());
+        if (m.hasMatch()) volumes.append({m.captured(1).isEmpty() ? 0 : m.captured(1).toLongLong(), f.filePath()});
+    }
+    std::sort(volumes.begin(), volumes.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& v : std::as_const(volumes)) {
+        const QDateTime last = Acceptance::lastRecordTime(v.second);
+        if (last.isValid()) { *from = QStringLiteral("last TRC record"); return last; }
+    }
+    *from = QStringLiteral("last file change (no TRC record)");
+    return changed;
 }
 QJsonObject traceOperation(const PcanHealth::TraceOperation& op)
 {
@@ -740,4 +770,88 @@ bool PcanDiagnostics::recoverSession(const QFileInfo& directory)
     }
     ++mRecovered;
     return true;
+}
+
+QStringList PcanDiagnostics::recoverInterrupted(const QString& root, QStringList* errors)
+{
+    QStringList renamed;
+    const QDir parent(root);
+    const auto problem = [&](const QString& folder, const QString& target, const QString& why) {
+        CaptureNaming::appendLog(parent.path(), QStringLiteral("ERROR"), QFileInfo(folder).fileName(), target,
+                                 QStringLiteral("interrupted session: ") + why);
+        if (errors) *errors << QStringLiteral("Interrupted session %1: %2").arg(QDir::toNativeSeparators(folder), why);
+    };
+    const QRegularExpression atStart(QStringLiteral("^[0-9]{8}_[0-9]{2}-[0-9]{2}-[0-9]{2}_(send|listen)_S[0-9]+(?:-[0-9]+)?$"));
+    for (const QFileInfo& info : parent.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        if (info.isSymLink() || info.isJunction()) continue;
+        const QString path = info.absoluteFilePath();
+        if (CaptureNaming::madeHere(path)) continue; // this run's sessions end through Stop
+        const bool marked = readRecoveryMetadata(path).isEmpty();
+        if (marked && readRecoveryMetadata(path, true).isEmpty()) continue;
+        const QFileInfo lockInfo(QDir(path).filePath("active.lock"));
+        if (lockInfo.isSymLink() || lockInfo.isJunction()) continue;
+        QJsonObject o;
+        QDateTime start;
+        qint64 ms = -1;
+        {
+            QLockFile lock(lockInfo.filePath());
+            lock.setStaleLockTime(0);
+            if (!lock.tryLock(0)) continue; // a session another BlueV8 runs, or an I/O error: not touched
+            o = readRecoveryMetadata(path, marked); // again under the lock
+            if (o.isEmpty()) continue;
+            QString endFrom;
+            const QDateTime end = interruptedEnd(path, o.value("trace_filename_prefix").toString(), &endFrom);
+            start = QDateTime::fromString(o.value("capture_started_local").toString(), Qt::ISODateWithMs);
+            if (!start.isValid()) start = QDateTime::fromString(o.value("started_utc").toString(), Qt::ISODateWithMs);
+            if (start.isValid() && end.isValid()) ms = qMax<qint64>(0, start.msecsTo(end));
+            if (!marked) {
+                o.insert("interrupted", true);
+                o.insert("diagnostic_incomplete", true);
+                o.insert("recovery_status", "recovered_interrupted");
+                o.insert("recovered_at_utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+            }
+            // Do not fabricate ended_utc or change closed_normally: the folder name's duration and its source.
+            if (ms >= 0) {
+                o.insert("recovered_duration_s", CaptureNaming::durationSeconds(ms));
+                o.insert("recovered_duration_from", endFrom);
+            }
+            QSaveFile file(QDir(path).filePath("session.json"));
+            const auto data = QJsonDocument(o).toJson();
+            if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+                problem(path, QString(), QStringLiteral("session.json not written: ") + file.errorString());
+                continue;
+            }
+            if (ms < 0) continue;
+        } // active.lock is removed before the rename: Windows renames no folder with an open file in it
+        // As at Stop (PCANBasicConnection::nameSessionFolders), only for a folder under its name at Start.
+        const auto kind = atStart.match(info.fileName());
+        const int sequence = o.value("capture_sequence").toInt();
+        if (o.value("session_folder_at_start") != QJsonValue(info.fileName()) || !kind.hasMatch() || sequence <= 0) continue;
+        QStringList logic;
+        for (const QJsonValue& v : o.value("js_logic_versions").toArray()) logic << v.toString();
+        const int longest = CaptureNaming::longestName(path);
+        const auto nameFor = [&](int copy) {
+            const QString suffix = CaptureNaming::copyName(QString(), copy);
+            return CaptureNaming::finalName(start.toLocalTime(), o.value("capture_scenario").toString(), logic,
+                                            kind.captured(1) == QLatin1String("send"), sequence, ms,
+                                            CaptureNaming::maxSessionName(parent.path(), longest, int(suffix.size()))) + suffix;
+        };
+        QString target, why;
+        for (int copy = 1; copy <= CaptureNaming::kMaxCopies && target.isEmpty(); ++copy) {
+            const QString to = parent.filePath(nameFor(copy));
+            if (CaptureNaming::nameTaken(parent, QFileInfo(to).fileName())) continue;
+            if (CaptureNaming::renameFolder(path, to, &why)) target = to;
+            else if (!QFileInfo::exists(to)) break; // the folder itself cannot be renamed now
+        }
+        if (target.isEmpty()) {
+            problem(path, nameFor(1), QStringLiteral("not renamed; marked interrupted, it keeps its name: ") +
+                                          (why.isEmpty() ? QStringLiteral("no free name") : why));
+            continue;
+        }
+        CaptureNaming::appendLog(parent.path(), QStringLiteral("INFO"), info.fileName(), QFileInfo(target).fileName(),
+                                 QStringLiteral("interrupted session marked and renamed; duration to the ") +
+                                     o.value("recovered_duration_from").toString());
+        renamed << target;
+    }
+    return renamed;
 }

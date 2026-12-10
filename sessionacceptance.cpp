@@ -180,6 +180,41 @@ qint64 completeBytes(const QString& path)
     return f.open(QIODevice::ReadOnly) ? lastLineEnd(f) : -1;
 }
 
+QDateTime lastRecordTime(const QString& path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const qint64 complete = lastLineEnd(f);
+    if (complete <= 0) return {};
+    double startDays = 0;
+    bool startValid = false;
+    while (f.pos() < complete) { // the header, before the first record
+        const QByteArray raw = f.readLine(maxLineBytes);
+        if (raw.isEmpty()) return {};
+        if (raw.startsWith(";$STARTTIME=")) { startDays = QString::fromLatin1(raw.mid(12).trimmed()).toDouble(&startValid); break; }
+        if (!raw.startsWith(';') && !raw.trimmed().isEmpty()) break;
+    }
+    if (!startValid || !std::isfinite(startDays) || startDays < 0 || startDays > 2958465) return {};
+    const qint64 tail = qMin<qint64>(complete, 64 * 1024);
+    if (!f.seek(complete - tail)) return {};
+    QList<QByteArray> lines = f.read(tail).split('\n');
+    if (tail < complete && !lines.isEmpty()) lines.removeFirst(); // begins inside a line
+    for (auto it = lines.crbegin(); it != lines.crend(); ++it) {
+        const QByteArray s = it->simplified();
+        if (s.isEmpty() || s.startsWith(';')) continue;
+        Record r; QString why;
+        if (!parseRecord(s, r, why)) continue;
+        // Wall-clock local date and time of $STARTTIME (the days since 1899-12-30 and the time of
+        // day, not an elapsed time: no historical time zone offset comes into it), then the offset.
+        qint64 days = qint64(std::floor(startDays));
+        qint64 ms = std::llround((startDays - double(days)) * 86400000.0);
+        if (ms >= 86400000) { ++days; ms -= 86400000; }
+        const QDateTime start(QDate(1899, 12, 30).addDays(days), QTime::fromMSecsSinceStartOfDay(int(ms)));
+        return start.addMSecs(std::llround(r.ms));
+    }
+    return {};
+}
+
 qint64 TraceResult::totalBytes() const { qint64 n = 0; for (const auto& v : volumes) n += v.bytes; return n; }
 qint64 TraceResult::totalRecords() const { qint64 n = 0; for (const auto& v : volumes) n += v.records; return n; }
 

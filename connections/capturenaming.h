@@ -248,6 +248,13 @@ inline QString currentPath(const QString& path, bool* pending = nullptr)
     if (pending) *pending = it != s.folders.cend() && it->second;
     return it == s.folders.cend() ? path : it->first;
 }
+// A session folder this program made (by its path at Start).
+inline bool madeHere(const QString& path)
+{
+    State& s = state();
+    QMutexLocker lock(&s.mutex);
+    return s.folders.contains(keyOf(path));
+}
 inline bool renamePending(const QString& path)
 {
     bool pending = false;

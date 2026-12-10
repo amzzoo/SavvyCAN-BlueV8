@@ -2,6 +2,7 @@
 #include "capturesessionspanel.h"
 #include "connections/capturelocation.h"
 #include "connections/capturenaming.h"
+#include "connections/pcandiagnostics.h"
 #include "r2client.h"
 #include "r2dialogs.h"
 #include <QBrush>
@@ -413,6 +414,13 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     mTicker.setInterval(250);
     connect(&mTicker, &QTimer::timeout, this, &CaptureSessionsPanel::updateRows);
     refresh(); // the list as it is on disk: also after a restart
+    // Issue #18 7586310248 b: sessions an earlier run left unfinished (a crash, power loss) are marked
+    // interrupted and renamed as Stop names them, off the GUI thread; then the list is read again.
+    const QString root = CaptureLocation::root();
+    QThread* recovery = QThread::create([root] { PcanDiagnostics::recoverInterrupted(root); });
+    connect(recovery, &QThread::finished, this, [this] { refresh(); });
+    connect(recovery, &QThread::finished, recovery, &QObject::deleteLater);
+    recovery->start(QThread::LowPriority);
 }
 
 CaptureSessionsPanel::~CaptureSessionsPanel()
