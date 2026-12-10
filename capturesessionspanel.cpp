@@ -2,6 +2,7 @@
 #include "capturesessionspanel.h"
 #include "connections/capturelocation.h"
 #include "connections/capturenaming.h"
+#include "connections/pcandiagnostics.h"
 #include "r2client.h"
 #include "r2dialogs.h"
 #include <QBrush>
@@ -97,16 +98,18 @@ bool belongsTo(const QString& zipPath, const QString& folder)
     return re.match(zip.fileName()).hasMatch();
 }
 
+// Of the bytes a ZIP packs (SessionZip::packedSize: a TRC volume's cut-off last line is left out).
 QByteArray fileSha256(const QString& path, qint64* bytes, const std::atomic_bool* cancel)
 {
+    const qint64 limit = SessionZip::packedSize(path);
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
+    if (limit < 0 || !f.open(QIODevice::ReadOnly)) return {};
     QCryptographicHash hash(QCryptographicHash::Sha256);
     QByteArray buffer(1 << 20, Qt::Uninitialized);
     qint64 total = 0;
-    for (;;) {
+    while (total < limit) {
         if (cancel && cancel->load()) return {};
-        const qint64 n = f.read(buffer.data(), buffer.size());
+        const qint64 n = f.read(buffer.data(), qMin<qint64>(buffer.size(), limit - total));
         if (n < 0) return {};
         if (n == 0) break;
         hash.addData(QByteArrayView(buffer.constData(), n));
@@ -411,6 +414,13 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     mTicker.setInterval(250);
     connect(&mTicker, &QTimer::timeout, this, &CaptureSessionsPanel::updateRows);
     refresh(); // the list as it is on disk: also after a restart
+    // Issue #18 7586310248 b: sessions an earlier run left unfinished (a crash, power loss) are marked
+    // interrupted and renamed as Stop names them, off the GUI thread; then the list is read again.
+    const QString root = CaptureLocation::root();
+    QThread* recovery = QThread::create([root] { PcanDiagnostics::recoverInterrupted(root); });
+    connect(recovery, &QThread::finished, this, [this] { refresh(); });
+    connect(recovery, &QThread::finished, recovery, &QObject::deleteLater);
+    recovery->start(QThread::LowPriority);
 }
 
 CaptureSessionsPanel::~CaptureSessionsPanel()

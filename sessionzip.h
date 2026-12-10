@@ -41,6 +41,10 @@ struct Result {
 // The session files that go into the ZIP, in order. Missing optional files are skipped;
 // foreign .trc files and lock/partial files are never included.
 QStringList sessionFiles(const QString& folder, QString* error = nullptr);
+// Issue #18 7586310248 c: how many bytes of a session file pack() packs: a TRC volume up to its last
+// line end (a cut-off last line is left out, as the session check leaves it out), any other file
+// whole; -1 when it cannot be read.
+qint64 packedSize(const QString& path);
 // Bytes needed on the target volume: the uncompressed total plus headroom (a ZIP of
 // TRC text is far smaller; the worst case is stored data).
 qint64 spaceNeeded(qint64 inputBytes);

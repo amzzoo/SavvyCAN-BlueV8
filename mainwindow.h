@@ -293,6 +293,15 @@ private:
     QList<CANConnection*> mCloseRetirementRequests;
     QList<QPointer<CANConnection>> mCloseAcknowledgedTraceFiles;
     bool mCloseTracePromptInProgress = false;
+    // Issue #18 7586310248: X (and Exit) and a Windows shutdown or sign-out first end the live session
+    // as Stop does and wait until its files are final (sessionToFinish), then close as before.
+    bool mCloseStopping = false;      // X: waiting for the session's files
+    bool mEndingSession = false;      // Windows shutdown or sign-out: waiting in WM_QUERYENDSESSION
+    bool mExitLogicStopped = false;   // the Send Logic was asked to stop
+    QList<QPointer<CANConnection>> mExitStopped; // asked to Stop: still active afterwards = Stop failed
+    bool sessionToFinish() const;
+    void stopForExit();
+    void continueCloseAfterStop();
 
     //private methods
     QString getSignalNameFromPosition(QPoint pos);
@@ -318,6 +327,7 @@ private:
     void applyMarkerPresets();
     void reloadMarkerPresets();
     void closeEvent(QCloseEvent *event);
+    bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
     void killEmAll();
     void killWindow(QDialog *win);
     bool attachObd2Dbc(const QString &path, int bus, const QList<quint32> &ecus, QString *error);

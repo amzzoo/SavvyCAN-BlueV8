@@ -5,6 +5,7 @@
 #include "connections/canconnection.h"
 #include "bus_protocols/diagnosticsettings.h"
 #include "connections/jsonllog.h"
+#include "connections/capturenaming.h"
 #include "connections/pcansendsink.h"
 
 #include <QCheckBox>
@@ -103,6 +104,18 @@ bool SendSessionWindow::running() const
     return mSink && !mSessionEnded;
 }
 
+bool SendSessionWindow::exitWaits() const
+{
+    if (running()) return true;
+    if (!mSessionEnded || !mEnded.isValid()) return false; // no session, or one that never ran
+    // A writer stuck in the disk or a folder not renamed: not waited for longer (the window's close
+    // then waits for the records as before, and the folder keeps its name at Start).
+    const qint64 wait = qMax(mLog ? mLog->closeWaitMs() : 0, JsonlLog::DefaultCloseWaitMs);
+    if (mEnded.elapsed() >= 3 * wait) return false;
+    if (!mRecordFinal) return true;
+    return mConnectionUsed && !mSessionDirectory.isEmpty() && CaptureNaming::renamePending(mSessionDirectory);
+}
+
 bool SendSessionWindow::sendingChosen() const
 {
     return mSendFrames->isChecked();
@@ -170,6 +183,7 @@ void SendSessionWindow::tick()
         if (!mConnectionUsed) {
             mSink->close(tr("connection removed"));
             mSessionEnded = true;
+            mEnded.start();
             endRecord(QStringLiteral("connection removed"));
         } else {
             const auto state = mConnectionUsed->captureControlState();
@@ -191,6 +205,7 @@ void SendSessionWindow::tick()
             if (!state.startInFlight && !state.active && !state.stopInFlight) {
                 mSink->close(tr("session ended"));
                 mSessionEnded = true;
+                mEnded.start();
                 // Stop is complete: no more entries, the writer finishes the record (final line).
                 endRecord(mStopRequested ? QStringLiteral("session ended after Stop") : QStringLiteral("session ended"));
                 refresh();

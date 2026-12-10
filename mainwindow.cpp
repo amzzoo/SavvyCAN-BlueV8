@@ -21,6 +21,10 @@
 #include "vehiclestate.h"
 #include "connections/capturelocation.h"
 #include "can_structs.h"
+#include <QEventLoop>
+#ifdef Q_OS_WIN
+#include <qt_windows.h> // issue #18 7586310248: WM_QUERYENDSESSION, ShutdownBlockReasonCreate
+#endif
 #include <QDateTime>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -446,6 +450,7 @@ MainWindow::MainWindow(QWidget *parent) :
         }
     };
     connect(&updateTimer, &QTimer::timeout, this, [captureTick] { (*captureTick)(); });
+    connect(&updateTimer, &QTimer::timeout, this, &MainWindow::continueCloseAfterStop); // issue #18 7586310248
     connect(&updateTimer, &QTimer::timeout, this, [this, captureUi] { refreshCaptureControls(ui, *captureUi, afmPanel && afmPanel->isBusy()); });
     auto captureClicked = std::make_shared<std::function<void(bool)>>();
     connect(ui->btnTraceCapture, &QPushButton::clicked, this, [captureClicked] { (*captureClicked)(false); });
@@ -1227,11 +1232,83 @@ void MainWindow::checkPendingCaptureClose()
     QTimer::singleShot(0, this, [this] { close(); });
 }
 
+// Issue #18 7586310248: something of the live session is still to finish before the program may end:
+// the Send Logic running, a Start or Stop in flight, a capture not yet asked to Stop, a send session's
+// records being closed or its folder not yet renamed (SendSessionWindow::exitWaits). A Stop that did
+// not complete is not waited for: the PCAN shutdown in closeEvent reports it, as before.
+bool MainWindow::sessionToFinish() const
+{
+    if (afmPanel && afmPanel->isBusy()) return true;
+    bool failed = false;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        const auto s = connection->captureControlState();
+        if (!s.supported) continue;
+        if (s.startInFlight || s.stopInFlight) return true;
+        if (s.active && !mExitStopped.contains(connection)) return true; // its Stop comes on the next tick
+        if (s.active || s.stopPending || s.releaseUnknown) failed = true;
+    }
+    if (failed) return false;
+    return sendSessionWindow && sendSessionWindow->exitWaits();
+}
+
+// Ends the live session as the Stop button does: the Send Logic first, then the send session or the
+// capture. Each is asked once per close.
+void MainWindow::stopForExit()
+{
+    if (afmPanel && afmPanel->isBusy()) {
+        if (!mExitLogicStopped) { mExitLogicStopped = true; afmPanel->stopSending(); }
+        return; // the session is stopped once the logic has ended
+    }
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        const auto s = connection->captureControlState();
+        if (!s.supported || !s.active || s.startInFlight || s.stopInFlight || mExitStopped.contains(connection)) continue;
+        mExitStopped.append(connection);
+        if (sendSessionWindow && sendSessionWindow->runsOn(connection)) sendSessionWindow->stop();
+        else connection->requestCaptureStop();
+    }
+}
+
+void MainWindow::continueCloseAfterStop()
+{
+    if (!mCloseStopping) return;
+    if (sessionToFinish()) { stopForExit(); return; }
+    mCloseStopping = false;
+    QTimer::singleShot(0, this, [this] { close(); });
+}
+
+bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result)
+{
+#ifdef Q_OS_WIN
+    // Issue #18 7586310248: a Windows shutdown or sign-out first ends the live session as Stop does;
+    // Windows waits (showing the reason) until its files are final, then ends the program.
+    const MSG* msg = static_cast<const MSG*>(message);
+    if (msg && msg->message == WM_QUERYENDSESSION && !mEndingSession && sessionToFinish()) {
+        mEndingSession = true;
+        if (!mCloseStopping) { mExitStopped.clear(); mExitLogicStopped = false; }
+        const HWND window = reinterpret_cast<HWND>(winId());
+        ShutdownBlockReasonCreate(window, L"BlueV8 is stopping the capture and saving its files");
+        QEventLoop wait;
+        QTimer poll;
+        poll.setInterval(50);
+        connect(&poll, &QTimer::timeout, &wait, [this, &wait] {
+            if (sessionToFinish()) stopForExit();
+            else wait.quit();
+        });
+        stopForExit();
+        poll.start();
+        wait.exec();
+        ShutdownBlockReasonDestroy(window);
+        mEndingSession = false;
+    }
+#endif
+    return QMainWindow::nativeEvent(eventType, message, result);
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     // A modal confirmation can process another close event. Only one preflight
     // or asynchronous retirement transaction may run at a time.
-    if (mClosePreflightInProgress || mClosePending) { event->ignore(); return; }
+    if (mClosePreflightInProgress || mClosePending || mCloseStopping) { event->ignore(); return; }
     // Keep the driver and logic owners alive until the AFM session has ended.
     if (afmPanel && afmPanel->isBusy()) {
         mCloseAfterAfm = true;
@@ -1244,6 +1321,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
     if (!mClosePrepared) {
         mCloseConfirmedDBC.clear();
         mCloseAcknowledgedTraceFiles.clear();
+        mExitStopped.clear();
+        mExitLogicStopped = false;
     }
     const auto confirmed = [this](DBCFile* file) {
         for (const auto& approval : mCloseConfirmedDBC)
@@ -1287,6 +1366,16 @@ void MainWindow::closeEvent(QCloseEvent *event)
     // this attempt; a later attempt acknowledges risk without repeating I/O.
     if (continuousLogging && !stopContinuousLog()) { cancel(); return; }
     mClosePrepared = true;
+    // Issue #18 7586310248 (maintainer: X does not end the program at once, it handles the data first):
+    // the live session is ended as Stop does and the window waits until its files are final: the
+    // logic stopped, the capture stopped (TRC closed and named, session.json written), a send
+    // session's records closed and its folder renamed. Then the PCAN connections are shut down below.
+    if (sessionToFinish()) {
+        mCloseStopping = true;
+        event->ignore();
+        stopForExit();
+        return; // continueCloseAfterStop closes again on the update tick
+    }
 
     for (auto* connection : CANConManager::getInstance()->getConnections()) {
         const auto info = connection->captureControlState();

@@ -514,6 +514,98 @@ private slots:
         QCOMPARE(recovered["session_id"].toString(),id);
         QVERIFY(QFileInfo(crashed).isDir()); // recovery never renames
     }
+    // Issue #18 7586310248 b: as the program opens, a session a crash left (session.json not closed,
+    // active.lock free) is marked interrupted and renamed as Stop names it, its duration to the last
+    // TRC record (a volume without a record and a cut-off last line do not count); without a TRC
+    // record, to its files' last change. Sessions marked earlier under their name at Start are renamed;
+    // a session whose lock is held and one closed normally are not touched.
+    void recoverInterruptedAtOpen() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QDateTime start(QDate(1899, 12, 30).addDays(46365), QTime(12, 0)); // local, as $STARTTIME
+        const auto folder = [&](const QString& name, int sequence, const QDateTime& localStart) {
+            const QString path = QDir(root.path()).filePath(name);
+            if (!QDir().mkpath(path)) return QJsonObject();
+            QJsonObject o = recoverable(path);
+            o["session_id"] = "20261209T040000000-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+            o["session_folder_at_start"] = name; o["capture_sequence"] = sequence;
+            o["capture_started_local"] = CaptureNaming::localIso(localStart);
+            o["started_utc"] = localStart.toUTC().toString(Qt::ISODateWithMs);
+            o["js_logic_versions"] = QJsonArray{"1.2.0"};
+            return o;
+        };
+        // Traced send session: volume 3 has no record yet, volume 2 ends with a cut-off line.
+        const QString traced = QDir(root.path()).filePath("20261209_12-00-00_send_S03");
+        auto a = folder(QFileInfo(traced).fileName(), 3, start);
+        a["capture_scenario"] = "Idle 750"; a["trace_filename_prefix"] = "x_Idle_750_";
+        QVERIFY(metadata(traced, a));
+        writeFile(QDir(traced).filePath("x_Idle_750_PCAN_USBBUS1_1.trc"), trcHeader("46365.5") + trcRecord(1, 30000.0));
+        writeFile(QDir(traced).filePath("x_Idle_750_PCAN_USBBUS1_2.trc"),
+                  trcHeader("46365.5") + trcRecord(2, 40000.0) + trcRecord(3, 65432.1) + trcRecord(4, 99999.0).left(15));
+        writeFile(QDir(traced).filePath("x_Idle_750_PCAN_USBBUS1_3.trc"), trcHeader("46365.5"));
+        // Trace-off listen session: no TRC; its files last changed 12 s after Start.
+        const QDateTime start2 = start.addSecs(3600);
+        const QString live = QDir(root.path()).filePath("20261209_13-00-00_listen_S04");
+        QVERIFY(metadata(live, folder(QFileInfo(live).fileName(), 4, start2)));
+        writeFile(QDir(live).filePath("health.jsonl"), "{}\n");
+        for (const QString& name : {QStringLiteral("health.jsonl"), QStringLiteral("session.json")}) {
+            QFile f(QDir(live).filePath(name)); QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(start2.addSecs(name == "health.jsonl" ? 12 : 1), QFileDevice::FileModificationTime));
+        }
+        // Marked earlier by a session's diagnostics thread, still under its name at Start.
+        const QString marked = QDir(root.path()).filePath("20261209_14-00-00_listen_S05");
+        auto m = folder(QFileInfo(marked).fileName(), 5, start.addSecs(7200));
+        m["interrupted"] = true; m["recovery_status"] = "recovered_interrupted"; m["trace_filename_prefix"] = "";
+        m["capture_scenario"] = "";
+        QVERIFY(metadata(marked, m));
+        writeFile(QDir(marked).filePath("PCAN_USBBUS1_1.trc"), trcHeader("46365.5") + trcRecord(1, 7205000.0));
+        // Held by a running session, and closed normally: not touched.
+        const QString held = QDir(root.path()).filePath("20261209_15-00-00_listen_S06");
+        QVERIFY(metadata(held, folder(QFileInfo(held).fileName(), 6, start.addSecs(10800))));
+        QLockFile lock(QDir(held).filePath("active.lock")); QVERIFY(lock.tryLock(0));
+        const QString closed = QDir(root.path()).filePath("20261209_16-00-00_listen_S07");
+        auto c = folder(QFileInfo(closed).fileName(), 7, start.addSecs(14400)); c["closed_normally"] = true;
+        QVERIFY(metadata(closed, c));
+        const QByteArray heldBefore = contents(QDir(held).filePath("session.json")),
+                         closedBefore = contents(QDir(closed).filePath("session.json"));
+
+        QStringList errors;
+        const QStringList renamed = PcanDiagnostics::recoverInterrupted(root.path(), &errors);
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join('\n')));
+        const QString tracedNow = QDir(root.path()).filePath(
+            CaptureNaming::finalName(start, "Idle 750", {"1.2.0"}, true, 3, 65432));
+        const QString liveNow = QDir(root.path()).filePath(CaptureNaming::finalName(start2, {}, {"1.2.0"}, false, 4, 12000));
+        const QString markedNow = QDir(root.path()).filePath(CaptureNaming::finalName(start.addSecs(7200), {}, {"1.2.0"}, false, 5, 5000));
+        QCOMPARE(renamed, (QStringList{tracedNow, liveNow, markedNow}));
+        QVERIFY2(tracedNow.endsWith("_Idle_750_jsv1.2_send_S03_65s"), qPrintable(tracedNow));
+        QVERIFY(!QFileInfo::exists(traced) && !QFileInfo::exists(live) && !QFileInfo::exists(marked));
+        const auto t = QJsonDocument::fromJson(contents(QDir(tracedNow).filePath("session.json"))).object();
+        QVERIFY(t["interrupted"].toBool()); QVERIFY(!t["closed_normally"].toBool()); QVERIFY(!t.contains("ended_utc"));
+        QCOMPARE(t["recovery_status"].toString(), QString("recovered_interrupted"));
+        QCOMPARE(t["recovered_duration_s"].toInteger(), 65);
+        QCOMPARE(t["recovered_duration_from"].toString(), QString("last TRC record"));
+        QCOMPARE(t["original_field"].toString(), QString("preserve"));
+        QVERIFY(!QFileInfo::exists(QDir(tracedNow).filePath("active.lock")));
+        const auto l = QJsonDocument::fromJson(contents(QDir(liveNow).filePath("session.json"))).object();
+        QCOMPARE(l["recovered_duration_s"].toInteger(), 12);
+        QCOMPARE(l["recovered_duration_from"].toString(), QString("last file change (no TRC record)"));
+        const auto k = QJsonDocument::fromJson(contents(QDir(markedNow).filePath("session.json"))).object();
+        QCOMPARE(k["recovered_duration_s"].toInteger(), 5);
+        QCOMPARE(contents(QDir(held).filePath("session.json")), heldBefore);
+        QCOMPARE(contents(QDir(closed).filePath("session.json")), closedBefore);
+        QVERIFY(contents(QDir(root.path()).filePath("capture-sessions.log")).contains("interrupted session marked and renamed"));
+        // Once only: nothing left to recover.
+        QVERIFY(PcanDiagnostics::recoverInterrupted(root.path(), &errors).isEmpty()); QVERIFY(errors.isEmpty());
+        lock.unlock();
+        // The Capture Result panel does it as it opens and lists the folder under its new name.
+        QVERIFY(PcanDiagnostics::recoverInterrupted(root.path()).size() == 1); // the one the lock held
+        const QString crash = QDir(root.path()).filePath("20261209_17-00-00_listen_S08");
+        QVERIFY(metadata(crash, folder(QFileInfo(crash).fileName(), 8, start.addSecs(18000))));
+        writeFile(QDir(crash).filePath("PCAN_USBBUS1_1.trc"), trcHeader("46365.5") + trcRecord(1, 18007000.0));
+        const QString crashNow = QDir(root.path()).filePath(CaptureNaming::finalName(start.addSecs(18000), {}, {"1.2.0"}, false, 8, 7000));
+        const RootGuard guard(root.path());
+        CaptureSessionsPanel panel;
+        QTRY_VERIFY_WITH_TIMEOUT(panel.sessions().contains(QDir::cleanPath(crashNow)), 5000);
+    }
     void diagnosticsRecoverySkipsLinks() {
         QTemporaryDir root, outside;
         const auto target=sessionPath(outside.path()), scanner=sessionPath(root.path());
@@ -4583,7 +4675,9 @@ private slots:
         const QString path = dir.filePath("cut.trc"); writeFile(path, data);
         const auto v = Acceptance::checkVolume(path);
         QCOMPARE(v.malformed, qint64(2)); QCOMPARE(v.numberGaps, qint64(3)); QCOMPARE(v.numberBackwards, qint64(1));
-        QCOMPARE(v.timeBackwards, qint64(1)); QVERIFY(!v.lastLineComplete); QCOMPARE(v.records, qint64(5));
+        // Issue #18 7586310248 c: the cut-off last line (line 12) is left out, not counted as a record.
+        QCOMPARE(v.timeBackwards, qint64(1)); QVERIFY(!v.lastLineComplete); QCOMPARE(v.records, qint64(4));
+        QCOMPARE(v.cutBytes, qint64(trcRecord(7, 14.0).size() - 2)); QCOMPARE(v.bytes, qint64(data.size()));
         QList<qint64> lines; for (const auto& i : v.issues) lines << i.line;
         QCOMPARE(lines, (QList<qint64>{7, 8, 9, 10, 11, 12}));
         {   // Issue #4 7535146172 part 2: problems listed per volume is a setting (default 20); all are counted.
@@ -5241,6 +5335,45 @@ private slots:
         QVERIFY(uploadAndWait(panel, u));
         QCOMPARE(checked.count(), 3); QCOMPARE(checked.at(2).at(0).toString(), u);
         QCOMPARE(rowText(panel, u), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // Issue #18 7586310248 c: a TRC volume whose last line was cut off (a power loss, a forced end) does not
+    // stop the Upload: that line is left out of the check and the ZIP; the original file is only read.
+    void captureSessionsCutTraceTail() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(3, 30), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_";
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        const QString two = QDir(s).filePath(prefix + "PCAN_USBBUS1_2.trc");
+        const QByteArray whole = contents(two), cut = trcRecord(2, 1.0).left(20); // no line end
+        writeFile(two, whole + cut);
+        const auto report = Acceptance::checkSession(s);
+        QCOMPARE(report.failures(), 0);
+        QCOMPARE(row(report, "Files readable and ended")->mark, Acceptance::Mark::Unknown);
+        QVERIFY2(row(report, "Files readable and ended")->detail.contains("PCAN_USBBUS1_2.trc (20 bytes)"),
+                 qPrintable(row(report, "Files readable and ended")->detail));
+        QCOMPARE(report.trace.volumes.at(1).cutBytes, qint64(20)); QCOMPARE(report.trace.totalRecords(), qint64(3));
+        CaptureSessionsPanel panel;
+        QVERIFY2(uploadAndWait(panel, s), qPrintable(panel.error(s)));
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QCOMPARE(contents(two), whole + cut);
+        const QByteArray bytes = contents(QDir(root.path()).filePath(QFileInfo(s).fileName() + ".zip"));
+        mz_zip_archive zip; mz_zip_zero_struct(&zip);
+        QVERIFY(mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0));
+        const auto extract = [&zip](const QByteArray& name) {
+            size_t size = 0; void* data = mz_zip_reader_extract_file_to_heap(&zip, name.constData(), &size, 0);
+            const QByteArray out = data ? QByteArray(static_cast<const char*>(data), qsizetype(size)) : QByteArray();
+            mz_free(data); return out;
+        };
+        QCOMPARE(extract((prefix + "PCAN_USBBUS1_2.trc").toUtf8()), whole);
+        const auto manifest = QJsonDocument::fromJson(extract("manifest.json")).object();
+        mz_zip_reader_end(&zip);
+        QCOMPARE(manifest["acceptance"].toObject()["status"].toString(), QString("current"));
+        qint64 leftOut = -1;
+        for (const auto& f : manifest["files"].toArray())
+            if (f.toObject()["name"].toString() == prefix + "PCAN_USBBUS1_2.trc") leftOut = f.toObject()["cut_off_bytes_left_out"].toInteger(-1);
+        QCOMPARE(leftOut, qint64(20));
     }
     // Sections 4 and 5: a .zip.partial left by a crash is never Done and is packed again; a valid ZIP
     // of the session as it is now is reused; one that no longer matches is replaced. One ZIP per session.
