@@ -3,7 +3,7 @@
 
 ## 当前 Checkpoint：#18 7586310248（X / 关机先 Stop、打开即标中断会话、TRC 尾截断可传、代码审计修复）已交付（2026-12-10）
 
-- 更新：2026-12-10 ~14:50 UTC，Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（审计用了 3 个只读子代理）。
+- 更新：2026-12-10 ~13:51 UTC，Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（审计用了 3 个只读子代理）。
 - main：`a922564`。
   - 第一批：先合 `1d4007e`，即分支 `codex/d2-windows-claude-issue18-shutdown-20261210` 的 `7f52316`，CI [48555203283](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48555203283)。
   - 第二批：再合审计修复，分支 `codex/d2-windows-claude-issue18-audit-20261210` 的 `705cbe9`，CI [48556635816](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48556635816)。
