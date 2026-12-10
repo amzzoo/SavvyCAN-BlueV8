@@ -483,10 +483,11 @@ void CaptureSessionsPanel::refresh()
             // bucket set now counts; completed_utc is written only after R2 confirmed the object.
             QString completed, partial, finished;
             for (const QString& zip : besideFiles(s.folder, Beside::Zip, &files)) {
-                if (SessionZip::isPlainZip(zip)) continue; // Upload to R2 > Folder's ZIP, not the session's
                 bool ok = false;
                 const R2::UploadState state = R2::UploadState::load(zip, &ok);
-                const bool sameTarget = ok && state.bucket == r2.bucket && state.endpoint == r2.endpoint;
+                // Issue #18 7586310248 (audit): the upload of a ZIP without manifest (Upload to R2 > Folder)
+                // is not the session's (and isFinalZip below does not take that ZIP either).
+                const bool sameTarget = ok && state.bucket == r2.bucket && state.endpoint == r2.endpoint && !SessionZip::isPlainZip(zip);
                 if (sameTarget && !state.completedUtc.isEmpty()) {
                     if (completed.isEmpty()) completed = zip;
                 } else if (sameTarget && (!state.uploadId.isEmpty() || !state.parts.isEmpty() || state.completeSent)) {
