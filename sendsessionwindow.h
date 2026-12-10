@@ -49,11 +49,10 @@ public:
     void reject() override;
     QString message() const { return mMessage; }
     // Issue #18 7586310248: X and a Windows shutdown or sign-out end the session as Stop does and wait
-    // while it runs or its records are being closed (a writer stuck in the disk: as long as the
-    // window's close waits for both records). sessionDirectory(): its folder as at Start.
-    bool recordsClosing() const;
+    // while it runs, its records are being closed and its folder renamed: after it ended, at most three
+    // record close waits (BlueV8 Settings; the default 5000 ms if set shorter).
+    bool exitWaits() const;
     bool runsOn(const CANConnection* connection) const { return running() && mConnectionUsed.data() == connection; }
-    QString sessionDirectory() const { return mSessionDirectory; }
 
     // Widgets are reachable by objectName for tests: sendFrames, openSettings, statusLabel.
 
@@ -82,6 +81,6 @@ private:
     QString mSessionDirectory, mMessage;
     bool mSessionEnded = false, mStopRequested = false;
     bool mRecordFinal = true; // false from Start until the ended session's records are final
-    QElapsedTimer mEnded;     // since the session ended (recordsClosing)
+    QElapsedTimer mEnded;     // since the session ended (exitWaits)
     int mTicks = 0;
 };

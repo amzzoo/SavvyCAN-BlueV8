@@ -6,6 +6,7 @@
 #include <QMenu>
 #include <QTabWidget>
 #include <QtTest>
+#include <QEventLoop>
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDirIterator>
@@ -3605,6 +3606,78 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
         QCOMPARE(api->writes.load(), written);
         QTRY_COMPARE(startsShown(button), starts + 2);
+    }
+
+    // Issue #18 7586310248: X during a send session (logic running) does not end the program at once:
+    // the logic and the session end as Stop ends them, the records are closed ("after Stop", not
+    // "window closed") and the folder gets its name after Stop; only then do the window and the PCAN
+    // connection close. Before, the folder kept its name at Start.
+    void closeDuringSendSessionStopsFirst()
+    {
+        class WriteApi : public FakeApi
+        {
+        public:
+            bool supportsWrite() const override { return true; }
+            TPCANStatus write(TPCANHandle, TPCANMsg *) override { ++writes; return PCAN_ERROR_OK; }
+            std::atomic<int> writes{0};
+        };
+        QEventLoopLocker keepQtTestAlive;
+        const auto api = std::make_shared<WriteApi>();
+        const QString root = temp.filePath("close-send");
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, root, api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        SendSessionWindow *send = window->sendSessionWindow;
+        auto *sendFrames = send->findChild<QCheckBox *>("sendFrames");
+        QVERIFY(sendFrames);
+        auto *original = window->afmPanel;
+        auto panel = panelWith(QStringLiteral("function onFrame(f) { sim.output(0x123,[f.data[0]]); }"), {});
+        window->afmPanel = panel.get();
+        const auto cleanup = qScopeGuard([&] {
+            if (send->running()) send->stop();
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.active && !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            sendFrames->setChecked(false); // back to the capture-only path
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+            window->afmPanel = original;
+            window->mClosePrepared = window->mClosePending = window->mCloseStopping = window->mCloseAfterAfm = false;
+            window->show();
+        });
+        window->ui->leVehicleState->setText(QStringLiteral("Running"));
+        sendFrames->setChecked(true);
+        auto *button = window->ui->btnTraceCapture;
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->isBusy() && send->running(), 7000);
+        QTRY_COMPARE(capture.captureControlState().traceClosure, CANConnection::TraceClosure::Active);
+        const QString atStart = capture.captureControlState().directory;
+        QVERIFY(QFileInfo(atStart).isDir());
+        QVERIFY(QMetaObject::invokeMethod(&capture, [&api] { api->data(1); }, Qt::BlockingQueuedConnection));
+        QTRY_COMPARE(api->writes.load(), 1);
+
+        QCloseEvent event;
+        window->closeEvent(&event);
+        QVERIFY(!event.isAccepted());
+        QVERIFY(window->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 20000); // closed once the session's files are final
+        QVERIFY(!panel->isBusy());
+        QVERIFY(!send->running());
+        QVERIFY(capture.captureControlState().retirementReady);
+        const QStringList folders = QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        QCOMPARE(folders.size(), 1);
+        QVERIFY2(QRegularExpression(QStringLiteral("_Running_.*send_S[0-9]+_[0-9]+s$")).match(folders.first()).hasMatch(),
+                 qPrintable(folders.first()));
+        QVERIFY(!QFileInfo::exists(atStart));
+        QByteArray records;
+        for (const QFileInfo &f : QDir(QDir(root).filePath(folders.first())).entryInfoList({QStringLiteral("*.jsonl")}, QDir::Files)) {
+            QFile file(f.filePath());
+            if (file.open(QIODevice::ReadOnly)) records += file.readAll();
+        }
+        QVERIFY2(records.contains("session ended after Stop"), records.right(400).constData());
+        QVERIFY(!records.contains("window closed"));
     }
 
     // Issue #4 7528165437: isotp/uds in the logic, on the C++ ISO-TP and UDS handlers and the

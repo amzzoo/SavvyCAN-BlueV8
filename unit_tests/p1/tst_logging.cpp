@@ -986,14 +986,19 @@ private slots:
         QVERIFY(start()); const auto csv=FrameFileIO::continuousFileName();
         const int flushes=P1LoggingFaults::flushCalls();
         reply=QMessageBox::No; resume.release();
-        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,4000);
+        // Issue #18 7586310248: the first close stopped the capture as Stop does (the release above);
+        // once it ended, the close is tried again and the edited DBC is asked about again.
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight,4000);
         QTRY_COMPARE(questions,alreadyDirty ? 2 : 1);
+        QVERIFY(!window->mCloseStopping); QVERIFY(!capture.captureControlState().retirementReady);
         QVERIFY(window->isVisible()); QVERIFY(!window->mClosePrepared); QVERIFY(!window->mClosePending);
         QVERIFY(file->getDirtyFlag()); QVERIFY(manager->getConnections().contains(&capture));
         QVERIFY(window->continuousLogging); QVERIFY(FrameFileIO::continuousFile.isOpen());
         QCOMPARE(FrameFileIO::continuousFileName(),csv); QCOMPARE(P1LoggingFaults::flushCalls(),flushes);
         reply=QMessageBox::Yes;
-        QVERIFY(window->close());
+        window->close(); // the stopped connection is shut down, then the window closes
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(),4000);
+        QVERIFY(capture.captureControlState().retirementReady);
         QCOMPARE(questions,alreadyDirty ? 3 : 2);
         QVERIFY(!FrameFileIO::continuousFile.isOpen()); QCOMPARE(P1LoggingFaults::flushCalls(),flushes+1);
         answers.stop();

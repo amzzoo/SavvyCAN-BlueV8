@@ -5,6 +5,7 @@
 #include "connections/canconnection.h"
 #include "bus_protocols/diagnosticsettings.h"
 #include "connections/jsonllog.h"
+#include "connections/capturenaming.h"
 #include "connections/pcansendsink.h"
 
 #include <QCheckBox>
@@ -103,11 +104,16 @@ bool SendSessionWindow::running() const
     return mSink && !mSessionEnded;
 }
 
-bool SendSessionWindow::recordsClosing() const
+bool SendSessionWindow::exitWaits() const
 {
     if (running()) return true;
-    if (mRecordFinal || !mLog) return false;
-    return !mEnded.isValid() || mEnded.elapsed() < 2 * qint64(mLog->closeWaitMs());
+    if (!mSessionEnded || !mEnded.isValid()) return false; // no session, or one that never ran
+    // A writer stuck in the disk or a folder not renamed: not waited for longer (the window's close
+    // then waits for the records as before, and the folder keeps its name at Start).
+    const qint64 wait = qMax(mLog ? mLog->closeWaitMs() : 0, JsonlLog::DefaultCloseWaitMs);
+    if (mEnded.elapsed() >= 3 * wait) return false;
+    if (!mRecordFinal) return true;
+    return mConnectionUsed && !mSessionDirectory.isEmpty() && CaptureNaming::renamePending(mSessionDirectory);
 }
 
 bool SendSessionWindow::sendingChosen() const

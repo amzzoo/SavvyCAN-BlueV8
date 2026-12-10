@@ -20,9 +20,11 @@
 #include "capturesessionspanel.h"
 #include "vehiclestate.h"
 #include "connections/capturelocation.h"
-#include "connections/capturenaming.h"
 #include "can_structs.h"
 #include <QEventLoop>
+#ifdef Q_OS_WIN
+#include <qt_windows.h> // issue #18 7586310248: WM_QUERYENDSESSION, ShutdownBlockReasonCreate
+#endif
 #include <QDateTime>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -1232,8 +1234,8 @@ void MainWindow::checkPendingCaptureClose()
 
 // Issue #18 7586310248: something of the live session is still to finish before the program may end:
 // the Send Logic running, a Start or Stop in flight, a capture not yet asked to Stop, a send session's
-// records being closed or its folder not yet renamed. A Stop that did not complete is not waited for:
-// the PCAN shutdown in closeEvent reports it and keeps the program open, as before.
+// records being closed or its folder not yet renamed (SendSessionWindow::exitWaits). A Stop that did
+// not complete is not waited for: the PCAN shutdown in closeEvent reports it, as before.
 bool MainWindow::sessionToFinish() const
 {
     if (afmPanel && afmPanel->isBusy()) return true;
@@ -1246,10 +1248,7 @@ bool MainWindow::sessionToFinish() const
         if (s.active || s.stopPending || s.releaseUnknown) failed = true;
     }
     if (failed) return false;
-    if (!sendSessionWindow) return false;
-    if (sendSessionWindow->recordsClosing()) return true;
-    const QString folder = sendSessionWindow->sessionDirectory();
-    return !folder.isEmpty() && CaptureNaming::renamePending(folder);
+    return sendSessionWindow && sendSessionWindow->exitWaits();
 }
 
 // Ends the live session as the Stop button does: the Send Logic first, then the send session or the
