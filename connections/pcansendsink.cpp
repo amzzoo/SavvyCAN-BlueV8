@@ -238,6 +238,12 @@ bool PcanSendSink::markUnknownIfOverdue(const CANConnection::CaptureControlState
 {
     if (mUnknown.load() || !state.activeWriteInFlight || state.operationAgeMs < mSettings.writeTimeoutMs)
         return false;
+    // Issue #18 7586310248 (audit): state is a snapshot. The overdue call may have returned since, and
+    // the next frame's call begun: only a frame still in flight and out of the queue at least as long
+    // as the timeout can be the overdue call's (its driver call began after it left the queue).
+    const auto overdue = [this] {
+        return mInFlight != 0 && nowMs() - mInFlightSinceMs >= qint64(mSettings.writeTimeoutMs);
+    };
     if (!mSettings.stopOnUnknown) {
         // Issue #4 7535146172 part 2, "Stop sending after UNKNOWN" off: the call is still UNKNOWN
         // and its frame is never resent, but sending stays open; the frames behind it go out once
@@ -245,7 +251,7 @@ bool PcanSendSink::markUnknownIfOverdue(const CANConnection::CaptureControlState
         std::function<void()> wake;
         {
             QMutexLocker lock(&mMutex);
-            if (mInFlight == 0 || mInFlight == mUnknownInFlight) return false; // marked once per call
+            if (!overdue() || mInFlight == mUnknownInFlight) return false; // marked once per call
             mUnknownInFlight = mInFlight;
             ++mCounters.unknown;
             mCounters.lastResult = QStringLiteral("UNKNOWN: CAN_Write did not return within %1 ms; not resent, sending goes on "
@@ -256,10 +262,10 @@ bool PcanSendSink::markUnknownIfOverdue(const CANConnection::CaptureControlState
         if (wake) wake();
         return false;
     }
-    if (mUnknown.exchange(true)) return false;
     std::function<void()> wake;
     {
         QMutexLocker lock(&mMutex);
+        if (!overdue() || mUnknown.exchange(true)) return false;
         ++mCounters.unknown;
         mCounters.lastResult = QStringLiteral("UNKNOWN: CAN_Write did not return within %1 ms; not resent, sending closed")
                                    .arg(mSettings.writeTimeoutMs);
@@ -298,6 +304,7 @@ void PcanSendSink::flushOutputs(const std::function<CANConnection::LiveWriteResu
             } else {
                 frame = mQueue.front().frame;
                 mInFlight = mQueue.front().ticket;
+                mInFlightSinceMs = nowMs();
                 mQueue.pop_front();
             }
         }
