@@ -103,6 +103,13 @@ bool SendSessionWindow::running() const
     return mSink && !mSessionEnded;
 }
 
+bool SendSessionWindow::recordsClosing() const
+{
+    if (running()) return true;
+    if (mRecordFinal || !mLog) return false;
+    return !mEnded.isValid() || mEnded.elapsed() < 2 * qint64(mLog->closeWaitMs());
+}
+
 bool SendSessionWindow::sendingChosen() const
 {
     return mSendFrames->isChecked();
@@ -170,6 +177,7 @@ void SendSessionWindow::tick()
         if (!mConnectionUsed) {
             mSink->close(tr("connection removed"));
             mSessionEnded = true;
+            mEnded.start();
             endRecord(QStringLiteral("connection removed"));
         } else {
             const auto state = mConnectionUsed->captureControlState();
@@ -191,6 +199,7 @@ void SendSessionWindow::tick()
             if (!state.startInFlight && !state.active && !state.stopInFlight) {
                 mSink->close(tr("session ended"));
                 mSessionEnded = true;
+                mEnded.start();
                 // Stop is complete: no more entries, the writer finishes the record (final line).
                 endRecord(mStopRequested ? QStringLiteral("session ended after Stop") : QStringLiteral("session ended"));
                 refresh();

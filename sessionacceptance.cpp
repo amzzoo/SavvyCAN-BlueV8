@@ -155,6 +155,31 @@ QString where(const Issue& i)
 }
 } // namespace
 
+namespace {
+// The position after the last line end of an open file (0: it has none; -1: it cannot be read),
+// found from the end; the file is left at position 0.
+qint64 lastLineEnd(QFile& f)
+{
+    constexpr qint64 chunk = 64 * 1024;
+    for (qint64 end = f.size(); end > 0;) {
+        const qint64 from = qMax<qint64>(0, end - chunk);
+        if (!f.seek(from)) return -1;
+        const QByteArray data = f.read(end - from);
+        if (data.size() != end - from) return -1;
+        const qsizetype at = data.lastIndexOf('\n');
+        if (at >= 0) return f.seek(0) ? from + at + 1 : -1;
+        end = from;
+    }
+    return f.seek(0) ? 0 : -1;
+}
+} // namespace
+
+qint64 completeBytes(const QString& path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? lastLineEnd(f) : -1;
+}
+
 qint64 TraceResult::totalBytes() const { qint64 n = 0; for (const auto& v : volumes) n += v.bytes; return n; }
 qint64 TraceResult::totalRecords() const { qint64 n = 0; for (const auto& v : volumes) n += v.records; return n; }
 
@@ -166,25 +191,28 @@ Volume checkVolume(const QString& path, const std::atomic_bool* cancel)
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) { v.readError = true; addIssue(v, 0, QStringLiteral("cannot open: ") + f.errorString()); return v; }
     v.bytes = f.size();
-    QCryptographicHash hash(QCryptographicHash::Sha256); // of every byte read, in order
+    // Issue #18 7586310248 c: a last line without a line end was cut off (a power loss, a forced end).
+    // It is left out: not checked, not hashed, not packed (SessionZip packs the same bytes).
+    const qint64 complete = lastLineEnd(f);
+    if (complete < 0) { v.readError = true; addIssue(v, 0, QStringLiteral("read failed: ") + f.errorString()); return v; }
+    v.cutBytes = v.bytes - complete;
+    v.lastLineComplete = v.cutBytes == 0;
+    QCryptographicHash hash(QCryptographicHash::Sha256); // of every byte checked, in order
     qint64 line = 0;
     bool sawRecord = false;
-    while (!f.atEnd()) {
+    while (f.pos() < complete) {
         if ((line & 0xfff) == 0 && cancelled(cancel)) return v;
         QByteArray raw = f.readLine(maxLineBytes);
         hash.addData(raw);
         if (raw.isEmpty() && !f.atEnd()) { v.readError = true; addIssue(v, line + 1, QStringLiteral("read failed: ") + f.errorString()); break; }
         ++line;
-        if (!raw.endsWith('\n')) {
-            if (f.atEnd()) { v.lastLineComplete = false; addIssue(v, line, QStringLiteral("last line has no line end (file may be cut off)")); }
-            else { // over-long line: skip the rest of it
-                while (!f.atEnd()) {
-                    const QByteArray more = f.readLine(maxLineBytes);
-                    hash.addData(more);
-                    if (more.endsWith('\n') || more.isEmpty()) break;
-                }
-                ++v.malformed; addIssue(v, line, QStringLiteral("line longer than %1 bytes").arg(maxLineBytes)); continue;
+        if (!raw.endsWith('\n')) { // over-long line (it ends by complete): skip the rest of it
+            while (f.pos() < complete) {
+                const QByteArray more = f.readLine(maxLineBytes);
+                hash.addData(more);
+                if (more.endsWith('\n') || more.isEmpty()) break;
             }
+            ++v.malformed; addIssue(v, line, QStringLiteral("line longer than %1 bytes").arg(maxLineBytes)); continue;
         }
         if (raw.startsWith(';')) {
             if (raw.startsWith(";$FILEVERSION=")) v.version = QString::fromLatin1(raw.mid(14).trimmed());
@@ -232,7 +260,10 @@ Volume checkVolume(const QString& path, const std::atomic_bool* cancel)
         }
         v.lastNumber = r.number; v.lastMs = r.ms;
     }
-    if (!v.readError && f.pos() == v.bytes) v.sha256 = hash.result().toHex();
+    if (v.cutBytes > 0)
+        addIssue(v, line + 1, QStringLiteral("last line has no line end (file cut off): its %1 bytes are left out of the check and the ZIP")
+                                  .arg(v.cutBytes));
+    if (!v.readError && f.pos() == complete) v.sha256 = hash.result().toHex();
     if (v.version.isEmpty()) addIssue(v, 0, QStringLiteral("no $FILEVERSION header"));
     else if (v.version != QStringLiteral("1.1")) addIssue(v, 0, QStringLiteral("file version is %1, not 1.1").arg(v.version));
     if (v.startTime.isEmpty()) addIssue(v, 0, QStringLiteral("no $STARTTIME header"));
@@ -342,7 +373,7 @@ QJsonObject Report::toJson() const
             {"first_number", v.firstNumber}, {"last_number", v.lastNumber},
             {"first_offset_ms", v.firstMs}, {"last_offset_ms", v.lastMs},
             {"number_gaps", v.numberGaps}, {"number_backwards", v.numberBackwards},
-            {"time_backwards", v.timeBackwards}, {"last_line_complete", v.lastLineComplete},
+            {"time_backwards", v.timeBackwards}, {"last_line_complete", v.lastLineComplete}, {"cut_bytes_left_out", v.cutBytes},
             {"read_error", v.readError}, {"issue_count", v.issueCount}, {"issues_first", issues}});
     }
     QJsonArray missing; for (int i : trace.missingIndexes) missing.append(i);
@@ -375,7 +406,7 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
     report.trace = checkTrace(folder, s.value("trace_filename_prefix").toString(), cancel);
     if (report.trace.canceled) return report;
     for (const auto& v : report.trace.volumes)
-        if (!v.sha256.isEmpty()) report.inputs.append({v.name, v.bytes, v.sha256});
+        if (!v.sha256.isEmpty()) report.inputs.append({v.name, v.bytes - v.cutBytes, v.sha256}); // the bytes packed
     for (const QString& name : {QStringLiteral("session.json"), QStringLiteral("health.jsonl"),
                                 QStringLiteral("send-session.jsonl"), QStringLiteral("diagnostics.jsonl")}) {
         Input input;
@@ -551,11 +582,20 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
             add(files, QStringLiteral("TRC 1.1 headers"), bad.isEmpty() ? Mark::Pass : Mark::Fail,
                 bad.isEmpty() ? QStringLiteral("every volume has $FILEVERSION=1.1 and a $STARTTIME")
                               : QStringLiteral("header missing or wrong in %1").arg(bad.join(QStringLiteral(", "))));
-            QStringList cut;
-            for (const auto& v : volumes) if (!v.lastLineComplete || v.readError) cut << v.name;
-            add(files, QStringLiteral("Files readable and ended"), cut.isEmpty() ? Mark::Pass : Mark::Fail,
-                cut.isEmpty() ? QStringLiteral("every volume read to the end; last line complete")
-                              : QStringLiteral("unreadable or cut off: %1").arg(cut.join(QStringLiteral(", "))));
+            // Issue #18 7586310248 c: a volume whose last line was cut off (a power loss, a forced end) does
+            // not stop the Upload: that line is left out of the check and the ZIP, the rest is checked as usual.
+            QStringList unreadable, cut;
+            for (const auto& v : volumes) {
+                if (v.readError) unreadable << v.name;
+                else if (!v.lastLineComplete) cut << QStringLiteral("%1 (%2 bytes)").arg(v.name).arg(v.cutBytes);
+            }
+            QStringList detail;
+            if (!unreadable.isEmpty()) detail << QStringLiteral("unreadable: %1").arg(unreadable.join(QStringLiteral(", ")));
+            if (!cut.isEmpty())
+                detail << QStringLiteral("last line cut off (no line end), left out of the check and the ZIP: %1").arg(cut.join(QStringLiteral(", ")));
+            add(files, QStringLiteral("Files readable and ended"),
+                !unreadable.isEmpty() ? Mark::Fail : !cut.isEmpty() ? Mark::Unknown : Mark::Pass,
+                detail.isEmpty() ? QStringLiteral("every volume read to the end; last line complete") : detail.join(QStringLiteral("; ")));
         }
         if (!report.trace.unexpectedFiles.isEmpty())
             add(files, QStringLiteral("Other TRC files"), Mark::Unknown,

@@ -12,6 +12,7 @@
 // with the send counters and the diagnostics summary; then sessionRecorded says the folder can be
 // checked and packed like a Trace session.
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <memory>
 
@@ -47,6 +48,12 @@ public:
     bool readyToStart(QString* why = nullptr) const;
     void reject() override;
     QString message() const { return mMessage; }
+    // Issue #18 7586310248: X and a Windows shutdown or sign-out end the session as Stop does and wait
+    // while it runs or its records are being closed (a writer stuck in the disk: as long as the
+    // window's close waits for both records). sessionDirectory(): its folder as at Start.
+    bool recordsClosing() const;
+    bool runsOn(const CANConnection* connection) const { return running() && mConnectionUsed.data() == connection; }
+    QString sessionDirectory() const { return mSessionDirectory; }
 
     // Widgets are reachable by objectName for tests: sendFrames, openSettings, statusLabel.
 
@@ -75,5 +82,6 @@ private:
     QString mSessionDirectory, mMessage;
     bool mSessionEnded = false, mStopRequested = false;
     bool mRecordFinal = true; // false from Start until the ended session's records are final
+    QElapsedTimer mEnded;     // since the session ended (recordsClosing)
     int mTicks = 0;
 };

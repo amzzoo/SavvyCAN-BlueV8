@@ -4583,7 +4583,9 @@ private slots:
         const QString path = dir.filePath("cut.trc"); writeFile(path, data);
         const auto v = Acceptance::checkVolume(path);
         QCOMPARE(v.malformed, qint64(2)); QCOMPARE(v.numberGaps, qint64(3)); QCOMPARE(v.numberBackwards, qint64(1));
-        QCOMPARE(v.timeBackwards, qint64(1)); QVERIFY(!v.lastLineComplete); QCOMPARE(v.records, qint64(5));
+        // Issue #18 7586310248 c: the cut-off last line (line 12) is left out, not counted as a record.
+        QCOMPARE(v.timeBackwards, qint64(1)); QVERIFY(!v.lastLineComplete); QCOMPARE(v.records, qint64(4));
+        QCOMPARE(v.cutBytes, qint64(trcRecord(7, 14.0).size() - 2)); QCOMPARE(v.bytes, qint64(data.size()));
         QList<qint64> lines; for (const auto& i : v.issues) lines << i.line;
         QCOMPARE(lines, (QList<qint64>{7, 8, 9, 10, 11, 12}));
         {   // Issue #4 7535146172 part 2: problems listed per volume is a setting (default 20); all are counted.
@@ -5241,6 +5243,45 @@ private slots:
         QVERIFY(uploadAndWait(panel, u));
         QCOMPARE(checked.count(), 3); QCOMPARE(checked.at(2).at(0).toString(), u);
         QCOMPARE(rowText(panel, u), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // Issue #18 7586310248 c: a TRC volume whose last line was cut off (a power loss, a forced end) does not
+    // stop the Upload: that line is left out of the check and the ZIP; the original file is only read.
+    void captureSessionsCutTraceTail() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 9), QTime(3, 30), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_";
+        const QString s = makeCheckedSession(root.path(), sessionName(t0));
+        const QString two = QDir(s).filePath(prefix + "PCAN_USBBUS1_2.trc");
+        const QByteArray whole = contents(two), cut = trcRecord(2, 1.0).left(20); // no line end
+        writeFile(two, whole + cut);
+        const auto report = Acceptance::checkSession(s);
+        QCOMPARE(report.failures(), 0);
+        QCOMPARE(row(report, "Files readable and ended")->mark, Acceptance::Mark::Unknown);
+        QVERIFY2(row(report, "Files readable and ended")->detail.contains("PCAN_USBBUS1_2.trc (20 bytes)"),
+                 qPrintable(row(report, "Files readable and ended")->detail));
+        QCOMPARE(report.trace.volumes.at(1).cutBytes, qint64(20)); QCOMPARE(report.trace.totalRecords(), qint64(3));
+        CaptureSessionsPanel panel;
+        QVERIFY2(uploadAndWait(panel, s), qPrintable(panel.error(s)));
+        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QCOMPARE(contents(two), whole + cut);
+        const QByteArray bytes = contents(QDir(root.path()).filePath(QFileInfo(s).fileName() + ".zip"));
+        mz_zip_archive zip; mz_zip_zero_struct(&zip);
+        QVERIFY(mz_zip_reader_init_mem(&zip, bytes.constData(), size_t(bytes.size()), 0));
+        const auto extract = [&zip](const QByteArray& name) {
+            size_t size = 0; void* data = mz_zip_reader_extract_file_to_heap(&zip, name.constData(), &size, 0);
+            const QByteArray out = data ? QByteArray(static_cast<const char*>(data), qsizetype(size)) : QByteArray();
+            mz_free(data); return out;
+        };
+        QCOMPARE(extract((prefix + "PCAN_USBBUS1_2.trc").toUtf8()), whole);
+        const auto manifest = QJsonDocument::fromJson(extract("manifest.json")).object();
+        mz_zip_reader_end(&zip);
+        QCOMPARE(manifest["acceptance"].toObject()["status"].toString(), QString("current"));
+        qint64 leftOut = -1;
+        for (const auto& f : manifest["files"].toArray())
+            if (f.toObject()["name"].toString() == prefix + "PCAN_USBBUS1_2.trc") leftOut = f.toObject()["cut_off_bytes_left_out"].toInteger(-1);
+        QCOMPARE(leftOut, qint64(20));
     }
     // Sections 4 and 5: a .zip.partial left by a crash is never Done and is packed again; a valid ZIP
     // of the session as it is now is reused; one that no longer matches is replaced. One ZIP per session.

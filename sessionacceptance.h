@@ -40,8 +40,11 @@ struct Volume {
     qint64 numberBackwards = 0;   // repeated or decreasing numbers
     qint64 timeBackwards = 0;     // decreasing time offsets
     bool lastLineComplete = true; // false when the file does not end with a newline
+    // Issue #18 7586310248 c: the bytes after the last line end (a last line cut off by a power loss
+    // or a forced end). They are left out: not checked, not in sha256, not packed (SessionZip).
+    qint64 cutBytes = 0;
     bool readError = false;
-    QByteArray sha256;            // hex, of the bytes read; empty when not read to the end
+    QByteArray sha256;            // hex, of the bytes checked (all but cutBytes); empty when not read to the end
     QList<Issue> issues;          // first few only; the counters above are complete
     qint64 issueCount = 0;
 };
@@ -56,6 +59,9 @@ struct TraceResult {
     qint64 totalRecords() const;
 };
 
+// Issue #18 7586310248 c: how many bytes of a TRC volume are checked and packed: up to and including
+// its last line end (0 when it has none; -1 when it cannot be read). A cut-off last line is left out.
+qint64 completeBytes(const QString& path);
 // This session's TRC volumes: (suffix index, absolute path) in suffix order; index 0 is a
 // name without _N. Foreign or duplicate .trc names go to unexpected. Nothing is read.
 QList<QPair<int, QString>> traceFiles(const QString& folder, const QString& prefix, QStringList* unexpected = nullptr);

@@ -74,13 +74,24 @@ size_t readSource(void* opaque, mz_uint64 offset, void* data, size_t n)
     return size_t(got);
 }
 
-QByteArray fileSha256(const QString& path, qint64* bytes)
+QByteArray fileSha256(const QString& path, qint64* bytes, qint64 limit = -1)
 {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};
     QCryptographicHash h(QCryptographicHash::Sha256);
-    if (!h.addData(&f)) return {};
-    if (bytes) *bytes = f.size();
+    if (limit < 0) {
+        if (!h.addData(&f)) return {};
+        if (bytes) *bytes = f.size();
+        return h.result().toHex();
+    }
+    qint64 total = 0;
+    while (total < limit) {
+        const QByteArray data = f.read(qMin<qint64>(limit - total, 1 << 20));
+        if (data.isEmpty()) break;
+        h.addData(data);
+        total += data.size();
+    }
+    if (bytes) *bytes = total;
     return h.result().toHex();
 }
 
@@ -160,6 +171,13 @@ QStringList sessionFiles(const QString& folder, QString* error)
     return files;
 }
 
+qint64 packedSize(const QString& path)
+{
+    if (path.endsWith(QStringLiteral(".trc"), Qt::CaseInsensitive)) return Acceptance::completeBytes(path);
+    const QFileInfo info(path);
+    return info.isFile() ? info.size() : -1;
+}
+
 qint64 spaceNeeded(qint64 inputBytes)
 {
     // Stored data plus ZIP headers, never less than 64 MiB to spare.
@@ -183,8 +201,16 @@ Result pack(const QString& folder, const Progress& progress, const std::atomic_b
     result.folder = folder;
     const QStringList files = sessionFiles(folder, &result.error);
     if (files.isEmpty()) { if (result.error.isEmpty()) result.error = QStringLiteral("nothing to pack"); return result; }
+    // Issue #18 7586310248 c: a TRC volume is packed up to its last line end; a cut-off last line is
+    // left out, as the session check leaves it out (Acceptance::completeBytes).
+    QList<qint64> sizes;
     qint64 total = 0;
-    for (const auto& f : files) total += QFileInfo(f).size();
+    for (const auto& f : files) {
+        const qint64 size = packedSize(f);
+        if (size < 0) { result.error = QStringLiteral("cannot read %1").arg(QFileInfo(f).fileName()); return result; }
+        sizes << size;
+        total += size;
+    }
     const QString target = targetPath(folder);
     const QString partial = target + QStringLiteral(".partial");
     const QString volume = QFileInfo(target).absolutePath();
@@ -218,12 +244,15 @@ Result pack(const QString& folder, const Progress& progress, const std::atomic_b
     qint64 done = 0;
     QStringList sums;
     QJsonArray manifest;
-    for (const auto& path : files) {
+    for (qsizetype n = 0; n < files.size(); ++n) {
+        const QString& path = files.at(n);
         if (cancelled(cancel)) { result.canceled = true; return fail(QStringLiteral("canceled")); }
         Source s;
         s.file.setFileName(path); s.cancel = cancel; s.progress = &progress; s.base = done; s.total = total;
         if (!s.file.open(QIODevice::ReadOnly)) return fail(QStringLiteral("cannot read %1: %2").arg(QFileInfo(path).fileName(), s.file.errorString()));
-        const qint64 size = s.file.size();
+        const qint64 actual = s.file.size();
+        const qint64 size = sizes.at(n); // the bytes packed: all but a TRC volume's cut-off last line
+        if (size > actual) return fail(QStringLiteral("%1 changed while packing").arg(QFileInfo(path).fileName()));
         const QFileInfo info(path);
         const QByteArray name = info.fileName().toUtf8();
         const MZ_TIME_T modified = MZ_TIME_T(info.lastModified().toSecsSinceEpoch());
@@ -235,15 +264,17 @@ Result pack(const QString& folder, const Progress& progress, const std::atomic_b
         QByteArray sha;
         if (s.outOfOrder || s.hashed != size) {
             qint64 again = -1;
-            sha = fileSha256(path, &again);
+            sha = fileSha256(path, &again, size);
             if (again != size) return fail(QStringLiteral("%1 changed while packing").arg(info.fileName()));
         } else {
             sha = s.hash.result().toHex();
         }
-        if (QFileInfo(path).size() != size) return fail(QStringLiteral("%1 changed while packing").arg(info.fileName()));
+        if (QFileInfo(path).size() != actual) return fail(QStringLiteral("%1 changed while packing").arg(info.fileName()));
         result.entries.append({info.fileName(), size, sha});
         sums << QStringLiteral("%1  %2").arg(QString::fromLatin1(sha), info.fileName());
-        manifest.append(QJsonObject{{"name", info.fileName()}, {"bytes", size}, {"sha256", QString::fromLatin1(sha)}});
+        QJsonObject entry{{"name", info.fileName()}, {"bytes", size}, {"sha256", QString::fromLatin1(sha)}};
+        if (actual > size) entry.insert("cut_off_bytes_left_out", actual - size); // issue #18 c
+        manifest.append(entry);
         done += size;
     }
     linkAcceptance(folder, result);

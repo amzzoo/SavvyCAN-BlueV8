@@ -97,16 +97,18 @@ bool belongsTo(const QString& zipPath, const QString& folder)
     return re.match(zip.fileName()).hasMatch();
 }
 
+// Of the bytes a ZIP packs (SessionZip::packedSize: a TRC volume's cut-off last line is left out).
 QByteArray fileSha256(const QString& path, qint64* bytes, const std::atomic_bool* cancel)
 {
+    const qint64 limit = SessionZip::packedSize(path);
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
+    if (limit < 0 || !f.open(QIODevice::ReadOnly)) return {};
     QCryptographicHash hash(QCryptographicHash::Sha256);
     QByteArray buffer(1 << 20, Qt::Uninitialized);
     qint64 total = 0;
-    for (;;) {
+    while (total < limit) {
         if (cancel && cancel->load()) return {};
-        const qint64 n = f.read(buffer.data(), buffer.size());
+        const qint64 n = f.read(buffer.data(), qMin<qint64>(buffer.size(), limit - total));
         if (n < 0) return {};
         if (n == 0) break;
         hash.addData(QByteArrayView(buffer.constData(), n));
