@@ -216,6 +216,21 @@ bool removeContents(const QString& dirPath, const QString& skip, QString* why)
     return true;
 }
 
+// Issue #18 7586310248 (audit): the folder's files (and subfolders, as name/) that no session ZIP
+// packs (SessionZip::sessionFiles); active.lock is not a file of the session.
+QStringList notPacked(const QString& folder)
+{
+    QSet<QString> packed{keyOf(QDir(folder).filePath(QStringLiteral("active.lock")))};
+    for (const QString& file : SessionZip::sessionFiles(folder)) packed.insert(keyOf(file));
+    QStringList out;
+    for (const QFileInfo& fi : QDir(folder).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
+                                                          QDir::Name)) {
+        if (packed.contains(keyOf(fi.absoluteFilePath()))) continue;
+        out << (fi.isDir() ? fi.fileName() + QLatin1Char('/') : fi.fileName());
+    }
+    return out;
+}
+
 // Issue #4 7538044052 section 7: the session folder, its ZIP(s), .zip.partial and .r2upload.json.
 // Nothing on R2. A live session holds active.lock (pcandiagnostics.cpp), in this BlueV8 or another,
 // so a session that cannot be locked is being captured and is not touched.
@@ -470,7 +485,9 @@ void CaptureSessionsPanel::refresh()
             for (const QString& zip : besideFiles(s.folder, Beside::Zip, &files)) {
                 bool ok = false;
                 const R2::UploadState state = R2::UploadState::load(zip, &ok);
-                const bool sameTarget = ok && state.bucket == r2.bucket && state.endpoint == r2.endpoint;
+                // Issue #18 7586310248 (audit): the upload of a ZIP without manifest (Upload to R2 > Folder)
+                // is not the session's (and isFinalZip below does not take that ZIP either).
+                const bool sameTarget = ok && state.bucket == r2.bucket && state.endpoint == r2.endpoint && !SessionZip::isPlainZip(zip);
                 if (sameTarget && !state.completedUtc.isEmpty()) {
                     if (completed.isEmpty()) completed = zip;
                 } else if (sameTarget && (!state.uploadId.isEmpty() || !state.parts.isEmpty() || state.completeSent)) {
@@ -741,6 +758,9 @@ bool CaptureSessionsPanel::upload(const QString& folder)
     const R2::Settings r2 = R2::Settings::load();
     QStringList resumable, others;
     for (const QString& zip : besideFiles(s->folder, Beside::Zip)) {
+        // Issue #18 7586310248 (audit): a ZIP without manifest (Upload to R2 > Folder) is that window's:
+        // not resumed, not deleted; the session's ZIP takes the next free name (SessionZip::targetPath).
+        if (SessionZip::isPlainZip(zip)) continue;
         bool ok = false;
         const R2::UploadState state = R2::UploadState::load(zip, &ok);
         const bool begun = ok && state.bucket == r2.bucket && state.endpoint == r2.endpoint && state.completedUtc.isEmpty() &&
@@ -902,8 +922,17 @@ bool CaptureSessionsPanel::deleteSession(const QString& folder)
     };
     if (refused()) return false;
     const QString when = s.startedUtc.toLocalTime().toString(QStringLiteral("MM-dd HH:mm:ss"));
-    if (!ask(tr("Delete the capture session of %1?\n\nIts folder, ZIP and upload record are deleted from this PC. "
-                "Files already on R2 are not deleted.").arg(when)))
+    QString question = tr("Delete the capture session of %1?\n\nIts folder, ZIP and upload record are deleted from this PC. "
+                          "Files already on R2 are not deleted.").arg(when);
+    // Issue #18 7586310248 (audit): what the folder holds besides the session's files is in no
+    // session ZIP (and so not on R2 by Upload); the question names it, as it is deleted too.
+    if (const QStringList extra = notPacked(s.folder); !extra.isEmpty()) {
+        QStringList shown = extra.mid(0, 10);
+        if (extra.size() > shown.size()) shown << tr("and %n more", nullptr, int(extra.size() - shown.size()));
+        question += QStringLiteral("\n\n") + tr("These files in the folder are in no session ZIP and are deleted too:") +
+                    QStringLiteral("\n") + shown.join(QLatin1Char('\n'));
+    }
+    if (!ask(question))
         return false;
     if (refused()) return false; // a capture or an upload may have started while the question was open
     QString why;

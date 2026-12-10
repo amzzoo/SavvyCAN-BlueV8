@@ -120,6 +120,7 @@ private:
     qint64 flowDeadline = 0; // while waitingForFlow: when the flow control is overdue
     void waitForFlow();
     void abortTransfer(TransmitState state, const QString& detail);
+    void firstFrameReceived(const ISOTP_MESSAGE& msg, quint8 service); // issue #18 7586310248 (audit)
     bool processAll;
     bool issueFlowMsgs;
     bool sendPartialMessages;
@@ -152,6 +153,10 @@ private:
         QByteArray request;
         qint64 deadline = 0; // 0 while waiting for the driver result: the window has not started
         quint64 session = 0;
+        // Issue #18 7586310248 (audit): a multi-frame request's window starts with the driver result
+        // of its last consecutive frame, not of its first frame (sending: not all of it sent yet).
+        bool sending = false;
+        quint64 lastFrame = 0;
     } pending;
     // Issue #4 7533156359 item 1: requests replaced by a newer one before their answer, kept until
     // their window ends so that a late answer to one is not taken for the newer request's.

@@ -118,7 +118,10 @@ void ISOTP_HANDLER::transmitResult(const SendTicket &result)
 void ISOTP_HANDLER::requestTransmitted(const SendTicket &result)
 {
     const auto update = [&](Pending &p) {
-        if (!p.open || p.ticket != result.id) return;
+        if (!p.open || (p.ticket != result.id && (!p.lastFrame || p.lastFrame != result.id))) return;
+        // A multi-frame request still being sent: its first frame's result starts no window yet.
+        if (p.sending && (result.state == TransmitState::Accepted || result.state == TransmitState::Unknown ||
+                          result.state == TransmitState::LateAccepted)) return;
         switch (result.state) {
         case TransmitState::Accepted:
         case TransmitState::Unknown:
@@ -170,9 +173,12 @@ SendTicket ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
     requestTicket = ticket.id;
     // The request answers are tied to (attribute()); a refused one was never on the bus. Its
     // window starts now when the driver took the frame at once, else with its driver result.
-    if (ticket.state != TransmitState::Refused)
-        pending = Pending{true, ticket.id, bus, quint32(ID), data.left(16), ticket.pending() ? 0 : steadyMs() + responseWindowMs,
-                          DiagnosticNotes::session()};
+    if (ticket.state != TransmitState::Refused) {
+        const bool multiFrame = data.size() >= 8;
+        pending = Pending{true, ticket.id, bus, quint32(ID), data.left(16),
+                          ticket.pending() || multiFrame ? 0 : steadyMs() + responseWindowMs, DiagnosticNotes::session()};
+        pending.sending = multiFrame; // its window starts with its last frame (frameTimerTick)
+    }
     if (DiagnosticNotes::active()) {
         // The raw request and what became of its first (or only) frame. The final state of a
         // Queued ticket follows as a "transmit" entry with the same ticket number.
@@ -211,6 +217,16 @@ Pair answerIdFits(quint32 request, quint32 answer)
     return Pair::Unknown;
 }
 bool functionalRequest(quint32 id) { return id == 0x7DF || (id > 0x7FF && (id & 0xFFFF0000u) == 0x18DB0000u); }
+// Issue #18 7586310248 (audit): each ECU answers a functional request from its physical ID; the flow
+// control for its multi-frame answer goes to that ECU's physical request ID (ISO 15765-4), not to
+// the functional ID. Otherwise to the ID last sent from, as SavvyCAN did.
+quint32 flowControlId(quint32 sender, quint32 answer)
+{
+    if (sender == 0x7DF && answer >= 0x7E8 && answer <= 0x7EF) return answer - 8;
+    if (sender > 0x7FF && (sender & 0xFFFF0000u) == 0x18DB0000u && (answer & 0xFFFF0000u) == 0x18DA0000u)
+        return (sender & 0xFF000000u) | 0x00DA0000u | ((answer & 0xFFu) << 8) | ((answer >> 8) & 0xFFu);
+    return sender;
+}
 
 enum class Fit { No, Unsure, Yes };
 // Issue #4 7533156359 item 1: the request parameter a positive answer repeats: the PID, TID, MID
@@ -303,6 +319,18 @@ bool ISOTP_HANDLER::awaitingAnswer(quint64 ticket)
         return false;
     }
     return true;
+}
+
+// Issue #18 7586310248 (audit): a multi-frame answer that begins inside the open request's window
+// is not cut off by the window's end while its consecutive frames arrive: from its first frame it
+// has a whole window again (whether it is the answer is judged when it is complete).
+void ISOTP_HANDLER::firstFrameReceived(const ISOTP_MESSAGE &msg, quint8 service)
+{
+    if (!pending.open || !pending.deadline || pending.request.isEmpty()) return; // 0: no window running yet
+    const qint64 now = steadyMs();
+    if (now > pending.deadline || pending.session != DiagnosticNotes::session() || int(msg.getBus()) != pending.bus) return;
+    if (service != quint8(quint8(pending.request.at(0)) + 0x40) || answerIdFits(pending.id, msg.frameId()) == Pair::Wrong) return;
+    pending.deadline = qMax(pending.deadline, now + responseWindowMs);
 }
 
 void ISOTP_HANDLER::deliver(const ISOTP_MESSAGE &received)
@@ -540,6 +568,7 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
         msg.lastSequence = 0; // the first consecutive frame must have sequence 1
         msg.setPayload(dataBytes);
         messageBuffer.insert(key, msg);
+        if (msg.isReceived() && !dataBytes.isEmpty()) firstFrameReceived(msg, quint8(dataBytes.at(0)));
 
         //The sending ID is set to the last ID we used to send from this class which is
         //very likely to be correct. But, caution, there is a chance that it isn't. Beware.
@@ -547,8 +576,9 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
         {
             CommFrame outFrame;
             outFrame.setBus(lastSenderBus);
-            outFrame.setExtendedFrameFormat(false);
-            outFrame.setFrameId(lastSenderID);
+            const quint32 flowId = flowControlId(quint32(lastSenderID), quint32(ID));
+            outFrame.setExtendedFrameFormat(flowId > 0x7FF);
+            outFrame.setFrameId(flowId);
             QByteArray bytes(8, 0);
             bytes[0] = 0x30; //flow control, go ahead and send
             bytes[1] = 0; //dont ask again about flow control
@@ -616,8 +646,12 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
             framesUntilFlow = canData[frameInfo.cfAndSfPciOffset];
             if (framesUntilFlow == 0) framesUntilFlow = -1; //-1 means don't count frames and just keep going
             //canData[2] contains the interframe delay to use (0xF1 through 0xF9 are special through - 100 to 900us)
-            if (canData[frameInfo.cfAndSfPciOffset + 1] < 0xF1) frameTimer.start(canData[frameInfo.cfAndSfPciOffset + 1]); //set proper delay between frames
-            else frameTimer.start(1); //can't do sub-millisecond sending with this code so just use 1ms timing
+            {
+                // ISO 15765-2 STmin: 0x00-0x7F ms; 0xF1-0xF9 100-900 us (1 ms here: no sub-millisecond
+                // sending); a reserved value counts as the longest, 127 ms (issue #18 7586310248 audit).
+                const quint8 st = quint8(canData[frameInfo.cfAndSfPciOffset + 1]);
+                frameTimer.start(st <= 0x7F ? st : st >= 0xF1 && st <= 0xF9 ? 1 : 0x7F);
+            }
             break;
         case 1: //wait - do not send any more frames until other side says so, for at most N_Bs again
             waitForFlow();
@@ -718,6 +752,13 @@ void ISOTP_HANDLER::frameTimerTick()
         return;
     }
     if (framesUntilFlow > -1) framesUntilFlow--;
+    if (sendingFrames.isEmpty() && pending.open && pending.sending && pending.ticket == requestTicket) {
+        // Issue #18 7586310248 (audit): the whole request is out; its window starts when the driver
+        // took the last frame (now, or with its driver result in requestTransmitted).
+        pending.sending = false;
+        pending.lastFrame = ticket.id;
+        pending.deadline = ticket.pending() ? 0 : steadyMs() + responseWindowMs;
+    }
     if (sendingFrames.isEmpty()) frameTimer.stop(); //the whole message is sent
     else if (framesUntilFlow == 0) waitForFlow(); //the block is sent: nothing more until the receiver says so
 }

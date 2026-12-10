@@ -189,6 +189,7 @@ private:
     struct Pending { CommFrame frame; quint64 ticket = 0; };
     std::deque<Pending> mQueue;
     quint64 mInFlight = 0; // ticket the device worker is writing
+    qint64 mInFlightSinceMs = 0; // when it left the queue (nowMs), before its driver call began
     quint64 mUnknownInFlight = 0; // stopOnUnknown off: the ticket marked UNKNOWN, until its call returns
     QVector<CommFrame> mReceived;
     QList<CANConnection::SendTicket> mResults;

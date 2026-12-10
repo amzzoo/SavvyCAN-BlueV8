@@ -68,6 +68,10 @@ Result packFolder(const QString& folder, const Progress& progress = {}, const st
 // directory and decompresses only manifest.json (at most 4 MiB). Structure only: it does not say the
 // content is correct (verify() re-hashes; acceptance judges the session).
 bool isFinalZip(const QString& zipPath, QString* why = nullptr);
+// Issue #18 7586310248 (audit): a readable ZIP without manifest.json, as File > Upload to R2 > Folder
+// makes (packFolder) beside a session folder under the same name: not a session ZIP of the Capture
+// sessions panel, which neither deletes it nor counts its upload. Reads the central directory only.
+bool isPlainZip(const QString& zipPath);
 // Re-reads an existing ZIP: every entry's CRC (by miniz) and SHA-256 against manifest.json.
 bool verify(const QString& zipPath, QString* error = nullptr, QList<Entry>* entries = nullptr,
             const std::atomic_bool* cancel = nullptr);
