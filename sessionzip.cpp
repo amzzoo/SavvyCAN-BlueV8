@@ -55,12 +55,16 @@ struct Source {
     const std::atomic_bool* cancel = nullptr;
     const Progress* progress = nullptr;
     qint64 base = 0, total = 0;
+    qint64 limit = -1; // bytes to pack (issue #18 7586310248 c: a TRC volume's cut-off last line is left out); -1: all
 };
 
 size_t readSource(void* opaque, mz_uint64 offset, void* data, size_t n)
 {
     auto* s = static_cast<Source*>(opaque);
     if (cancelled(s->cancel)) return 0; // miniz treats a short read as a failure
+    // miniz asks for a whole buffer and fails on more than the size it was given: never past limit.
+    if (s->limit >= 0) n = size_t(qBound<qint64>(0, s->limit - qint64(offset), qint64(n)));
+    if (n == 0) return 0;
     if (s->file.pos() != qint64(offset) && !s->file.seek(qint64(offset))) return 0;
     const qint64 got = s->file.read(static_cast<char*>(data), qint64(n));
     if (got <= 0) return 0;
@@ -253,6 +257,7 @@ Result pack(const QString& folder, const Progress& progress, const std::atomic_b
         const qint64 actual = s.file.size();
         const qint64 size = sizes.at(n); // the bytes packed: all but a TRC volume's cut-off last line
         if (size > actual) return fail(QStringLiteral("%1 changed while packing").arg(QFileInfo(path).fileName()));
+        s.limit = size;
         const QFileInfo info(path);
         const QByteArray name = info.fileName().toUtf8();
         const MZ_TIME_T modified = MZ_TIME_T(info.lastModified().toSecsSinceEpoch());

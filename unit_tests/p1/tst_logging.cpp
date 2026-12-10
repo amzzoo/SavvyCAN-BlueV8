@@ -1022,8 +1022,11 @@ private slots:
         QVERIFY(start()); const QString csv=FrameFileIO::continuousFileName();
         const int flushes=P1LoggingFaults::flushCalls(); P1LoggingFaults::failFlush(flushes+1);
         resume.release();
-        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().retirementReady,4000);
+        // Issue #18 7586310248: the close stopped the capture as Stop does; once it ended the close is
+        // tried again, the reopened CSV fails to flush and the window stays (the connection is not retired).
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active && !capture.captureControlState().stopInFlight,4000);
         QTRY_VERIFY(!window->continuousLogging);
+        QVERIFY(!window->mCloseStopping); QVERIFY(!capture.captureControlState().retirementReady);
         QVERIFY(window->isVisible()); QVERIFY(!window->mClosePrepared);
         QVERIFY(!FrameFileIO::continuousFile.isOpen());
         QCOMPARE(P1LoggingFaults::flushCalls(),flushes+1);

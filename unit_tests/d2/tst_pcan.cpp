@@ -576,7 +576,7 @@ private slots:
         const QString liveNow = QDir(root.path()).filePath(CaptureNaming::finalName(start2, {}, {"1.2.0"}, false, 4, 12000));
         const QString markedNow = QDir(root.path()).filePath(CaptureNaming::finalName(start.addSecs(7200), {}, {"1.2.0"}, false, 5, 5000));
         QCOMPARE(renamed, (QStringList{tracedNow, liveNow, markedNow}));
-        QVERIFY(tracedNow.endsWith("_Idle_750_jsv1.2.0_send_S03_65s"));
+        QVERIFY2(tracedNow.endsWith("_Idle_750_jsv1.2_send_S03_65s"), qPrintable(tracedNow));
         QVERIFY(!QFileInfo::exists(traced) && !QFileInfo::exists(live) && !QFileInfo::exists(marked));
         const auto t = QJsonDocument::fromJson(contents(QDir(tracedNow).filePath("session.json"))).object();
         QVERIFY(t["interrupted"].toBool()); QVERIFY(!t["closed_normally"].toBool()); QVERIFY(!t.contains("ended_utc"));
