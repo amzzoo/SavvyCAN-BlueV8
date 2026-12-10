@@ -3662,7 +3662,22 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         window->closeEvent(&event);
         QVERIFY(!event.isAccepted());
         QVERIFY(window->isVisible());
-        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 20000); // closed once the session's files are final
+        // The logic ends first (as before 7586310248); the main window hears its panel go idle through
+        // busyChanged, connected to its own panel: here the test's panel stands in for it.
+        QVERIFY(window->mCloseAfterAfm);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        QVERIFY(send->running()); // the session goes on until the close stops it
+        emit original->busyChanged(false);
+        const auto closing = [&] {
+            const auto s = capture.captureControlState();
+            return QStringLiteral("stopping %1 afterAfm %2 pending %3 prepared %4 afmBusy %5 sending %6 exitWaits %7 "
+                                  "active %8 stopInFlight %9 retired %10")
+                .arg(window->mCloseStopping).arg(window->mCloseAfterAfm).arg(window->mClosePending).arg(window->mClosePrepared)
+                .arg(panel->isBusy()).arg(send->running()).arg(send->exitWaits()).arg(s.active).arg(s.stopInFlight)
+                .arg(s.retirementReady);
+        };
+        // closed once the session's files are final
+        QTRY_VERIFY2_WITH_TIMEOUT(!window->isVisible(), qPrintable(closing()), 20000);
         QVERIFY(!panel->isBusy());
         QVERIFY(!send->running());
         QVERIFY(capture.captureControlState().retirementReady);
