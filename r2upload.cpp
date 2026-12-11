@@ -678,8 +678,8 @@ void Uploader::putSingle()
     call->done = [this](const Response& r) {
         mInFlight.clear();
         mBuffered = 0;
-        if (r.status == 412) { // created meanwhile by someone else: check, never overwrite
-            verifyRemote(Outcome::AlreadyUploaded);
+        if (r.status == 412) { // created meanwhile: checked again (ours, or the next free name); never overwritten
+            checkRemote();
             return;
         }
         mResult.partsSent = 1;
@@ -899,10 +899,29 @@ void Uploader::completeMultipart()
     call->body = xml;
     call->payloadHash = SigV4::sha256Hex(xml);
     call->headers = {{"content-type", "application/xml"}};
+    // Issue #19 item 3: the HEAD before the upload began is minutes old by now. R2 evaluates
+    // If-None-Match atomically on CompleteMultipartUpload, as on a single PUT: an object another
+    // computer stored under this name meanwhile is never overwritten.
+    call->unsignedHeaders = {{"If-None-Match", "*"}};
     call->okOn404 = true; // NoSuchUpload: an earlier attempt may have completed it; check the object
+    call->okOn412 = true;
     call->errorIn200 = true;
     call->what = tr("Completing the upload");
-    call->done = [this](const Response&) { verifyRemote(Outcome::Uploaded); };
+    call->done = [this](const Response& r) {
+        if (r.status == 412) {
+            // An object of this name exists (R2 aborted this upload). It is ours when an earlier
+            // completion of this upload went through unanswered; otherwise the next free name is
+            // taken as before the upload (checkRemote), and the parts are sent again there.
+            mState.uploadId.clear();
+            mState.parts.clear();
+            mState.completeSent = false;
+            mProgress.confirmed = 0;
+            mProgress.partsDone = 0;
+            if (saveState()) checkRemote();
+            return;
+        }
+        verifyRemote(Outcome::Uploaded);
+    };
     send(call);
 }
 

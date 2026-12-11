@@ -267,6 +267,12 @@ private:
             uploads.remove(QString::fromLatin1(uploadId));
             reply(s, 204);
         } else if (r.kind == "COMPLETE") {
+            // As R2: If-None-Match evaluated atomically at completion; a failed condition aborts the upload.
+            if (r.headers.value("if-none-match") == "*" && objects.contains(uploads[QString::fromLatin1(uploadId)].key)) {
+                uploads.remove(QString::fromLatin1(uploadId));
+                reply(s, 412, xmlError("PreconditionFailed"));
+                return;
+            }
             const Upload u = uploads[QString::fromLatin1(uploadId)];
             QByteArray data, md5s;
             int previous = 0, count = 0;

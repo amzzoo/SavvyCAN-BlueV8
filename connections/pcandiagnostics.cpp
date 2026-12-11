@@ -522,8 +522,9 @@ void PcanDiagnostics::writeFailure(const QString& reason)
 }
 bool PcanDiagnostics::saveMetadata(bool finished)
 {
+    // Issue #19 item 7: a final state counts as written only once it is on disk; a failed write is
+    // tried again by the next refreshFinalState().
     const auto revision = mState->finalRevision.load();
-    if (finished) mFinalAttemptedRevision = revision;
     auto o = mMetadata;
     o.insert("schema", 2);
     o.insert("recovery_protocol", 1);
@@ -585,10 +586,19 @@ bool PcanDiagnostics::saveMetadata(bool finished)
     }
     QSaveFile file(QDir(mDirectory).filePath("session.json"));
     const auto data = QJsonDocument(o).toJson();
-    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
-        writeFailure("session.json: " + file.errorString());
+#ifdef BLUEV8_PCAN_TEST_HOOKS
+    if (finished && mFailFinalSaveForTest && mFailFinalSaveForTest()) {
+        writeFailure(QStringLiteral("session.json: final write failed (test)"));
+        mFinalSaveFailed = true;
         return false;
     }
+#endif
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+        writeFailure("session.json: " + file.errorString());
+        if (finished) mFinalSaveFailed = true;
+        return false;
+    }
+    if (finished) { mFinalAttemptedRevision = revision; mFinalSaveFailed = false; }
     return true;
 }
 void PcanDiagnostics::run()

@@ -49,6 +49,7 @@ AfmDiagBridge::AfmDiagBridge(std::shared_ptr<AfmSimShared> shared, CANConnection
         }, 0);
     connect(CANConManager::getInstance(), &CANConManager::frameTransmitResult, mIso, &ISOTP_HANDLER::transmitResult);
     connect(CANConManager::getInstance(), &CANConManager::frameConfirmed, this, &AfmDiagBridge::confirmed);
+    connect(CANConManager::getInstance(), &CANConManager::frameConfirmed, mIso, &ISOTP_HANDLER::frameConfirmed); // issue #19 item 5
     mUds = new UDS_HANDLER(mIso, [] { return CANConManager::getInstance()->getNumBuses(); }, {});
     connect(mIso, &ISOTP_HANDLER::sendResult, this, &AfmDiagBridge::sendResult);
     connect(mIso, &ISOTP_HANDLER::newISOMessage, this, &AfmDiagBridge::isoMessage);
@@ -143,6 +144,7 @@ void AfmDiagBridge::transmit(const AfmDiagCommand &command, int attempt)
     mCurrent = {command.request, command.protocol(), ticket.id, !ends(ticket.state), false};
     mCurrent.attempt = attempt;
     mCurrent.command = command;
+    mCurrent.multiFrame = mIso->multiFrameRequest(ticket.id);
     if (ticket.pending() && ticket.id) mTickets.insert(ticket.id, {command.request, command.protocol(), attempt});
     result(command.request, command.protocol(), QStringLiteral("send"), transmitStateName(ticket.state),
            attemptText(attempt, ticket.detail));
@@ -158,7 +160,14 @@ QString AfmDiagBridge::attemptText(int attempt, const QString &detail) const
 // Issue #17: the driver's echo of the current request's first frame: it is on the bus.
 void AfmDiagBridge::confirmed(quint64 ticket, qint64 pcanUs)
 {
-    if (!ticket || ticket != mCurrent.ticket || mCurrent.confirmed) return;
+    if (!ticket || !mCurrent.ticket) return;
+    if (mCurrent.multiFrame && !mCurrent.lastConfirmed && ticket != mCurrent.ticket &&
+        ticket == mIso->lastFrameTicket(mCurrent.ticket)) {
+        mCurrent.lastConfirmed = true; // issue #19 item 2: all of it is on the bus
+        note(QStringLiteral("sent_whole"), QJsonObject{{"last_frame_pcan_us", pcanUs}});
+        return;
+    }
+    if (ticket != mCurrent.ticket || mCurrent.confirmed) return;
     mCurrent.confirmed = true;
     mCurrent.sentUs = pcanUs;
     note(QStringLiteral("sent"), QJsonObject{{"sent_pcan_us", pcanUs}});
@@ -255,6 +264,15 @@ void AfmDiagBridge::checkTimeout()
         ++mShared->diagTimeouts;
         result(mCurrent.request, mCurrent.protocol, QStringLiteral("timeout"), {},
                QStringLiteral("no answer within the response window; no echo: not confirmed sent on the bus, not sent again"));
+        return;
+    }
+    if (mCurrent.multiFrame && !mCurrent.lastConfirmed) {
+        // Issue #19 item 2: its first frame is on the bus, its last one not known to be (no echo,
+        // or its driver call UNKNOWN): it may still go out; sent again it could reach the ECU twice.
+        ++mShared->diagTimeouts;
+        result(mCurrent.request, mCurrent.protocol, QStringLiteral("timeout"), {},
+               QStringLiteral("no answer within the response window; no echo of the last frame of this multi-frame request: "
+                              "not confirmed sent whole on the bus, not sent again"));
         return;
     }
     // Issue #17: confirmed sent, no answer in time: a diagnostic timeout; sent again at once while

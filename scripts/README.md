@@ -65,6 +65,7 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
   - 清空上下文后的开机提示：`--boot <job> "<开机提示>"`；
   - 退回：`--remove <job>`。
   - 待办档和交接档放在仓库外（`~/.claude/<名字>/`），不改 Claude Code 的 `state.json`。
+- **前台交互会话不归 Mod 管（2026-12-11 #19 事故）：** Mod 只管 `~/.claude/sched/config.json` 里登记的后台 job；维护者直接在终端开的会话（`claude agents --json` 里 `kind: interactive`）没登记，也没有监看，维护者在 GitHub 的留言没人叫醒它（#19 7636128676 隔了约半小时才看到）。这种会话一开工就用 `run_in_background` 跑一个“有维护者新留言就退出”的等待脚本（退出就会叫醒会话），看完再重开；或者照 Temple「已经在跑的 job」的办法把它转成登记过的后台 job（要 stop/resume、会清空上下文、要维护者按 Ctrl+T 固定，先问维护者）。
 - **每个 job 只留一个叫醒来源：** GitHub 监看用背景 shell 跑 `scripts/watch/watch.sh`（见下面「GitHub 监看」），把变化行写进待办档，由 Mod 决定什么时候叫醒会话；不要再用 Monitor 工具。
   - 2026-12-05 本机实测：Monitor 到期或用 TaskStop 停掉以后，它的 bash 进程还在，查到 9 个这样的孤儿轮询。
 - **自动清空：** 照 Temple 现行规则，上下文到 15 万 token、会话真的闲着才清。每一轮结束前把进度写进交接档或 issue。
@@ -188,6 +189,8 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
 - **处理：** `touch` 该测试源文件后重新构建；以后避免在构建进行中改源文件。
 
 ## 合并 main 只用测过的树（#4 7522363555 第 8 项；#16 第 2 项：不重复 CI）
+
+**分支名决定跑不跑 Windows CI：** `fork-build.yml` 的 Windows job（D2、P1、R2、安装包）只在 `main` 和 `codex/d2-windows-*` 分支上跑（推送不触发，要 `gh workflow run fork-build.yml --ref <分支>`）；真实 R2 阶段（`-f r2_live=true`）只在 `main` 和 `codex/d2-windows-claude-*` 上跑。Linux 会话开的分支也用 `codex/d2-windows-claude-…` 起头，否则只有 Linux job，Windows 那边一个测试都不跑（#19：分支先按 `codex/d2-linux-…` 建了，推送前才发现，改了名）。
 
 `scripts/merge_tested.sh <分支> [<CI run id>] [--dry-run]`，在单独的干净 clone 里跑（带 `GIT_AUTHOR_*`/`GIT_COMMITTER_*`）。
 要不要 CI 由 main 和分支的**实际文件差异**决定，不看 `[skip ci]` 之类人工写的标记：

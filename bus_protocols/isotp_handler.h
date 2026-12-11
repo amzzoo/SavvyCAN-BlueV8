@@ -78,6 +78,14 @@ public:
     // an answer (open, inside its window, same diagnostics record); a request whose window ended
     // is closed here. One still waiting for its driver result is waiting.
     bool awaitingAnswer(quint64 ticket);
+    // Issue #19 item 2: the ticket of the last consecutive frame of the multi-frame request with
+    // this first-frame ticket once all of it was handed to the driver; 0 for a single frame or
+    // while its frames are still being sent.
+    quint64 lastFrameTicket(quint64 requestTicket) const;
+    bool multiFrameRequest(quint64 requestTicket) const;
+    // Issue #19 item 5: a request whose driver result never comes (the result was lost) stops
+    // waiting this long after it was handed on (default 30 s).
+    void setDriverResultTimeout(int ms) { driverResultTimeoutMs = ms; }
 
 public slots:
     void updatedFrames(int);
@@ -86,6 +94,9 @@ public slots:
     // Final states from the connection (CANConManager::frameTransmitResult); only those of
     // tickets this handler issued are passed on through sendResult.
     void transmitResult(const SendTicket& result);
+    // Issue #19 item 5: the driver's echo of a frame (CANConManager::frameConfirmed): the request
+    // whose (last) frame it is is on the bus, whatever its driver result says later.
+    void frameConfirmed(quint64 ticket, qint64 pcanUs);
 
 signals:
     void newISOMessage(ISOTP_MESSAGE msg);
@@ -118,6 +129,13 @@ private:
     bool waitingForFlow = false;
     int framesUntilFlow = -1;
     qint64 flowDeadline = 0; // while waitingForFlow: when the flow control is overdue
+    // Issue #19 item 1: the transfer being sent belongs to the request sent from this bus and ID
+    // in this diagnostics record (DiagnosticNotes::session()); a flow control from another ECU or
+    // bus is not its, and none of it is sent once that record ended (Stop, a new Start).
+    int transferBus = -1;
+    quint32 transferId = 0;
+    quint64 transferSession = 0;
+    bool transferEnded();
     void waitForFlow();
     void abortTransfer(TransmitState state, const QString& detail);
     void firstFrameReceived(const ISOTP_MESSAGE& msg, quint8 service); // issue #18 7586310248 (audit)
@@ -157,6 +175,8 @@ private:
         // of its last consecutive frame, not of its first frame (sending: not all of it sent yet).
         bool sending = false;
         quint64 lastFrame = 0;
+        bool multiFrame = false;
+        qint64 handedOn = 0; // issue #19 item 5: when its (last) frame was handed on; for a lost result
     } pending;
     // Issue #4 7533156359 item 1: requests replaced by a newer one before their answer, kept until
     // their window ends so that a late answer to one is not taken for the newer request's.
@@ -165,6 +185,8 @@ private:
     void requestTransmitted(const SendTicket& result);
     int responseWindowMs = DefaultResponseWindowMs;
     int flowControlTimeoutMs = DefaultFlowControlTimeoutMs;
+    int driverResultTimeoutMs = 30000;
+    bool resultLost(const Pending& p, qint64 now) const;
     void notePartialDiscarded(const ISOTP_MESSAGE& msg);
     static qint64 steadyMs();
     GetNoOfBusesCallback getNoOfBusesCallback;

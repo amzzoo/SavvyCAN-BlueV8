@@ -685,6 +685,54 @@ private slots:
         QCOMPARE(s3.objects.value(r.key).data, data);
     }
 
+    void multipartCompletionNeverOverwrites()
+    {
+        // Issue #19 item 3: another computer stores a different ZIP of the same name after this
+        // upload's HEAD and before its completion. The completion carries If-None-Match: *; R2
+        // refuses it (412, the upload aborted): the other object stays, this ZIP goes to -2.
+        FakeS3 s3;
+        const qint64 part = 128 * 1024;
+        const QByteArray data = randomBytes(3 * part + 99, 19);
+        const QString file = writeFile(QStringLiteral("race.zip"), data);
+        const QString key = R2::objectKeyFor(s3.settings(), QStringLiteral("race.zip"));
+        const QString key2 = R2::objectKeyFor(s3.settings(), QStringLiteral("race.zip"), 2);
+        int completes = 0;
+        s3.fault = [&s3, &completes, key](const FakeS3::Request& r) {
+            if (r.kind == "COMPLETE" && ++completes == 1)
+                s3.objects.insert(key, {QByteArray("the other computer's ZIP"), "\"o\"", "application/zip", {}});
+            return FakeS3::Fault{};
+        };
+        Uploader u(s3.settings(), s3.credentials(), smallParts(part));
+        const auto r = run(u, file);
+        QVERIFY2(r.outcome == Uploader::Outcome::Uploaded, qPrintable(r.error));
+        QCOMPARE(r.key, key2);
+        QCOMPARE(s3.objects.value(key).data, QByteArray("the other computer's ZIP"));
+        QCOMPARE(s3.objects.value(key2).data, data);
+        QCOMPARE(s3.count("COMPLETE"), 2);
+        QCOMPARE(s3.count("CREATE"), 2); // the refused upload was aborted by R2: sent again under -2
+        QVERIFY(s3.uploads.isEmpty());
+        QCOMPARE(R2::UploadState::load(file).key, key2);
+
+        // The same ZIP already stored under the name (an earlier completion of it went through):
+        // 412, then found to be this file: uploaded, nothing overwritten, no second copy.
+        FakeS3 same;
+        const QString file2 = writeFile(QStringLiteral("same.zip"), data);
+        const QString sameKey = R2::objectKeyFor(same.settings(), QStringLiteral("same.zip"));
+        same.fault = [&same, sameKey, data](const FakeS3::Request& r) {
+            if (r.kind == "COMPLETE" && !same.objects.contains(sameKey))
+                same.objects.insert(sameKey, {data, "\"s-4\"", "application/zip",
+                                              {{"sha256", R2::SigV4::sha256Hex(data)}}});
+            return FakeS3::Fault{};
+        };
+        Uploader v(same.settings(), same.credentials(), smallParts(part));
+        const auto again = run(v, file2);
+        QVERIFY2(again.outcome == Uploader::Outcome::Uploaded || again.outcome == Uploader::Outcome::AlreadyUploaded,
+                 qPrintable(again.error));
+        QCOMPARE(again.key, sameKey);
+        QCOMPARE(same.objects.size(), 1);
+        QCOMPARE(same.count("COMPLETE"), 1);
+    }
+
     void repeatedStartWhileBusyIsIgnored()
     {
         FakeS3 s3;

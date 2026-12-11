@@ -187,6 +187,9 @@ to *Diagnostic attempts* in all (default 3, the first included).
 - An answer to any attempt ends the request.
 - These requests are never resent and are not counted as a Diagnostic Timeout:
   - a request with no echo, because it was never shown to be on the bus. The logic gets its timeout as before.
+  - a multi-frame request whose last frame has no echo (no echo came back, or its `CAN_Write` went
+    UNKNOWN), even if its first frame has one: it may still be going out, and a second copy could
+    reach the ECU twice (issue #19 item 2).
   - a request the logic replaced with its next one before an answer.
   - any request once the session no longer takes frames (Stop, or sending closed).
 
@@ -196,6 +199,7 @@ own timing; their frames are counted in TX Accepted and TX Confirmed.
 **Times in `diagnostics.jsonl`.** These entries have source `send_logic`, plus `request`,
 `protocol`, `attempt`, `attempts` and `ticket`:
 - `sent`: `sent_pcan_us`, the echo of the request's first frame.
+- `sent_whole` (multi-frame requests): `last_frame_pcan_us`, the echo of its last frame.
 - `response`: `reply_pcan_us` (the answer's first frame) and `confirmed`. With an echo it also has
   `sent_pcan_us` and `response_ms`.
 - `timeout`: `sent_pcan_us`, `window_ms` and `sent_again`.
@@ -397,3 +401,11 @@ request/answer loop through a send session with the display paused.
 Not verified: a real PCAN-USB transmitting on a bench, the real driver's `QXMTFULL`/`XMTFULL`
 behaviour under load, and any use on a vehicle (needs the hardware, a bench, and for a vehicle
 the authorization and risk assessment above).
+
+**Which answer belongs to which request (issue #19).** An ISO-TP answer is taken for a request's
+answer only once that request is known to be on the bus: its driver result came back, or its echo
+did (for a multi-frame request, of its last frame). One that fits a request still in the send queue
+is recorded as `uncertain`. A request with neither, 30 s after it was handed on (its result was
+lost), waits no longer. A multi-frame request takes flow control only from the ECU it is sent to
+(received, on its bus, not another ECU's answer ID), and nothing more of it is sent once its send
+session ended (Stop, or a new Start).

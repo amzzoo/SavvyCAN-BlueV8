@@ -1,7 +1,29 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#18 7586310248（X / 关机先 Stop、打开即标中断会话、TRC 尾截断可传、代码审计修复）已交付（2026-12-10）
+## 当前 Checkpoint：#19 Astra 6.3 审计 8 条已修（2026-12-11）
+
+- 更新：2026-12-11 UTC，Claude Code（Opus 5.5），本机 Linux AWS 会话。授权：#19 正文（API 作者 amzzoo/OWNER）：「cc看看下面报告， 然后提出建议，然后开始修改」；维护者在 Linux 会话窗口让本会话看 #19，Windows 会话（job 1434a78f）没有回应，认领见 #19 留言 7635848668，逐条判断见 7635915113。
+- 分支 `codex/d2-windows-claude-issue19-audit-20261211`，提交 `5ffce28`，Windows CI [48885478123](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48885478123)（带 `r2_live`）通过：D2/P1/安装包全过；真实 R2 的 10/100/500 MiB 上传（multipart 7、32 片）和中断后续传，合并时都带 `If-None-Match: *`，都成功，下载核对一致，测试对象都清理掉了。之后的 `c4873d7` 和这一份只改了文档（规则同步、scripts/README）。
+- 8 条都成立，都已修复：
+  1. ISO-TP 只接受目标 ECU 的流控（收到的帧、总线相同、ID 不是另一个 ECU 的）；发送会话结束后（Stop 或再次 Start），多帧请求剩下的帧不再发出。
+  2. 多帧 Send Logic 请求要最后一帧的 echo 也回来，超时后才重发。
+  3. CompleteMultipartUpload 带 `If-None-Match: *`；收到 412 后重新核对（是自己的就算成功，否则换下一个名字）。Fake S3 按 R2 的行为实现条件写入，条件不满足时 abort 这次 upload。
+  4. 已开始上传、能通过校验但内容已经过期的 ZIP：连同续传记录一起保留，不续传；会话重新打成 `_2.zip` 上传。
+  5. 驱动结果和 echo 都还没回来时收到的回复只算 `uncertain`；echo 回来就开始计响应窗口；驱动结果丢了的请求 30 s 后不再等。这条改掉了 #4 7533156359 的“结果没回来之前的回复算这条请求的”。
+  6. 发送窗口一次都没看到会话 active 时，用 sink 记下的会话目录打开两个日志。
+  7. 最终 session.json 写成功才算写过，写失败的下次重试；在写成功之前目录不改名，一直写不成功就永远保留 Start 时的名字（写进 capture-sessions.log），下次启动按中断会话恢复。
+  8. Delete 保留 Folder… 打的同名 ZIP 和它的上传记录，确认框里列出这些文件。
+- 本机 Linux（Qt 6.8.3）：
+  - D2 Fake 301 过 / 2 败 / 8 跳过。失败的两条是 `sessionNameParts`、`sessionNameLongVehicleState`：中文长名超过 Linux 单个文件名 255 字节的限制，跟这次改动无关（CaptureNaming 没动）。
+  - R2 29 过（`chineseLongNameUploadsAsItIs` 同样因为 255 字节建不了文件，在 Linux 上没跑）。
+  - P1 `bluev8_p1_afm_isolation` 117 过 / 2 跳过。
+  - 新用例：`multipartCompletionNeverOverwrites`、`captureSessionsStaleResumeKept`、`isotpFlowControlOwnerAndSession`、`sessionFolderFinalSaveFailedKeepsName`、`sendSessionRecordsWithoutActiveTick`、`sendSessionMultiFrameRetryNeedsLastEcho`。`captureSessionsLeaveFolderZip` 加了真正执行删除这一步。这些用例和原来漏掉的 `isotpMultiFrameWindowsAndFlowControl` 都进了 CI 必需清单。
+- 未做（不宣称）：真实 PCAN、真实盘满、两台电脑真实同时上传同名文件都没有测。
+- 维护者 2026-12-11 定的原则「ChatGPT 的意见偏防御，过度的限制不采纳」已写进规则源 `59a7009`（#19 7636128676）；按这条原则重新过了 8 条修改，都不算多加的限制（#19 7636913952）。
+- 监看：本会话是前台交互会话，不归 Mod 管；现在用后台等待脚本 `~/.claude/sched/jobs/96f28a06/gh-wait.sh <since>` 等维护者新留言。要不要转成 Mod 管的后台 job，已在会话窗口问维护者。
+
+## 上一个 Checkpoint：#18 7586310248（X / 关机先 Stop、打开即标中断会话、TRC 尾截断可传、代码审计修复）已交付（2026-12-10）
 
 - 更新：2026-12-10 ~13:51 UTC，Claude Code（Opus 5.5），本机 Windows 会话 job 1434a78f（审计用了 3 个只读子代理）。
 - main：`a922564`。

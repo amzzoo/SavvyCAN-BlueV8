@@ -15,6 +15,7 @@
 
 - 对象名：`<前缀><ZIP名>`，与会话文件夹、ZIP 同名（issue #16），例如 `captures/20261209_11-44-25_DoorUnlock_KeyRun_Idle_jsv1.5_send_S01_120s.zip`。中文原样保留（请求中按 UTF-8 百分号编码），不截断；只有空格和 Windows 文件名不允许的字符（`< > : " / \ | ? *`、控制字符）变成 `_`。已有同名同内容 = 已上传（只核验，不重传）；同名不同内容 = 不覆盖，改用 `<名>-2.zip`、`-3`……（issue #4 7540360218）。以前写下的上传记录沿用其中的对象名。会话名的格式见 [session-metadata.md](session-metadata.md)（`session_folder_at_start`）。
 - ≤16 MiB 单次 PUT；更大用 multipart：16 MiB/part、2 路并行，内存最多约 32 MiB。每个请求都带正文 SHA-256，R2 收到时核对。
+- 不覆盖在写入那一刻也成立（issue #19 第 3 条）：单次 PUT 和 multipart 的最终合并（CompleteMultipartUpload）都带 `If-None-Match: *`，R2 原子判断。上传开始时查过不存在、上传期间另一台电脑传了同名对象：R2 返回 412（multipart 的这次 upload 同时被 R2 放弃），程序重新核对——是自己这个文件（之前那次合并其实成功、只是应答丢了）就算已上传；不是就按上面的同名规则改用下一个名字重新上传。
 - 进度：已确认字节 + 在途字节（重试不重复计算）、速度（最近约 10 秒）、剩余时间、part 数。字节 100% 后仍显示「R2 组装/核验中，尚未完成」，直到核验通过才显示成功。
 - 断网、超时、5xx、429：退避重试（每请求最多 8 次，间隔 1 s 起翻倍到 60 s）。仍失败、取消、关闭程序或密钥被拒：已确认的 part 记在 ZIP 旁的 `<ZIP>.r2upload.json`；再按 **Resume upload**，先用 ListParts 核对远端，只补缺失或不一致的 part。
 - 完成后用 HEAD 核对对象大小和上传时写入的 SHA-256 元数据。单次 PUT 时 R2 已核对整个文件的 SHA-256；multipart 时 R2 只核对了每个 part，不另算整文件 SHA-256——要完整核验按 **Verify by download**（下载并比对 SHA-256）。

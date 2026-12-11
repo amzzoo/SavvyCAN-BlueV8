@@ -130,6 +130,10 @@ public:
     ~PcanDiagnostics() override; // owner must stop/join before destroying
     void requestStop();
     bool refreshFinalState(); // after join only; reuses this thread for a metadata-only update
+    // Issue #19 item 7: the last final session.json write failed (closed_normally is not on disk);
+    // refreshFinalState() tries it again. Its folder keeps its name at Start meanwhile, so that the
+    // next start recovers it as interrupted if the write never succeeds.
+    bool finalSaveFailed() const { return mFinalSaveFailed.load(); }
     // Issue #4 7540360218: the owner renamed the session folder (after join only); a later
     // refreshFinalState() writes session.json there.
     void setDirectory(const QString& directory) { if (!isRunning()) mDirectory = directory; }
@@ -162,6 +166,7 @@ private:
     std::function<qint64()> mStorageClockForTest;
     std::function<qint64(const QString&)> mTraceSizeProbeForTest; // < 0 simulates a failed size query
     std::function<void()> mStopRequestedHookForTest; // first requestStop(), on the caller's thread
+    std::function<bool()> mFailFinalSaveForTest; // true: the final session.json write fails (issue #19 item 7)
 #endif
     QJsonObject sample(qint64 now);
     bool storageDue(qint64 now) const;
@@ -191,7 +196,8 @@ private:
     QJsonObject mFirstEndEvidence;
     QJsonObject mLateMetadata; // guarded by mMutex (addMetadata)
     bool mRefreshOnly = false;
-    std::atomic<quint64> mFinalAttemptedRevision{0};
+    std::atomic<quint64> mFinalAttemptedRevision{0}; // the final state last written (issue #19: only once written)
+    std::atomic<bool> mFinalSaveFailed{false};
     qint64 mEndedMono = -1;
     int mQueueObservedPeak = 0;
     quint64 mRecovered = 0;
