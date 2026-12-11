@@ -3,6 +3,8 @@
 
 ## 当前 Checkpoint：#19 Astra 第二轮 6 条（2026-12-11，分支 `codex/d2-windows-claude-issue19-round2-20261211`）
 
+**已交付：** main `a3b4483`（树同 `48d7288`，CI [48896177127](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48896177127)），安装包 [installer-a3b4483](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-a3b4483)，SHA-256 `1d4e798e…`，不登录下载和 latest 都核对过。回报 7638728816。
+
 Astra 第二轮审计 7637495686（基线 main 8235da8），回报 7637744794。6 条都认，没有“防御过度”的；P2-5 是撤掉第一轮自己加的 30 秒限制。
 - P1-1 同批交付时旧回复被认作成功：发送会话的请求（ticket `echoed`）只认 PCAN 时间戳晚于它 echo 的回复；echo 前记 uncertain。万一没有 echo，驱动结果从下一批起算（同批记 uncertain，后面的批照常 matched），不让诊断整个失效。`HandlerFactory` 补接 `frameConfirmed`（原来只有 AFM 接了）；D2 的 `answerOn` 假驱动补上请求的 echo。测试 `isotpEchoOrderAndFlowOwnership`。
 - P1-2 没请求、请求被拒、Stop 后也发流控：只给本 handler 正在等的请求发（同总线、同一诊断记录、不是别的 ECU）；会话结束只停发送会话里的传输（`transferInSession`），别的连接照发。测试同上。
