@@ -1,7 +1,9 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#19 Astra 6.3 审计 8 条已修（2026-12-11）
+## 当前 Checkpoint：#19 Astra 6.3 审计 8 条已修、已交付（2026-12-11）
+
+- 已合进 main：`2036a87`（文件树和 `a7fd762` 一样，CI [48889275568](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48889275568)）。安装包 [installer-2036a87](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-2036a87)，SHA-256 `d1b90987…`，不登录下载核对过，latest 指向它。回报：#19 7637334548。第 2、5 条离“防御”最近，已问维护者要不要撤（7637121705）。
 
 - 更新：2026-12-11 UTC，Claude Code（Opus 5.5），本机 Linux AWS 会话。授权：#19 正文（API 作者 amzzoo/OWNER）：「cc看看下面报告， 然后提出建议，然后开始修改」；维护者在 Linux 会话窗口让本会话看 #19，Windows 会话（job 1434a78f）没有回应，认领见 #19 留言 7635848668，逐条判断见 7635915113。
 - 分支 `codex/d2-windows-claude-issue19-audit-20261211`，提交 `5ffce28`，Windows CI [48885478123](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48885478123)（带 `r2_live`）通过：D2/P1/安装包全过；真实 R2 的 10/100/500 MiB 上传（multipart 7、32 片）和中断后续传，合并时都带 `If-None-Match: *`，都成功，下载核对一致，测试对象都清理掉了。之后的 `c4873d7` 和这一份只改了文档（规则同步、scripts/README）。
