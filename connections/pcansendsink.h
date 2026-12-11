@@ -124,6 +124,10 @@ public:
     QJsonObject header() const;  // mode, settings and rules
     QJsonObject summary() const; // counters, last status and result, closed
     bool openRecord(const QString& sessionDirectory, QString* error = nullptr); // GUI thread, once
+    // Issue #19 item 6: the folder its connection made for its session (any thread), for a window
+    // that did not see the session active (it started and ended between two of its ticks).
+    void setSessionFolder(const QString& folder) { QMutexLocker lock(&mMutex); mSessionFolder = folder; }
+    QString sessionFolder() const { QMutexLocker lock(&mMutex); return mSessionFolder; }
     // Any thread, once the session has ended: the final line gets summary() and the diagnostics summary.
     void finishRecord(const QString& reason, const QJsonObject& diagnostics = QJsonObject());
 
@@ -186,6 +190,7 @@ private:
     const Settings mSettings;
     QString mScenario; // GUI thread, before the session starts
     mutable QMutex mMutex;
+    QString mSessionFolder;
     struct Pending { CommFrame frame; quint64 ticket = 0; };
     std::deque<Pending> mQueue;
     quint64 mInFlight = 0; // ticket the device worker is writing

@@ -70,6 +70,17 @@ SendSessionWindow::~SendSessionWindow()
     }
 }
 
+void SendSessionWindow::openRecords(const QString& directory)
+{
+    mSessionDirectory = directory;
+    mMessage.clear(); // "Starting…" is over
+    QString error;
+    if (!mSink->openRecord(mSessionDirectory, &error))
+        mMessage = tr("send-session.jsonl not written: %1").arg(error);
+    if (mLog && !mLog->open(mSessionDirectory, DiagnosticsRecord::header(PcanSendSink::modeName(mSink->mode())), &error))
+        mMessage += (mMessage.isEmpty() ? QString() : QStringLiteral("\n")) + tr("diagnostics.jsonl not written: %1").arg(error);
+}
+
 void SendSessionWindow::endRecord(const QString& reason)
 {
     DiagnosticNotes::setSink({});
@@ -187,15 +198,7 @@ void SendSessionWindow::tick()
             endRecord(QStringLiteral("connection removed"));
         } else {
             const auto state = mConnectionUsed->captureControlState();
-            if (mSessionDirectory.isEmpty() && state.active && !state.directory.isEmpty()) {
-                mSessionDirectory = state.directory;
-                mMessage.clear(); // "Starting…" is over
-                QString error;
-                if (!mSink->openRecord(mSessionDirectory, &error))
-                    mMessage = tr("send-session.jsonl not written: %1").arg(error);
-                if (mLog && !mLog->open(mSessionDirectory, DiagnosticsRecord::header(PcanSendSink::modeName(mSink->mode())), &error))
-                    mMessage += (mMessage.isEmpty() ? QString() : QStringLiteral("\n")) + tr("diagnostics.jsonl not written: %1").arg(error);
-            }
+            if (mSessionDirectory.isEmpty() && state.active && !state.directory.isEmpty()) openRecords(state.directory);
             if (mSink->markUnknownIfOverdue(state)) {
                 // UNKNOWN: never resend; stop the session (Stop waits for the call to return).
                 mStopRequested = true;
@@ -203,6 +206,10 @@ void SendSessionWindow::tick()
                 refresh();
             }
             if (!state.startInFlight && !state.active && !state.stopInFlight) {
+                // Issue #19 item 6: started and ended between two ticks (a fault at once, a busy GUI
+                // thread): its records still go in its folder, with what was queued for them.
+                if (mSessionDirectory.isEmpty() && !mSink->sessionFolder().isEmpty())
+                    openRecords(CaptureNaming::currentPath(mSink->sessionFolder()));
                 mSink->close(tr("session ended"));
                 mSessionEnded = true;
                 mEnded.start();

@@ -69,6 +69,7 @@ private:
     void tick();
     void refresh();
     void endRecord(const QString& reason);
+    void openRecords(const QString& directory);
     void finishSendRecord(); // after diagnostics.jsonl: its summary goes on send-session.jsonl's final line
 
     QCheckBox* mSendFrames = nullptr;

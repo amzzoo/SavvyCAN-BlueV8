@@ -135,6 +135,9 @@ private:
         bool current = false; // the latest session: renamed only once its writers are all closed
         std::weak_ptr<PcanSendSink> heldBy; // a send session's, until its window released it
         bool held = false;
+        // Issue #19 item 7: its final session.json was never written: it keeps its name at Start
+        // (recovered as interrupted at the next start, readRecoveryMetadata).
+        bool keepName = false;
     };
     // Renames each folder in mFolders that nothing writes in any more (worker, or the owner while
     // the worker is idle, as finishDiagnostics()).

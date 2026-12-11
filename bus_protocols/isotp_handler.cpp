@@ -142,10 +142,55 @@ void ISOTP_HANDLER::requestTransmitted(const SendTicket &result)
     for (Pending &p : replaced) update(p);
 }
 
+// Issue #19 item 5: still without a driver result long after it was handed on (and not still
+// being sent): the result was lost (PcanSendSink::pushResult with its buffer full).
+bool ISOTP_HANDLER::resultLost(const Pending &p, qint64 now) const
+{
+    return p.open && !p.deadline && !p.sending && p.handedOn && now - p.handedOn > driverResultTimeoutMs;
+}
+
 void ISOTP_HANDLER::dropEnded(qint64 now)
 {
     const quint64 session = DiagnosticNotes::session();
-    replaced.removeIf([&](const Pending &p) { return !p.open || (p.deadline && now > p.deadline) || p.session != session; });
+    replaced.removeIf([&](const Pending &p) {
+        return !p.open || (p.deadline && now > p.deadline) || p.session != session || resultLost(p, now);
+    });
+    if (resultLost(pending, now)) {
+        pending.open = false;
+        DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("result_lost"),
+            QJsonObject{{"handler", noteHandler}, {"request_ticket", qint64(pending.ticket)},
+                        {"detail", QStringLiteral("no driver result and no echo within %1 ms: the request waits no longer "
+                                                  "(its send state is UNKNOWN)").arg(driverResultTimeoutMs)}});
+    }
+}
+
+quint64 ISOTP_HANDLER::lastFrameTicket(quint64 ticket) const
+{
+    return ticket && pending.ticket == ticket && pending.multiFrame && !pending.sending ? pending.lastFrame : 0;
+}
+
+bool ISOTP_HANDLER::multiFrameRequest(quint64 ticket) const
+{
+    return ticket && pending.ticket == ticket && pending.multiFrame;
+}
+
+void ISOTP_HANDLER::frameConfirmed(quint64 ticket, qint64)
+{
+    if (!ticket) return;
+    const auto update = [&](Pending &p) {
+        if (!p.open || p.deadline || p.sending) return;
+        if (p.multiFrame ? p.lastFrame != ticket : p.ticket != ticket) return;
+        p.deadline = steadyMs() + responseWindowMs; // on the bus: its window starts now at the latest
+    };
+    update(pending);
+    for (Pending &p : replaced) update(p);
+}
+
+bool ISOTP_HANDLER::transferEnded()
+{
+    if (transferSession == DiagnosticNotes::session()) return false;
+    abortTransfer(TransmitState::NotSent, QStringLiteral("the send session it was begun in ended: the rest is not sent"));
+    return true;
 }
 
 SendTicket ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
@@ -178,6 +223,8 @@ SendTicket ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
         pending = Pending{true, ticket.id, bus, quint32(ID), data.left(16),
                           ticket.pending() || multiFrame ? 0 : steadyMs() + responseWindowMs, DiagnosticNotes::session()};
         pending.sending = multiFrame; // its window starts with its last frame (frameTimerTick)
+        pending.multiFrame = multiFrame;
+        pending.handedOn = steadyMs();
     }
     if (DiagnosticNotes::active()) {
         // The raw request and what became of its first (or only) frame. The final state of a
@@ -295,7 +342,12 @@ ISOTP_MESSAGE::Attribution ISOTP_HANDLER::attribute(const ISOTP_MESSAGE &msg, qu
     dropEnded(now);
     if (pending.open && ((pending.deadline && now > pending.deadline) || pending.session != DiagnosticNotes::session()))
         pending.open = false;
-    const Fit fit = pending.open ? answerFits(pending.bus, pending.id, pending.request, pending.deadline, msg, now) : Fit::No;
+    Fit fit = pending.open ? answerFits(pending.bus, pending.id, pending.request, pending.deadline, msg, now) : Fit::No;
+    // Issue #19 item 5: a request with neither driver result nor echo yet (in the send queue, its
+    // driver call not returned, or still being sent) is not known to be on the bus: an answer that
+    // fits it is kept as uncertain, never taken for its answer. A driver result comes before the
+    // answers read after it (PCANBasicConnection delivers results, then echoes, then frames).
+    if (fit == Fit::Yes && !pending.deadline) fit = Fit::Unsure;
     // Issue #4 7533156359 item 1: an earlier request still inside its window may have this answer.
     bool earlier = false;
     for (const Pending &p : std::as_const(replaced))
@@ -314,6 +366,8 @@ ISOTP_MESSAGE::Attribution ISOTP_HANDLER::attribute(const ISOTP_MESSAGE &msg, qu
 bool ISOTP_HANDLER::awaitingAnswer(quint64 ticket)
 {
     if (!pending.open || pending.ticket != ticket) return false;
+    dropEnded(steadyMs()); // closes it when its driver result was lost (issue #19 item 5)
+    if (!pending.open) return false;
     if ((pending.deadline && steadyMs() > pending.deadline) || pending.session != DiagnosticNotes::session()) {
         pending.open = false;
         return false;
@@ -410,6 +464,9 @@ SendTicket ISOTP_HANDLER::sendISOTPFrameUnrecorded(int bus, int ID, const QByteA
         const SendTicket first = sendFrameTracked(frame);
         if (first.state == TransmitState::Refused) return first; //nothing else of this message is sent
         //Queue up the rest of the frames
+        transferBus = bus;
+        transferId = quint32(ID);
+        transferSession = DiagnosticNotes::session();
         waitForFlow(); //the consecutive frames go out after the receiver's flow control
         while (currByte < data.length())
         {
@@ -638,6 +695,19 @@ void ISOTP_HANDLER::processFrame(const CommFrame &frame)
         // Issue #4 7533156359 item 3 (ISO 15765-2): only a transfer waiting for flow control takes
         // one; any other is ignored.
         if (!waitingForFlow) break;
+        if (transferEnded()) break;
+        // Issue #19 item 1: only the flow control of the ECU the transfer is sent to: received (not
+        // an echo), on its bus, and not from another ECU's answer ID (answerIdFits: 0x7E0 takes
+        // 0x7E8, 18DA<ta><sa> takes 18DA<sa><ta>; IDs outside those schemes cannot be told apart).
+        if (!frame.isReceived() || int(frame.getBus()) != transferBus ||
+            answerIdFits(transferId, quint32(frame.frameId())) == Pair::Wrong) {
+            if (DiagnosticNotes::active())
+                DiagnosticNotes::note(QStringLiteral("isotp"), QStringLiteral("flow_control_ignored"),
+                    QJsonObject{{"handler", noteHandler}, {"request_ticket", qint64(requestTicket)},
+                                {"bus", int(frame.getBus())}, {"id", DiagnosticNotes::hexId(quint32(frame.frameId()))},
+                                {"detail", "not from the ECU the transfer is sent to"}});
+            break;
+        }
         switch (frameLen) //actually flow control type in this case
         {
         case 0: //continue to send frames but maybe change inter-frame delay
@@ -724,6 +794,7 @@ void ISOTP_HANDLER::abortTransfer(TransmitState state, const QString &detail)
 
 void ISOTP_HANDLER::frameTimerTick()
 {
+    if ((waitingForFlow || !sendingFrames.isEmpty()) && transferEnded()) return; // issue #19 item 1
     if (waitingForFlow)
     {
         // Issue #4 7533156359 item 3: no flow control within N_Bs: the rest is not sent (SavvyCAN
@@ -758,6 +829,7 @@ void ISOTP_HANDLER::frameTimerTick()
         pending.sending = false;
         pending.lastFrame = ticket.id;
         pending.deadline = ticket.pending() ? 0 : steadyMs() + responseWindowMs;
+        pending.handedOn = steadyMs();
     }
     if (sendingFrames.isEmpty()) frameTimer.stop(); //the whole message is sent
     else if (framesUntilFlow == 0) waitForFlow(); //the block is sent: nothing more until the receiver says so

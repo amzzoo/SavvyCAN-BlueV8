@@ -4035,6 +4035,117 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(capture.requestCaptureStop());
     }
 
+    // Issue #19 item 2: a multi-frame request whose first frame echoed but whose last frame did not
+    // (no echo, or its driver call UNKNOWN) is not known to be on the bus whole: no answer in the
+    // window is the logic's timeout, it is not sent again. With the echo of its last frame too, it is
+    // sent again as a single-frame request is (issue #17).
+    void sendSessionMultiFrameRetryNeedsLastEcho()
+    {
+        class EchoApi : public FakeApi
+        {
+        public:
+            bool supportsWrite() const override { return true; }
+            TPCANStatus write(TPCANHandle channel, TPCANMsg* message) override
+            {
+                (void)channel;
+                checkThread();
+                const int n = ++writes;
+                const bool first = (message->DATA[0] >> 4) == 1;
+                if (first || echoLast) {
+                    FakeApi::Record r;
+                    r.msg = *message;
+                    r.msg.MSGTYPE |= PCAN_MESSAGE_ECHO;
+                    r.stamp = {DWORD(1000 + n), 1, 0};
+                    records.push_back(r);
+                }
+                if (first) { // the ECU's flow control: clear to send
+                    FakeApi::Record fc;
+                    fc.msg.ID = 0x7E8; fc.msg.LEN = 8; fc.msg.MSGTYPE = PCAN_MESSAGE_STANDARD;
+                    const BYTE bytes[8] = {0x30, 0, 0, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA};
+                    for (int i = 0; i < 8; ++i) fc.msg.DATA[i] = bytes[i];
+                    fc.stamp = {DWORD(1000 + n), 2, 0};
+                    records.push_back(fc);
+                }
+#ifdef Q_OS_WIN
+                if (receiveEvent) SetEvent(receiveEvent);
+#endif
+                return PCAN_ERROR_OK;
+            }
+            std::atomic<int> writes{0};
+            std::atomic<bool> echoLast{false};
+        };
+        const auto api = std::make_shared<EchoApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("send-session-multiframe-retry"), api);
+        auto *manager = CANConManager::getInstance();
+        manager->add(&capture);
+        const auto cleanup = qScopeGuard([&] {
+            DiagnosticNotes::setSink({});
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            if (capture.captureControlState().active) (void)capture.requestCaptureStop();
+            (void)QTest::qWaitFor([&] {
+                const auto s = capture.captureControlState();
+                return !s.active && !s.startInFlight && !s.stopInFlight;
+            }, 7000);
+            manager->remove(&capture);
+            capture.prepareForDestruction();
+        });
+        DiagnosticNotes::setSink([](QJsonObject) {});
+        const QString script = QStringLiteral(R"JS(
+            var n = 0;
+            function onStart() { isotp.setFilter(0x7E8, 0x7FF, 0); }
+            function onFrame(f) {
+                if (f.id !== 0x321) return;
+                n++;
+                sim.note("request " + isotp.sendISOTP(0, 0x7E0, 10, [0x2E, 0xF1, 0x90, n, 2, 3, 4, 5, 6, 7]));
+            }
+            function onDiagResult(r) { sim.note(r.event + " " + r.request + " " + r.state + " " + r.detail); }
+        )JS");
+        QSettings().remove(QStringLiteral("Diagnostics"));
+        const auto restoreDiagnostics = qScopeGuard([] { QSettings().remove(QStringLiteral("Diagnostics")); });
+        DiagnosticSettings diagnostics;
+        diagnostics.isotpResponseWindowMs = 400;
+        diagnostics.save(); // Diagnostic attempts: the default, 3
+        auto panel = panelWith(script, {});
+        auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, PcanSendSink::Settings());
+        QVERIFY(capture.startSendSession(sink));
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
+        QTRY_VERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION")));
+        const auto frame = [&] { return QMetaObject::invokeMethod(&capture, [&] { api->data(1); }, Qt::BlockingQueuedConnection); };
+        const auto notes = [&] { return panel->mShared ? panel->mShared->snapshot().notes : QStringList(); };
+        const auto has = [&](const QString &start, const QString &part = QString()) {
+            for (const QString &n : notes()) if (n.startsWith(start) && n.contains(part)) return true;
+            return false;
+        };
+        panel->startButton->click();
+        QVERIFY2(panel->isBusy(), qPrintable(panel->statusLabel->text()));
+
+        // 1: the first frame echoes, the last one does not: one transfer (2 frames), then the timeout.
+        QVERIFY(frame());
+        QTRY_COMPARE_WITH_TIMEOUT(api->writes.load(), 2, 4000);
+        QTRY_VERIFY2_WITH_TIMEOUT(has(QStringLiteral("timeout 1 "), QStringLiteral("no echo of the last frame")),
+                                  qPrintable(notes().join('|')), 4000);
+        QTest::qWait(600);
+        QCOMPARE(api->writes.load(), 2);
+        QCOMPARE(capture.captureControlState().stats.diagnosticTimeout, qint64(0));
+
+        // 2: both echo: sent 3 times in all (2 frames each), then the logic's timeout.
+        api->echoLast = true;
+        QVERIFY(frame());
+        QTRY_COMPARE_WITH_TIMEOUT(api->writes.load(), 8, 8000);
+        QTRY_VERIFY2_WITH_TIMEOUT(has(QStringLiteral("timeout 2 "), QStringLiteral("attempt 3 of 3, confirmed sent")),
+                                  qPrintable(notes().join('|')), 4000);
+        QCOMPARE(api->writes.load(), 8);
+        QCOMPARE(capture.captureControlState().stats.diagnosticTimeout, qint64(3));
+
+        panel->stopButton->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
+        sink->close(QStringLiteral("stopped by the operator"));
+        QVERIFY(capture.requestCaptureStop());
+    }
+
     // Without a PCAN send session (here a replay) every isotp/uds send is refused.
     void diagnosticProtocolsNeedSendSession()
     {

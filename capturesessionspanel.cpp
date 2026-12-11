@@ -231,6 +231,20 @@ QStringList notPacked(const QString& folder)
     return out;
 }
 
+// Issue #19 item 8: a ZIP beside the folder under the session's name but without manifest is
+// Upload to R2 > Folder's (SessionZip::isPlainZip), as the Upload chain judges it: it and its upload
+// record are not the session's and are kept.
+QStringList keptBeside(const QString& folder)
+{
+    QStringList kept;
+    for (const QString& zip : besideFiles(folder, Beside::Zip))
+        if (SessionZip::isPlainZip(zip)) {
+            kept << zip;
+            if (QFileInfo::exists(R2::UploadState::pathFor(zip))) kept << R2::UploadState::pathFor(zip);
+        }
+    return kept;
+}
+
 // Issue #4 7538044052 section 7: the session folder, its ZIP(s), .zip.partial and .r2upload.json.
 // Nothing on R2. A live session holds active.lock (pcandiagnostics.cpp), in this BlueV8 or another,
 // so a session that cannot be locked is being captured and is not touched.
@@ -244,8 +258,9 @@ bool removeSession(const QString& folder, QString* why)
         return false;
     }
     // ZIP and upload record first: if they cannot go, the folder (and so the row) stays.
+    const QStringList kept = keptBeside(folder);
     for (const QString& file : besideFiles(folder, Beside::Any))
-        if (!removeFile(file)) {
+        if (!kept.contains(file) && !removeFile(file)) {
             *why = CaptureSessionsPanel::tr("cannot delete %1").arg(QDir::toNativeSeparators(file));
             return false;
         }
@@ -338,16 +353,16 @@ CaptureSessionsPanel::WorkResult CaptureSessionsPanel::runFileWork(const QString
         }
         return true;
     };
-    const auto reuse = [&r, &folder](const QString& zip, const QList<SessionZip::Entry>& entries, bool same) {
+    // Only a ZIP that holds the session files as they are now is uploaded for the session.
+    const auto reuse = [&r, &folder](const QString& zip, const QList<SessionZip::Entry>& entries) {
         r.zip = {};
         r.zip.ok = true;
         r.zip.zipPath = zip;
         r.zip.zipBytes = QFileInfo(zip).size();
         r.zip.entries = entries;
         r.zip.folder = folder;
-        r.zip.acceptance = same ? QStringLiteral("current") : QStringLiteral("stale");
-        r.zip.acceptanceDetail = same ? tr("verified and reused: it holds the session files as they are now")
-                                      : tr("verified and reused for its unfinished upload");
+        r.zip.acceptance = QStringLiteral("current");
+        r.zip.acceptanceDetail = tr("verified and reused: it holds the session files as they are now");
         r.ok = true;
         return r;
     };
@@ -356,7 +371,18 @@ CaptureSessionsPanel::WorkResult CaptureSessionsPanel::runFileWork(const QString
     for (const QString& zip : resumable) {
         QList<SessionZip::Entry> entries;
         why.clear();
-        if (SessionZip::verify(zip, &why, &entries, cancel)) return reuse(zip, entries, sameFiles(entries));
+        if (SessionZip::verify(zip, &why, &entries, cancel)) {
+            if (sameFiles(entries)) return reuse(zip, entries);
+            // Issue #19 item 4: whole, but the session files changed since it was packed (a record
+            // added, a TRC restored): its upload would not be this session's as it is now. It and its
+            // upload record are kept as they are, its upload is not continued; the session is packed
+            // again under the next name (SessionZip::targetPath) and that ZIP is uploaded.
+            logDropped(folder, QFileInfo(zip).fileName(), QStringLiteral("INFO"),
+                       QStringLiteral("the ZIP of an unfinished upload does not hold the session files as they are now; "
+                                      "it and its upload record are kept, its upload is not continued, and the session "
+                                      "is packed and uploaded again under the next name"));
+            continue;
+        }
         if (cancel->load()) return stop(Stage::Zip);
         // It verified when it was packed; since then it was changed, cut short or partly deleted.
         const R2::UploadState state = R2::UploadState::load(zip);
@@ -370,7 +396,7 @@ CaptureSessionsPanel::WorkResult CaptureSessionsPanel::runFileWork(const QString
         QList<SessionZip::Entry> entries;
         why.clear();
         const bool valid = SessionZip::isFinalZip(zip, &why) && SessionZip::verify(zip, &why, &entries, cancel);
-        if (valid && sameFiles(entries)) return reuse(zip, entries, true);
+        if (valid && sameFiles(entries)) return reuse(zip, entries);
         if (cancel->load()) return stop(Stage::Zip);
         if (valid)
             stale.append({zip, QStringLiteral("INFO"), QStringLiteral("it does not hold the session files as they are now; "
@@ -491,7 +517,7 @@ void CaptureSessionsPanel::refresh()
                 if (sameTarget && !state.completedUtc.isEmpty()) {
                     if (completed.isEmpty()) completed = zip;
                 } else if (sameTarget && (!state.uploadId.isEmpty() || !state.parts.isEmpty() || state.completeSent)) {
-                    if (partial.isEmpty()) {
+                    { // the last (newest) one: an older one kept by issue #19 item 4 is not continued
                         partial = zip;
                         qint64 sent = 0;
                         for (const auto& p : state.parts) sent += p.bytes;
@@ -931,6 +957,13 @@ bool CaptureSessionsPanel::deleteSession(const QString& folder)
         if (extra.size() > shown.size()) shown << tr("and %n more", nullptr, int(extra.size() - shown.size()));
         question += QStringLiteral("\n\n") + tr("These files in the folder are in no session ZIP and are deleted too:") +
                     QStringLiteral("\n") + shown.join(QLatin1Char('\n'));
+    }
+    // Issue #19 item 8: kept beside it, and so named: Upload to R2 > Folder's ZIP of this folder.
+    if (const QStringList kept = keptBeside(s.folder); !kept.isEmpty()) {
+        QStringList names;
+        for (const QString& file : kept) names << QFileInfo(file).fileName();
+        question += QStringLiteral("\n\n") + tr("Kept: not made by this session's Upload (Upload to R2 > Folder):") +
+                    QStringLiteral("\n") + names.join(QLatin1Char('\n'));
     }
     if (!ask(question))
         return false;

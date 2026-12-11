@@ -687,6 +687,19 @@ void PCANBasicConnection::nameSessionFolders()
         for (qsizetype i = 0; i < mFolders.size();) {
             const SessionFolder f = mFolders.at(i);
             if (f.held || (f.current && !closed)) { ++i; continue; }
+            // Issue #19 item 7: its final session.json is not written (yet): renamed, the next start
+            // would not recognize it (its name no longer that at Start) and could not recover it.
+            if (f.current && mDiagnostics && mDiagnostics->finalSaveFailed()) { ++i; continue; }
+            if (f.keepName) {
+                CaptureNaming::settle(f.startPath, f.startPath);
+                const QString why = QStringLiteral("session folder keeps its name at Start: its final session.json could not be "
+                                                   "written, the next start of BlueV8 marks it interrupted");
+                CaptureNaming::appendLog(QFileInfo(f.startPath).absolutePath(), QStringLiteral("ERROR"), QFileInfo(f.startPath).fileName(),
+                                         QFileInfo(f.startPath).fileName(), why);
+                failures << QStringLiteral("Session folder %1: %2").arg(QDir::toNativeSeparators(f.startPath), why);
+                mFolders.removeAt(i);
+                continue;
+            }
             const QDir parent = QFileInfo(f.startPath).dir();
             const qint64 endedMono = f.endedMono >= 0 ? f.endedMono : PcanHealth::nowMs();
             // Issue #16: as long as the paths of its files (the longest name in it now), its ZIP and
@@ -994,7 +1007,12 @@ void PCANBasicConnection::piStarted()
     if (!finishDiagnostics()) { emit error("Previous PCAN diagnostics still closing; Start deferred"); return; }
     // Issue #4 7540360218: nothing of the previous session writes any more (a session ended by a
     // failure, never stopped, is named here); a send session's folder still waits for its window.
-    { QMutexLocker folders(&mFolderMutex); for (SessionFolder& f : mFolders) f.current = false; }
+    {
+        // Issue #19 item 7: finishDiagnostics() has just tried the final session.json again.
+        const bool unsaved = mDiagnostics && mDiagnostics->finalSaveFailed();
+        QMutexLocker folders(&mFolderMutex);
+        for (SessionFolder& f : mFolders) { if (f.current && unsaved) f.keepName = true; f.current = false; }
+    }
     nameSessionFolders();
     // Only the queued live-input Start sets this; every other start() is a capture.
     const bool live = bool(mStartLiveSink);
@@ -1075,6 +1093,7 @@ void PCANBasicConnection::piStarted()
         if (live && traced) { f.heldBy = send; f.held = true; }
         mFolders.append(f);
     }
+    if (live && send) send->setSessionFolder(folder); // issue #19 item 6
     QJsonObject metadata{{"session_id", name}, {"started_utc", startedUtc.toString(Qt::ISODateWithMs)},
         {"started_mono_ms", startedMono}, {"port", getPort()}, {"bitrate", requestedBitrate()},
         // Issue #4 7540360218: when this program started, and this session's number since then (S<nn>).

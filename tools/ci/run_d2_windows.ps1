@@ -329,7 +329,7 @@ try {
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
         'captureSessionsRestoreAfterRestart','captureSessionsUploadChain','captureSessionsRecheckAfterFail',
-        'captureSessionsRepackPartial','captureSessionsResumeUpload','captureSessionsLogsDroppedZip','captureSessionsUploadedOnlyAfterVerify','captureSessionsDelete',
+        'captureSessionsRepackPartial','captureSessionsResumeUpload','captureSessionsLogsDroppedZip','captureSessionsStaleResumeKept','captureSessionsUploadedOnlyAfterVerify','captureSessionsDelete','captureSessionsLeaveFolderZip',
         'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadSingleSamplerAndFolderChange','systemLoadOnOffSyntheticCapture',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)',
@@ -346,16 +346,16 @@ try {
         'sendStopDuringRetryBackoff','sendSessionWindowModesAndUnknownStop',
         'sendDiagnosticAnswersBypassDisplay','sendDeliveryIsBounded','sendTicketsCarryFinalState','sendDequeuedTicketSettledOnce',
         'obd2ReplyTimeoutStartsWhenDriverTakesRequest','obd2RequestAnswerLoopThroughSession',
-        'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession',
+        'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession','sendSessionRecordsWithoutActiveTick',
         'diagnosticsAnswerAttribution','isotpLateAnswerOfReplacedRequest','isotpResponseWindowFromDriverResult',
-        'isotpFlowControlWaitTimeoutAndAbort','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose',
-        'sessionFolderNames','sessionFolderNameTaken','sessionFolderRenameFailureKeepsName','sendSessionFolderWaitsForItsRecords',
+        'isotpFlowControlWaitTimeoutAndAbort','isotpMultiFrameWindowsAndFlowControl','isotpFlowControlOwnerAndSession','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose',
+        'sessionFolderNames','sessionFolderNameTaken','sessionFolderRenameFailureKeepsName','sendSessionFolderWaitsForItsRecords','sessionFolderFinalSaveFailedKeepsName',
         'captureSessionsListOldAndNewNames','diagnosticsRecoveryStartName') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
         Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','settingsKeysAndCredentialStore','uploadRecordSaveRetriesWhileOpen','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
             'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
-            'completionAnswerLostAndUploadLost','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
+            'completionAnswerLostAndUploadLost','multipartCompletionNeverOverwrites','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
             'downloadCheckAndAbandon','missingCredentialsAndChangedFile','settingsDialogSaveTestClear',
             'uploadDialogUploadVerifyCancelDiscard','uploadPausesForCaptureOneAtATime','uploadThreadRetiresAndConnectionTestIsAdmitted','sameSizeChangeIsNeverUploaded','redirectIsNotFollowed') '^bluev8_d2_r2$' 'r2-qt' }
     if (-not $Focused -and $Stage -in @('All','TestD1')) { Invoke-QtTest 'd1' $d1Path @('queueSpsc') }
@@ -401,7 +401,7 @@ try {
                 'startRecordFailureReleasesTheSession','mainWindowLayoutOrder','leftStatsPcanFramesPerSecond','leftStatsNotAvailableAndClear','mainWindowLiveTableShowsNewestFifty','leftStatsRefreshIsASetting','leftStatsLogicFollowsRefresh','displaySettingsApplyOnSave',
                 'leftStatsDroppedAndFilterDetails','leftStatsLogicStatsFromRun','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','captureDuringUpdateKeepsCurrentLogic','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion',
-                'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing','sendSessionDiagnosticRetry') } elseif ($case -eq 'ui') { @(
+                'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing','sendSessionDiagnosticRetry','sendSessionMultiFrameRetryNeedsLastEcho') } elseif ($case -eq 'ui') { @(
                 'senderGetsCopiesNotTheLiveList','frameColoursByKind','liveViewShowsNewestFifty','liveViewRowsIsASetting','frameListStartsWhenMaximumCannotBeReserved') } else { @() }
             try {
                 if ($case -eq 'afm') {

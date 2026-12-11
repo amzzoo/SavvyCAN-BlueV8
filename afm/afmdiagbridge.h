@@ -81,6 +81,9 @@ private:
         int attempt = 1;
         bool confirmed = false; // issue #17: the echo of its first frame came back
         qint64 sentUs = -1;     // that echo's PCAN timestamp
+        // Issue #19 item 2: a multi-frame request is on the bus whole only when the echo of its
+        // last consecutive frame came back too; only then is it sent again on a timeout.
+        bool multiFrame = false, lastConfirmed = false;
         AfmDiagCommand command; // sent again on a timeout
     } mCurrent;
     struct Issued { quint64 request; QString protocol; int attempt; };

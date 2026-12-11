@@ -1127,6 +1127,45 @@ private slots:
         QVERIFY(c.prepareForDestruction());
 #endif
     }
+    // Issue #19 item 7: the final session.json write fails at Stop: the folder keeps its name at
+    // Start (renamed, the next start would not recognize it). The next Start writes it again; once
+    // written the folder gets its name. Never written: it keeps its name at Start for good, logged,
+    // and a later start recovers it as interrupted.
+    void sessionFolderFinalSaveFailedKeepsName() {
+        QTemporaryDir dir; QVERIFY(dir.isValid()); auto api=std::make_shared<FakeApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        auto finish=qScopeGuard([&] { c.prepareForDestruction(); });
+        std::atomic<bool> fail{true};
+        QVERIFY(startAndWait(c,"Disk full"));
+        const QString first=c.sessionDirectory();
+        c.mDiagnostics->mFailFinalSaveForTest=[&] { return fail.load(); };
+        QVERIFY(c.stopCapture());
+        QTest::qWait(200);
+        QVERIFY(QFileInfo(first).isDir()); QCOMPARE(c.sessionDirectory(),first);
+        QVERIFY(!sessionJson(first)["closed_normally"].toBool());
+        fail=false; // the disk is back
+        QVERIFY(startAndWait(c,"Disk full"));
+        QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo(first).exists(),3000);
+        const QString renamed=CaptureNaming::currentPath(first);
+        QVERIFY2(QFileInfo(renamed).fileName().contains("_Disk_full_listen_S"),qPrintable(renamed));
+        QVERIFY(sessionJson(renamed)["closed_normally"].toBool());
+        // Never written.
+        const QString second=c.sessionDirectory();
+        c.mDiagnostics->mFailFinalSaveForTest=[] { return true; };
+        QVERIFY(c.stopCapture());
+        QVERIFY(startAndWait(c,"Disk full"));
+        QVERIFY(c.stopCapture());
+        QVERIFY(QFileInfo(second).isDir()); QVERIFY(!CaptureNaming::renamePending(second));
+        const auto o=sessionJson(second);
+        QVERIFY(!o["closed_normally"].toBool());
+        QCOMPARE(o["session_folder_at_start"].toString(),QFileInfo(second).fileName());
+        const QByteArray log=contents(QDir(dir.path()).filePath("capture-sessions.log"));
+        QVERIFY2(log.contains(QFileInfo(second).fileName().toUtf8()+" ") && log.contains("final session.json could not be written"),log.constData());
+        auto state=std::make_shared<PcanHealth::State>();
+        PcanDiagnostics d(sessionPath(dir.path()),{},state,[] { return 0; },3);
+        QVERIFY(d.recoverSession(QFileInfo(second)));
+        QCOMPARE(sessionJson(second)["recovery_status"].toString(),QString("recovered_interrupted"));
+    }
     void sendSessionFolderWaitsForItsRecords() {
         // A send session's window writes its records after Stop: the folder is renamed once the
         // window released it, with "send" and the session's scenario. A folder never released (its
@@ -2412,6 +2451,47 @@ private slots:
         QVERIFY(row(r, "TRC volumes")->mark != Acceptance::Mark::Info);
         QVERIFY(!row(r, "Send session record")); QVERIFY(!row(r, "Diagnostics record"));
     }
+    // Issue #19 item 6: a send session that starts and ends while the window's ticks do not run
+    // (a busy GUI thread, a fault at once) still gets send-session.jsonl and diagnostics.jsonl in
+    // its folder, with what was queued for them, and the folder is then released and named.
+    void sendSessionRecordsWithoutActiveTick() {
+        QTemporaryDir dir; auto api = std::make_shared<WriteApi>();
+        api->traceContent = trcHeader() + trcRecord(1, 0.1, "Rx         07E8  8  04 41 0C 1A F8 55 55 55");
+        auto* c = new PCANBasicConnection("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto* manager = CANConManager::getInstance(); manager->add(c);
+        auto finish=qScopeGuard([&] {
+            (void)stopAndWait(*c);
+            manager->remove(c); if (c->prepareForDestruction()) delete c;
+            QSettings().remove("ActiveSend");
+        });
+        SendSessionWindow window;
+        QObject ctx; QStringList recorded;
+        connect(&window, &SendSessionWindow::sessionRecorded, &ctx, [&](const QString& f) { recorded << f; });
+        QTimer* ticks = window.findChild<QTimer*>();
+        QVERIFY(ticks);
+        QVERIFY(window.startSession(QString()));
+        ticks->stop(); // the GUI thread is busy for the whole session
+        DiagnosticNotes::note(QStringLiteral("test"), QStringLiteral("early"), QJsonObject{{"detail", "queued before the folder was known"}});
+        QTRY_VERIFY_WITH_TIMEOUT(c->captureControlState().active && !c->captureControlState().startInFlight, 4000);
+        const QString folder = c->captureControlState().directory;
+        QVERIFY(c->requestCaptureStop());
+        QTRY_VERIFY_WITH_TIMEOUT(!c->captureControlState().active && !c->captureControlState().stopInFlight, 8000);
+        QVERIFY(!QFile::exists(QDir(folder).filePath("diagnostics.jsonl")));
+        ticks->start();
+        QTRY_COMPARE_WITH_TIMEOUT(recorded.size(), 1, 8000);
+        QCOMPARE(recorded[0], folder);
+        QTRY_VERIFY_WITH_TIMEOUT(!CaptureNaming::renamePending(folder), 3000); // released and named
+        const QString named = CaptureNaming::currentPath(folder);
+        const auto lines = diagnosticsLines(named);
+        QVERIFY(lines.size() >= 3);
+        bool early = false;
+        for (const auto& e : lines) early |= e.value("event").toString() == QStringLiteral("early");
+        QVERIFY(early);
+        QCOMPARE(lines.last().value("type").toString(), QStringLiteral("final"));
+        QVERIFY(lines.last().value("complete").toBool());
+        const auto send = jsonLines(QDir(named).filePath("send-session.jsonl"));
+        QVERIFY(!send.isEmpty()); QCOMPARE(send.last().value("type").toString(), QStringLiteral("final"));
+    }
     // The whole chain: a send session records its requests and answers by itself (display
     // suspended, no OBD-II window), closes the record once Stop is complete, and the Trace-off
     // session is then checked and packed with its records.
@@ -2805,11 +2885,17 @@ private slots:
         QTest::qWait(350);
         QVERIFY(!isotp.awaitingAnswer(t2.id));
         QCOMPARE(answer("620106BB").attribution, A::Unrelated);
-        // An answer before its driver result is delivered: it was sent, the answer is its own.
+        // Issue #19 item 5 (was 7533156359: taken as its own): an answer before its driver result
+        // and before its echo. The connection delivers a frame's driver result and echo before the
+        // answers read after it, so the request may still be in the send queue (a late answer to an
+        // earlier one): uncertain, not its answer. Its driver result then starts its window.
         const SendTicket t3 = send("220107");
         m = answer("620107CC");
-        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t3.id);
+        QCOMPARE(m.attribution, A::Uncertain);
+        QVERIFY(isotp.awaitingAnswer(t3.id));
         result(t3.id, TransmitState::Accepted);
+        m = answer("620107CD");
+        QCOMPARE(m.attribution, A::Matched); QCOMPARE(m.requestTicket, t3.id);
         // The driver failed it, or it was not sent: it waits for nothing.
         for (const TransmitState end : {TransmitState::Failed, TransmitState::NotSent}) {
             const SendTicket t = send("220108");
@@ -2936,6 +3022,86 @@ private slots:
         QTest::qWait(1200);
         QCOMPARE(sent.size(), 4);
         QCOMPARE(aborted.size(), before);
+    }
+    // Issue #19 item 1: a transfer takes only the flow control of the ECU it is sent to (received,
+    // its bus, not another ECU's answer ID); none of it is sent after its send session ended (Stop,
+    // a new Start), from a flow control or a timer. Item 5: an answer to a request not yet known to
+    // be on the bus (queued: no driver result, no echo) is uncertain, not its answer; a request whose
+    // driver result is lost stops waiting.
+    void isotpFlowControlOwnerAndSession() {
+        QVector<CommFrame> model; quint64 nextTicket = 0;
+        QList<CommFrame> sent; TransmitState state = TransmitState::Accepted;
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame& f) {
+                sent << f; SendTicket t; t.id = ++nextTicket; t.state = state; return t; }),
+            [] { return 2; }, {}, 0);
+        isotp.setProcessAll(true);
+        QList<SendTicket> aborted; QList<ISOTP_MESSAGE> got;
+        QObject ctx;
+        connect(&isotp, &ISOTP_HANDLER::sendResult, &ctx, [&](const SendTicket& r) { if (!r.id) aborted << r; });
+        connect(&isotp, &ISOTP_HANDLER::newISOMessage, &ctx, [&](const ISOTP_MESSAGE& m) { got << m; });
+        const auto resetNotes = qScopeGuard([] { DiagnosticNotes::setSink({}); });
+        DiagnosticNotes::setSink([](QJsonObject) {});
+        const auto receive = [&](int bus, quint32 id, const char* hex, bool received = true) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(bus); f.setFrameId(id); f.setReceived(received);
+            QByteArray p = QByteArray::fromHex(hex); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            isotp.rapidFrames({f});
+        };
+        QByteArray request = QByteArray::fromHex("2E0105");
+        for (int i = 0; i < 17; ++i) request.append(char(i)); // a first frame and two consecutive frames
+        // Another ECU's flow control (0x7E9 answers 0x7E1), one on the other bus, and the echo of a
+        // flow control: none is taken; the target's own then is.
+        isotp.sendISOTPFrame(0, 0x7E0, request);
+        receive(0, 0x7E9, "300000");
+        receive(1, 0x7E8, "300000");
+        receive(0, 0x7E8, "300000", false);
+        QTest::qWait(150);
+        QCOMPARE(sent.size(), 1);
+        receive(0, 0x7E8, "300000");
+        QTRY_COMPARE(sent.size(), 3);
+        QCOMPARE(aborted.size(), 0);
+        // Stop (the record removed) while waiting for flow control: the late flow control sends nothing.
+        sent.clear();
+        isotp.sendISOTPFrame(0, 0x7E0, request);
+        DiagnosticNotes::setSink({});
+        receive(0, 0x7E8, "300000");
+        QTest::qWait(150);
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(aborted.size(), 1); QCOMPARE(aborted[0].state, TransmitState::NotSent);
+        QVERIFY2(aborted[0].detail.contains("send session it was begun in ended"), qPrintable(aborted[0].detail));
+        // A new Start between consecutive frames (STmin 100 ms): the rest is not sent in the new session.
+        sent.clear();
+        DiagnosticNotes::setSink([](QJsonObject) {});
+        isotp.sendISOTPFrame(0, 0x7E0, request);
+        receive(0, 0x7E8, "300064");
+        QTRY_COMPARE(sent.size(), 2);
+        DiagnosticNotes::setSink({}); DiagnosticNotes::setSink([](QJsonObject) {});
+        QTest::qWait(300);
+        QCOMPARE(sent.size(), 2);
+        QCOMPARE(aborted.size(), 2);
+
+        // Item 5. Queued (no driver result yet): a fitting answer is uncertain.
+        using A = ISOTP_MESSAGE::Attribution;
+        state = TransmitState::Queued;
+        const SendTicket q1 = isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220105"));
+        receive(0, 0x7E8, "0462010501");
+        QCOMPARE(got.last().attribution, A::Uncertain);
+        QVERIFY(isotp.awaitingAnswer(q1.id));
+        SendTicket accepted; accepted.id = q1.id; accepted.state = TransmitState::Accepted;
+        isotp.transmitResult(accepted); // the driver took it: the next answer is its answer
+        receive(0, 0x7E8, "0462010502");
+        QCOMPARE(got.last().attribution, A::Matched); QCOMPARE(got.last().requestTicket, q1.id);
+        // Its echo, before its driver result, puts it on the bus too.
+        const SendTicket q2 = isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220106"));
+        isotp.frameConfirmed(q2.id, 1);
+        receive(0, 0x7E8, "0462010601");
+        QCOMPARE(got.last().attribution, A::Matched); QCOMPARE(got.last().requestTicket, q2.id);
+        // Neither result nor echo ever comes (the result was lost): it stops waiting.
+        isotp.setDriverResultTimeout(100);
+        const SendTicket q3 = isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220107"));
+        QVERIFY(isotp.awaitingAnswer(q3.id));
+        QTest::qWait(150);
+        QVERIFY(!isotp.awaitingAnswer(q3.id));
     }
     // Issue #18 7586310248 (audit): a multi-frame request's window starts when its last frame is out,
     // not with its first frame (a slow flow control used it up); a multi-frame answer that begins
@@ -5566,6 +5732,58 @@ private slots:
         QCOMPARE(r2.s3.objects.value(kept.key).data, zipBytes);
         QCOMPARE(rowText(panel, b), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
     }
+    // Issue #19 item 4: the ZIP of an interrupted upload is whole, but the session's files changed
+    // since it was packed (a valid record rewritten). Resume does not upload it as the session: it
+    // and its record are kept as they were, the session is packed again as _2 and that is uploaded;
+    // Uploaded then stands for the files as they are now.
+    void captureSessionsStaleResumeKept() {
+        const qint64 part = 64 * 1024;
+        SessionsR2 r2(part);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 11), QTime(6, 0), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_"; // makeCheckedSession's Trace prefix
+        const QString c = makeCheckedSession(root.path(), sessionName(t0));
+        const QString trc = QDir(c).filePath(prefix + "PCAN_USBBUS1_1.trc");
+        writeFile(trc, noisyTrc(40000, 1));
+        QVERIFY(saveCheck(c));
+        const QString name = QFileInfo(c).fileName();
+        const QString zip = QDir(root.path()).filePath(name + ".zip"), zip2 = QDir(root.path()).filePath(name + "_2.zip");
+        {
+            r2.s3.fault = [](const FakeS3::Request& r) {
+                return r.kind == "PART" && r.part >= 3 ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{};
+            };
+            CaptureSessionsPanel panel;
+            QVERIFY(panel.upload(c));
+            QTRY_VERIFY2_WITH_TIMEOUT(R2::UploadState::load(zip).parts.size() == 2,
+                                      qPrintable(rowText(panel, c) + " | " + panel.error(c) + " | " + r2.s3.log.join(',')), 30000);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(R2UploadDialog::networkBusyReason(nullptr).isEmpty(), 10000);
+        const QByteArray oldZip = contents(zip), oldRecord = contents(R2::UploadState::pathFor(zip));
+        const auto old = R2::UploadState::load(zip);
+        QVERIFY(!old.uploadId.isEmpty());
+        writeFile(trc, noisyTrc(40000, 7)); // a valid TRC, other content: the check passes again
+        r2.s3.fault = {}; r2.s3.log.clear();
+        CaptureSessionsPanel panel; QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+        panel.uploadButton(c)->click();
+        QVERIFY(done.wait(60000)); QVERIFY2(done.first().at(1).toBool(), qPrintable(panel.error(c)));
+        QCOMPARE(contents(zip), oldZip); QCOMPARE(contents(R2::UploadState::pathFor(zip)), oldRecord); // kept as they were
+        QVERIFY(SessionZip::isFinalZip(zip2));
+        QList<SessionZip::Entry> entries; QString why;
+        QVERIFY2(SessionZip::verify(zip2, &why, &entries), qPrintable(why));
+        bool found = false;
+        for (const auto& e : entries)
+            if (e.name == QFileInfo(trc).fileName()) { found = true; QCOMPARE(e.sha256, R2::SigV4::sha256Hex(contents(trc))); }
+        QVERIFY(found);
+        const auto now = R2::UploadState::load(zip2);
+        QVERIFY(!now.completedUtc.isEmpty());
+        QCOMPARE(r2.s3.objects.value(now.key).data, contents(zip2));
+        QVERIFY(!r2.s3.objects.contains(old.key)); // the old ZIP's upload was not continued
+        QCOMPARE(rowText(panel, c), when(t0) + " | PASS | Done | Uploaded | Delete");
+        const QString log = QString::fromUtf8(contents(QDir(root.path()).filePath("capture-sessions.log")));
+        QVERIFY2(log.contains(" INFO " + name + " " + name + ".zip: the ZIP of an unfinished upload does not hold the session files"),
+                 qPrintable(log));
+    }
     // 7539704374: a ZIP whose upload was interrupted and that no longer verifies (cut short since)
     // is packed and uploaded again; capture-sessions.log in the capture folder says which ZIP was
     // dropped and why, as it does for a broken or outdated finished ZIP and a .zip.partial.
@@ -5768,6 +5986,16 @@ private slots:
         QCOMPARE(asked.size(), 1);
         QVERIFY2(asked[0].contains("in no session ZIP and are deleted too:\ncopied_PCAN_USBBUS2_1.trc\nphotos/"), qPrintable(asked[0]));
         QVERIFY2(!asked[0].contains("session.json") && !asked[0].contains("acceptance.json"), qPrintable(asked[0]));
+        // Issue #19 item 8: confirmed, Delete removes the session but keeps Folder's ZIP and its
+        // upload record beside it (named in the question), as the Upload chain does.
+        QVERIFY2(asked[0].contains("Kept: not made by this session's Upload (Upload to R2 > Folder):\n" + name + ".zip\n" +
+                                   name + ".zip.r2upload.json"), qPrintable(asked[0]));
+        const QByteArray zipBytes = contents(plain), record = contents(R2::UploadState::pathFor(plain));
+        CaptureSessionsPanel::answerForTest = [](const QString&) { return true; };
+        QVERIFY2(panel.deleteSession(s), qPrintable(panel.error(s)));
+        QVERIFY(!QFileInfo::exists(s));
+        QCOMPARE(contents(plain), zipBytes);
+        QCOMPARE(contents(R2::UploadState::pathFor(plain)), record);
     }
     void traceLocationReadbackEquivalentPath() {
         // Windows path semantics: case, separator style and a trailing separator are not a mismatch.
