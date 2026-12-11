@@ -109,6 +109,8 @@ private:
                                   WorkProgress& progress, const std::atomic_bool* cancel);
     void fileWorkFinished(const QString& folder, bool chain, const WorkResult& result);
     void startUploadStage(const QString& folder, const QString& zipPath);
+    void startChainWork(); // mChainFolder: check, reuse the ZIP that still holds its files or pack, upload
+    void continueWaitingChain();
     void uploadStageFinished(const R2::Uploader::Result& result);
     void pollUploader();
     void endChain(bool ok, Stage stage = Stage::None, const QString& error = {});
@@ -130,6 +132,7 @@ private:
     // The Upload in progress (any stage) and its upload window, which is never shown.
     QString mChainFolder, mChainKey;
     QPointer<R2UploadDialog> mUploader;
+    bool mChainWaits = false; // the chain's upload paused for a capture: startChainWork after it
     int mUploadPermille = 0;
 
     Acceptance::Report mReport;

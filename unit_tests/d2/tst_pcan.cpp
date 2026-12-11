@@ -3026,13 +3026,13 @@ private slots:
     // Issue #19 item 1: a transfer takes only the flow control of the ECU it is sent to (received,
     // its bus, not another ECU's answer ID); none of it is sent after its send session ended (Stop,
     // a new Start), from a flow control or a timer. Item 5: an answer to a request not yet known to
-    // be on the bus (queued: no driver result, no echo) is uncertain, not its answer; a request whose
-    // driver result is lost stops waiting.
+    // be on the bus (queued: no driver result, no echo) is uncertain, not its answer.
     void isotpFlowControlOwnerAndSession() {
         QVector<CommFrame> model; quint64 nextTicket = 0;
         QList<CommFrame> sent; TransmitState state = TransmitState::Accepted;
+        bool echoed = true; // sent through the PCAN send session (round 2: only those end with it)
         ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame& f) {
-                sent << f; SendTicket t; t.id = ++nextTicket; t.state = state; return t; }),
+                sent << f; SendTicket t; t.id = ++nextTicket; t.state = state; t.echoed = echoed; return t; }),
             [] { return 2; }, {}, 0);
         isotp.setProcessAll(true);
         QList<SendTicket> aborted; QList<ISOTP_MESSAGE> got;
@@ -3080,9 +3080,9 @@ private slots:
         QCOMPARE(sent.size(), 2);
         QCOMPARE(aborted.size(), 2);
 
-        // Item 5. Queued (no driver result yet): a fitting answer is uncertain.
+        // Item 5, on a connection without echoes. Queued (no driver result yet): a fitting answer is uncertain.
         using A = ISOTP_MESSAGE::Attribution;
-        state = TransmitState::Queued;
+        state = TransmitState::Queued; echoed = false;
         const SendTicket q1 = isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220105"));
         receive(0, 0x7E8, "0462010501");
         QCOMPARE(got.last().attribution, A::Uncertain);
@@ -3096,12 +3096,77 @@ private slots:
         isotp.frameConfirmed(q2.id, 1);
         receive(0, 0x7E8, "0462010601");
         QCOMPARE(got.last().attribution, A::Matched); QCOMPARE(got.last().requestTicket, q2.id);
-        // Neither result nor echo ever comes (the result was lost): it stops waiting.
-        isotp.setDriverResultTimeout(100);
-        const SendTicket q3 = isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220107"));
-        QVERIFY(isotp.awaitingAnswer(q3.id));
-        QTest::qWait(150);
-        QVERIFY(!isotp.awaitingAnswer(q3.id));
+    }
+    // Issue #19 round 2 (Astra 7637495686). P1-1: through a PCAN send session (echoed tickets) the
+    // driver result, the echo and the frames read come in one delivery, results and echoes first; an
+    // old answer read before the request's echo is not its answer, the one read after it is. Before
+    // the echo a fitting answer is uncertain. P1-2: flow control only for this handler's own request
+    // still waiting: none with no request, after a refused one, or for another ECU. A transfer on a
+    // connection without echoes (not the send session) goes on when the send session's record ends.
+    void isotpEchoOrderAndFlowOwnership() {
+        QVector<CommFrame> model; quint64 nextTicket = 0;
+        QList<CommFrame> sent; TransmitState state = TransmitState::Queued; bool echoed = true;
+        ISOTP_HANDLER isotp(model, ISOTP_HANDLER::TicketSendCallback([&](const CommFrame& f) {
+                sent << f; SendTicket t; t.state = state; t.echoed = echoed && state == TransmitState::Queued;
+                if (state != TransmitState::Refused) t.id = ++nextTicket;
+                return t; }),
+            [] { return 1; }, {}, 0);
+        isotp.setProcessAll(true);
+        isotp.setFlowCtrl(true);
+        QList<ISOTP_MESSAGE> got;
+        QObject ctx;
+        connect(&isotp, &ISOTP_HANDLER::newISOMessage, &ctx, [&](const ISOTP_MESSAGE& m) { got << m; });
+        const auto resetNotes = qScopeGuard([] { DiagnosticNotes::setSink({}); });
+        DiagnosticNotes::setSink([](QJsonObject) {});
+        const auto receive = [&](quint32 id, const char* hex, qint64 us) {
+            CommFrame f; f.setFrameType(CommFrame::CANDataFrame); f.setBus(0); f.setFrameId(id); f.setReceived(true);
+            f.setTimeStamp(CommFrame::TimeStamp(us / 1000000, us % 1000000));
+            QByteArray p = QByteArray::fromHex(hex); p.append(QByteArray(8 - p.size(), char(0xAA)));
+            f.setPayload(p);
+            isotp.rapidFrames({f});
+        };
+        using A = ISOTP_MESSAGE::Attribution;
+        // P1-1. Queued; its result and echo (at 2000 us) come before the frames of the same delivery.
+        const SendTicket q = isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220105"));
+        QVERIFY(q.echoed);
+        receive(0x7E8, "0462010501", 500); // before the echo has come: uncertain
+        QCOMPARE(got.last().attribution, A::Uncertain);
+        SendTicket accepted; accepted.id = q.id; accepted.state = TransmitState::Accepted;
+        isotp.transmitResult(accepted);
+        isotp.frameConfirmed(q.id, 2000);
+        receive(0x7E8, "0462010501", 1000); // the old answer, read before the request was on the bus
+        QVERIFY(got.last().attribution != A::Matched);
+        QVERIFY(isotp.awaitingAnswer(q.id));
+        receive(0x7E8, "0462010502", 3000); // its answer
+        QCOMPARE(got.last().attribution, A::Matched); QCOMPARE(got.last().requestTicket, q.id);
+        // P1-2. No request waiting: an ECU's multi-frame first frame gets no flow control.
+        sent.clear();
+        receive(0x7E8, "1014620105010203", 4000);
+        QCOMPARE(sent.size(), 0);
+        // A refused request: none either.
+        state = TransmitState::Refused;
+        isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220106"));
+        sent.clear();
+        receive(0x7E8, "1014620106010203", 5000);
+        QCOMPARE(sent.size(), 0);
+        // Its own request waiting: flow control to 0x7E0; another ECU's first frame (0x7E9) gets none.
+        state = TransmitState::Queued;
+        const SendTicket r = isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220107"));
+        isotp.frameConfirmed(r.id, 6000);
+        sent.clear();
+        receive(0x7E9, "1014620107010203", 6500);
+        QCOMPARE(sent.size(), 0);
+        receive(0x7E8, "1014620107010203", 7000);
+        QCOMPARE(sent.size(), 1); QCOMPARE(sent[0].frameId(), quint32(0x7E0)); QCOMPARE(quint8(sent[0].payload().at(0)), quint8(0x30));
+        // A transfer on a connection without echoes is not the send session's: it goes on.
+        state = TransmitState::Accepted; echoed = false;
+        QByteArray request = QByteArray::fromHex("2E0105");
+        for (int i = 0; i < 17; ++i) request.append(char(i));
+        sent.clear();
+        isotp.sendISOTPFrame(0, 0x7E0, request);
+        DiagnosticNotes::setSink({}); // the send session's record ends
+        receive(0x7E8, "300000", 8000);
+        QTRY_COMPARE(sent.size(), 3);
     }
     // Issue #18 7586310248 (audit): a multi-frame request's window starts when its last frame is out,
     // not with its first frame (a slow flow control used it up); a multi-frame answer that begins
@@ -5784,6 +5849,51 @@ private slots:
         QVERIFY2(log.contains(" INFO " + name + " " + name + ".zip: the ZIP of an unfinished upload does not hold the session files"),
                  qPrintable(log));
     }
+    // Issue #19 round 2 (P2-6): an upload paused for a capture continues after Stop through the same
+    // check as Upload: the session files unchanged, the same ZIP's upload continues (its parts kept);
+    // changed meanwhile (a record restored), the session is packed again and that ZIP is uploaded.
+    void captureSessionsResumeAfterCaptureChecks() {
+        const qint64 part = 64 * 1024;
+        for (const bool change : {false, true}) {
+            SessionsR2 r2(part);
+            QTemporaryDir root; QVERIFY(root.isValid());
+            const RootGuard guard(root.path());
+            const QDateTime t0(QDate(2026, 12, 11), QTime(change ? 8 : 7, 0), QTimeZone::UTC);
+            const QString c = makeCheckedSession(root.path(), sessionName(t0));
+            const QString trc = QDir(c).filePath("20261207T130000000_cruise_PCAN_USBBUS1_1.trc");
+            writeFile(trc, noisyTrc(40000, 1));
+            QVERIFY(saveCheck(c));
+            const QString name = QFileInfo(c).fileName();
+            const QString zip = QDir(root.path()).filePath(name + ".zip"), zip2 = QDir(root.path()).filePath(name + "_2.zip");
+            r2.s3.fault = [](const FakeS3::Request& r) {
+                return r.kind == "PART" && r.part >= 3 ? FakeS3::Fault{FakeS3::FaultKind::Stall} : FakeS3::Fault{};
+            };
+            CaptureSessionsPanel panel; QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+            const auto idle = qScopeGuard([&] { R2UploadDialog::setCaptureBusy(false); });
+            QVERIFY(panel.upload(c));
+            QTRY_VERIFY_WITH_TIMEOUT(R2::UploadState::load(zip).parts.size() == 2, 30000);
+            panel.setLiveBusy(true); R2UploadDialog::setCaptureBusy(true); // a capture begins: paused
+            QTRY_VERIFY_WITH_TIMEOUT(panel.uploadDialog() && panel.uploadDialog()->pausedForCapture() &&
+                                     !panel.uploadDialog()->running(), 30000);
+            const QString key = R2::UploadState::load(zip).key;
+            if (change) writeFile(trc, noisyTrc(40000, 7)); // a valid TRC, other content
+            r2.s3.fault = {};
+            R2UploadDialog::setCaptureBusy(false); panel.setLiveBusy(false); // Stop
+            QVERIFY(done.wait(60000)); QVERIFY2(done.first().at(1).toBool(), qPrintable(panel.error(c)));
+            if (!change) {
+                QVERIFY(!QFileInfo::exists(zip2));
+                QVERIFY(!R2::UploadState::load(zip).completedUtc.isEmpty());
+                QCOMPARE(r2.s3.objects.value(key).data, contents(zip));
+            } else {
+                QVERIFY(SessionZip::isFinalZip(zip2));
+                const auto now = R2::UploadState::load(zip2);
+                QVERIFY(!now.completedUtc.isEmpty());
+                QCOMPARE(r2.s3.objects.value(now.key).data, contents(zip2));
+                QVERIFY(!r2.s3.objects.contains(key)); // the stale ZIP's upload was not continued
+                QVERIFY(R2::UploadState::load(zip).completedUtc.isEmpty());
+            }
+        }
+    }
     // 7539704374: a ZIP whose upload was interrupted and that no longer verifies (cut short since)
     // is packed and uploaded again; capture-sessions.log in the capture folder says which ZIP was
     // dropped and why, as it does for a broken or outdated finished ZIP and a .zip.partial.
@@ -5988,6 +6098,18 @@ private slots:
         QVERIFY2(!asked[0].contains("session.json") && !asked[0].contains("acceptance.json"), qPrintable(asked[0]));
         // Issue #19 item 8: confirmed, Delete removes the session but keeps Folder's ZIP and its
         // upload record beside it (named in the question), as the Upload chain does.
+        // Issue #19 round 2 (P1-4): a ZIP holding a manifest.json of the operator's own is still not a
+        // session ZIP; only BlueV8 Pack ZIP's manifest makes one.
+        {
+            QTemporaryDir other; QVERIFY(other.isValid());
+            const QString own = QDir(other.path()).filePath("Vehicle test");
+            QVERIFY(QDir().mkpath(own));
+            writeFile(QDir(own).filePath("manifest.json"), R"({"vehicle":"test"})");
+            writeFile(QDir(own).filePath("notes.txt"), "x");
+            const auto packed = SessionZip::packFolder(own);
+            QVERIFY(packed.ok);
+            QVERIFY(SessionZip::isPlainZip(packed.zipPath));
+        }
         QVERIFY2(asked[0].contains("Kept: not made by this session's Upload (Upload to R2 > Folder):\n" + name + ".zip\n" +
                                    name + ".zip.r2upload.json"), qPrintable(asked[0]));
         const QByteArray zipBytes = contents(plain), record = contents(R2::UploadState::pathFor(plain));

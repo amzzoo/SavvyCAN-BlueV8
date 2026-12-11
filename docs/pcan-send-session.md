@@ -403,9 +403,16 @@ behaviour under load, and any use on a vehicle (needs the hardware, a bench, and
 the authorization and risk assessment above).
 
 **Which answer belongs to which request (issue #19).** An ISO-TP answer is taken for a request's
-answer only once that request is known to be on the bus: its driver result came back, or its echo
-did (for a multi-frame request, of its last frame). One that fits a request still in the send queue
-is recorded as `uncertain`. A request with neither, 30 s after it was handed on (its result was
-lost), waits no longer. A multi-frame request takes flow control only from the ECU it is sent to
-(received, on its bus, not another ECU's answer ID), and nothing more of it is sent once its send
-session ended (Stop, or a new Start).
+answer only once that request is known to be on the bus. Sent through the send session: once its
+echo came (for a multi-frame request, of its last frame), and only an answer read after that echo
+(by PCAN timestamp: one delivery to the GUI holds results, echoes and frames together, so their
+order there does not tell; round 2). On a connection without echoes: once its driver result came.
+One that fits a request not yet known to be on the bus is recorded as `uncertain`. A request waits
+for its result as long as it takes (it is never given up after a fixed time: a queue may hold it
+long, by the *retry wait*), and a driver result is never dropped (`results_dropped` stays 0 since
+round 2; only received frames are bounded by the delivery buffer). Flow control is sent only for
+an answer to the handler's own request still waiting (its bus, not another ECU's answer ID, the
+same diagnostics record): none with no request, after a refused one, or after Stop/Start. A
+multi-frame request takes flow control only from the ECU it is sent to, and nothing more of it is
+sent once its send session ended (Stop, or a new Start); a transfer on another connection (not the
+send session) goes on. Removing a script stops the transfers of its ISO-TP/UDS handlers.

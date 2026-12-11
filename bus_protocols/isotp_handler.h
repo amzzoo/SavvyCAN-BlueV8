@@ -83,9 +83,6 @@ public:
     // while its frames are still being sent.
     quint64 lastFrameTicket(quint64 requestTicket) const;
     bool multiFrameRequest(quint64 requestTicket) const;
-    // Issue #19 item 5: a request whose driver result never comes (the result was lost) stops
-    // waiting this long after it was handed on (default 30 s).
-    void setDriverResultTimeout(int ms) { driverResultTimeoutMs = ms; }
 
 public slots:
     void updatedFrames(int);
@@ -95,7 +92,7 @@ public slots:
     // tickets this handler issued are passed on through sendResult.
     void transmitResult(const SendTicket& result);
     // Issue #19 item 5: the driver's echo of a frame (CANConManager::frameConfirmed): the request
-    // whose (last) frame it is is on the bus, whatever its driver result says later.
+    // whose (last) frame it is is on the bus at pcanUs, whatever its driver result says later.
     void frameConfirmed(quint64 ticket, qint64 pcanUs);
 
 signals:
@@ -135,6 +132,7 @@ private:
     int transferBus = -1;
     quint32 transferId = 0;
     quint64 transferSession = 0;
+    bool transferInSession = false; // round 2: sent through the PCAN send session (echoed ticket); others are not its
     bool transferEnded();
     void waitForFlow();
     void abortTransfer(TransmitState state, const QString& detail);
@@ -176,7 +174,10 @@ private:
         bool sending = false;
         quint64 lastFrame = 0;
         bool multiFrame = false;
-        qint64 handedOn = 0; // issue #19 item 5: when its (last) frame was handed on; for a lost result
+        // Issue #19 round 2: sent through a PCAN send session (its echo will come): an answer is its
+        // answer only once that echo came, and only one read after it (echoUs, PCAN microseconds).
+        bool needsEcho = false;
+        qint64 echoUs = -1;
     } pending;
     // Issue #4 7533156359 item 1: requests replaced by a newer one before their answer, kept until
     // their window ends so that a late answer to one is not taken for the newer request's.
@@ -185,8 +186,6 @@ private:
     void requestTransmitted(const SendTicket& result);
     int responseWindowMs = DefaultResponseWindowMs;
     int flowControlTimeoutMs = DefaultFlowControlTimeoutMs;
-    int driverResultTimeoutMs = 30000;
-    bool resultLost(const Pending& p, qint64 now) const;
     void notePartialDiscarded(const ISOTP_MESSAGE& msg);
     static qint64 steadyMs();
     GetNoOfBusesCallback getNoOfBusesCallback;

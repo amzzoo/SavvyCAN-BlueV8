@@ -123,7 +123,9 @@ std::function<void()> PcanSendSink::deliveryWake()
 std::function<void()> PcanSendSink::pushResult(quint64 id, CANConnection::TransmitState state, const QString& detail)
 {
     if (!id) return {};
-    if (mResults.size() >= mSettings.deliveryBuffer) { ++mCounters.resultsDropped; return {}; }
+    // Issue #19 round 2: a driver result is never dropped (one per frame written, which the send rate
+    // bounds): a request whose result was lost would wait for it until replaced. Only received frames
+    // are bounded by the delivery buffer.
     CANConnection::SendTicket result;
     result.id = id;
     result.state = state;
