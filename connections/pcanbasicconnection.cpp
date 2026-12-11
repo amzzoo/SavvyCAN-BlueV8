@@ -379,6 +379,7 @@ CANConnection::SendTicket PCANBasicConnection::submitFrame(const CommFrame& fram
     switch (sink->submit(frame, &ticket.id)) {
     case PcanSendSink::Submit::Queued:
         ticket.state = TransmitState::Queued;
+        ticket.echoed = true; // a send session always has the driver's echo on (issue #17)
         ticket.detail = QStringLiteral("queued for the device worker; not sent yet");
         break;
     case PcanSendSink::Submit::Closed: ticket.detail = QStringLiteral("sending is closed (Stop, fault or UNKNOWN)"); break;

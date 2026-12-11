@@ -15,6 +15,9 @@ struct SendTicket
     TransmitState state = TransmitState::Refused;
     quint64 id = 0;  // non-zero for Queued; the later result carries it
     QString detail;  // why refused, or how it ended
+    // Issue #19 round 2: the driver's echo of this frame will come (CANConManager::frameConfirmed):
+    // a PCAN send session, which always has echoes on. Its echo time is when it was on the bus.
+    bool echoed = false;
 
     // The frame is known to be on its way to the bus (the driver took it).
     bool accepted() const { return state == TransmitState::Accepted || state == TransmitState::LateAccepted; }

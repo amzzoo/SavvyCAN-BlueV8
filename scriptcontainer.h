@@ -43,6 +43,7 @@ class ISOTPScriptHelper: public QObject
     Q_OBJECT
 public:
     ISOTPScriptHelper(QJSEngine *engine);
+    ~ISOTPScriptHelper() override; // issue #19 round 2: its handler, with any transfer, goes with it
 public slots:
     void setFilter(QJSValue id, QJSValue mask, QJSValue bus);
     void clearFilters();
@@ -63,6 +64,7 @@ class UDSScriptHelper: public QObject
     Q_OBJECT
 public:
     UDSScriptHelper(QJSEngine *engine);
+    ~UDSScriptHelper() override;
 public slots:
     void setFilter(QJSValue id, QJSValue mask, QJSValue bus);
     void clearFilters();

@@ -329,7 +329,7 @@ try {
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
         'captureSessionsRestoreAfterRestart','captureSessionsUploadChain','captureSessionsRecheckAfterFail',
-        'captureSessionsRepackPartial','captureSessionsResumeUpload','captureSessionsLogsDroppedZip','captureSessionsStaleResumeKept','captureSessionsUploadedOnlyAfterVerify','captureSessionsDelete','captureSessionsLeaveFolderZip',
+        'captureSessionsRepackPartial','captureSessionsResumeUpload','captureSessionsLogsDroppedZip','captureSessionsStaleResumeKept','captureSessionsResumeAfterCaptureChecks','captureSessionsUploadedOnlyAfterVerify','captureSessionsDelete','captureSessionsLeaveFolderZip',
         'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadSingleSamplerAndFolderChange','systemLoadOnOffSyntheticCapture',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)',
@@ -348,7 +348,7 @@ try {
         'obd2ReplyTimeoutStartsWhenDriverTakesRequest','obd2RequestAnswerLoopThroughSession',
         'diagnosticsLogBoundedAndFinal','acceptanceSendSessionRecords','diagnosticsRecordedBySendSession','sendSessionRecordsWithoutActiveTick',
         'diagnosticsAnswerAttribution','isotpLateAnswerOfReplacedRequest','isotpResponseWindowFromDriverResult',
-        'isotpFlowControlWaitTimeoutAndAbort','isotpMultiFrameWindowsAndFlowControl','isotpFlowControlOwnerAndSession','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose',
+        'isotpFlowControlWaitTimeoutAndAbort','isotpMultiFrameWindowsAndFlowControl','isotpFlowControlOwnerAndSession','isotpEchoOrderAndFlowOwnership','diagnosticsRedaction','diagnosticsRecordStuckDiskBoundedClose',
         'sessionFolderNames','sessionFolderNameTaken','sessionFolderRenameFailureKeepsName','sendSessionFolderWaitsForItsRecords','sessionFolderFinalSaveFailedKeepsName',
         'captureSessionsListOldAndNewNames','diagnosticsRecoveryStartName') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).

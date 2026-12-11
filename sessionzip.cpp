@@ -494,7 +494,25 @@ bool isPlainZip(const QString& zipPath)
     zip.m_pRead = readFromFile;
     zip.m_pIO_opaque = &in;
     if (!mz_zip_reader_init(&zip, mz_uint64(in.size()), 0)) return false; // broken: not known to be another window's
-    const bool plain = mz_zip_reader_locate_file(&zip, manifestJson.toUtf8().constData(), nullptr, 0) < 0;
+    const int manifest = mz_zip_reader_locate_file(&zip, manifestJson.toUtf8().constData(), nullptr, 0);
+    bool plain = manifest < 0;
+    if (!plain) {
+        // Issue #19 round 2: a manifest.json of the operator's own (any ZIP may hold one) does not make
+        // it a session ZIP: only BlueV8 Pack ZIP's (schema 1, its tool). Read bounded, as isFinalZip.
+        mz_zip_archive_file_stat stat;
+        if (mz_zip_reader_file_stat(&zip, mz_uint(manifest), &stat) && stat.m_uncomp_size > 0 &&
+            stat.m_uncomp_size <= 4 * 1024 * 1024) {
+            size_t length = 0;
+            if (void* raw = mz_zip_reader_extract_to_heap(&zip, mz_uint(manifest), &length, 0)) {
+                const QJsonObject index = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(raw), qsizetype(length))).object();
+                mz_free(raw);
+                plain = index.value(QStringLiteral("schema")).toInt(-1) != 1 ||
+                        !index.value(QStringLiteral("tool")).toString().startsWith(QStringLiteral("BlueV8 session ZIP"));
+            }
+        } else {
+            plain = true; // not a session manifest's size
+        }
+    }
     mz_zip_reader_end(&zip);
     return plain;
 }

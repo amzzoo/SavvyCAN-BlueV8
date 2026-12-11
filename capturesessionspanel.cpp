@@ -710,6 +710,14 @@ void CaptureSessionsPanel::applyBusy()
     if (mCaptureBusy && mFileCancel) mFileCancel->store(true);
     if (was && !mCaptureBusy) refresh(); // the session just captured is final now
     else if (was != mCaptureBusy) updateRows();
+    continueWaitingChain();
+}
+
+void CaptureSessionsPanel::continueWaitingChain()
+{
+    if (!mChainWaits || mCaptureBusy || mFileCancel || mChainKey.isEmpty()) return;
+    mChainWaits = false;
+    startChainWork();
 }
 
 void CaptureSessionsPanel::sessionRecorded(const QString& folder)
@@ -780,10 +788,19 @@ bool CaptureSessionsPanel::upload(const QString& folder)
         return false;
     }
     mErrors.remove(key);
-    // A ZIP whose upload has begun (for the bucket set now) is resumed, never packed again.
+    mChainFolder = s->folder;
+    mChainKey = key;
+    startChainWork();
+    return true;
+}
+
+void CaptureSessionsPanel::startChainWork()
+{
+    // A ZIP whose upload has begun (for the bucket set now) is resumed, never packed again, when it
+    // still holds the session files as they are (startFileWork checks).
     const R2::Settings r2 = R2::Settings::load();
     QStringList resumable, others;
-    for (const QString& zip : besideFiles(s->folder, Beside::Zip)) {
+    for (const QString& zip : besideFiles(mChainFolder, Beside::Zip)) {
         // Issue #18 7586310248 (audit): a ZIP without manifest (Upload to R2 > Folder) is that window's:
         // not resumed, not deleted; the session's ZIP takes the next free name (SessionZip::targetPath).
         if (SessionZip::isPlainZip(zip)) continue;
@@ -793,10 +810,7 @@ bool CaptureSessionsPanel::upload(const QString& folder)
                            (!state.uploadId.isEmpty() || !state.parts.isEmpty() || state.completeSent);
         (begun ? resumable : others) << zip;
     }
-    mChainFolder = s->folder;
-    mChainKey = key;
     startFileWork(mChainFolder, true, resumable, others);
-    return true;
 }
 
 void CaptureSessionsPanel::startFileWork(const QString& folder, bool chain, const QStringList& resumable, const QStringList& others)
@@ -820,6 +834,7 @@ void CaptureSessionsPanel::startFileWork(const QString& folder, bool chain, cons
             mTicker.stop();
         }
         fileWorkFinished(folder, chain, *result);
+        continueWaitingChain();
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start(QThread::LowPriority);
@@ -856,6 +871,22 @@ void CaptureSessionsPanel::startUploadStage(const QString& folder, const QString
     // confirmed the object. It is never shown: this row shows its progress.
     auto* dialog = new R2UploadDialog(zipPath, QFileInfo(folder).fileName(), this);
     mUploader = dialog;
+    // Issue #19 round 2 (P2-6): after a capture the upload continues through the same check as Upload:
+    // the session files may have changed meanwhile (a record restored), and the ZIP would no longer
+    // hold them. Unchanged, the same ZIP is reused and its upload continues from .r2upload.json.
+    dialog->setOwnerResumes(true);
+    connect(dialog, &R2UploadDialog::resumeWanted, this, [this, dialog] {
+        if (dialog != mUploader || mChainKey.isEmpty()) return;
+        mUploader->disconnect(this);
+        mUploader->deleteLater();
+        mUploader = nullptr;
+        if (mCaptureBusy || mFileCancel) { // not now: continueWaitingChain starts it
+            mChainWaits = true;
+            updateRows();
+            return;
+        }
+        startChainWork();
+    });
     bool ok = false;
     const R2::UploadState state = R2::UploadState::load(zipPath, &ok);
     qint64 sent = 0;
@@ -904,6 +935,7 @@ void CaptureSessionsPanel::endChain(bool ok, Stage stage, const QString& error)
     const QString folder = mChainFolder, key = mChainKey;
     mChainFolder.clear();
     mChainKey.clear();
+    mChainWaits = false;
     if (mUploader) {
         mUploader->disconnect(this);
         mUploader->deleteLater(); // not running: its thread ends at once

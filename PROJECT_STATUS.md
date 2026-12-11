@@ -1,7 +1,18 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#19 Astra 6.3 审计 8 条已修、已交付（2026-12-11）
+## 当前 Checkpoint：#19 Astra 第二轮 6 条（2026-12-11，分支 `codex/d2-windows-claude-issue19-round2-20261211`）
+
+Astra 第二轮审计 7637495686（基线 main 8235da8），回报 7637744794。6 条都认，没有“防御过度”的；P2-5 是撤掉第一轮自己加的 30 秒限制。
+- P1-1 同批交付时旧回复被认作成功：发送会话的请求（ticket `echoed`）只认 PCAN 时间戳晚于它 echo 的回复；echo 前记 uncertain。万一没有 echo，驱动结果从下一批起算（同批记 uncertain，后面的批照常 matched），不让诊断整个失效。`HandlerFactory` 补接 `frameConfirmed`（原来只有 AFM 接了）；D2 的 `answerOn` 假驱动补上请求的 echo。测试 `isotpEchoOrderAndFlowOwnership`。
+- P1-2 没请求、请求被拒、Stop 后也发流控：只给本 handler 正在等的请求发（同总线、同一诊断记录、不是别的 ECU）；会话结束只停发送会话里的传输（`transferInSession`），别的连接照发。测试同上。
+- P1-3 删脚本后定时器还发：`ISOTPScriptHelper`/`UDSScriptHelper` 析构时删 handler。**没有单元测试**：脚本助手经 `HandlerFactory` 要 `MainWindow`，测试里建不起来；靠代码审读和 Windows 编译。
+- P1-4 手工 ZIP 自带 manifest.json 被当成会话 ZIP：`isPlainZip` 只认 BlueV8 Pack ZIP 的 manifest（schema 1 + tool）。测试 `captureSessionsLeaveFolderZip` 加了一段。
+- P2-5 固定 30 秒、结果溢出：撤掉 `setDriverResultTimeout`/`result_lost`；`PcanSendSink::pushResult` 不再丢结果（`results_dropped` 恒为 0），缓冲上限只管收到的帧。**没有专门测试** 30 秒以上的排队，这条是删限制。
+- P2-6 采集后自动续传不核对：面板的上传窗口设 `setOwnerResumes`，采集结束发 `resumeWanted`，面板重走 Upload 的核对（`startChainWork`）：没变就用原 ZIP 续传，变了重打包。测试 `captureSessionsResumeAfterCaptureChecks`（两种情况）。
+- 维护者 7637691171（监看与先回一句）：写进规则源 11fed40 和执行副本；本会话改用 `scripts/watch/watch.sh`，交互式会话的做法写进 `scripts/README.md`。
+
+## 上一 Checkpoint：#19 Astra 6.3 审计 8 条已修、已交付（2026-12-11）
 
 - 已合进 main：`2036a87`（文件树和 `a7fd762` 一样，CI [48889275568](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48889275568)）。安装包 [installer-2036a87](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-2036a87)，SHA-256 `d1b90987…`，不登录下载核对过，latest 指向它。回报：#19 7637334548。第 2、5 条离“防御”最近，已问维护者要不要撤（7637121705）。
 

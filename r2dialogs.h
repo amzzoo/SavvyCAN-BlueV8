@@ -108,12 +108,17 @@ public:
     // Test seams: options for the uploader, and the answer to yes/no questions (stop on close, discard).
     static std::function<R2::Uploader::Options()> optionsForTest;
     std::function<bool(const QString& question)> confirmForTest;
+    // Issue #19 round 2 (P2-6): the owner (the Capture sessions panel) continues a paused upload itself
+    // after the capture, checking first that the ZIP still holds the session files: the window then
+    // emits resumeWanted instead of sending its ZIP again on its own.
+    void setOwnerResumes(bool on) { mOwnerResumes = on; }
 
 signals:
     // Issue #4 7538044052: the uploader's progress, for the Capture Sessions row (capturesessionspanel.h).
     void progressChanged(const R2::Uploader::Progress& progress);
     void uploadFinished(const R2::Uploader::Result& result);
     void operationFinished(bool ok, const QString& message);
+    void resumeWanted(); // the capture has stopped (setOwnerResumes)
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -141,6 +146,7 @@ private:
 
     QString mZipPath, mSessionId;
     bool mManual = false;  // File > Upload to R2 (Manual): finalZipCheck does not apply
+    bool mOwnerResumes = false;
     QString mFolder;       // Manual::Folder: packed into mZipPath when Upload is first pressed
     std::shared_ptr<std::atomic_bool> mPackCancel; // set while the folder is being packed
     bool mNetwork = false; // BlueV8Load was told of this window's network operation

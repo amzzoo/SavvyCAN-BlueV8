@@ -343,6 +343,13 @@ ISOTPScriptHelper::ISOTPScriptHelper(QJSEngine *engine)
     handler->setFlowCtrl(true);
 }
 
+// Issue #19 round 2: the handler was never deleted; its frame timer went on sending the rest of a
+// multi-frame request after the script was removed. Deleting it stops that and disconnects it.
+ISOTPScriptHelper::~ISOTPScriptHelper()
+{
+    delete handler;
+}
+
 void ISOTPScriptHelper::clearFilters()
 {
     handler->clearAllFilters();
@@ -423,6 +430,11 @@ UDSScriptHelper::UDSScriptHelper(QJSEngine *engine)
     connect(handler, SIGNAL(newUDSMessage(UDS_MESSAGE)), this, SLOT(newUDSMessage(UDS_MESSAGE)));
     handler->setReception(true);
     handler->setFlowCtrl(true); //uds potentially requires flow control so turn it on
+}
+
+UDSScriptHelper::~UDSScriptHelper()
+{
+    delete handler; // and its ISO-TP handler (UDS_HANDLER::~UDS_HANDLER)
 }
 
 void UDSScriptHelper::clearFilters()

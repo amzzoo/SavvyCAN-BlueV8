@@ -458,6 +458,7 @@ void R2UploadDialog::resumeAfterCapture()
 {
     if (!mPausedForCapture || mRunning) return; // still winding down: finished() resumes
     mPausedForCapture = false;
+    if (mOwnerResumes) { emit resumeWanted(); return; }
     const R2::Settings s = R2::Settings::load();
     const auto credentials = BuiltInCredentials::r2(R2::CredentialStore::load(s.credentialTarget()));
     if (!credentials || (gActive && gActive != this && gActive->running())) {
