@@ -402,6 +402,10 @@ class PcanTest : public QObject
     static void answerOn(WriteApi& api, quint32 requestId, quint32 replyId, const QByteArray& reply) {
         api.onSent = [&api, requestId, replyId, reply](const TPCANMsg& m) {
             if (m.ID != requestId) return;
+            // A send session has the driver's echo on (issue #17): the request's echo, read before the
+            // answer (issue #19 round 2: an answer counts only after its request's echo).
+            FakeApi::Record e; e.msg = m; e.msg.MSGTYPE = BYTE(m.MSGTYPE | PCAN_MESSAGE_ECHO); e.stamp = {1234, 1, 100};
+            api.records.push_back(e);
             FakeApi::Record r; r.msg.ID = replyId; r.msg.LEN = BYTE(reply.size());
             std::copy(reply.cbegin(), reply.cend(), r.msg.DATA); r.stamp = {1234, 1, 567};
             api.records.push_back(r);
@@ -2077,6 +2081,7 @@ private slots:
                                                         [h](CANConnection*, const QVector<CommFrame>& f) { h->rapidFrames(f); });
                             }, 0);
         connect(manager, &CANConManager::frameTransmitResult, &isotp, &ISOTP_HANDLER::transmitResult);
+        connect(manager, &CANConManager::frameConfirmed, &isotp, &ISOTP_HANDLER::frameConfirmed);
         auto sink = std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry());
         QVERIFY(sendStartAndWait(c, sink));
         c.suspend(true); // display paused for the whole exchange
@@ -2516,6 +2521,7 @@ private slots:
                                                         [h](CANConnection*, const QVector<CommFrame>& f) { h->rapidFrames(f); });
                             }, 0);
         connect(manager, &CANConManager::frameTransmitResult, &isotp, &ISOTP_HANDLER::transmitResult);
+        connect(manager, &CANConManager::frameConfirmed, &isotp, &ISOTP_HANDLER::frameConfirmed);
         SessionsR2 r2; // issue #4 7538044052: the ZIP is made by Upload
         CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
         SendSessionWindow window;
@@ -3158,6 +3164,16 @@ private slots:
         QCOMPARE(sent.size(), 0);
         receive(0x7E8, "1014620107010203", 7000);
         QCOMPARE(sent.size(), 1); QCOMPARE(sent[0].frameId(), quint32(0x7E0)); QCOMPARE(quint8(sent[0].payload().at(0)), quint8(0x30));
+        // No echo comes (none at all): the driver result counts from the next delivery on. An answer
+        // in the same delivery as the result stays uncertain; one delivered after it is its answer.
+        const SendTicket u = isotp.sendISOTPFrame(0, 0x7E0, QByteArray::fromHex("220108"));
+        SendTicket took; took.id = u.id; took.state = TransmitState::Accepted;
+        isotp.transmitResult(took);
+        receive(0x7E8, "0462010801", 7500); // same delivery
+        QCOMPARE(got.last().attribution, A::Uncertain);
+        QCoreApplication::processEvents(); // the delivery has ended
+        receive(0x7E8, "0462010802", 7600);
+        QCOMPARE(got.last().attribution, A::Matched); QCOMPARE(got.last().requestTicket, u.id);
         // A transfer on a connection without echoes is not the send session's: it goes on.
         state = TransmitState::Accepted; echoed = false;
         QByteArray request = QByteArray::fromHex("2E0105");

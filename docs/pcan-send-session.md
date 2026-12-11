@@ -406,7 +406,9 @@ the authorization and risk assessment above).
 answer only once that request is known to be on the bus. Sent through the send session: once its
 echo came (for a multi-frame request, of its last frame), and only an answer read after that echo
 (by PCAN timestamp: one delivery to the GUI holds results, echoes and frames together, so their
-order there does not tell; round 2). On a connection without echoes: once its driver result came.
+order there does not tell; round 2). If no echo comes, its driver result counts from the next
+delivery on: an answer in the same delivery stays `uncertain`, a later one is its answer. On a
+connection without echoes: once its driver result came.
 One that fits a request not yet known to be on the bus is recorded as `uncertain`. A request waits
 for its result as long as it takes (it is never given up after a fixed time: a queue may hold it
 long, by the *retry wait*), and a driver result is never dropped (`results_dropped` stays 0 since

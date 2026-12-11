@@ -22,6 +22,8 @@ ISOTP_HANDLER* HandlerFactory::createISOTPHandler()
                     });
             }, 0);
     QObject::connect(CANConManager::getInstance(), &CANConManager::frameTransmitResult, handler, &ISOTP_HANDLER::transmitResult);
+    // Issue #19 round 2: a request sent through a PCAN send session takes answers only after its echo.
+    QObject::connect(CANConManager::getInstance(), &CANConManager::frameConfirmed, handler, &ISOTP_HANDLER::frameConfirmed);
     // Issue #4 7526447639: the saved response window, for the window opened now; the OBD-II Poller
     // and the UDS Scanner set it again at each Start.
     const DiagnosticSettings diagnostics = DiagnosticSettings::load();

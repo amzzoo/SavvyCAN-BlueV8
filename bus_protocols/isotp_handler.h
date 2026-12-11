@@ -178,6 +178,9 @@ private:
         // answer only once that echo came, and only one read after it (echoUs, PCAN microseconds).
         bool needsEcho = false;
         qint64 echoUs = -1;
+        // Its driver result (taken, or UNKNOWN) came in an earlier delivery than the answer: without
+        // an echo (none came), the answers of later deliveries are its answers, as without a session.
+        bool resultSettled = false;
     } pending;
     // Issue #4 7533156359 item 1: requests replaced by a newer one before their answer, kept until
     // their window ends so that a late answer to one is not taken for the newer request's.

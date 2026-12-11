@@ -127,6 +127,16 @@ void ISOTP_HANDLER::requestTransmitted(const SendTicket &result)
         case TransmitState::Unknown:
         case TransmitState::LateAccepted:
             if (!p.deadline) p.deadline = steadyMs() + responseWindowMs;
+            if (p.needsEcho && !p.resultSettled) {
+                // Round 2: frames of the same delivery come after this result, read no matter when:
+                // they stay uncertain. From the next event on (the next delivery) it counts.
+                const quint64 ticket = result.id;
+                QMetaObject::invokeMethod(this, [this, ticket] {
+                    const auto settle = [ticket](Pending &q) { if (q.ticket == ticket || q.lastFrame == ticket) q.resultSettled = true; };
+                    settle(pending);
+                    for (Pending &q : replaced) settle(q);
+                }, Qt::QueuedConnection);
+            }
             break;
         case TransmitState::Failed:
         case TransmitState::NotSent:
@@ -337,8 +347,8 @@ ISOTP_MESSAGE::Attribution ISOTP_HANDLER::attribute(const ISOTP_MESSAGE &msg, qu
     // (no echo): once its driver result came.
     if (pending.open && pending.needsEcho) {
         const qint64 answerUs = qint64(msg.timeStamp().seconds()) * 1000000 + msg.timeStamp().microSeconds();
-        if (pending.echoUs < 0) { if (fit == Fit::Yes) fit = Fit::Unsure; }
-        else if (answerUs < pending.echoUs) fit = Fit::No; // read before the request was on the bus
+        if (pending.echoUs >= 0) { if (answerUs < pending.echoUs) fit = Fit::No; } // read before it was on the bus
+        else if (fit == Fit::Yes && !pending.resultSettled) fit = Fit::Unsure; // no echo: its result, a delivery before
     } else if (fit == Fit::Yes && !pending.deadline) fit = Fit::Unsure;
     // Issue #4 7533156359 item 1: an earlier request still inside its window may have this answer.
     bool earlier = false;

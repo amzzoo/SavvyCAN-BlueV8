@@ -4,7 +4,7 @@
 ## 当前 Checkpoint：#19 Astra 第二轮 6 条（2026-12-11，分支 `codex/d2-windows-claude-issue19-round2-20261211`）
 
 Astra 第二轮审计 7637495686（基线 main 8235da8），回报 7637744794。6 条都认，没有“防御过度”的；P2-5 是撤掉第一轮自己加的 30 秒限制。
-- P1-1 同批交付时旧回复被认作成功：发送会话的请求（ticket `echoed`）只认 PCAN 时间戳晚于它 echo 的回复；echo 前记 uncertain。测试 `isotpEchoOrderAndFlowOwnership`。
+- P1-1 同批交付时旧回复被认作成功：发送会话的请求（ticket `echoed`）只认 PCAN 时间戳晚于它 echo 的回复；echo 前记 uncertain。万一没有 echo，驱动结果从下一批起算（同批记 uncertain，后面的批照常 matched），不让诊断整个失效。`HandlerFactory` 补接 `frameConfirmed`（原来只有 AFM 接了）；D2 的 `answerOn` 假驱动补上请求的 echo。测试 `isotpEchoOrderAndFlowOwnership`。
 - P1-2 没请求、请求被拒、Stop 后也发流控：只给本 handler 正在等的请求发（同总线、同一诊断记录、不是别的 ECU）；会话结束只停发送会话里的传输（`transferInSession`），别的连接照发。测试同上。
 - P1-3 删脚本后定时器还发：`ISOTPScriptHelper`/`UDSScriptHelper` 析构时删 handler。**没有单元测试**：脚本助手经 `HandlerFactory` 要 `MainWindow`，测试里建不起来；靠代码审读和 Windows 编译。
 - P1-4 手工 ZIP 自带 manifest.json 被当成会话 ZIP：`isPlainZip` 只认 BlueV8 Pack ZIP 的 manifest（schema 1 + tool）。测试 `captureSessionsLeaveFolderZip` 加了一段。
