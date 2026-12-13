@@ -73,11 +73,13 @@ NewConnectionDialog::NewConnectionDialog(QVector<QString>* gvretips, QVector<QSt
         else QDesktopServices::openUrl(QUrl(link));
     });
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnOK), mPcanStatus);
-#ifndef BLUEV8_NATIVE_PCAN
+#ifdef BLUEV8_NATIVE_PCAN
+    ui->rbPCANBasic->setChecked(true);
+#else
     ui->rbPCANBasic->setEnabled(false);
     ui->rbPCANBasic->setToolTip(tr("Requires a Windows x64 build with the PCAN-Basic SDK"));
 #endif
-    selectSerial();
+    handleConnTypeChanged();
 
     qDebug() << "Was passed " << remoteDeviceIPGVRET->count() << " remote GVRET IPs";
     qDebug() << "Was passed " << remoteBusKayak->count() << " remote Kayak Busses";

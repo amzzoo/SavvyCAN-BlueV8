@@ -225,6 +225,7 @@
         </item>
         <item>
          <widget class="QLineEdit" name="leVehicleState">
+          <property name="text"><string notr="true">KeyRun</string></property>
           <property name="placeholderText"><string>Choose above or type</string></property>
          </widget>
         </item>

@@ -602,6 +602,8 @@ private slots:
         QVERIFY(picker);
         auto *box = window->ui->leVehicleState;
         const QString before = box->text();
+        QCOMPARE(before, QStringLiteral("KeyRun"));
+        QVERIFY(picker->action("KeyRun") && picker->action("KeyRun")->isChecked());
         const auto restore = qScopeGuard([&] { box->setText(before); });
         QCOMPARE(box->maxLength(), 32767); // issue #16: no limit of its own (QLineEdit's maximum)
         const QStringList titles{"Door", "Key", "Bus", "Engine / Power"};

@@ -7742,8 +7742,8 @@ private slots:
         auto* radio = dialog.findChild<QRadioButton*>("rbPCANBasic");
         auto* ok = dialog.findChild<QPushButton*>("btnOK");
         QVERIFY(radio && ok); QVERIFY(radio->isEnabled());
-        QVERIFY(dialog.pcanCheckText().isEmpty());
-        radio->click(); // shown immediately on selection, not at Start
+        QVERIFY(radio->isChecked());
+        QCOMPARE(dialog.getPortName(), QStringLiteral("PCAN_USBBUS1"));
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.pcanCheckRunning(), 4000);
         QVERIFY(dialog.pcanCheckText().contains("Dependency missing"));
         QVERIFY(dialog.pcanCheckText().contains("fix pcan_runtime"));
@@ -7759,6 +7759,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.pcanCheckRunning(), 4000);
         QVERIFY(!dialog.pcanCheckBlocksStart()); QCOMPARE(ok->text(), QStringLiteral("Create New Connection"));
         dialog.findChild<QRadioButton*>("rbGVRET")->click();
+        QCOMPARE(dialog.getConnectionType(), CANCon::GVRET_SERIAL);
         QVERIFY(dialog.pcanCheckText().isEmpty()); QCOMPARE(ok->text(), QStringLiteral("Create New Connection"));
     }
     void preflightFieldDefaultsAndCaptureFolder() {
