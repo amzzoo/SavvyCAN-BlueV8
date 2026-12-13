@@ -8,7 +8,7 @@
 #include <QThread>
 #include <memory>
 #ifdef BLUEV8_NATIVE_PCAN
-#include "pcanruntime.h"
+#include "pcandriverprompt.h"
 #endif
 
 NewConnectionDialog::NewConnectionDialog(QVector<QString>* gvretips, QVector<QString>* kayakhosts, QWidget *parent) :
@@ -213,6 +213,7 @@ void NewConnectionDialog::checkPcan(bool refresh)
         ui->btnOK->setText(dependency ? tr("Create Connection (dependency missing)")
                          : device ? tr("Create Connection (device not detected)")
                                   : tr("Create New Connection"));
+        if (isVisible()) PcanDriverPrompt::update(this, *result);
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start(QThread::LowPriority);

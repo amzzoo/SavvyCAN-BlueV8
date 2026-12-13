@@ -5,6 +5,7 @@
 #include "connections/capturelocation.h"
 #ifdef BLUEV8_NATIVE_PCAN
 #include "connections/pcanbasicconnection.h"
+#include "connections/pcandriverprompt.h"
 #include "connections/pcanruntime.h"
 #endif
 #include <QApplication>
@@ -133,6 +134,9 @@ void ReadinessPanel::refresh(bool refreshRuntime)
         --mPending;
         mRecheck->setEnabled(mPending == 0);
         setItems(items);
+#ifdef BLUEV8_NATIVE_PCAN
+        PcanDriverPrompt::update(window(), items);
+#endif
     });
 }
 
