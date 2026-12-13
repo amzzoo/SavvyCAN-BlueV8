@@ -52,9 +52,9 @@
 #include "vehiclestate.h"
 #include <QPlainTextEdit>
 #include <QToolButton>
-#if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
+#include <QDesktopServices>
+#include <QUrl>
 #include "connections/pcanruntime.h"
-#endif
 #include "ui_mainwindow.h"
 #include "afm/afmlogic.h"
 #include "afm/afmsimpanel.h"
@@ -288,6 +288,8 @@ public:
 class TestP1Afm : public QObject
 {
     Q_OBJECT
+    QUrl driverDownload;
+    Q_INVOKABLE void recordDriverDownload(const QUrl &url) { driverDownload = url; }
     QTemporaryDir temp;
     MainWindow *window = nullptr;
     bool sendFramesCheckedAtStart = false; // the "Send frames" default, before initTestCase unchecks it
@@ -674,6 +676,15 @@ private slots:
         for (auto *button : picker->buttons()) QVERIFY(!button->isEnabled());
         box->setEnabled(enabled);
         for (auto *button : picker->buttons()) QCOMPARE(button->isEnabled(), enabled);
+    }
+
+    void fileMenuPcanDriverDownload() {
+        auto *action = window->findChild<QAction *>("actionDownloadPcanDriver");
+        QVERIFY(action && window->ui->menuFile->actions().contains(action));
+        QDesktopServices::setUrlHandler("https", this, "recordDriverDownload");
+        const auto restore = qScopeGuard([] { QDesktopServices::unsetUrlHandler("https"); });
+        action->trigger();
+        QCOMPARE(driverDownload, QUrl(QString::fromLatin1(PcanRuntime::driverSetupUrl())));
     }
 
     void bluev8SettingsEntries() {
