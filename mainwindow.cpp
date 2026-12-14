@@ -12,6 +12,7 @@
 #include "bluev8settingsdialog.h"
 #include "displaysettings.h"
 #include "connections/pcansendsink.h"
+#include "connections/pcandriverprompt.h"
 #include "sendsessionwindow.h"
 #include "ui_mainwindow.h"
 #include "readinesspanel.h"
@@ -799,6 +800,10 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->actionDBC_Comparison, &QAction::triggered, this, &MainWindow::showDBCComparisonWindow);
     connect(ui->actionScripting_INterface, &QAction::triggered, this, &MainWindow::showScriptingWindow);
     connect(ui->actionPreferences, &QAction::triggered, this, &MainWindow::showSettingsDialog);
+    auto* peakDriver = new QAction(tr("Download PEAK PCAN Driver (Windows)"), this);
+    peakDriver->setObjectName(QStringLiteral("actionDownloadPcanDriver"));
+    ui->menuFile->insertAction(ui->actionGitHub_Account, peakDriver);
+    connect(peakDriver, &QAction::triggered, this, [this] { PcanDriverPrompt::download(this); });
     {
         // Issue #2: upload to the private R2 bucket (r2dialogs.h). Issue #4 7552123787: "Upload to R2",
         // a folder (packed into a ZIP, then uploaded) or any ZIP (uploaded as it is).

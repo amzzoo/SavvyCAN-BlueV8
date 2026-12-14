@@ -7732,6 +7732,42 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!panel.captureFolderLocked(), 4000);
         QVERIFY(!api->wrongThread.load());
     }
+    void preflightDriverDownloadPrompt() {
+        using Readiness::Level;
+        auto cleanup = qScopeGuard([] { PcanRuntime::setCheckForTest({}); });
+        ReadinessPanel panel;
+        panel.systemChecksForTest = [](const QString&) { return QList<Readiness::Item>{}; };
+        auto check = [&](Level api, Level driver, Level device) {
+            PcanRuntime::setCheckForTest([=](bool) {
+                return QList<Readiness::Item>{item("pcan_runtime", api), item("pcan_driver", driver),
+                                              item("pcan_device", device)};
+            });
+            panel.refresh(true);
+            QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
+        };
+        auto prompt = [&] { return panel.findChild<QMessageBox*>("pcanDriverPrompt"); };
+        check(Level::Ok, Level::Ok, Level::Warning);
+        QVERIFY(!prompt()); // unplugged or busy adapter
+        check(Level::Ok, Level::Unknown, Level::Unknown);
+        QVERIFY(!prompt());
+        check(Level::ActionRequired, Level::Unknown, Level::Unknown);
+        QVERIFY(prompt() && prompt()->isVisible() && !prompt()->isModal());
+        QVERIFY(prompt()->text().contains("PCAN-Basic"));
+        bool hasDownload = false;
+        for (auto *button : prompt()->buttons())
+            if (button->text() == QStringLiteral("Download Driver")) hasDownload = true;
+        QVERIFY(hasDownload);
+        prompt()->close();
+        QTRY_VERIFY(!prompt());
+        check(Level::ActionRequired, Level::Unknown, Level::Unknown);
+        QVERIFY(!prompt());
+        check(Level::Ok, Level::Ok, Level::Ok);
+        check(Level::Ok, Level::ActionRequired, Level::Unknown);
+        QVERIFY(prompt() && prompt()->text().contains("driver"));
+        check(Level::Ok, Level::Ok, Level::Ok);
+        QTRY_VERIFY(!prompt());
+    }
+
     void preflightConnectionDialogShowsDependencyState() {
         using Readiness::Level;
         auto cleanup = qScopeGuard([] { PcanRuntime::setCheckForTest({}); });
@@ -7742,8 +7778,8 @@ private slots:
         auto* radio = dialog.findChild<QRadioButton*>("rbPCANBasic");
         auto* ok = dialog.findChild<QPushButton*>("btnOK");
         QVERIFY(radio && ok); QVERIFY(radio->isEnabled());
-        QVERIFY(dialog.pcanCheckText().isEmpty());
-        radio->click(); // shown immediately on selection, not at Start
+        QVERIFY(radio->isChecked());
+        QCOMPARE(dialog.getPortName(), QStringLiteral("PCAN_USBBUS1"));
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.pcanCheckRunning(), 4000);
         QVERIFY(dialog.pcanCheckText().contains("Dependency missing"));
         QVERIFY(dialog.pcanCheckText().contains("fix pcan_runtime"));
@@ -7759,6 +7795,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.pcanCheckRunning(), 4000);
         QVERIFY(!dialog.pcanCheckBlocksStart()); QCOMPARE(ok->text(), QStringLiteral("Create New Connection"));
         dialog.findChild<QRadioButton*>("rbGVRET")->click();
+        QCOMPARE(dialog.getConnectionType(), CANCon::GVRET_SERIAL);
         QVERIFY(dialog.pcanCheckText().isEmpty()); QCOMPARE(ok->text(), QStringLiteral("Create New Connection"));
     }
     void preflightFieldDefaultsAndCaptureFolder() {

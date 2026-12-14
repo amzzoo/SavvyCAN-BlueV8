@@ -8,7 +8,7 @@
 #include <QThread>
 #include <memory>
 #ifdef BLUEV8_NATIVE_PCAN
-#include "pcanruntime.h"
+#include "pcandriverprompt.h"
 #endif
 
 NewConnectionDialog::NewConnectionDialog(QVector<QString>* gvretips, QVector<QString>* kayakhosts, QWidget *parent) :
@@ -73,11 +73,13 @@ NewConnectionDialog::NewConnectionDialog(QVector<QString>* gvretips, QVector<QSt
         else QDesktopServices::openUrl(QUrl(link));
     });
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnOK), mPcanStatus);
-#ifndef BLUEV8_NATIVE_PCAN
+#ifdef BLUEV8_NATIVE_PCAN
+    ui->rbPCANBasic->setChecked(true);
+#else
     ui->rbPCANBasic->setEnabled(false);
     ui->rbPCANBasic->setToolTip(tr("Requires a Windows x64 build with the PCAN-Basic SDK"));
 #endif
-    selectSerial();
+    handleConnTypeChanged();
 
     qDebug() << "Was passed " << remoteDeviceIPGVRET->count() << " remote GVRET IPs";
     qDebug() << "Was passed " << remoteBusKayak->count() << " remote Kayak Busses";
@@ -211,6 +213,7 @@ void NewConnectionDialog::checkPcan(bool refresh)
         ui->btnOK->setText(dependency ? tr("Create Connection (dependency missing)")
                          : device ? tr("Create Connection (device not detected)")
                                   : tr("Create New Connection"));
+        if (isVisible()) PcanDriverPrompt::update(this, *result);
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start(QThread::LowPriority);
