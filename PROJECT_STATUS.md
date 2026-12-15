@@ -1,7 +1,20 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#19 Astra 第二轮 6 条（2026-12-11，分支 `codex/d2-windows-claude-issue19-round2-20261211`）
+## 当前 Checkpoint：#21 内置凭据改为加密 + Fable 审计 3 条（2026-12-15，分支 `codex/d2-windows-claude-issue21-credpw-20261215`）
+
+维护者 7745437398 批准方案 A，并要求做完后用一个 Fable 子代理（xhigh）审计。做法、限制和 Secret 名字见 `afm/API.md`「默认凭据」，决定见 `reports/Development/DECISION_LOG.md` DEC-21-SEALED-CREDENTIALS。
+- **Secret：** 维护者 2026-12-15 建齐四个：`BLUEV8_CRED_PASSWORD`、`BLUEV8_AFM_TOKEN`、`BLUEV8_R2_ID`、`BLUEV8_R2_KEY`（建法 7746311432）。缺一个时 CI 编出的安装包标 TEST ONLY，不能发布。
+- **验证：** 合入用 CI [49626632235](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49626632235)（`e60d663`，四个新 Secret）全过：编译、测试、安装/升级/卸载、用密码解锁、装好的程序自动下载 AFM 逻辑。真实 R2 上传这次没跑；前一次（49624632683）写入被拒（403，key 是只读的），维护者已改成读写（7747119225），由 main 上带 `-f r2_live=true` 的发布用 CI 验证。
+- **发布顺序：** main 上跑 `fork-build.yml`，摘要写「encrypted with the BLUEV8_CRED_PASSWORD secret」→ 发布 → 维护者在一台电脑上输密码确认能用 → 维护者吊销旧 AFM token 和旧 R2 key（旧的明文在 23 个公开安装包里，#21 7746609297）。
+- `installer-e819bf7`（#20）没有发布，它带明文旧凭据；用加密版代替。公开发布这一步之前被 Claude Code 的自动审批拦过。
+- 审计 3 条都成立、都修了，各有测试（去掉修复后三个测试都失败，本机试过）：
+  - 会话列表点 Upload 时内置 key 还没解锁：上传窗连同密码窗一起被删，重点也一样。现在等密码。测试 `captureSessionsUploadAsksForThePassword`。
+  - Discard 后再 Upload、读 ZIP 时取消或失败：丢弃的上传记录又被写回。测试 `downloadCheckAndAbandon`。
+  - 表格只显示最新 50 行时，Add Marker 记的是别的帧的时间，双击 marker 选错行。测试 `mainWindowLiveTableShowsNewestFifty`。已经存进日志备注的旧 marker 时间不会改。
+- 审计没有全读：上游 SavvyCAN 代码、`mainwindow.cpp` 的上游部分、`uds_handler`、`obd2_poller`。
+
+## 上一 Checkpoint：#19 Astra 第二轮 6 条（2026-12-11，分支 `codex/d2-windows-claude-issue19-round2-20261211`）
 
 **已交付：** main `a3b4483`（树同 `48d7288`，CI [48896177127](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/48896177127)），安装包 [installer-a3b4483](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-a3b4483)，SHA-256 `1d4e798e…`，不登录下载和 latest 都核对过。回报 7638728816。
 
