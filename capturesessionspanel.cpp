@@ -611,7 +611,7 @@ void CaptureSessionsPanel::renderRow(int row)
                                                              : QStringLiteral("—");
     QString uploadMore = errorOf(Stage::Upload);
     if (chain && mUploader) {
-        if (mUploader->running()) {
+        if (mUploader->running() || mUploader->waitingForPassword()) {
             uploadText = QStringLiteral("%1%").arg(mUploadPermille / 10);
         } else { // paused for a capture: the upload window continues after Stop
             uploadText = tr("Interrupted %1%").arg(mUploadPermille / 10);
@@ -899,8 +899,9 @@ void CaptureSessionsPanel::startUploadStage(const QString& folder, const QString
         updateRows();
     });
     connect(dialog, &R2UploadDialog::uploadFinished, this, &CaptureSessionsPanel::uploadStageFinished);
+    connect(dialog, &R2UploadDialog::passwordAnswered, this, [this] { pollUploader(); updateRows(); });
     dialog->startUpload();
-    if (!dialog->running()) { // no key, another R2 operation, not a finished ZIP: the window says which
+    if (!dialog->running() && !dialog->waitingForPassword()) { // no key, another R2 operation, not a finished ZIP: the window says which
         endChain(false, Stage::Upload, dialog->statusText());
         return;
     }
@@ -926,7 +927,7 @@ void CaptureSessionsPanel::pollUploader()
 {
     // A paused upload continues by itself after Stop. When it cannot (no key, another R2 operation),
     // the window stops waiting, and so does this Upload.
-    if (!mUploader || mUploader->running() || mUploader->pausedForCapture()) return;
+    if (!mUploader || mUploader->running() || mUploader->waitingForPassword() || mUploader->pausedForCapture()) return;
     endChain(false, Stage::Upload, mUploader->statusText());
 }
 

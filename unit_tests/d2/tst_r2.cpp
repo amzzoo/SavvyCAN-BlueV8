@@ -953,6 +953,11 @@ private slots:
         QVERIFY(s3.uploads.isEmpty());
         QVERIFY(!QFile::exists(R2::UploadState::pathFor(file2)));
         QVERIFY(QFile::exists(file2));
+        // Issue #21 audit: the discarded record does not come back when the next start ends before it has one.
+        QVERIFY(QFile::rename(file2, file2 + ".away"));
+        QCOMPARE(run(v, file2).outcome, Uploader::Outcome::Failed);
+        QVERIFY(!QFile::exists(R2::UploadState::pathFor(file2)));
+        QVERIFY(QFile::rename(file2 + ".away", file2));
         // A completed upload is never "abandoned".
         QSignalSpy abandoned2(&u, &Uploader::abandoned);
         u.abandon(file);

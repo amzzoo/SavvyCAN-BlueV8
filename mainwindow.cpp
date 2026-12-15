@@ -2860,9 +2860,12 @@ bool MainWindow::markerTime(qint64 &timeUs) const
             if (connection->getType() == CANCon::PCAN_BASIC && connection->getStatus() == CANCon::CONNECTED) {
                 capturing = true; break;
             }
+    // Issue #4 7552123787 item 6: the table's row is not the model's row while it shows the newest rows.
+    auto* proxy = qobject_cast<QAbstractProxyModel*>(ui->canFramesView->model());
+    const int row = (proxy ? proxy->mapToSource(current) : current).row();
     if (!capturing && current.isValid() && ui->canFramesView->selectionModel()->isSelected(current)
-        && current.row() < frames->count())
-        timeUs = timeOf(frames->at(current.row()));
+        && row >= 0 && row < frames->count())
+        timeUs = timeOf(frames->at(row));
     else
     {
         //the newest frame: not always the last row (overwrite mode orders the list by ID)
@@ -3032,8 +3035,12 @@ void MainWindow::goToLogTime(qint64 timeUs)
     }
     if (best < 0) return;
     ui->cbAutoScroll->setChecked(false); //or the next frames would scroll it away
-    ui->canFramesView->selectRow(best);
-    ui->canFramesView->scrollTo(model->index(best, 0), QAbstractItemView::PositionAtCenter);
+    // As in gotCenterTimeID: a model row the live table does not show is not selected.
+    auto* proxy = qobject_cast<QAbstractProxyModel*>(ui->canFramesView->model());
+    const QModelIndex target = proxy ? proxy->mapFromSource(model->index(best, 0)) : model->index(best, 0);
+    if (!target.isValid()) return;
+    ui->canFramesView->selectRow(target.row());
+    ui->canFramesView->scrollTo(target, QAbstractItemView::PositionAtCenter);
 }
 
 //When capture starts (the first bus connects with no frames, or continuous logging starts): ask for the setup and

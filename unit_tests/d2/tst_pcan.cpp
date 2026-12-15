@@ -19,6 +19,7 @@
 #include "sendsessionwindow.h"
 #include <QRadioButton>
 #include <QCheckBox>
+#include <QLineEdit>
 #include <QPushButton>
 #include "framefileio.h"
 #include "connections/canconnectionmodel.h"
@@ -5611,6 +5612,47 @@ private slots:
             if (e.name == QFileInfo(volume).fileName()) found = e.sha256 == sha(volume).toHex();
         QVERIFY(found); // the ZIP holds the bytes checked now
         QCOMPARE(rowText(panel, t), when(t0.addSecs(60)) + " | PASS | Done | Uploaded | Delete");
+    }
+    // Issue #21 audit: with the built-in key still locked, Upload asks the password and waits for it. The
+    // window outlives the question; Cancel ends this Upload and says why, the password lets it go on.
+    void captureSessionsUploadAsksForThePassword() {
+#ifndef Q_OS_WIN
+        QSKIP("only the Windows build carries credentials");
+#else
+        SessionsR2 r2;
+        r2.store.clear(); // no R2 key of the operator's own
+        // unit_tests/d2/tst_r2.cpp, sealedCredentialsUnlock: made-up values sealed with this made-up password.
+        BuiltInCredentials::setSealedForTest(QByteArray::fromHex("29f30929a1c1ef89bc2e38be3d6ec43fe4996865443d8b229a478ffd8e1ba4bbf50c855bde4182ba84b5a3ec0e0ecf67d2a81c8c1335a7fb341378e6be0f4e5efd0663a135e3a3d961dd9abbab0aaa99f0d69a400f59d069830a8ba4cd0e7b07d8704d091494aabd45ca00651c90c652a8819e65f46caa45"));
+        const auto cleanup = qScopeGuard([] { BuiltInCredentials::setSealedForTest({}); });
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QString s = makeCheckedSession(root.path(), sessionName(QDateTime(QDate(2026, 12, 15), QTime(2, 0), QTimeZone::UTC)));
+        QVERIFY(saveCheck(s));
+        CaptureSessionsPanel panel;
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+        const auto window = [] { return qobject_cast<BuiltInUnlockDialog*>(QApplication::activeModalWidget()); };
+
+        panel.uploadButton(s)->click();
+        QTRY_VERIFY_WITH_TIMEOUT(window(), 30000);
+        QPointer<BuiltInUnlockDialog> dialog = window();
+        panel.observe({}); // the main window's tick does not end the waiting Upload
+        QTest::qWait(50);
+        QVERIFY(dialog && dialog->isVisible() && done.isEmpty() && panel.uploadDialog());
+        dialog->reject();
+        QCOMPARE(done.count(), 1); QVERIFY(!done.first().at(1).toBool());
+        QVERIFY2(panel.error(s).contains("password was not entered"), qPrintable(panel.error(s)));
+        QTRY_VERIFY(!dialog);
+
+        done.clear();
+        panel.uploadButton(s)->click();
+        QTRY_VERIFY_WITH_TIMEOUT(window(), 30000);
+        dialog = window();
+        dialog->findChild<QLineEdit*>("builtInPassword")->setText(QStringLiteral("correct horse battery staple 测试"));
+        dialog->findChild<QPushButton*>("builtInUnlockButton")->click();
+        QVERIFY(!BuiltInCredentials::locked());
+        QVERIFY(panel.uploadDialog() && panel.uploadDialog()->running()); // sent with the built-in key
+        QVERIFY(done.count() || done.wait(30000)); // the fake R2 knows other keys: how it ends is not the point here
+#endif
     }
     // Section 4: a failed or interrupted check is made again; a FAIL stops the Upload with its error.
     void captureSessionsRecheckAfterFail() {

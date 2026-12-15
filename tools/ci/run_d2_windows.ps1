@@ -328,7 +328,7 @@ try {
         'sendEchoConfirmsFrames','ackErrorsStopSendSession',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
-        'captureSessionsRestoreAfterRestart','captureSessionsUploadChain','captureSessionsRecheckAfterFail',
+        'captureSessionsRestoreAfterRestart','captureSessionsUploadChain','captureSessionsUploadAsksForThePassword','captureSessionsRecheckAfterFail',
         'captureSessionsRepackPartial','captureSessionsResumeUpload','captureSessionsLogsDroppedZip','captureSessionsStaleResumeKept','captureSessionsResumeAfterCaptureChecks','captureSessionsUploadedOnlyAfterVerify','captureSessionsDelete','captureSessionsLeaveFolderZip',
         'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadSingleSamplerAndFolderChange','systemLoadOnOffSyntheticCapture',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',

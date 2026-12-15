@@ -2096,6 +2096,17 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         view->clearSelection();
         centreOn(0); // not in the table: nothing selected
         QVERIFY(view->selectionModel()->selectedIndexes().isEmpty());
+        // Issue #21 audit: a marker takes the time of the clicked frame, and a marker's time selects its frame.
+        view->setCurrentIndex(view->model()->index(10, 0));
+        qint64 timeUs = 0;
+        QVERIFY(window->markerTime(timeUs));
+        QCOMPARE(timeUs, qint64(81000)); // the model's row 80, not its row 10
+        view->clearSelection();
+        window->goToLogTime(91000);
+        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 20);
+        view->clearSelection();
+        window->goToLogTime(1000); // not in the table: nothing selected
+        QVERIFY(view->selectionModel()->selectedIndexes().isEmpty());
 
         window->model->clearFrames(); // as loading a file
         window->model->insertFrames(frames);

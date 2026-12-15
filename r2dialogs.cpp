@@ -769,11 +769,15 @@ bool R2UploadDialog::unlockFirst(void (R2UploadDialog::*again)())
 {
     const auto saved = R2::CredentialStore::load(R2::Settings::load().credentialTarget());
     if ((saved && saved->isComplete()) || !BuiltInCredentials::locked()) return false;
-    BuiltInUnlockDialog::request(this, [self = QPointer<R2UploadDialog>(this), again](bool unlocked) {
+    mAsksPassword = true;
+    // The Capture sessions panel never shows its upload window: the question belongs to the panel then.
+    BuiltInUnlockDialog::request(isVisible() ? this : parentWidget(), [self = QPointer<R2UploadDialog>(this), again](bool unlocked) {
         if (!self) return;
+        self->mAsksPassword = false;
         if (unlocked) (self->*again)();
         else self->setStatus(tr("Not done: the BlueV8 password was not entered. Press the button again to enter it, or save your "
                                 "own R2 key in BlueV8 Settings (R2 Settings…)."), true);
+        if (self) emit self->passwordAnswered();
     });
     return true;
 }

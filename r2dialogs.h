@@ -120,6 +120,7 @@ public:
     void verifyByDownload();
     void discardUnfinished();
     bool running() const { return mRunning; }
+    bool waitingForPassword() const { return mAsksPassword; } // not running yet: goes on, or not, once it is answered
     bool packing() const { return bool(mPackCancel); } // a folder is being packed (the upload's first step)
     QString zipPath() const { return mZipPath; } // a folder's ZIP once it is packed; empty before
     QString statusText() const;
@@ -139,6 +140,7 @@ signals:
     void uploadFinished(const R2::Uploader::Result& result);
     void operationFinished(bool ok, const QString& message);
     void resumeWanted(); // the capture has stopped (setOwnerResumes)
+    void passwordAnswered(); // waitingForPassword() is over: running() now, or statusText() says why not
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -168,6 +170,7 @@ private:
     QString mZipPath, mSessionId;
     bool mManual = false;  // File > Upload to R2 (Manual): finalZipCheck does not apply
     bool mOwnerResumes = false;
+    bool mAsksPassword = false;
     QString mFolder;       // Manual::Folder: packed into mZipPath when Upload is first pressed
     std::shared_ptr<std::atomic_bool> mPackCancel; // set while the folder is being packed
     bool mNetwork = false; // BlueV8Load was told of this window's network operation
