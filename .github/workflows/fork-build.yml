@@ -349,9 +349,13 @@ jobs:
           $env:PATH = "$env:QT_ROOT_DIR\bin;$env:PATH"
           $exe = Get-ChildItem -Path build/d2-windows/fake -Recurse -Filter 'bluev8_d2_r2.exe' | Select-Object -First 1
           if (-not $exe) { throw 'bluev8_d2_r2.exe not found' }
-          $log = & $exe.FullName unlockThisRunner -o '-,txt' 2>&1 | Out-String
+          # Through a file: on the runner nothing of this program's standard output arrives here.
+          $out = Join-Path $env:RUNNER_TEMP 'bluev8-unlock-qt.txt'
+          & $exe.FullName unlockThisRunner -o "$out,txt" | Out-Null
+          $code = $LASTEXITCODE
+          $log = if (Test-Path $out) { Get-Content -Raw $out } else { "no test output, exit code $code" }
           $log
-          if ($LASTEXITCODE -ne 0 -or $log -notmatch 'PASS\s*: R2Test::unlockThisRunner') { throw 'The credentials in the installer do not open with the password' }
+          if ($code -ne 0 -or $log -notmatch 'PASS\s*: R2Test::unlockThisRunner') { throw 'The credentials in the installer do not open with the password' }
 
       - name: Package portable ZIP and run clean start check
         shell: pwsh
