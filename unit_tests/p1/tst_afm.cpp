@@ -47,6 +47,7 @@
 #include "systemload.h"
 #include "leftstatspanel.h"
 #include "displaysettings.h"
+#include "r2dialogs.h"
 #include <QLineEdit>
 #include <QSpinBox>
 #include "vehiclestate.h"
@@ -3018,6 +3019,38 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         AfmSimPanel fresh(c); // the first panel of a program start downloads once
         QTRY_COMPARE(fetches, before + 1);
         QCOMPARE(fetches, before + 1);
+    }
+
+    // Issue #21: the default token is locked: the password is asked before the download, the download
+    // follows Unlock, and Cancel ends the update without a download (Update asks again).
+    void updateAsksForThePassword()
+    {
+        AfmSimPanel::Config c = config({}, temp.filePath(QStringLiteral("password")));
+        bool needed = true;
+        c.needsPassword = [&needed] { return needed; };
+        nextPackage = package("1.0.0", EchoScript);
+        nextError.clear();
+        AfmSimPanel panel(c);
+        const int before = fetches;
+        panel.updateButton->click();
+        QPointer<BuiltInUnlockDialog> dialog = qobject_cast<BuiltInUnlockDialog *>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        QVERIFY(panel.statusLabel->text().contains("password"));
+        QCOMPARE(fetches, before);
+        dialog->reject();
+        QCOMPARE(fetches, before);
+        QVERIFY2(panel.statusLabel->text().contains("password was not entered"), qPrintable(panel.statusLabel->text()));
+        QVERIFY(panel.versionLabel->text().contains("none installed"));
+        panel.updateButton->click();
+        dialog = qobject_cast<BuiltInUnlockDialog *>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        dialog->accept(); // as after the right password
+        QCOMPARE(fetches, before + 1);
+        QVERIFY(panel.versionLabel->text().contains("v1.0.0"));
+        needed = false; // unlocked: not asked again
+        panel.updateButton->click();
+        QVERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(fetches, before + 2);
     }
 
     void mainWindowCaptureExclusion()

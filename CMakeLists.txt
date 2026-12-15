@@ -312,22 +312,20 @@ if(UNIX AND NOT APPLE)
 endif()
 
 # Issue #4 7523944624: default credentials (read-only GitHub token for the private AFM channel,
-# dedicated R2 key). The file (JSON, see BuiltInCredentials in r2client.h) stays outside the
-# repository; an ordinary build has none. #12 7532036517: the maintainer accepts that they can be
-# extracted from the EXE and that it is downloaded publicly, so this repository's Windows CI
-# compiles them in from its Actions secrets (fork-build.yml) and its installer is published. Other
-# CI (forks, copies) is refused; the private repository amzzoo/savvycan-cap keeps its workflow.
-set(BLUEV8_BUILTIN_CREDENTIALS_FILE "" CACHE FILEPATH "JSON file of default credentials (see r2client.h)")
-if(BLUEV8_BUILTIN_CREDENTIALS_FILE)
-    if((DEFINED ENV{CI} OR DEFINED ENV{GITHUB_ACTIONS}) AND NOT "$ENV{GITHUB_REPOSITORY}" STREQUAL "amzzoo/SavvyCAN-BlueV8"
-       AND NOT "$ENV{GITHUB_REPOSITORY}" STREQUAL "amzzoo/savvycan-cap")
-        message(FATAL_ERROR "BLUEV8_BUILTIN_CREDENTIALS_FILE: only the CI of amzzoo/SavvyCAN-BlueV8 or amzzoo/savvycan-cap")
+# dedicated R2 key); an ordinary build has none. Issue #21 7745437398: only encrypted ones are
+# compiled in (tools/ci/seal_credentials.mjs; BuiltInCredentials in r2client.h). This repository's
+# Windows CI makes the file from its Actions secrets (fork-build.yml) for the published installer.
+set(BLUEV8_SEALED_CREDENTIALS_FILE "" CACHE FILEPATH "Output of tools/ci/seal_credentials.mjs")
+if(BLUEV8_SEALED_CREDENTIALS_FILE)
+    file(READ "${BLUEV8_SEALED_CREDENTIALS_FILE}" BLUEV8_SEALED_CREDENTIALS_HEX HEX)
+    # An unencrypted file (it contains "AFM_CHANNEL") is never compiled into a public EXE.
+    if(BLUEV8_SEALED_CREDENTIALS_HEX STREQUAL "" OR BLUEV8_SEALED_CREDENTIALS_HEX MATCHES "41464d5f4348414e4e454c")
+        message(FATAL_ERROR "BLUEV8_SEALED_CREDENTIALS_FILE is empty or not encrypted")
     endif()
-    file(READ "${BLUEV8_BUILTIN_CREDENTIALS_FILE}" BLUEV8_BUILTIN_CREDENTIALS_HEX HEX)
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/builtin-credentials/bluev8_builtin_credentials.h"
-         "#define BLUEV8_BUILTIN_CREDENTIALS_HEX \"${BLUEV8_BUILTIN_CREDENTIALS_HEX}\"\n")
-    target_include_directories(SavvyCAN PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/builtin-credentials")
-    message(STATUS "BlueV8: default credentials compiled in (#12)")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sealed-credentials/bluev8_sealed_credentials.h"
+         "#define BLUEV8_SEALED_CREDENTIALS_HEX \"${BLUEV8_SEALED_CREDENTIALS_HEX}\"\n")
+    target_include_directories(SavvyCAN PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/sealed-credentials")
+    message(STATUS "BlueV8: encrypted default credentials compiled in (#21)")
 endif()
 
 install(TARGETS SavvyCAN

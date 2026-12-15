@@ -58,6 +58,7 @@ public:
         QString dataDirectory;  // sessions.jsonl (logic is never stored here, 7523944624)
         QList<AfmTrustedKey> keys;
         Fetch fetch;            // downloads the logic package
+        std::function<bool()> needsPassword; // issue #21: the default token is locked; asked before the fetch
         // Issue #4 7523944624: the verified logic, kept in memory for this process. Shared so a
         // panel built again in the same process reuses it; null: a store of this panel's own.
         std::shared_ptr<AfmLogicStore> store;

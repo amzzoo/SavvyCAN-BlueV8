@@ -26,6 +26,26 @@ class QProgressBar;
 class QPushButton;
 class QThread;
 
+// Issue #21 7745437398: asks once per PC for the password that decrypts this build's default
+// credentials (BuiltInCredentials in r2client.h). Asked when they are first needed: at program
+// start, for the AFM logic, and for an R2 upload. Cancel leaves everything else working.
+class BuiltInUnlockDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    // Shows it (no nested event loop; one at a time) and calls done with the result.
+    static void request(QWidget* parent, std::function<void(bool unlocked)> done);
+
+private:
+    explicit BuiltInUnlockDialog(QWidget* parent);
+    void tryUnlock();
+    static QPointer<BuiltInUnlockDialog> sOpen;
+    QLineEdit* mPassword;
+    QLabel* mStatus;
+    QPushButton* mUnlock;
+    QList<std::function<void(bool)>> mDone;
+};
+
 class R2SettingsDialog : public QDialog
 {
     Q_OBJECT
@@ -127,6 +147,7 @@ protected:
 private:
     bool ensureUploader(const R2::Credentials& credentials); // false (status set) when it cannot run now
     std::optional<R2::Credentials> credentialsOrAsk();
+    bool unlockFirst(void (R2UploadDialog::*again)()); // true: the password is asked, then again() runs
     void showProgress(const R2::Uploader::Progress& p);
     void finished(const R2::Uploader::Result& result);
     void refreshButtons();

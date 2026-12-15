@@ -285,3 +285,11 @@ PCAN 不再提供暂停显示入口；混合后端时原按钮仅影响其他连
 - 释放重试以终态版本判断最终元数据是否过期。先有界 join 原 Diagnostics，必要时复用同一个 QThread 对象，仅重新获取 active.lock 并原子提交 metadata，不重开 health、不重复采样或扫描、不在 Reader/GUI 同步写盘、不增加采集线程。首次结束时刻/原因和首次 Trace/释放故障快照保留；重试后的 final_state/trace_final 单独更新。写入/锁失败继续报告诊断不完整，旧文件保留；无无限自动重试。
 - 替代：仅保留首次失败会丢失后来恢复事实；直接清除命名失败会误放行新会话；在 GUI 写元数据会重新阻塞控制；因此采用上述最小收尾契约。兼容影响是新增可选关闭接口及 additive 元数据字段，其他后端沿用既有行为。
 - GUI 排空仅做有界 10k/s Fake 与真实 MainWindow/Manager/Stop 路径验证，CSV 关闭；不以单次通过证明所有负载有界，不扩展 Manager 算法或硬件/长压。实际结果及原件入口 reports/Test_Evidence/CaptureFinalize/20261116/；原生 PCAN/TRC 完整性仍 UNKNOWN。
+
+## DEC-21-SEALED-CREDENTIALS（2026-12-15）
+
+- 维护者 #21 [7745437398](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/21#issuecomment-7745437398) 批准：EXE 内置凭据改为只放密文，用密码解密；取代 #12 7532036517 的明文内置。L2，Claude Code（Opus 5.5）job 1434a78f，基线 main e819bf7。做法和限制见 `afm/API.md`「默认凭据」。
+- 密码就是解密的输入，不做「密码对不对」的判断：改 EXE 跳过弹窗也得不到凭据。剩下的风险是离线猜密码（所以 CI 拒绝 16 个字符以下的密码）和已解锁的电脑。
+- 本机存派生密钥，不存密码，也不存解开的凭据：固定盐，所以同一个密码做的新版本不用再问。没有采用「每次构建随机盐」，那样每次更新都要重输密码。
+- token 不写进 GitHub 账号设置：那会覆盖用户自己的登录，而且会被发给自定义 API 地址；现有规则是内置 token 只发给 api.github.com 上的 AFM 渠道。
+- 旧凭据已随 installer-a3b4483 及更早的公开安装包以明文流出，加密旧的没有意义：发布用新 Secret 名，旧名只用于没有密码时的 CI 试跑。

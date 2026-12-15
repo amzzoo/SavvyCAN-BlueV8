@@ -5,9 +5,11 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QDateTime>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QSettings>
 #include <QLabel>
@@ -20,6 +22,7 @@
 #include <QPointer>
 #include <QVBoxLayout>
 #include <memory>
+#include <utility>
 
 namespace {
 QString mib(qint64 bytes) { return QString::number(double(bytes) / (1024.0 * 1024.0), 'f', 1); }
@@ -187,6 +190,78 @@ void endThread(QThread* thread)
 }
 }
 
+QPointer<BuiltInUnlockDialog> BuiltInUnlockDialog::sOpen;
+
+BuiltInUnlockDialog::BuiltInUnlockDialog(QWidget* parent) : QDialog(parent)
+{
+    setObjectName(QStringLiteral("builtInUnlock"));
+    setWindowTitle(tr("BlueV8 Password"));
+    setAttribute(Qt::WA_DeleteOnClose);
+    setWindowModality(Qt::ApplicationModal);
+    auto* layout = new QVBoxLayout(this);
+    auto* intro = new QLabel(tr("The built-in access for the AFM logic download and the R2 upload is encrypted. Enter the "
+                                "BlueV8 password once on this PC; it is asked again only when the password changes.\n\n"
+                                "Cancel: capture works as usual, without the AFM logic download and the built-in R2 key."), this);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    mPassword = new QLineEdit(this);
+    mPassword->setObjectName(QStringLiteral("builtInPassword"));
+    mPassword->setEchoMode(QLineEdit::Password);
+    mPassword->setInputMethodHints(Qt::ImhHiddenText | Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
+    layout->addWidget(mPassword);
+    auto* show = new QCheckBox(tr("Show password while typing"), this);
+    connect(show, &QCheckBox::toggled, this, [this](bool on) { mPassword->setEchoMode(on ? QLineEdit::Normal : QLineEdit::Password); });
+    layout->addWidget(show);
+    mStatus = new QLabel(this);
+    mStatus->setObjectName(QStringLiteral("builtInUnlockStatus"));
+    mStatus->setWordWrap(true);
+    layout->addWidget(mStatus);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
+    mUnlock = buttons->addButton(tr("Unlock"), QDialogButtonBox::ActionRole);
+    mUnlock->setObjectName(QStringLiteral("builtInUnlockButton"));
+    mUnlock->setDefault(true);
+    mUnlock->setEnabled(false);
+    layout->addWidget(buttons);
+    connect(mPassword, &QLineEdit::textChanged, this, [this](const QString& text) { mUnlock->setEnabled(!text.trimmed().isEmpty()); });
+    connect(mUnlock, &QPushButton::clicked, this, &BuiltInUnlockDialog::tryUnlock);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(this, &QDialog::finished, this, [this](int result) {
+        mPassword->clear();
+        sOpen = nullptr;
+        const auto done = std::exchange(mDone, {});
+        for (const auto& answer : done) answer(result == QDialog::Accepted);
+    });
+    resize(460, sizeHint().height());
+}
+
+void BuiltInUnlockDialog::request(QWidget* parent, std::function<void(bool)> done)
+{
+    if (!sOpen) {
+        sOpen = new BuiltInUnlockDialog(parent);
+        sOpen->show();
+    }
+    sOpen->mDone << std::move(done);
+    sOpen->raise();
+    sOpen->activateWindow();
+}
+
+void BuiltInUnlockDialog::tryUnlock()
+{
+    QString warning;
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool ok = BuiltInCredentials::unlock(mPassword->text(), &warning);
+    QGuiApplication::restoreOverrideCursor();
+    if (!ok) {
+        mStatus->setText(tr("Wrong password. Nothing was changed; try again."));
+        mPassword->selectAll();
+        mPassword->setFocus();
+        return;
+    }
+    if (!warning.isEmpty())
+        QMessageBox::warning(this, windowTitle(), tr("Unlocked until BlueV8 is closed. The password will be asked again at the next start: %1").arg(warning));
+    accept();
+}
+
 R2SettingsDialog::~R2SettingsDialog()
 {
     mSecret->clear();
@@ -230,9 +305,12 @@ void R2SettingsDialog::refreshKeyState()
     if (saved) {
         mKeyState->setText(tr("Saved key: %1 (in Windows Credential Manager). Enter both fields only to replace it.")
                                .arg(R2::maskedKeyId(saved->accessKeyId)));
-    } else if (BuiltInCredentials::compiled().r2.isComplete()) {
+    } else if (BuiltInCredentials::locked()) {
+        mKeyState->setText(tr("No key of your own saved: this build's default key is used once the BlueV8 password is entered "
+                              "(Test Connection or an upload asks for it). Enter both fields to use your own."));
+    } else if (BuiltInCredentials::current().r2.isComplete()) {
         mKeyState->setText(tr("No key of your own saved: this build's default key (%1) is used. Enter both fields to use your own.")
-                               .arg(R2::maskedKeyId(BuiltInCredentials::compiled().r2.accessKeyId)));
+                               .arg(R2::maskedKeyId(BuiltInCredentials::current().r2.accessKeyId)));
     } else {
         mKeyState->setText(error.isEmpty() ? tr("No key saved yet.") : tr("The saved key could not be read: %1").arg(error));
     }
@@ -355,6 +433,16 @@ void R2SettingsDialog::testConnection()
     R2::Credentials c{mKeyId->text().trimmed(), mSecret->text()};
     if (!c.isComplete()) {
         if (const auto saved = BuiltInCredentials::r2(R2::CredentialStore::load(s.credentialTarget()))) c = *saved;
+        else if (BuiltInCredentials::locked()) {
+            BuiltInUnlockDialog::request(this, [self = QPointer<R2SettingsDialog>(this)](bool unlocked) {
+                if (!self) return;
+                self->refreshKeyState();
+                if (unlocked) return self->testConnection();
+                self->mStatus->setText(tr("Not tested: the BlueV8 password was not entered."));
+                emit self->connectionTested(false, self->mStatus->text());
+            });
+            return;
+        }
     }
     if (!c.isComplete()) {
         mStatus->setText(tr("Enter the Access Key ID and Secret Access Key (or save them) first."));
@@ -677,6 +765,19 @@ bool R2UploadDialog::confirm(const QString& question)
            QMessageBox::Yes;
 }
 
+bool R2UploadDialog::unlockFirst(void (R2UploadDialog::*again)())
+{
+    const auto saved = R2::CredentialStore::load(R2::Settings::load().credentialTarget());
+    if ((saved && saved->isComplete()) || !BuiltInCredentials::locked()) return false;
+    BuiltInUnlockDialog::request(this, [self = QPointer<R2UploadDialog>(this), again](bool unlocked) {
+        if (!self) return;
+        if (unlocked) (self->*again)();
+        else self->setStatus(tr("Not done: the BlueV8 password was not entered. Press the button again to enter it, or save your "
+                                "own R2 key in BlueV8 Settings (R2 Settings…)."), true);
+    });
+    return true;
+}
+
 std::optional<R2::Credentials> R2UploadDialog::credentialsOrAsk()
 {
     const R2::Settings s = R2::Settings::load();
@@ -738,7 +839,7 @@ bool R2UploadDialog::ensureUploader(const R2::Credentials& credentials)
 
 void R2UploadDialog::startUpload()
 {
-    if (mRunning) return;
+    if (mRunning || unlockFirst(&R2UploadDialog::startUpload)) return;
     if (finalZipCheck && !mManual) { // session ZIPs only; File > Upload to R2 takes any ZIP (7552123787)
         QString why;
         if (!finalZipCheck(mZipPath, &why)) { setStatus(tr("Not uploaded: %1.").arg(why), true); return; }
@@ -864,7 +965,7 @@ void R2UploadDialog::packed(bool ok, bool canceled, const QString& zipPath, cons
 
 void R2UploadDialog::verifyByDownload()
 {
-    if (mRunning) return;
+    if (mRunning || unlockFirst(&R2UploadDialog::verifyByDownload)) return;
     if (!beginOperation()) return;
     const auto credentials = credentialsOrAsk();
     if (!credentials) { operationEnded(); return; }
@@ -879,7 +980,7 @@ void R2UploadDialog::verifyByDownload()
 
 void R2UploadDialog::discardUnfinished()
 {
-    if (mRunning) return;
+    if (mRunning || unlockFirst(&R2UploadDialog::discardUnfinished)) return;
     if (!confirm(tr("Remove the parts of this ZIP already sent to R2? The local ZIP is kept and can be uploaded again later.")))
         return;
     if (!beginOperation()) return;

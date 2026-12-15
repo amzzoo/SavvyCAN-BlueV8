@@ -270,8 +270,8 @@ try {
     # Release keeps CMake's /O2 /Ob2 /DNDEBUG /MD defaults, with no /Zi or shared compile PDB.
     # Do not change production CMake policies or the Debug/RelWithDebInfo configurations.
     if ($Stage -in @('All','BuildApp')) {
-        # #12: fork-build.yml (this repository) and savvycan-cap's installer workflow set this; CMake refuses it on any other CI.
-        $credentialArgs = @(if ($env:BLUEV8_BUILTIN_CREDENTIALS_FILE) { "-DBLUEV8_BUILTIN_CREDENTIALS_FILE=$env:BLUEV8_BUILTIN_CREDENTIALS_FILE" })
+        # #21: fork-build.yml makes this file (encrypted default credentials).
+        $credentialArgs = @(if ($env:BLUEV8_SEALED_CREDENTIALS_FILE) { "-DBLUEV8_SEALED_CREDENTIALS_FILE=$env:BLUEV8_SEALED_CREDENTIALS_FILE" })
         Invoke-Logged 'configure-app' 'cmake' (@('-S','.','-B',$appPath) + $commonArgs + @(
             '-DBLUEV8_NATIVE_PCAN=ON',"-DPCAN_BASIC_INCLUDE_DIR=$sdkInclude",'-DUSE_LIBUSB=OFF') + $credentialArgs)
         Invoke-Logged 'build-app' 'cmake' @('--build',$appPath,'--config','Release','--parallel',"$parallel")
@@ -352,7 +352,7 @@ try {
         'sessionFolderNames','sessionFolderNameTaken','sessionFolderRenameFailureKeepsName','sendSessionFolderWaitsForItsRecords','sessionFolderFinalSaveFailedKeepsName',
         'captureSessionsListOldAndNewNames','diagnosticsRecoveryStartName') '^bluev8_d2_fake$'
         # Issue #2 R2 upload against the in-process fake S3 (no internet, no real credentials).
-        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','settingsKeysAndCredentialStore','uploadRecordSaveRetriesWhileOpen','singlePutThenAlreadyUploaded',
+        Invoke-QtTest 'r2' $fakePath @('sigv4AwsExamples','builtInCredentialsPrecedence','sealedCredentialsUnlock','unlockDialog','settingsKeysAndCredentialStore','uploadRecordSaveRetriesWhileOpen','singlePutThenAlreadyUploaded',
             'existingDifferentObjectIsNotOverwritten','multipartParallelBoundedMemory','cancelRestartResumesOnlyMissingParts',
             'transientFailuresAreRetried','retriesExhaustedKeepState','rejectedCredentialsStopThenResume',
             'completionAnswerLostAndUploadLost','multipartCompletionNeverOverwrites','repeatedStartWhileBusyIsIgnored','connectionTestTouchesOnlyItsOwnObject',
@@ -384,7 +384,7 @@ try {
                 'signalEmptyUndoPreservesDirty','multipleCSVFailuresAcknowledgement(no-new-failure)',
                 'multipleCSVFailuresAcknowledgement(new-C-during-confirmation)',
                 'multipleCSVFailuresAcknowledgement(same-file-during-confirmation)') } elseif ($case -eq 'afm') { @(
-                'builtInKeysDuringRotation','configuredSigningKeyReplacesBuiltIns','upstreamToolsKept','updateDuringRunAppliesNextStart','captureAsksWithoutVerifiedLogic','updateAgainDropsStaleAnswer','logicDownloadTimesOut','logicDownloadDeadlineWhileAnswering','logicInMemoryOnly','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
+                'builtInKeysDuringRotation','configuredSigningKeyReplacesBuiltIns','upstreamToolsKept','updateDuringRunAppliesNextStart','captureAsksWithoutVerifiedLogic','updateAgainDropsStaleAnswer','logicDownloadTimesOut','logicDownloadDeadlineWhileAnswering','logicInMemoryOnly','updateAsksForThePassword','ed25519Rfc8032Vectors','pythonSignedPackageVerifies','updateInstallsRejectsAndKeepsPrevious',
                 'replayVectors(filter-example.test.json)','replayVectors(threshold-example.test.json)','replayVectors(threshold-example-stale.test.json)',
                 'onFrameFilterRulesAndBoundaries','onFrameFilterReplayKeepsTicksAndCounts','onFrameFilterShadowLiveInput',
                 'offlineReplayRecordsAndCounts','onTickPeriodIsASetting','logicSetsTickPeriod','repeatedStartStop',

@@ -290,7 +290,7 @@ verdict 不会把输入写成可靠：
 2. 人工审查，并取得用户批准。只发布合成、离线或台架测试逻辑，不发布未经审查的实车控制逻辑或敏感数据。
 3. 签名：在维护者本地 Mac 上进行，步骤见下面的“签名、发布和换钥”。
 4. 把 `afm-logic.json` 发布到更新渠道（命令见下面的“签名、发布和换钥”）。默认渠道是私有仓库 `amzzoo/savvycan-cap` 的 `main:afm-logic/afm-logic.json`（2026-12-08 起私有，#4 7523944624）。可在 SavvyCAN 设置（QSettings）的 `AFM/UpdateOwner`、`AFM/UpdateRepo`、`AFM/UpdateRef`、`AFM/UpdatePath` 改用其他渠道；无论用哪个渠道，验签规则都相同。
-5. 程序每次启动时自动下载、验签一次（`AFM/UpdateOnStart`，默认开）；“Update AFM Logic”可以手动再取一次。下载用的 GitHub 凭据：先用用户手动设置的（GitHub 账号对话框里登录或粘贴的 token），没有就用本构建内置的只读 token（见“默认凭据”），都没有就匿名访问（私有渠道会失败）。程序检查格式、SHA-256、Ed25519 签名和版本号，通过后才换用新版本；失败时保留本进程里已有的有效版本，没有有效版本就只采集。
+5. 程序每次启动时自动下载、验签一次（`AFM/UpdateOnStart`，默认开）；“Update AFM Logic”可以手动再取一次。下载用的 GitHub 凭据：先用用户手动设置的（GitHub 账号对话框里登录或粘贴的 token），没有就用本构建内置的只读 token（加密的，每台电脑第一次要输密码，见“默认凭据”），都没有就匿名访问（私有渠道会失败）。程序检查格式、SHA-256、Ed25519 签名和版本号，通过后才换用新版本；失败时保留本进程里已有的有效版本，没有有效版本就只采集。
 6. 逻辑包和其中的 JS 只放在进程内存里：不写本地文件、日志或 ZIP。同一进程里多次 Start/Stop 都用这份已验证的逻辑；运行中取到的新版本从下一次 Start 起生效（记录里的 `logicVersion` 是那次运行实际用的版本）。旧版本留下的明文副本 `<AppData>/afm-sim/logic/afm-logic.json` 不再读取；启动时如果确认它是 BlueV8 逻辑包，就把它删掉（`logic` 文件夹空了一并删掉），其他文件一律不动。
 7. 下载有上限：30 秒没有收到数据，或 60 秒还没下载完，就算失败，保留原来的逻辑（两个值见下面的“运行参数”，从下一次下载起生效）。下载中再点“Update AFM Logic”会重新下载，之前那次的结果不管什么时候回来都丢掉，不会盖掉新的结果（#4 7524658816）。
 8. 主窗口 Start Capture 时（勾选了“Run the logic … with Trace Capture”）：
@@ -298,15 +298,19 @@ verdict 不会把输入写成可靠：
    - 已有有效逻辑，但新版本还在下载：问“逻辑更新尚未完成，是否用当前已验签版本 vX 继续采集？”（界面是英文）。选 Yes 就固定用 vX，即使问的时候下载刚好完成；选 No 不启动。下载完成的新版本从下一次 Start 起生效（#4 7524744899）。
    - 不勾选那个选项就是只采集，不问。
 
-### 默认凭据（#4 7523944624，#12 7532036517）
+### 默认凭据（#4 7523944624，#21 7745437398）
 
-- 维护者接受 EXE 内置两样可撤销的默认凭据：只读 `amzzoo/savvycan-cap` 的 GitHub token；R2 专用的最小权限 key（只写采集范围）。内置在 EXE 里的凭据能被提取出来，所以不算保密，只能靠撤销来收回。
-- 构建时加入：`cmake -DBLUEV8_BUILTIN_CREDENTIALS_FILE=<仓库外的 JSON 文件> ...`。文件内容是 `{"AFM_CHANNEL_TOKEN":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}`，缺的项就是没有默认值。
-- **本仓库的 Windows CI 带默认凭据（维护者 2026-12-08，#12 7532036517：「告诉cc exe暴露token没关系 立即改」）：** `fork-build.yml` 用仓库 Secret `AFM_CHANNEL_TOKEN`、`R2ID`、`R2KEY` 在 runner 临时目录写这个文件，值不打印。CI 的程序包、安装包和公开 Releases 的安装包都带默认凭据。维护者接受凭据能被提取、安装包公开下载的风险。别的 CI（fork、副本）CMake 会拒绝这个选项；私有仓库 `amzzoo/savvycan-cap` 的安装包 workflow 保留不用。CI 每次报告两样凭据实际能访问的范围（step summary），并检查装好的程序启动时用内置 token 自动下载、验签了逻辑。
+- 安装包带两样可撤销的默认凭据：只读 `amzzoo/savvycan-cap` 的 GitHub token；R2 专用的最小权限 key。**EXE 里只有密文**，没有密码、密钥和明文（维护者 2026-12-15，#21：「token是加密的 用密码解密 所以里面没有判断语句」；取代 #12 7532036517 的明文内置）。
+- **加密：** `tools/ci/seal_credentials.mjs`，AES-256-GCM，密钥由 PBKDF2-HMAC-SHA256 从密码派生（60 万次，固定盐）。输出 nonce（12 字节）| tag（16）| 密文。程序端是 `r2client.cpp` 的 `BuiltInCredentials`（Windows CNG），盐和次数两边必须一致。密文公开，可以离线猜，所以密码要长、要随机；脚本拒绝 16 个字符以下的密码。
+- **使用：** 每台电脑第一次需要时（启动时下载 AFM 逻辑、R2 上传或测试连接）弹窗问一次密码。解开后只把派生出的密钥存进这个 Windows 用户的凭据管理器（`BlueV8/BuiltInCredentials`），密码不存。装用同一个密码做的新版本不再问；密码换了才再问。取消不影响采集，只是没有 AFM 逻辑下载和默认 R2 key。
+- **限制：** 知道密码的人，或能用一台已解锁电脑上那个 Windows 账号的人，可以取出凭据。要收回，就撤销 token 和 key，换新凭据和新密码再发新版。
+- **本仓库的 Windows CI**（`fork-build.yml`）用四个仓库 Secret 生成密文，值不打印：`BLUEV8_CRED_PASSWORD`、`BLUEV8_AFM_TOKEN`、`BLUEV8_R2_ID`、`BLUEV8_R2_KEY`。设了密码就必须有另外三个。旧 Secret `AFM_CHANNEL_TOKEN`、`R2ID`、`R2KEY` 的值已随 installer-a3b4483 及更早的安装包以明文公开，不再用于发布；没有密码 Secret 时，CI 用旧凭据和一次性随机密码跑通全流程，摘要标 **TEST ONLY**，那次的安装包不能发布。
+- CI 每次报告两样凭据实际能访问的范围（step summary），用产品代码在 runner 上解锁一次，再检查装好的程序启动时自动下载、验签了逻辑。
+- 构建时加入：`cmake -DBLUEV8_SEALED_CREDENTIALS_FILE=<脚本输出> ...`；普通构建没有默认凭据，也不问密码。没加密的文件 CMake 会拒绝。
 - 用户手动设置的总是优先：GitHub 账号对话框里的 token，File → BlueV8 Settings… 里保存的 R2 key。清掉手动设置后，就回到默认凭据。凭据失效时，程序会提示，但不影响采集。
-- 凭据由维护者创建和撤销：GitHub 用 fine-grained token，只授权 `amzzoo/savvycan-cap` 的 Contents: Read-only；R2 用单独的 API token，只授权采集桶（Object Read & Write，最好限定在采集前缀下）。
-- 内置的 `AFM_CHANNEL_TOKEN` 仅发送给 `https://api.github.com` 上的 `amzzoo/savvycan-cap`。
-- Windows CI 的 `liveChannelUpdate` 也用仓库 Secret `AFM_CHANNEL_TOKEN` 访问私有渠道：就是编进程序的那个只读 token。工作流没有 pull_request 触发，外部 PR 拿不到这些 Secret。
+- 凭据由维护者创建和撤销：GitHub 用 fine-grained token，只授权 `amzzoo/savvycan-cap` 的 Contents: Read-only；R2 用单独的 API token，只授权采集桶（Object Read & Write）。
+- 内置的 token 仅发送给 `https://api.github.com` 上的 `amzzoo/savvycan-cap`。
+- Windows CI 的 `liveChannelUpdate` 也用这个只读 token 访问私有渠道。工作流没有 pull_request 触发，外部 PR 拿不到这些 Secret。
 
 ### 管理员手动配置可信公钥
 

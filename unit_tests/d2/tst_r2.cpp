@@ -18,6 +18,7 @@
 #include <QSemaphore>
 #include <QThread>
 #include <QTimer>
+#include <QApplication>
 #include <QCoreApplication>
 #include <QLabel>
 #include <QLineEdit>
@@ -187,9 +188,138 @@ private slots:
         const auto none = BuiltInCredentials::parse("not json");
         QVERIFY(none.githubToken.isEmpty() && !none.r2.isComplete());
         QVERIFY(!BuiltInCredentials::r2(std::nullopt, none));
-        // This (CI/ordinary) build compiles none in.
-        QVERIFY(BuiltInCredentials::compiled().githubToken.isEmpty());
-        QVERIFY(!BuiltInCredentials::compiled().r2.isComplete());
+        // This (CI/ordinary) build compiles none in: nothing to unlock, the password is never asked.
+        QVERIFY(BuiltInCredentials::current().githubToken.isEmpty());
+        QVERIFY(!BuiltInCredentials::current().r2.isComplete());
+        QVERIFY(!BuiltInCredentials::locked());
+        QVERIFY(!BuiltInCredentials::gitHubTokenLocked({}, api, owner, repo));
+    }
+
+    // Issue #21: the EXE has the defaults only encrypted. The file is the output of
+    // tools/ci/seal_credentials.mjs for fake values, so the two implementations are checked together.
+    void sealedCredentialsUnlock()
+    {
+#ifndef Q_OS_WIN
+        QSKIP("only the Windows build carries credentials");
+#else
+        const QByteArray sealed = QByteArray::fromHex("29f30929a1c1ef89bc2e38be3d6ec43fe4996865443d8b229a478ffd8e1ba4bbf50c855bde4182ba84b5a3ec0e0ecf67d2a81c8c1335a7fb341378e6be0f4e5efd0663a135e3a3d961dd9abbab0aaa99f0d69a400f59d069830a8ba4cd0e7b07d8704d091494aabd45ca00651c90c652a8819e65f46caa45");
+        const QString password = QStringLiteral("correct horse battery staple 测试");
+        QVERIFY(!sealed.contains("ghp_fake") && !sealed.contains("AKFAKE") && !sealed.contains("s3cr3t"));
+        const QString api = QStringLiteral("https://api.github.com"), owner = QStringLiteral("amzzoo"), repo = QStringLiteral("savvycan-cap");
+        const QString keyTarget = QStringLiteral("BlueV8/BuiltInCredentials");
+        R2::CredentialStore::setBackendForTest(&mBackend);
+        BuiltInCredentials::setSealedForTest(sealed);
+        auto cleanup = qScopeGuard([&] {
+            R2::CredentialStore::remove(keyTarget);
+            BuiltInCredentials::setSealedForTest({});
+            R2::CredentialStore::setBackendForTest(nullptr);
+        });
+        // Locked: no credential, and the password is needed only where the default would be used.
+        QVERIFY(BuiltInCredentials::locked());
+        QVERIFY(BuiltInCredentials::gitHubToken({}, api, owner, repo).isEmpty());
+        QVERIFY(!BuiltInCredentials::r2(std::nullopt));
+        QVERIFY(BuiltInCredentials::gitHubTokenLocked({}, api, owner, repo));
+        QVERIFY(!BuiltInCredentials::gitHubTokenLocked(QStringLiteral("mine"), api, owner, repo));
+        QVERIFY(!BuiltInCredentials::gitHubTokenLocked({}, QStringLiteral("https://github.example.test/api/v3"), owner, repo));
+        // A wrong password or changed data gives nothing and keeps nothing.
+        QVERIFY(!BuiltInCredentials::unlock(QStringLiteral("correct horse battery staple")));
+        QVERIFY(BuiltInCredentials::locked() && !R2::CredentialStore::load(keyTarget));
+        const QByteArray key = BuiltInCredentials::deriveKey(password);
+        QCOMPARE(key.size(), 32);
+        for (const qsizetype at : {qsizetype(0), qsizetype(12), qsizetype(28), sealed.size() - 1}) {
+            QByteArray changed = sealed;
+            changed[at] = char(changed[at] ^ 1);
+            QVERIFY(!BuiltInCredentials::open(changed, key));
+        }
+        QVERIFY(!BuiltInCredentials::open(sealed.left(28), key) && !BuiltInCredentials::open({}, key));
+        // The password (spaces around it do not matter) unlocks; only the key is kept, not the password.
+        QString warning;
+        QVERIFY(BuiltInCredentials::unlock(QStringLiteral("  ") + password + QStringLiteral("\n"), &warning));
+        QVERIFY(warning.isEmpty() && !BuiltInCredentials::locked());
+        QCOMPARE(BuiltInCredentials::gitHubToken({}, api, owner, repo), QStringLiteral("ghp_fake"));
+        QCOMPARE(BuiltInCredentials::r2(std::nullopt)->accessKeyId, QStringLiteral("AKFAKE"));
+        QCOMPARE(BuiltInCredentials::r2(std::nullopt)->secretAccessKey, QStringLiteral("s3cr3t"));
+        QCOMPARE(R2::CredentialStore::load(keyTarget)->secretAccessKey, QString::fromLatin1(key.toHex()));
+        // The next start opens them with the kept key; a build made with another password asks again.
+        BuiltInCredentials::setSealedForTest(sealed);
+        QVERIFY(!BuiltInCredentials::locked());
+        QByteArray other = sealed;
+        other[20] = char(other[20] ^ 1);
+        BuiltInCredentials::setSealedForTest(other);
+        QVERIFY(BuiltInCredentials::locked());
+        // The key cannot be kept: unlocked for this run, and it says so.
+        const R2::CredentialStore::Backend failing{[](const QString&, const R2::Credentials&, QString* e) { if (e) *e = QStringLiteral("disk full"); return false; },
+                                                   [](const QString&, QString*) { return std::optional<R2::Credentials>(); },
+                                                   [](const QString&, QString*) { return true; }};
+        R2::CredentialStore::setBackendForTest(&failing);
+        BuiltInCredentials::setSealedForTest(sealed);
+        QVERIFY(BuiltInCredentials::unlock(password, &warning));
+        QCOMPARE(warning, QStringLiteral("disk full"));
+        QVERIFY(!BuiltInCredentials::locked());
+        R2::CredentialStore::setBackendForTest(&mBackend);
+#endif
+    }
+
+    // Issue #21: the password window. One at a time; Cancel and a wrong password leave it locked; the
+    // connection test of the R2 settings goes on by itself after Unlock.
+    void unlockDialog()
+    {
+#ifndef Q_OS_WIN
+        QSKIP("only the Windows build carries credentials");
+#else
+        R2::CredentialStore::setBackendForTest(&mBackend);
+        BuiltInCredentials::setSealedForTest(QByteArray::fromHex("29f30929a1c1ef89bc2e38be3d6ec43fe4996865443d8b229a478ffd8e1ba4bbf50c855bde4182ba84b5a3ec0e0ecf67d2a81c8c1335a7fb341378e6be0f4e5efd0663a135e3a3d961dd9abbab0aaa99f0d69a400f59d069830a8ba4cd0e7b07d8704d091494aabd45ca00651c90c652a8819e65f46caa45"));
+        auto cleanup = qScopeGuard([&] {
+            R2::CredentialStore::remove(QStringLiteral("BlueV8/BuiltInCredentials"));
+            BuiltInCredentials::setSealedForTest({});
+            R2::CredentialStore::setBackendForTest(nullptr);
+        });
+        const auto window = [] { return qobject_cast<BuiltInUnlockDialog*>(QApplication::activeModalWidget()); };
+        QList<bool> answers;
+        BuiltInUnlockDialog::request(nullptr, [&](bool ok) { answers << ok; });
+        QPointer<BuiltInUnlockDialog> dialog = window();
+        QVERIFY(dialog);
+        BuiltInUnlockDialog::request(nullptr, [&](bool ok) { answers << ok; });
+        QCOMPARE(window(), dialog.data()); // the same window answers both
+        dialog->reject();
+        QCOMPARE(answers, QList<bool>({false, false}));
+        QVERIFY(BuiltInCredentials::locked());
+        QTRY_VERIFY(!dialog);
+
+        answers.clear();
+        BuiltInUnlockDialog::request(nullptr, [&](bool ok) { answers << ok; });
+        dialog = window();
+        QVERIFY(dialog);
+        auto* password = dialog->findChild<QLineEdit*>(QStringLiteral("builtInPassword"));
+        auto* button = dialog->findChild<QPushButton*>(QStringLiteral("builtInUnlockButton"));
+        QVERIFY(password && button && !button->isEnabled());
+        QCOMPARE(password->echoMode(), QLineEdit::Password);
+        password->setText(QStringLiteral("wrong"));
+        button->click();
+        QVERIFY(dialog && dialog->isVisible() && answers.isEmpty());
+        QVERIFY(dialog->findChild<QLabel*>(QStringLiteral("builtInUnlockStatus"))->text().contains(QStringLiteral("Wrong password")));
+        password->setText(QStringLiteral("correct horse battery staple 测试"));
+        button->click();
+        QCOMPARE(answers, QList<bool>({true}));
+        QVERIFY(!BuiltInCredentials::locked());
+#endif
+    }
+
+    // Issue #21, CI only: opens the file compiled into the installer with its password and keeps the key
+    // in this Windows user's real Credential Manager, as entering the password does. The installed
+    // program then starts unlocked and the workflow checks that it downloads the AFM logic.
+    void unlockThisRunner()
+    {
+        const QString file = qEnvironmentVariable("BLUEV8_TEST_SEALED_FILE"), password = qEnvironmentVariable("BLUEV8_TEST_PASSWORD");
+        if (file.isEmpty()) QSKIP("CI only: BLUEV8_TEST_SEALED_FILE");
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        BuiltInCredentials::setSealedForTest(f.readAll());
+        auto cleanup = qScopeGuard([] { BuiltInCredentials::setSealedForTest({}); });
+        QString warning;
+        QVERIFY(BuiltInCredentials::unlock(password, &warning));
+        QVERIFY2(warning.isEmpty(), qPrintable(warning));
+        QVERIFY(!BuiltInCredentials::current().githubToken.isEmpty() && BuiltInCredentials::current().r2.isComplete());
     }
     void settingsKeysAndCredentialStore()
     {

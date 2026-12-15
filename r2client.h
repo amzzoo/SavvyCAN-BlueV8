@@ -98,11 +98,13 @@ QString maskedKeyId(const QString& accessKeyId);
 } // namespace R2
 
 // Issue #4 7523944624: default credentials — a read-only GitHub token for the private AFM logic
-// channel and a dedicated least-privilege R2 key. They are compiled in only when CMake is given
-// BLUEV8_BUILTIN_CREDENTIALS_FILE (#12 7532036517: this repository's Windows CI does, for the
-// published installer); an ordinary build has none. Anything compiled into an EXE can be
-// extracted: these are not secret, only revocable. What the user sets by hand always comes first;
-// clearing it brings the default back.
+// channel and a dedicated least-privilege R2 key. Issue #21 7745437398: the EXE carries them only
+// encrypted (tools/ci/seal_credentials.mjs, CMake BLUEV8_SEALED_CREDENTIALS_FILE: this repository's
+// Windows CI, for the published installer); an ordinary build has none. The key comes from a
+// password the operator enters once per PC (BuiltInUnlockDialog in r2dialogs.h): there is no
+// password check to bypass, without the password they cannot be decrypted. What the user sets by
+// hand always comes first; clearing it brings the default back.
+// GUI thread only.
 namespace BuiltInCredentials {
 struct Values {
     QString githubToken;
@@ -110,10 +112,22 @@ struct Values {
 };
 // {"AFM_CHANNEL_TOKEN":"…","r2_access_key_id":"…","r2_secret_access_key":"…"}; missing fields stay empty.
 Values parse(const QByteArray& json);
-const Values& compiled(); // this build's defaults (empty in an ordinary build)
+// nonce | tag | AES-256-GCM(JSON); nothing when the key is wrong or the data was changed.
+QByteArray deriveKey(const QString& password); // slow on purpose (PBKDF2); empty when it failed
+std::optional<Values> open(const QByteArray& sealed, const QByteArray& key);
+// This build's defaults once unlocked (empty before, and in an ordinary build). Unlocked by the key
+// kept in the Windows Credential Manager, also after an update made with the same password.
+const Values& current();
+bool locked(); // this build carries defaults and this PC has not unlocked them
+// Decrypts them and keeps the key (never the password). False: wrong password. *warning is set when
+// it worked but the key could not be kept: the password is asked again at the next start.
+bool unlock(const QString& password, QString* warning = nullptr);
+void setSealedForTest(const QByteArray& sealed); // and forget what was unlocked
 // The embedded token is scoped to the default AFM repository on the official HTTPS API.
 QString gitHubToken(const QString& manual, const QString& apiUrl, const QString& owner,
-                    const QString& repository, const Values& builtIn = compiled());
-std::optional<R2::Credentials> r2(const std::optional<R2::Credentials>& saved, const Values& builtIn = compiled());
+                    const QString& repository, const Values& builtIn = current());
+// The token for this download would be the default one, which is still locked.
+bool gitHubTokenLocked(const QString& manual, const QString& apiUrl, const QString& owner, const QString& repository);
+std::optional<R2::Credentials> r2(const std::optional<R2::Credentials>& saved, const Values& builtIn = current());
 } // namespace BuiltInCredentials
 #endif
