@@ -219,7 +219,8 @@ jobs:
       # plain form, so the old ones (AFM_CHANNEL_TOKEN, R2ID, R2KEY) are never sealed for a release.
       # While the four are not all there, or the password is refused as too short, this run uses the old ones
       # with a random one-time password nobody knows: the whole path is tested, other work is not held up, and
-      # the installer of that run must not be published. The public log does not say which one is the reason.
+      # the installer of that run must not be published. A refused password is never used for anything, so the
+      # summary may say why.
       # Values are never printed; the end of this step reports what the two keys can reach.
       - name: Write the encrypted built-in credentials file
         if: ${{ github.repository == 'amzzoo/SavvyCAN-BlueV8' }}
@@ -236,7 +237,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $file = Join-Path $env:RUNNER_TEMP 'bluev8-sealed-credentials.bin'
           $env:AFM_CHANNEL_TOKEN = $env:NEW_TOKEN; $env:R2ID = $env:NEW_R2ID; $env:R2KEY = $env:NEW_R2KEY
-          node tools/ci/seal_credentials.mjs $file *> $null
+          $why = "$(node tools/ci/seal_credentials.mjs $file 2>&1)"
           $release = $LASTEXITCODE -eq 0
           if (-not $release) {
             $env:BLUEV8_CRED_PASSWORD = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
@@ -251,7 +252,7 @@ jobs:
           # For the unlock step below only, which deletes it.
           Set-Content -NoNewline -Encoding utf8NoBOM (Join-Path $env:RUNNER_TEMP 'bluev8-unlock.txt') $env:BLUEV8_CRED_PASSWORD
           $(if ($release) { 'Built-in credentials: encrypted with the BLUEV8_CRED_PASSWORD secret' }
-            else { '**TEST ONLY, do not publish this installer:** the four BLUEV8_ secrets are not all set and accepted (scripts/README.md); encrypted with a one-time password nobody knows' }) |
+            else { '**TEST ONLY, do not publish this installer:** the BLUEV8_ secrets are not complete (scripts/README.md): ' + $why.Trim() + '. Encrypted with a one-time password nobody knows.' }) |
             Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           # What the keys can reach (#12 7532036517 asks to report a scope wider than approved; nothing is blocked).
           $kind = if ($o.AFM_CHANNEL_TOKEN.StartsWith('github_pat_')) { 'fine-grained' } elseif ($o.AFM_CHANNEL_TOKEN.StartsWith('ghp_')) { 'classic' } else { 'other' }
