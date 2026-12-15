@@ -26,6 +26,26 @@ class QProgressBar;
 class QPushButton;
 class QThread;
 
+// Issue #21 7745437398: asks once per PC for the password that decrypts this build's default
+// credentials (BuiltInCredentials in r2client.h). Asked when they are first needed: at program
+// start, for the AFM logic, and for an R2 upload. Cancel leaves everything else working.
+class BuiltInUnlockDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    // Shows it (no nested event loop; one at a time) and calls done with the result.
+    static void request(QWidget* parent, std::function<void(bool unlocked)> done);
+
+private:
+    explicit BuiltInUnlockDialog(QWidget* parent);
+    void tryUnlock();
+    static QPointer<BuiltInUnlockDialog> sOpen;
+    QLineEdit* mPassword;
+    QLabel* mStatus;
+    QPushButton* mUnlock;
+    QList<std::function<void(bool)>> mDone;
+};
+
 class R2SettingsDialog : public QDialog
 {
     Q_OBJECT
@@ -100,6 +120,7 @@ public:
     void verifyByDownload();
     void discardUnfinished();
     bool running() const { return mRunning; }
+    bool waitingForPassword() const { return mAsksPassword; } // not running yet: goes on, or not, once it is answered
     bool packing() const { return bool(mPackCancel); } // a folder is being packed (the upload's first step)
     QString zipPath() const { return mZipPath; } // a folder's ZIP once it is packed; empty before
     QString statusText() const;
@@ -119,6 +140,7 @@ signals:
     void uploadFinished(const R2::Uploader::Result& result);
     void operationFinished(bool ok, const QString& message);
     void resumeWanted(); // the capture has stopped (setOwnerResumes)
+    void passwordAnswered(); // waitingForPassword() is over: running() now, or statusText() says why not
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -127,6 +149,7 @@ protected:
 private:
     bool ensureUploader(const R2::Credentials& credentials); // false (status set) when it cannot run now
     std::optional<R2::Credentials> credentialsOrAsk();
+    bool unlockFirst(void (R2UploadDialog::*again)()); // true: the password is asked, then again() runs
     void showProgress(const R2::Uploader::Progress& p);
     void finished(const R2::Uploader::Result& result);
     void refreshButtons();
@@ -147,6 +170,7 @@ private:
     QString mZipPath, mSessionId;
     bool mManual = false;  // File > Upload to R2 (Manual): finalZipCheck does not apply
     bool mOwnerResumes = false;
+    bool mAsksPassword = false;
     QString mFolder;       // Manual::Folder: packed into mZipPath when Upload is first pressed
     std::shared_ptr<std::atomic_bool> mPackCancel; // set while the folder is being packed
     bool mNetwork = false; // BlueV8Load was told of this window's network operation

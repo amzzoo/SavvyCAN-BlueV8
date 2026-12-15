@@ -376,6 +376,7 @@ void Uploader::start(const QString& filePath, const QString& sessionId)
 {
     if (mBusy) return; // a second click while running changes nothing
     begin(Mode::Upload);
+    mState = {}; // hashFile() takes it from the file's record: an earlier one may have been discarded since
     mFilePath = filePath;
     mSessionId = sessionId;
     mTicker->start();

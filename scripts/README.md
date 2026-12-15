@@ -238,17 +238,21 @@ main 那边只多了名单里的文档时，CI 后再合 main 也行，脚本复
 ## 安装包发到公开 Releases（#4 7529183726）
 
 测试电脑不登录 GitHub，下载不了 Actions artifact。所以 main 上 CI 测过的安装包再发一份到公开 Releases，
-用现成的，不重新编译。安装包带默认凭据（只读 AFM 渠道 token、R2 key；#12 7532036517，见 `afm/API.md`
-「默认凭据」），维护者接受它们能从 EXE 里提取：
+用现成的，不重新编译。安装包带**加密的**默认凭据（只读 AFM 渠道 token、R2 key；#21 7745437398，见 `afm/API.md`
+「默认凭据」）。**先看那次 CI 的 step summary：** 写着「TEST ONLY, do not publish」的不能发（四个 Secret
+`BLUEV8_CRED_PASSWORD`（16 个字符以上，随机）、`BLUEV8_AFM_TOKEN`、`BLUEV8_R2_ID`、`BLUEV8_R2_KEY` 没齐或密码太短，
+用的是没人知道的一次性密码）；写着「encrypted with the BLUEV8_CRED_PASSWORD secret」的才能发。
+**换过 R2 Secret 后，发布用的那次 CI 要带 `-f r2_live=true`：** 普通 CI 只试列表，看不出 key 是只读的
+（2026-12-15 #21 就是这样，真实上传那一步收到 403）：
 
 1. 取 CI 的安装包：`BlueV8-Setup-x64.exe` 这个 artifact 上传时 `archive: false`，`gh run download` 会失败；
    用 `gh api repos/amzzoo/SavvyCAN-BlueV8/actions/artifacts/<id>/zip > BlueV8-Setup-x64.exe`
    （id 用 `gh api repos/amzzoo/SavvyCAN-BlueV8/actions/runs/<run>/artifacts` 查），算 SHA256。
 2. `gh release create installer-<main 前 7 位> BlueV8-Setup-x64.exe --target <main 全 40 位 SHA> --title "BlueV8 Windows installer (main <前 7 位>)" --notes-file <说明>`。
-   说明写：源码提交（和 CI 测过的分支提交树相同，或只差上面文档名单里的文件）、CI 链接、SHA256、带默认凭据（手动在 File → GitHub Account...、
+   说明写：源码提交（和 CI 测过的分支提交树相同，或只差上面文档名单里的文件）、CI 链接、SHA256、带加密的默认凭据（第一次用要输 BlueV8 密码，密码不写在说明里；手动在 File → GitHub Account...、
    File → BlueV8 Settings… 设的 R2 key 优先）、没有代码签名时 Windows 提示怎么过、要先装 PEAK 驱动。
 3. 不登录验证：不带 token 用 `curl -sSL -o x.exe https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-<前 7 位>/BlueV8-Setup-x64.exe`
    下载，比对 SHA256；`releases/latest/download/BlueV8-Setup-x64.exe` 应指向最新这份。
 
-默认凭据由本仓库的 Windows CI 从仓库 Secret 编进去（`fork-build.yml`「Write the built-in credentials file」），
-私有仓库 `amzzoo/savvycan-cap` 的 `bluev8-private-installer.yml` 不再需要（#12 7532036517）。
+默认凭据由本仓库的 Windows CI 从仓库 Secret 加密后编进去（`fork-build.yml`「Write the encrypted built-in credentials file」）。
+私有仓库 `amzzoo/savvycan-cap` 的 `bluev8-private-installer.yml` 不再能用：它传的是明文凭据文件，CMake 已没有那个选项。

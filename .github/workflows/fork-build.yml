@@ -213,26 +213,47 @@ jobs:
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Prepare
 
-      # #12 7532036517 (maintainer: the EXE exposing the token is acceptable): the application and its installer
-      # carry the default credentials (BuiltInCredentials in r2client.h) from this repository's secrets.
-      # Anything compiled into an EXE can be extracted; the maintainer accepts that and the public
-      # download. Values are never printed; the end of this step reports what the two keys can reach.
-      - name: Write the built-in credentials file
+      # Issue #21 7745437398: the application and its installer carry the default credentials
+      # (BuiltInCredentials in r2client.h) only encrypted with the maintainer's password.
+      # The four BLUEV8_ secrets go together: the credentials of installer-a3b4483 and before were public in
+      # plain form, so the old ones (AFM_CHANNEL_TOKEN, R2ID, R2KEY) are never sealed for a release.
+      # While the four are not all there, or the password is refused as too short, this run uses the old ones
+      # with a random one-time password nobody knows: the whole path is tested, other work is not held up, and
+      # the installer of that run must not be published. A refused password is never used for anything, so the
+      # summary may say why.
+      # Values are never printed; the end of this step reports what the two keys can reach.
+      - name: Write the encrypted built-in credentials file
         if: ${{ github.repository == 'amzzoo/SavvyCAN-BlueV8' }}
         shell: pwsh
         env:
-          AFM_CHANNEL_TOKEN: ${{ secrets.AFM_CHANNEL_TOKEN }}
-          R2ID: ${{ secrets.R2ID }}
-          R2KEY: ${{ secrets.R2KEY }}
+          BLUEV8_CRED_PASSWORD: ${{ secrets.BLUEV8_CRED_PASSWORD }}
+          NEW_TOKEN: ${{ secrets.BLUEV8_AFM_TOKEN }}
+          NEW_R2ID: ${{ secrets.BLUEV8_R2_ID }}
+          NEW_R2KEY: ${{ secrets.BLUEV8_R2_KEY }}
+          OLD_TOKEN: ${{ secrets.AFM_CHANNEL_TOKEN }}
+          OLD_R2ID: ${{ secrets.R2ID }}
+          OLD_R2KEY: ${{ secrets.R2KEY }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $o = [ordered]@{ AFM_CHANNEL_TOKEN = "$env:AFM_CHANNEL_TOKEN".Trim(); r2_access_key_id = "$env:R2ID".Trim(); r2_secret_access_key = "$env:R2KEY".Trim() }
+          $file = Join-Path $env:RUNNER_TEMP 'bluev8-sealed-credentials.bin'
+          $env:AFM_CHANNEL_TOKEN = $env:NEW_TOKEN; $env:R2ID = $env:NEW_R2ID; $env:R2KEY = $env:NEW_R2KEY
+          $why = "$(node tools/ci/seal_credentials.mjs $file 2>&1)"
+          $release = $LASTEXITCODE -eq 0
+          if (-not $release) {
+            $env:BLUEV8_CRED_PASSWORD = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+            "::add-mask::$env:BLUEV8_CRED_PASSWORD"
+            $env:AFM_CHANNEL_TOKEN = $env:OLD_TOKEN; $env:R2ID = $env:OLD_R2ID; $env:R2KEY = $env:OLD_R2KEY
+            node tools/ci/seal_credentials.mjs $file
+            if ($LASTEXITCODE -ne 0) { throw 'The credentials were not sealed' }
+          }
+          $o = @{ AFM_CHANNEL_TOKEN = "$env:AFM_CHANNEL_TOKEN".Trim(); r2_access_key_id = "$env:R2ID".Trim(); r2_secret_access_key = "$env:R2KEY".Trim() }
           foreach ($v in $o.Values) { if ($v) { "::add-mask::$v" } }
-          $missing = @($o.Keys | Where-Object { -not $o[$_] })
-          if ($missing) { throw "Missing repository secrets for the built-in credentials: $($missing -join ', ')" }
-          $file = Join-Path $env:RUNNER_TEMP 'bluev8-builtin-credentials.json'
-          [pscustomobject]$o | ConvertTo-Json -Compress | Set-Content -NoNewline -Encoding utf8NoBOM $file
-          "BLUEV8_BUILTIN_CREDENTIALS_FILE=$($file.Replace('\','/'))" | Add-Content -Encoding utf8 $env:GITHUB_ENV
+          "BLUEV8_SEALED_CREDENTIALS_FILE=$($file.Replace('\','/'))" | Add-Content -Encoding utf8 $env:GITHUB_ENV
+          # For the unlock step below only, which deletes it.
+          Set-Content -NoNewline -Encoding utf8NoBOM (Join-Path $env:RUNNER_TEMP 'bluev8-unlock.txt') $env:BLUEV8_CRED_PASSWORD
+          $(if ($release) { 'Built-in credentials: encrypted with the BLUEV8_CRED_PASSWORD secret' }
+            else { '**TEST ONLY, do not publish this installer:** the BLUEV8_ secrets are not complete (scripts/README.md): ' + $why.Trim() + '. Encrypted with a one-time password nobody knows.' }) |
+            Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           # What the keys can reach (#12 7532036517 asks to report a scope wider than approved; nothing is blocked).
           $kind = if ($o.AFM_CHANNEL_TOKEN.StartsWith('github_pat_')) { 'fine-grained' } elseif ($o.AFM_CHANNEL_TOKEN.StartsWith('ghp_')) { 'classic' } else { 'other' }
           $r = Invoke-WebRequest -UseBasicParsing 'https://api.github.com/repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json?ref=main' `
@@ -256,8 +277,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage BuildApp
-          # CMake prints this only when it compiled the credentials in (CMakeLists.txt, #12).
-          if ($env:BLUEV8_BUILTIN_CREDENTIALS_FILE -and -not (Select-String -Quiet -SimpleMatch 'default credentials compiled in' build/d2-windows/logs/configure-app.log)) {
+          # CMake prints this only when it compiled the credentials in (CMakeLists.txt, #21).
+          if ($env:BLUEV8_SEALED_CREDENTIALS_FILE -and -not (Select-String -Quiet -SimpleMatch 'encrypted default credentials compiled in' build/d2-windows/logs/configure-app.log)) {
             throw 'The credentials were not compiled in'
           }
 
@@ -280,7 +301,7 @@ jobs:
         shell: pwsh
         # Read-only access to the private AFM channel for the P1 AFM case.
         env:
-          AFM_CHANNEL_TOKEN: ${{ secrets.AFM_CHANNEL_TOKEN }}
+          AFM_CHANNEL_TOKEN: ${{ secrets.BLUEV8_AFM_TOKEN || secrets.AFM_CHANNEL_TOKEN }}
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage TestP1
 
       # Issue #7: opt-in only (workflow_dispatch input r2_live), only on main or this repository's own
@@ -289,8 +310,8 @@ jobs:
         if: ${{ !cancelled() && steps.build-d2-tests.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.r2_live == 'true' && github.repository == 'amzzoo/SavvyCAN-BlueV8' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/d2-windows-claude-')) }}
         shell: pwsh
         env:
-          BLUEV8_R2_ID: ${{ secrets.R2ID }}
-          BLUEV8_R2_KEY: ${{ secrets.R2KEY }}
+          BLUEV8_R2_ID: ${{ secrets.BLUEV8_R2_ID || secrets.R2ID }}
+          BLUEV8_R2_KEY: ${{ secrets.BLUEV8_R2_KEY || secrets.R2KEY }}
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage R2Live
 
       # Issue #4: opt-in only (workflow_dispatch input afm_soak_seconds); never in a normal run.
@@ -312,6 +333,30 @@ jobs:
       - name: Record binary hashes
         shell: pwsh
         run: ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Finalize
+
+      # Issue #21: what an operator does once per PC, with the product code (unit_tests/d2/tst_r2.cpp):
+      # unlock the file compiled into the installer and keep the key in this user's Credential Manager.
+      # The started programs below then open the credentials by themselves.
+      - name: Unlock the built-in credentials on this runner
+        if: ${{ env.BLUEV8_SEALED_CREDENTIALS_FILE != '' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $secret = Join-Path $env:RUNNER_TEMP 'bluev8-unlock.txt'
+          $env:BLUEV8_TEST_PASSWORD = Get-Content -Raw $secret
+          Remove-Item -Force $secret
+          $env:BLUEV8_TEST_SEALED_FILE = $env:BLUEV8_SEALED_CREDENTIALS_FILE
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:PATH = "$env:QT_ROOT_DIR\bin;$env:PATH"
+          $exe = Get-ChildItem -Path build/d2-windows/fake -Recurse -Filter 'bluev8_d2_r2.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'bluev8_d2_r2.exe not found' }
+          # Through a file: on the runner nothing of this program's standard output arrives here.
+          $out = Join-Path $env:RUNNER_TEMP 'bluev8-unlock-qt.txt'
+          & $exe.FullName unlockThisRunner -o "$out,txt" | Out-Null
+          $code = $LASTEXITCODE
+          $log = if (Test-Path $out) { Get-Content -Raw $out } else { "no test output, exit code $code" }
+          $log
+          if ($code -ne 0 -or $log -notmatch 'PASS\s*: R2Test::unlockThisRunner') { throw 'The credentials in the installer do not open with the password' }
 
       - name: Package portable ZIP and run clean start check
         shell: pwsh
@@ -335,10 +380,10 @@ jobs:
           ./tools/ci/run_d2_windows.ps1 -QtRoot $env:QT_ROOT_DIR -Stage Installer
 
       # #12 7532036517: the installer check above started the installed program for 15 s. With the
-      # built-in token it downloads and verifies the AFM logic at start without a click
+      # built-in token (unlocked above) it downloads and verifies the AFM logic at start without a click
       # (afm/afmsimpanel.cpp) and records the result in sessions.jsonl. The R2 key: the R2Live step.
       - name: Check the installed program downloaded and verified the AFM logic with the built-in token
-        if: ${{ env.BLUEV8_BUILTIN_CREDENTIALS_FILE != '' }}
+        if: ${{ env.BLUEV8_SEALED_CREDENTIALS_FILE != '' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

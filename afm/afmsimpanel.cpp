@@ -7,6 +7,7 @@
 #include "github/githubclient.h"
 #include "github/githubsettings.h"
 #include "r2client.h"
+#include "r2dialogs.h"
 
 #include <QDebug>
 #include <QDialog>
@@ -93,6 +94,9 @@ AfmSimPanel::Config AfmSimPanel::defaultConfig(std::function<QVector<CommFrame>(
     config.store = processStore;
     config.developerControls = settings.value(QStringLiteral("AFM/DeveloperControls"), false).toBool();
     config.loadRun = &AfmRunSettings::load; // issue #4 7526447639: the saved settings, read at each Start
+    config.needsPassword = [owner, repo] {
+        return BuiltInCredentials::gitHubTokenLocked(GitHubSettings::token(), GitHubSettings::apiUrl(), owner, repo);
+    };
     config.fetch = [owner, repo, ref, path](std::function<void(const QByteArray &, const QString &)> done) {
         auto *client = new GitHubClient;
         const QString apiUrl = GitHubSettings::apiUrl();
@@ -317,11 +321,23 @@ void AfmSimPanel::updateLogic()
     mUpdating = true;
     mUpdateNote = again ? tr("Downloading the AFM logic again (the earlier download is ignored)…")
                         : tr("Checking for AFM logic…");
+    QPointer<AfmSimPanel> self(this);
+    const auto fetch = [self, request] {
+        self->mConfig.fetch([self, request](const QByteArray &data, const QString &error) {
+            if (self && request == self->mUpdateRequest) self->finishUpdate(data, error);
+        });
+    };
+    const bool ask = mConfig.needsPassword && mConfig.needsPassword();
+    if (ask) mUpdateNote = tr("Waiting for the BlueV8 password…");
     statusLabel->setText(mUpdateNote);
     refresh();
-    QPointer<AfmSimPanel> self(this);
-    mConfig.fetch([self, request](const QByteArray &data, const QString &error) {
-        if (self && request == self->mUpdateRequest) self->finishUpdate(data, error);
+    if (!ask) return fetch();
+    BuiltInUnlockDialog::request(window(), [self, request, fetch](bool unlocked) {
+        if (!self || request != self->mUpdateRequest) return;
+        if (!unlocked) return self->finishUpdate({}, tr("the BlueV8 password was not entered (Update AFM Logic asks again)"));
+        self->mUpdateNote = tr("Checking for AFM logic…");
+        self->statusLabel->setText(self->mUpdateNote);
+        fetch();
     });
 }
 
