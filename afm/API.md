@@ -304,7 +304,7 @@ verdict 不会把输入写成可靠：
 - **加密：** `tools/ci/seal_credentials.mjs`，AES-256-GCM，密钥由 PBKDF2-HMAC-SHA256 从密码派生（60 万次，固定盐）。输出 nonce（12 字节）| tag（16）| 密文。程序端是 `r2client.cpp` 的 `BuiltInCredentials`（Windows CNG），盐和次数两边必须一致。密文公开，可以离线猜，所以密码要长、要随机；脚本拒绝 16 个字符以下的密码。
 - **使用：** 每台电脑第一次需要时（启动时下载 AFM 逻辑、R2 上传或测试连接）弹窗问一次密码。解开后只把派生出的密钥存进这个 Windows 用户的凭据管理器（`BlueV8/BuiltInCredentials`），密码不存。装用同一个密码做的新版本不再问；密码换了才再问。取消不影响采集，只是没有 AFM 逻辑下载和默认 R2 key。
 - **限制：** 知道密码的人，或能用一台已解锁电脑上那个 Windows 账号的人，可以取出凭据。要收回，就撤销 token 和 key，换新凭据和新密码再发新版。
-- **本仓库的 Windows CI**（`fork-build.yml`）用四个仓库 Secret 生成密文，值不打印：`BLUEV8_CRED_PASSWORD`、`BLUEV8_AFM_TOKEN`、`BLUEV8_R2_ID`、`BLUEV8_R2_KEY`。设了密码就必须有另外三个。旧 Secret `AFM_CHANNEL_TOKEN`、`R2ID`、`R2KEY` 的值已随 installer-a3b4483 及更早的安装包以明文公开，不再用于发布；没有密码 Secret 时，CI 用旧凭据和一次性随机密码跑通全流程，摘要标 **TEST ONLY**，那次的安装包不能发布。
+- **本仓库的 Windows CI**（`fork-build.yml`）用四个仓库 Secret 生成密文，值不打印：`BLUEV8_CRED_PASSWORD`、`BLUEV8_AFM_TOKEN`、`BLUEV8_R2_ID`、`BLUEV8_R2_KEY`。密码要 16 个字符以上、随机。旧 Secret `AFM_CHANNEL_TOKEN`、`R2ID`、`R2KEY` 的值已随 installer-a3b4483 及更早的安装包以明文公开，不再用于发布；四个没齐或密码太短时，CI 用旧凭据和一次性随机密码跑通全流程，摘要标 **TEST ONLY**，那次的安装包不能发布。
 - CI 每次报告两样凭据实际能访问的范围（step summary），用产品代码在 runner 上解锁一次，再检查装好的程序启动时自动下载、验签了逻辑。
 - 构建时加入：`cmake -DBLUEV8_SEALED_CREDENTIALS_FILE=<脚本输出> ...`；普通构建没有默认凭据，也不问密码。没加密的文件 CMake 会拒绝。
 - 用户手动设置的总是优先：GitHub 账号对话框里的 token，File → BlueV8 Settings… 里保存的 R2 key。清掉手动设置后，就回到默认凭据。凭据失效时，程序会提示，但不影响采集。

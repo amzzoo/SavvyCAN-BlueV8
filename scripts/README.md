@@ -239,7 +239,8 @@ main 那边只多了名单里的文档时，CI 后再合 main 也行，脚本复
 
 测试电脑不登录 GitHub，下载不了 Actions artifact。所以 main 上 CI 测过的安装包再发一份到公开 Releases，
 用现成的，不重新编译。安装包带**加密的**默认凭据（只读 AFM 渠道 token、R2 key；#21 7745437398，见 `afm/API.md`
-「默认凭据」）。**先看那次 CI 的 step summary：** 写着「TEST ONLY, do not publish」的不能发（没有密码 Secret，
+「默认凭据」）。**先看那次 CI 的 step summary：** 写着「TEST ONLY, do not publish」的不能发（四个 Secret
+`BLUEV8_CRED_PASSWORD`（16 个字符以上，随机）、`BLUEV8_AFM_TOKEN`、`BLUEV8_R2_ID`、`BLUEV8_R2_KEY` 没齐或密码太短，
 用的是没人知道的一次性密码）；写着「encrypted with the BLUEV8_CRED_PASSWORD secret」的才能发：
 
 1. 取 CI 的安装包：`BlueV8-Setup-x64.exe` 这个 artifact 上传时 `archive: false`，`gh run download` 会失败；
