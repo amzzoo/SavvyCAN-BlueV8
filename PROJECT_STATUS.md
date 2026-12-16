@@ -1,7 +1,16 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#21 内置凭据改为加密 + Fable 审计 3 条（2026-12-15，分支 `codex/d2-windows-claude-issue21-credpw-20261215`）
+## 当前 Checkpoint：#22 PCAN-Basic 连接默认就在列表里 + 顶部监视条文字（2026-12-16，分支 `codex/d2-windows-claude-issue22-defaultpcan-20261216`）
+
+维护者 #22（#20 7678810736 已经提过「connection 能不能也默认加上 pcanbasic」，当时只做了新建连接对话框的预选，连接本身没有加进列表）。
+- **做法：** `ConnectionWindow::addDefaultConnection`：启动时连接列表是空的，就加一条 `PCAN_USBBUS1`、500 kbit/s，并存下来；只加进列表，不启动采集。已经有连接的、存着但恢复不了的、Preferences 里关了「启动时载入连接」的，都不动。把连接全删掉再重开，会再加上。
+- **新电脑先开软件、后装 PEAK 驱动：** 连接比驱动早建，原来要重开 BlueV8。现在点 Recheck 或 Start 前的检查发现 PCANBasic.dll 后，空闲的连接自己重新载入（`PCANBasicConnection::reloadRuntime`），不用重开。
+- **测试：** `defaultPcanConnectionInEmptyList`、`preflightPanelBeforeStart`（Recheck 和 Start 两条路）。真实 PCANBasic.dll 装好后重新载入这一步没有实机测过（本机和 CI 都没有 PEAK 驱动）。三个 P1 测试自己加连接，准备时关掉「启动时载入连接」，否则和默认那条撞上（Start 只允许一条 PCAN）。
+- **顶部监视条（7772193321）：** 去掉开头的 System Load；`C:\ active` 改成 `Active(C:\)`；MB/s 那一对前面加 Speed；每一项的名字加粗。悬停说明补上 Active 是什么。health.jsonl 的字段没有改。
+- **验证：** CI [49808005311](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49808005311)（5d0488f）通过。本机：P1 五项通过；D2 314 项通过，`diagnosticsRecoverySkipsLinks` 在这台电脑上一直失败（CI 通过）。本机有一轮 D2 里 `guiCreationAndReset(dll)`、`(initialize)` 失败过一次，原因没有确定（怀疑当时写盘慢，关闭诊断线程超过 2 秒）；之后单独跑 15 次、整套重跑 2 次都没有再出现，CI 也没有。
+
+## 上一 Checkpoint：#21 内置凭据改为加密 + Fable 审计 3 条（2026-12-15，分支 `codex/d2-windows-claude-issue21-credpw-20261215`）
 
 维护者 7745437398 批准方案 A，并要求做完后用一个 Fable 子代理（xhigh）审计。做法、限制和 Secret 名字见 `afm/API.md`「默认凭据」，决定见 `reports/Development/DECISION_LOG.md` DEC-21-SEALED-CREDENTIALS。
 - **Secret：** 维护者 2026-12-15 建齐四个：`BLUEV8_CRED_PASSWORD`、`BLUEV8_AFM_TOKEN`、`BLUEV8_R2_ID`、`BLUEV8_R2_KEY`（建法 7746311432）。缺一个时 CI 编出的安装包标 TEST ONLY，不能发布。
