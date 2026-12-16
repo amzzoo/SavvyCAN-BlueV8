@@ -8024,12 +8024,15 @@ private slots:
         QCOMPARE(healthJson(nowMs()).value("state").toString(), QString("no_sample_yet"));
         Snapshot s; s.sequence = 1; s.observedMs = nowMs(); s.cpu = Metric::of(12.34); s.memory = Metric::of(91);
         s.writeLatencyMs = Metric::na(); s.writeBytesPerSec = Metric::of(0); s.diskWhy = "network drive Z:\\";
+        s.writesPerSec = Metric::of(41.26); // issue #22: IOPS in the log
         publish(s);
         auto o = healthJson(nowMs());
         QCOMPARE(o.value("state").toString(), QString("on"));
         QCOMPARE(o.value("cpu_pct").toDouble(), 12.3);
         QCOMPARE(o.value("read_latency_ms").toString(), QString("UNKNOWN"));
         QCOMPARE(o.value("write_latency_ms").toString(), QString("N/A"));
+        QCOMPARE(o.value("writes_per_s").toDouble(), 41.3);
+        QCOMPARE(o.value("reads_per_s").toString(), QString("UNKNOWN"));
         QCOMPARE(o.value("disk").toString(), QString("UNKNOWN"));
         QVERIFY(o.value("disk_unknown_reason").toString().contains("network"));
         // A stale snapshot is never logged or shown as current values.
@@ -8095,10 +8098,10 @@ private slots:
         const qint64 stopMs = stop.elapsed();
         const auto text = [](const Metric& m, int decimals = 1) { return json(m, decimals).toVariant().toString(); };
         qInfo().noquote() << QString("System Load sample: cpu=%1 memory=%2 disk='%3' why='%4' active=%5 read_latency=%6 "
-                                     "write_latency=%7 read_Bps=%8 write_Bps=%9 queue=%10")
+                                     "write_latency=%7 read_Bps=%8 write_Bps=%9 queue=%10 reads=%11 writes=%12")
             .arg(text(s.cpu), text(s.memory), s.disk, s.diskWhy, text(s.diskActive), text(s.readLatencyMs, 2),
                  text(s.writeLatencyMs, 2), text(s.readBytesPerSec, 0), text(s.writeBytesPerSec, 0))
-            .arg(text(s.queueLength, 2))
+            .arg(text(s.queueLength, 2), text(s.readsPerSec), text(s.writesPerSec))
             << QString("sample_ms=%1 failures=%2 sampler_cpu_ms=%3 stop_ms=%4").arg(s.sampleMs).arg(s.failures).arg(s.samplerCpuMs).arg(stopMs);
         QVERIFY(s.cpu.known()); QVERIFY(s.memory.known());
         QVERIFY(stopMs < 1000);
@@ -8107,6 +8110,7 @@ private slots:
         QVERIFY2(s.disk.contains("PhysicalDisk"), qPrintable(s.diskWhy));
         QVERIFY2(s.diskActive.known(), qPrintable(s.diskWhy));
         QVERIFY(s.readBytesPerSec.known()); QVERIFY(s.writeBytesPerSec.known()); QVERIFY(s.queueLength.known());
+        QVERIFY(s.readsPerSec.known()); QVERIFY(s.writesPerSec.known());
         // Latency is a value when bytes moved that way, N/A when none did; never UNKNOWN here.
         QVERIFY(s.readLatencyMs.state != State::Unknown); QVERIFY(s.writeLatencyMs.state != State::Unknown);
 #else

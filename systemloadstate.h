@@ -41,6 +41,7 @@ struct Snapshot {
     Metric diskActive;        // percent: 100 - PhysicalDisk % Idle Time
     Metric readLatencyMs, writeLatencyMs, readBytesPerSec, writeBytesPerSec;
     Metric queueLength;       // Current Disk Queue Length; for reference only
+    Metric readsPerSec, writesPerSec; // IOPS; health.jsonl only, not on the main window (issue #22 7772990628)
     // The sampler's own cost: CPU time of its thread and the process memory it added.
     qint64 samplerCpuMs = -1;
     quint64 generation = 0;   // the sampler run that took it (Shared::generation)
@@ -108,6 +109,7 @@ inline void dropOldDisk(Snapshot* s)
     s->disk.clear();
     s->diskWhy = folderChangedReason();
     s->diskActive = s->readLatencyMs = s->writeLatencyMs = s->readBytesPerSec = s->writeBytesPerSec = s->queueLength = Metric{};
+    s->readsPerSec = s->writesPerSec = Metric{};
 }
 // Never waits. false when the sampler is publishing at this instant (the caller skips).
 inline bool tryLatest(Snapshot* out)
@@ -173,6 +175,8 @@ inline QJsonObject healthJson(qint64 now)
     o.insert("read_bytes_per_s", json(snap.readBytesPerSec, 0));
     o.insert("write_bytes_per_s", json(snap.writeBytesPerSec, 0));
     o.insert("queue_length", json(snap.queueLength, 2));
+    o.insert("reads_per_s", json(snap.readsPerSec, 1));
+    o.insert("writes_per_s", json(snap.writesPerSec, 1));
     return o;
 }
 }
