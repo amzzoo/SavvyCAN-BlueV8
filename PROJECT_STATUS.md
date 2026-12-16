@@ -1,7 +1,14 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#22 PCAN-Basic 连接默认就在列表里 + 顶部监视条文字（2026-12-16，分支 `codex/d2-windows-claude-issue22-defaultpcan-20261216`）
+## 当前 Checkpoint：#22 health.jsonl 加 IOPS（2026-12-16，分支 `codex/d2-windows-claude-issue22-iops-20261216`）
+
+维护者 7772990628「加 IOPS」（建议和数据量见 7772707474）。
+- **做法：** `system_load` 加 `reads_per_s`、`writes_per_s`，来自 PhysicalDisk 的 Disk Reads/sec、Disk Writes/sec，和带宽同一块硬盘、同一次取样（每 2 秒）。没测到时写 UNKNOWN。顶部监视条不显示，其他字段不变。
+- **测试：** System Load 的 JSON 字段测试，和 `systemLoadSamplerMapsCaptureDisk`（Windows 上两个值都要测得到）。
+- **验证：** CI [49813040349](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49813040349)（6b8b0a7）通过，D2 316 项全过。本机：P1 五项通过；D2 除了 `diagnosticsRecoverySkipsLinks`（这台电脑一直失败，CI 通过），另有两项各偶发失败过一次：`guiCreationAndReset(initialize)`、`diagnosticsSessionIsolation`，CI 都通过，原因还在查。本机一边连续写盘一边取样：BlueV8 测到每秒写 7,885–10,086 次，Windows 自带的 typeperf 同时段多在 7,900–10,000 次。当时没有读盘，读取次数没有测到非零值。
+
+## 上一 Checkpoint：#22 PCAN-Basic 连接默认就在列表里 + 顶部监视条文字（2026-12-16，分支 `codex/d2-windows-claude-issue22-defaultpcan-20261216`）
 
 维护者 #22（#20 7678810736 已经提过「connection 能不能也默认加上 pcanbasic」，当时只做了新建连接对话框的预选，连接本身没有加进列表）。
 - **做法：** `ConnectionWindow::addDefaultConnection`：启动时连接列表是空的，就加一条 `PCAN_USBBUS1`、500 kbit/s，并存下来；只加进列表，不启动采集。已经有连接的、存着但恢复不了的、Preferences 里关了「启动时载入连接」的，都不动。把连接全删掉再重开，会再加上。
