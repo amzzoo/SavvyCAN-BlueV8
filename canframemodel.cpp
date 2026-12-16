@@ -2,6 +2,9 @@
 
 #include <QFile>
 #include <QApplication>
+#include <QBitArray>
+#include <QPainter>
+#include <QSet>
 #include <QPalette>
 #include <QColor>
 #include <QBrush>
@@ -520,17 +523,20 @@ void CommFrameModel::recalcOverwrite()
 
 QVariant CommFrameModel::data(const QModelIndex &index, int role) const
 {
-    QString tempString;
-    CommFrame thisFrame;
-    QVariant ts;
-
     if (!index.isValid())
         return QVariant();
 
     if (index.row() >= (filteredFrames.count()))
         return QVariant();
 
-    thisFrame = filteredFrames.at(index.row());
+    return frameData(filteredFrames.at(index.row()), index.row(), Column(index.column()), role);
+}
+
+QVariant CommFrameModel::frameData(const CommFrame &frame, int row, Column column, int role) const
+{
+    QString tempString;
+    const CommFrame thisFrame = frame;
+    QVariant ts;
 
     const QByteArray payload = thisFrame.payload();
     const unsigned char *data = reinterpret_cast<const unsigned char *>(payload.constData());
@@ -554,7 +560,7 @@ QVariant CommFrameModel::data(const QModelIndex &index, int role) const
             return QBrush(Utility::colorForString(frameStr));
         }
 
-        return (index.row() % 2) ?
+        return (row % 2) ?
             QApplication::palette().color(QPalette::Base) :
             QApplication::palette().color(QPalette::AlternateBase);
     }
@@ -564,7 +570,9 @@ QVariant CommFrameModel::data(const QModelIndex &index, int role) const
         switch (frameKind(thisFrame)) // issue #4 7552123787 item 6
         {
         case FrameKind::Unusual: return unusualColor();
-        case FrameKind::Diagnostic: return diagnosticColor();
+        case FrameKind::DiagnosticSent: return sentColor(); // issue #22 7786569171
+        case FrameKind::DiagnosticAnswer: return answerColor();
+        case FrameKind::DiagnosticRequest: return requestColor();
         case FrameKind::Normal: break;
         }
         if (dbcHandler != nullptr && interpretFrames && !ignoreDBCColors)
@@ -581,7 +589,7 @@ QVariant CommFrameModel::data(const QModelIndex &index, int role) const
 
     if (role == Qt::TextAlignmentRole)
     {
-        switch(Column(index.column()))
+        switch(column)
         {
         case Column::TimeStamp:
             return Qt::AlignRight;
@@ -598,7 +606,7 @@ QVariant CommFrameModel::data(const QModelIndex &index, int role) const
     }
 
     if (role == Qt::DisplayRole) {
-        switch (Column(index.column()))
+        switch (column)
         {
         case Column::TimeStamp:
             //Reformatting the output a bit with custom code
@@ -863,10 +871,10 @@ bool CommFrameModel::any_lengthfilters_are_configured(void)
 
 // Returns true if the frame passes ALL active filters (ID, bus, type, dir, length, search).
 // Uses value(key, true) for type/dir/length so unknown entries default to visible.
-bool CommFrameModel::passesFrameFilters(const CommFrame &frame)
+bool CommFrameModel::passesFrameFilters(const CommFrame &frame, bool unseen) const
 {
-    if (!filters.value((int)frame.frameId(), false)) return false;
-    if (!busFilters.value((int)frame.getBus(), false)) return false;
+    if (!filters.value((int)frame.frameId(), unseen)) return false;
+    if (!busFilters.value((int)frame.getBus(), unseen)) return false;
     int dir = frame.isReceived() ? 1 : 0;
     if (!dirFilters.value(dir, true)) return false;
     if (!lengthFilters.value(frame.payload().length(), true)) return false;
@@ -1087,6 +1095,7 @@ void CommFrameModel::addFrames(const CANConnection*, const QVector<CommFrame>& p
         trim(filteredFrames);
         addFrame(frame);
     }
+    emit framesAdded(int(qMin(pFrames.size(), frames.size())));
     if (overwriteDups) //if in overwrite mode we'll update every time frames come in
     {
         beginResetModel();
@@ -1382,7 +1391,10 @@ CommFrameModel::FrameKind CommFrameModel::frameKind(const CommFrame &frame)
         return FrameKind::Unusual;
     case CommFrame::CANDataFrame:
     case CommFrame::CANFDDataFrame:
-        return DiagnosticIds::isDiagnostic(frame.frameId(), frame.hasExtendedFrameFormat()) ? FrameKind::Diagnostic : FrameKind::Normal;
+        if (!DiagnosticIds::isDiagnostic(frame.frameId(), frame.hasExtendedFrameFormat())) return FrameKind::Normal;
+        if (!frame.isReceived()) return FrameKind::DiagnosticSent;
+        return DiagnosticIds::isDiagnosticResponse(frame.frameId(), frame.hasExtendedFrameFormat()) ? FrameKind::DiagnosticAnswer
+                                                                                                     : FrameKind::DiagnosticRequest;
     default:
         return FrameKind::Normal;
     }
@@ -1395,10 +1407,10 @@ void CommFrameLiveView::setSourceModel(QAbstractItemModel *source)
     QAbstractProxyModel::setSourceModel(source);
     if (source)
     {
-        // The model refreshes the table with a reset (sendBulkRefresh, every UI Frame Refresh);
-        // any other change of its rows or columns is a reset here too.
-        const auto begin = [this] { beginResetModel(); };
-        const auto end = [this] { takeMapping(); endResetModel(); };
+        // Any change of the model's rows or columns is a reset here, but for the live rows, which
+        // change by themselves (refreshLive).
+        const auto begin = [this] { if (!mLive) beginResetModel(); };
+        const auto end = [this] { sourceChanged(); };
         connect(source, &QAbstractItemModel::modelAboutToBeReset, this, begin);
         connect(source, &QAbstractItemModel::modelReset, this, end);
         connect(source, &QAbstractItemModel::layoutAboutToBeChanged, this, begin);
@@ -1417,40 +1429,153 @@ void CommFrameLiveView::setSourceModel(QAbstractItemModel *source)
         connect(source, &QAbstractItemModel::columnsMoved, this, end);
         connect(source, &QAbstractItemModel::dataChanged, this,
                 [this](const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &roles) {
-            const int top = std::max(topLeft.row(), first), bottom = std::min(bottomRight.row(), first + rows - 1);
-            if (top <= bottom)
-                emit dataChanged(index(top - first, topLeft.column()), index(bottom - first, bottomRight.column()), roles);
+            if (!mLive) emit dataChanged(mapFromSource(topLeft), mapFromSource(bottomRight), roles);
         });
         connect(source, &QAbstractItemModel::headerDataChanged, this, [this](Qt::Orientation orientation, int firstSection, int lastSection) {
-            if (orientation == Qt::Horizontal) emit headerDataChanged(orientation, firstSection, lastSection);
-            else if (rows > 0) emit headerDataChanged(orientation, 0, rows - 1);
+            if (orientation == Qt::Horizontal || !mLive) emit headerDataChanged(orientation, firstSection, lastSection);
         });
+        if (auto *model = qobject_cast<CommFrameModel *>(source))
+            connect(model, &CommFrameModel::framesAdded, this, [this, model](int count) {
+                const QVector<CommFrame> &list = *model->getListReference();
+                const qint64 at = now();
+                for (qsizetype i = list.size() - count; i < list.size(); ++i) take(list.at(i), at);
+            });
     }
-    takeMapping();
+    mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); mRows.clear();
+    mLive = frames() && frames()->holdsLiveFrames() && !frames()->overwrites();
     endResetModel();
 }
 
-void CommFrameLiveView::takeMapping()
+quint64 CommFrameLiveView::keyOf(const CommFrame &frame)
 {
-    const auto *frames = qobject_cast<const CommFrameModel *>(sourceModel());
-    const int total = sourceModel() ? sourceModel()->rowCount() : 0;
-    first = frames && frames->showsLiveTail() ? std::max(0, total - live) : 0;
-    rows = total - first;
+    return quint64(quint32(frame.frameId())) | quint64(frame.frameType() & 0xF) << 32 | quint64(frame.isReceived()) << 36 |
+           quint64(frame.hasExtendedFrameFormat()) << 37 | quint64(frame.getBus() & 0xFF) << 38;
 }
 
-void CommFrameLiveView::setLiveRows(int count)
+qint64 CommFrameLiveView::now() const
 {
-    count = std::max(1, count);
-    if (count == live) return;
-    beginResetModel();
-    live = count;
-    takeMapping();
+    return nowMs ? nowMs() : QDateTime::currentMSecsSinceEpoch();
+}
+
+void CommFrameLiveView::take(const CommFrame &frame, qint64 at)
+{
+    const quint64 key = keyOf(frame);
+    const auto known = mIds.find(key);
+    if (known == mIds.end()) {
+        mIds.insert(key, {frame, at, at, 0, QList<qint64>(frame.payload().size(), at), QList<qint64>(frame.payload().size(), 0)});
+        mNew.append(key);
+        return;
+    }
+    Row &row = known.value();
+    const QByteArray before = row.frame.payload(), bytes = frame.payload();
+    if (before == bytes && frames() && frames()->getChangingOnly()) return; // "changing only": as if it had not come
+    if (row.stopped(at)) {
+        row.firstMs = at;
+        row.changedMs = QList<qint64>(bytes.size(), at);
+        row.markedMs = QList<qint64>(bytes.size(), 0);
+    } else if (before != bytes) {
+        row.changedMs.resize(bytes.size());
+        row.markedMs.resize(bytes.size());
+        for (qsizetype i = 0; i < bytes.size(); ++i) {
+            if (i < before.size() && before.at(i) == bytes.at(i)) continue;
+            if (at - row.changedMs.at(i) >= StillMs) row.markedMs[i] = at;
+            row.changedMs[i] = at;
+        }
+    }
+    row.gapMs = at - row.lastMs;
+    row.lastMs = at;
+    row.frame = frame;
+}
+
+void CommFrameLiveView::addSent(const CommFrame &frame)
+{
+    const CommFrameModel *model = frames();
+    if (!model || (!model->holdsLiveFrames() && model->getListReference()->size() > 0)) return; // a loaded file is shown
+    take(frame, now());
+    if (mLive || model->overwrites()) return;
+    beginResetModel(); // the first frames on the bus are our own
+    mRows = shown();
+    mLive = true;
     endResetModel();
+}
+
+QList<quint64> CommFrameLiveView::shown()
+{
+    // IDs that appeared since the last refresh go on top of their block, the lowest ID first among them.
+    std::sort(mNew.begin(), mNew.end(), [this](quint64 a, quint64 b) {
+        const quint32 idA = quint32(a), idB = quint32(b);
+        return idA != idB ? idA < idB : a < b;
+    });
+    QList<quint64> diagnostic, other;
+    for (quint64 key : std::as_const(mNew))
+        (CommFrameModel::isDiagnostic(CommFrameModel::frameKind(mIds.value(key).frame)) ? diagnostic : other).append(key);
+    mNew.clear();
+    if (!diagnostic.isEmpty()) mDiagnostic = diagnostic + mDiagnostic;
+    if (!other.isEmpty()) mOther = other + mOther;
+    QList<quint64> rows;
+    const CommFrameModel *model = frames();
+    for (const QList<quint64> *block : {&mDiagnostic, &mOther})
+        for (quint64 key : *block) {
+            const CommFrame &frame = mIds.constFind(key)->frame;
+            if (model && model->passesFrameFilters(frame, !frame.isReceived())) rows.append(key);
+        }
+    return rows;
+}
+
+void CommFrameLiveView::refreshLive()
+{
+    if (!mLive) return;
+    // The order of the keys both have is the same in both, so rows only go and come.
+    const QList<quint64> next = shown();
+    const QSet<quint64> keep(next.begin(), next.end());
+    for (int row = int(mRows.size()) - 1; row >= 0; --row) {
+        if (keep.contains(mRows.at(row))) continue;
+        beginRemoveRows(QModelIndex(), row, row);
+        mRows.removeAt(row);
+        endRemoveRows();
+    }
+    for (int row = 0; row < next.size(); ++row) {
+        if (row < mRows.size() && mRows.at(row) == next.at(row)) continue;
+        int last = row; // those that come in together
+        while (last + 1 < next.size() && (row >= mRows.size() || next.at(last + 1) != mRows.at(row))) ++last;
+        beginInsertRows(QModelIndex(), row, last);
+        for (int i = row; i <= last; ++i) mRows.insert(i, next.at(i));
+        endInsertRows();
+        row = last;
+    }
+    if (!mRows.isEmpty()) emit dataChanged(index(0, 0), index(int(mRows.size()) - 1, columnCount() - 1));
+}
+
+void CommFrameLiveView::sourceChanged()
+{
+    const CommFrameModel *model = frames();
+    const bool live = model && model->holdsLiveFrames() && !model->overwrites();
+    const bool forget = !model || !model->holdsLiveFrames(); // cleared, or a file was loaded
+    if (mLive && live) { refreshLive(); return; } // the model's refresh, or its filters
+    if (mLive) beginResetModel();
+    if (forget) { mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); }
+    mRows = live ? shown() : QList<quint64>();
+    mLive = live;
+    endResetModel();
+}
+
+const CommFrame *CommFrameLiveView::frameAt(const QModelIndex &index) const
+{
+    if (!index.isValid()) return nullptr;
+    if (mLive) return index.row() < mRows.size() ? &mIds.constFind(mRows.at(index.row()))->frame : nullptr;
+    const QVector<CommFrame> *list = frames() ? frames()->getFilteredListReference() : nullptr;
+    return list && index.row() < list->size() ? &list->at(index.row()) : nullptr;
+}
+
+int CommFrameLiveView::rowCount(const QModelIndex &parent) const
+{
+    if (parent.isValid() || !sourceModel()) return 0;
+    return mLive ? int(mRows.size()) : sourceModel()->rowCount();
 }
 
 QModelIndex CommFrameLiveView::index(int row, int column, const QModelIndex &parent) const
 {
-    if (parent.isValid() || row < 0 || row >= rows || column < 0 || column >= columnCount()) return QModelIndex();
+    if (parent.isValid() || row < 0 || row >= rowCount() || column < 0 || column >= columnCount()) return QModelIndex();
     return createIndex(row, column);
 }
 
@@ -1461,18 +1586,96 @@ int CommFrameLiveView::columnCount(const QModelIndex &parent) const
 
 QModelIndex CommFrameLiveView::mapToSource(const QModelIndex &proxyIndex) const
 {
-    if (!proxyIndex.isValid() || !sourceModel()) return QModelIndex();
-    return sourceModel()->index(proxyIndex.row() + first, proxyIndex.column());
+    if (!proxyIndex.isValid() || !sourceModel() || mLive) return QModelIndex();
+    return sourceModel()->index(proxyIndex.row(), proxyIndex.column());
 }
 
 QModelIndex CommFrameLiveView::mapFromSource(const QModelIndex &sourceIndex) const
 {
-    if (!sourceIndex.isValid() || sourceIndex.row() < first || sourceIndex.row() >= first + rows) return QModelIndex();
-    return index(sourceIndex.row() - first, sourceIndex.column());
+    if (!sourceIndex.isValid()) return QModelIndex();
+    if (!mLive) return index(sourceIndex.row(), sourceIndex.column());
+    const QVector<CommFrame> *list = frames()->getFilteredListReference();
+    return sourceIndex.row() < list->size() ? index(int(mRows.indexOf(keyOf(list->at(sourceIndex.row())))), sourceIndex.column())
+                                            : QModelIndex();
+}
+
+Qt::ItemFlags CommFrameLiveView::flags(const QModelIndex &index) const
+{
+    return mLive ? QAbstractItemModel::flags(index) : QAbstractProxyModel::flags(index);
+}
+
+QVariant CommFrameLiveView::data(const QModelIndex &index, int role) const
+{
+    if (!mLive) return QAbstractProxyModel::data(index, role);
+    if (!index.isValid() || index.row() >= mRows.size()) return QVariant();
+    const Row &row = *mIds.constFind(mRows.at(index.row()));
+    const Column column = Column(index.column());
+    const qint64 at = now();
+    const bool appeared = at - row.firstMs < AppearedMs;
+    if (role == Qt::DisplayRole && column == Column::TimeStamp) {
+        const auto clock = [](qint64 ms) { return QDateTime::fromMSecsSinceEpoch(ms).toString(QStringLiteral("HH:mm:ss")); };
+        return QString(clock(row.firstMs) + QStringLiteral(" – ") + clock(row.lastMs));
+    }
+    if (role == ChangedBytesRole) {
+        if (column != Column::Data) return QVariant();
+        QBitArray marked(row.markedMs.size());
+        for (qsizetype i = 0; i < row.markedMs.size(); ++i)
+            if (row.markedMs.at(i) && at - row.markedMs.at(i) < ChangedMs) marked.setBit(i);
+        return marked;
+    }
+    const QVariant value = frames()->frameData(row.frame, index.row(), column, role);
+    if (role == Qt::BackgroundRole) return appeared ? QVariant(appearedColor()) : value;
+    if (role == Qt::ForegroundRole) {
+        const bool plain = CommFrameModel::frameKind(row.frame) == CommFrameModel::FrameKind::Normal;
+        QColor text = plain && !row.frame.isReceived() ? CommFrameModel::sentColor() // every frame this program sends
+                    : plain && appeared ? QColor(Qt::black) : value.value<QColor>();
+        if (row.stopped(at)) {
+            const QColor base = QApplication::palette().color(QPalette::Base);
+            const auto mix = [](int a, int b) { return (a + b) / 2; };
+            text = QColor(mix(text.red(), base.red()), mix(text.green(), base.green()), mix(text.blue(), base.blue()));
+        }
+        return text;
+    }
+    return value;
 }
 
 QVariant CommFrameLiveView::headerData(int section, Qt::Orientation orientation, int role) const
 {
     if (!sourceModel()) return QVariant();
-    return sourceModel()->headerData(orientation == Qt::Vertical ? section + first : section, orientation, role);
+    if (mLive && orientation == Qt::Horizontal && role == Qt::DisplayRole && Column(section) == Column::TimeStamp)
+        return tr("First – last seen");
+    if (mLive && orientation == Qt::Vertical) return role == Qt::DisplayRole ? QVariant(section + 1) : QVariant();
+    return sourceModel()->headerData(section, orientation, role);
+}
+
+void ChangedBytesDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
+{
+    QStyledItemDelegate::paint(painter, option, index);
+    const QBitArray changed = index.data(CommFrameLiveView::ChangedBytesRole).toBitArray();
+    if (changed.count(true) == 0) return;
+    // Over the text as just drawn (left, from the top): its first words are the bytes.
+    QStyleOptionViewItem opt = option;
+    initStyleOption(&opt, index);
+    const QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+    const QRect area = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, opt.widget);
+    const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, opt.widget) + 1;
+    const QFontMetrics metrics(opt.font);
+    painter->save();
+    painter->setClipRect(option.rect);
+    int byte = 0, y = area.top();
+    const QStringList lines = index.data(Qt::DisplayRole).toString().split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        for (int from = 0; from < line.size() && byte < changed.size(); ++byte) {
+            int to = int(line.indexOf(QLatin1Char(' '), from));
+            if (to < 0) to = int(line.size());
+            if (changed.testBit(byte))
+                painter->fillRect(QRect(area.left() + margin + metrics.horizontalAdvance(line.left(from)) - 1, y,
+                                        metrics.horizontalAdvance(line.mid(from, to - from)) + 2, metrics.height()),
+                                  QColor(0x21, 0x96, 0xf3, 0x55));
+            from = to + 1;
+        }
+        if (byte >= changed.size()) break;
+        y += metrics.lineSpacing();
+    }
+    painter->restore();
 }

@@ -144,12 +144,6 @@ BlueV8SettingsDialog::BlueV8SettingsDialog(Page page, QWidget* parent) : QDialog
                  "BlueV8 again).")
                   .arg(v.maximumFrames).arg(V::MinMaximumFrames).arg(V::MaxMaximumFrames),
               [] { return V::load().maximumFrames; }, Page::Capture);
-    addNumber(capture, captureForm, "liveRows", QStringLiteral("Display/LiveRows"), tr("Live Display Frames"),
-              V::MinLiveRows, V::MaxLiveRows, v.liveRows, tr("frames"),
-              tr("The newest frames the frame table shows while frames come in; the frame list keeps every frame "
-                 "(up to Maximum Frames), and a loaded file shows every row. Default %1, at least %2, no upper "
-                 "limit. From Save.").arg(v.liveRows).arg(V::MinLiveRows),
-              [] { return V::load().liveRows; }, Page::Capture);
     addNumber(capture, captureForm, "statisticsRefreshMs", QStringLiteral("Display/StatisticsRefreshMs"),
               tr("UI Statistics Refresh"), V::MinStatisticsRefreshMs, V::MaxStatisticsRefreshMs, v.statisticsRefreshMs,
               tr("ms"),

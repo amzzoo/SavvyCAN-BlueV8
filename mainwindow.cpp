@@ -662,6 +662,19 @@ MainWindow::MainWindow(QWidget *parent) :
         columnLayout->addWidget(pcan);
         // Issue #15 item 4: the frame table gets all the height the fixed panels leave.
         columnLayout->addWidget(ui->canFramesView, 1);
+        auto* legend = new QLabel(column); // issue #22 7786588058: what the table's colours say
+        legend->setObjectName(QStringLiteral("lblFrameColours"));
+        const auto coloured = [](const QColor& colour, const QString& text) {
+            return QStringLiteral("<span style=\"color:%1\">%2</span>").arg(colour.name(), text);
+        };
+        legend->setText(QStringList{coloured(CommFrameModel::sentColor(), tr("Blue: sent by BlueV8")),
+                                    coloured(CommFrameModel::answerColor(), tr("Orange: diagnostic answer")),
+                                    coloured(CommFrameModel::requestColor(), tr("Red: diagnostic request of another device")),
+                                    QStringLiteral("<span style=\"color:#000000;background-color:%1\">&nbsp;%2&nbsp;</span>")
+                                        .arg(CommFrameLiveView::appearedColor().name(), tr("Just appeared")),
+                                    tr("Faded: stopped")}.join(QStringLiteral(" · ")));
+        legend->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        columnLayout->addWidget(legend);
         columnLayout->addWidget(sessionsPanel->launcher(column));
         columnLayout->addWidget(leftStats);
         connect(&updateTimer, &QTimer::timeout, this, [this] {
@@ -704,11 +717,16 @@ MainWindow::MainWindow(QWidget *parent) :
 
     model = new CommFrameModel(this); // set parent to mainwindow to prevent canframemodel to change thread (might be done by setModel but just in case)
 
-    // Issue #4 7552123787 item 6: live, the table shows the newest 50 rows; the model keeps every frame.
+    // Issue #22 7786569171: live, the table shows a row for each ID; the model keeps every frame.
     CommFrameLiveView* proxyModel = new CommFrameLiveView;
     proxyModel->setSourceModel(model);
 
     ui->canFramesView->setModel(proxyModel);
+    ui->canFramesView->setItemDelegateForColumn(int(Column::Data), new ChangedBytesDelegate(ui->canFramesView));
+    connect(CANConManager::getInstance(), &CANConManager::framesSent, proxyModel, [this, proxyModel](const QVector<CommFrame>& frames) {
+        if (!allowCapture) return; // the display is paused
+        for (const CommFrame& frame : frames) proxyModel->addSent(frame);
+    });
 
     CaptureLocation::applyFieldDefaults(); // before any settings are read or written below
     settingsDialog = new MainSettingsDialog(); //instantiate the settings dialog so it can initialize settings if this is the first run or the config file was deleted.
@@ -1472,7 +1490,9 @@ void MainWindow::readSettings()
         resize(settings.value("Main/WindowSize", QSize(800, 750)).toSize());
         move(Utility::constrainedWindowPos(settings.value("Main/WindowPos", QPoint(100, 100)).toPoint()));
 
-        ui->canFramesView->setColumnWidth(0, settings.value("Main/TimeColumn", 150).toUInt()); //time stamp
+        // At least both times of a live row (issue #22 7786588058), whatever width was saved.
+        ui->canFramesView->setColumnWidth(0, qMax(settings.value("Main/TimeColumn", 150).toInt(),
+            ui->canFramesView->fontMetrics().horizontalAdvance(QStringLiteral("00:00:00 – 00:00:00")) + 16)); //time stamp
         ui->canFramesView->setColumnWidth(1, settings.value("Main/IDColumn", 70).toUInt()); //frame ID
         ui->canFramesView->setColumnWidth(2, settings.value("Main/ExtColumn", 40).toUInt()); //extended
         ui->canFramesView->setColumnWidth(3, settings.value("Main/RemColumn", 40).toUInt()); //remote
@@ -1842,6 +1862,8 @@ void MainWindow::updateConnectionSettings(QString connectionType, QString port, 
 
 void MainWindow::headerClicked(int logicalIndex)
 {
+    // Issue #22 7786569171: the live rows have their own order; the list behind them keeps its own too.
+    if (auto* live = qobject_cast<CommFrameLiveView*>(ui->canFramesView->model()); live && live->isLive()) return;
     //ui->canFramesView->sortByColumn(logicalIndex);
     model->sortByColumn(logicalIndex);
 
@@ -1929,11 +1951,12 @@ void MainWindow::gridDoubleClicked(QModelIndex idx)
 {
     qDebug() << "Grid double clicked";
     //grab ID and timestamp and send them away
-    // Issue #4 7552123787 item 6: the table's row is not the model's row while it shows the newest rows.
-    auto* proxy = qobject_cast<QAbstractProxyModel*>(ui->canFramesView->model());
-    const QModelIndex source = proxy ? proxy->mapToSource(idx) : idx;
-    if (!source.isValid()) return;
-    CommFrame frame = model->getListReference()->at(source.row());
+    // The row's own frame: a row of the table is not one of the model's list while it shows live
+    // frames (issue #22 7786569171), nor with a filter on.
+    auto* table = qobject_cast<CommFrameLiveView*>(ui->canFramesView->model());
+    const CommFrame* shown = table ? table->frameAt(idx) : nullptr;
+    if (!shown) return;
+    const CommFrame frame = *shown;
     emit sendCenterTimeID(frame.frameId(), frame.timeStamp().microSeconds() / 1000000.0);
 }
 
@@ -2406,7 +2429,11 @@ void MainWindow::refreshFrameTable()
     else
         framesPerSec = 0;
     ui->lbNumFrames->setText(QString::number(model->rowCount()));
-    if (shown > 0 && ui->cbAutoScroll->isChecked()) ui->canFramesView->scrollToBottom();
+    // Issue #22 7786569171: live, every row has its place and nothing scrolls.
+    auto* table = qobject_cast<CommFrameLiveView*>(ui->canFramesView->model());
+    const bool live = table && table->isLive();
+    if (live && shown == 0) table->refreshLive(); // the times and colours go on
+    if (shown > 0 && !live && ui->cbAutoScroll->isChecked()) ui->canFramesView->scrollToBottom();
     ui->lbFPS->setText(QString::number(framesPerSec));
     if (shown > 0) manageRowExpansion();
 }
@@ -2419,7 +2446,6 @@ void MainWindow::applyDisplaySettings()
     const DisplaySettings display = DisplaySettings::load();
     frameRefreshTimer.setInterval(display.frameRefreshMs);
     if (leftStats) leftStats->setRefreshMs(display.statisticsRefreshMs);
-    if (auto* live = qobject_cast<CommFrameLiveView*>(ui->canFramesView->model())) live->setLiveRows(display.liveRows);
     if (settingsDialog)
         if (auto* spin = settingsDialog->findChild<QSpinBox*>(QStringLiteral("spinMaximumFrames"))) {
             const QSignalBlocker quiet(spin); // its valueChanged writes every Preferences value
@@ -2450,7 +2476,7 @@ void MainWindow::gotCenterTimeID(uint32_t ID, double timestamp)
     int idx = model->getIndexFromTimeID(ID, timestamp);
     if (idx > -1)
     {
-        // Issue #4 7552123787 item 6: a model row the live table does not show is not selected.
+        // Live, the row of the frame's ID (issue #22 7786569171).
         auto* proxy = qobject_cast<QAbstractProxyModel*>(ui->canFramesView->model());
         const QModelIndex row = proxy ? proxy->mapFromSource(model->index(idx, 0)) : model->index(idx, 0);
         if (row.isValid()) ui->canFramesView->selectRow(row.row());
@@ -2865,12 +2891,11 @@ bool MainWindow::markerTime(qint64 &timeUs) const
             if (connection->getType() == CANCon::PCAN_BASIC && connection->getStatus() == CANCon::CONNECTED) {
                 capturing = true; break;
             }
-    // Issue #4 7552123787 item 6: the table's row is not the model's row while it shows the newest rows.
-    auto* proxy = qobject_cast<QAbstractProxyModel*>(ui->canFramesView->model());
-    const int row = (proxy ? proxy->mapToSource(current) : current).row();
-    if (!capturing && current.isValid() && ui->canFramesView->selectionModel()->isSelected(current)
-        && row >= 0 && row < frames->count())
-        timeUs = timeOf(frames->at(row));
+    // Live, the newest frame of the row's ID; one this program sent has the driver's time, not the list's.
+    auto* table = qobject_cast<CommFrameLiveView*>(ui->canFramesView->model());
+    const CommFrame* clicked = table ? table->frameAt(current) : nullptr;
+    if (!capturing && clicked && (!table->isLive() || clicked->isReceived()) && ui->canFramesView->selectionModel()->isSelected(current))
+        timeUs = timeOf(*clicked);
     else
     {
         //the newest frame: not always the last row (overwrite mode orders the list by ID)
@@ -3040,7 +3065,7 @@ void MainWindow::goToLogTime(qint64 timeUs)
     }
     if (best < 0) return;
     ui->cbAutoScroll->setChecked(false); //or the next frames would scroll it away
-    // As in gotCenterTimeID: a model row the live table does not show is not selected.
+    // As in gotCenterTimeID: live, the row of the frame's ID.
     auto* proxy = qobject_cast<QAbstractProxyModel*>(ui->canFramesView->model());
     const QModelIndex target = proxy ? proxy->mapFromSource(model->index(best, 0)) : model->index(best, 0);
     if (!target.isValid()) return;

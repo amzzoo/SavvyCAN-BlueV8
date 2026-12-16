@@ -4,10 +4,13 @@
 #include <QAbstractProxyModel>
 #include <QAbstractTableModel>
 #include <QColor>
+#include <QHash>
+#include <QStyledItemDelegate>
 #include <QList>
 #include <QVector>
 #include <QDebug>
 #include <QMutex>
+#include <algorithm>
 #include <functional>
 #include "can_structs.h"
 #include "dbc/dbchandler.h"
@@ -38,6 +41,8 @@ public:
 
     int rowCount(const QModelIndex &parent = QModelIndex()) const;
     QVariant data(const QModelIndex &index, int role) const;
+    // The same for a frame that need not be in the list: what its cell shows in this row of the table.
+    QVariant frameData(const CommFrame &frame, int row, Column column, int role) const;
     QVariant headerData(int section, Qt::Orientation orientation,
                         int role = Qt::DisplayRole) const;
     int columnCount(const QModelIndex &) const;
@@ -84,21 +89,26 @@ public:
     const QMap<int, bool> *getBusFiltersReference() const; //this neither
     const QMap<int, bool> *getDirFiltersReference() const;
     const QMap<int, bool> *getLengthFiltersReference() const;
-    bool passesFrameFilters(const CommFrame &frame);
+    // unseen: what an ID or bus no listed frame had (so it has no filter yet) is taken for.
+    bool passesFrameFilters(const CommFrame &frame, bool unseen = false) const;
 
     // Issue #4 7552123787 item 6: the text colour of a frame in the table. Error, remote-request
-    // and invalid frames (PCAN status frames are shown as error frames) grey; CAN frames with a
-    // diagnostic ID (bus_protocols/diagnosticids.h) red; the rest as before (DBC or default colour).
-    enum class FrameKind { Normal, Diagnostic, Unusual };
+    // and invalid frames (PCAN status frames are shown as error frames) grey; the rest as before (DBC
+    // or default colour), but for CAN frames with a diagnostic ID (bus_protocols/diagnosticids.h).
+    // Issue #22 7786569171: those by who sent them, where all were red: sent by this program blue, an
+    // ECU's answer orange, and red only for a request received, which another device on the bus sent.
+    enum class FrameKind { Normal, DiagnosticSent, DiagnosticAnswer, DiagnosticRequest, Unusual };
     static FrameKind frameKind(const CommFrame &frame);
+    static bool isDiagnostic(FrameKind kind) { return kind != FrameKind::Normal && kind != FrameKind::Unusual; }
     static QColor unusualColor() { return QColor(0x80, 0x80, 0x80); }
-    static QColor diagnosticColor() { return QColor(0xc6, 0x28, 0x28); }
-    // Issue #4 7552123787 item 6: the newest rows the main window's table shows (CommFrameLiveView)
-    // while the list holds frames received from connections (addFrames) since the last
-    // clearFrames or insertFrames (a loaded file), and overwrite mode is off. Issue #15 item 7:
-    // the default; Live Display Frames in BlueV8 Settings (CommFrameLiveView::setLiveRows).
-    static constexpr int LiveViewRows = 50;
-    bool showsLiveTail() const { return liveFrames && !overwriteDups; }
+    static QColor sentColor() { return QColor(0x15, 0x65, 0xc0); }
+    static QColor answerColor() { return QColor(0xd3, 0x54, 0x00); }
+    static QColor requestColor() { return QColor(0xc0, 0x00, 0x20); }
+    // Whether the list holds frames received from connections (addFrames) since the last clearFrames
+    // or insertFrames (a loaded file); the main window's table then shows them by ID (CommFrameLiveView)
+    // unless overwrite mode is on.
+    bool holdsLiveFrames() const { return liveFrames; }
+    bool overwrites() const { return overwriteDups; }
 
     // Issue #15 (7559491139): the most frames the list keeps (the oldest go first): Main/MaximumFrames,
     // or a smaller count when this PC could not reserve room for that many at start (see the constructor).
@@ -117,6 +127,7 @@ public slots:
 
 signals:
     void updatedFiltersList();
+    void framesAdded(int count); // addFrames: the newest count frames of getListReference()
 
 private:
     void qSortCommFrameAsc(QVector<CommFrame>* frames, Column column, int lowerBound, int upperBound);
@@ -157,37 +168,87 @@ private:
     bool sortDirAsc;
     int bytesPerLine;
     QString m_searchFilter;
-    bool liveFrames = false; // see showsLiveTail()
+    bool liveFrames = false; // see holdsLiveFrames()
 };
 
-// BlueV8 issue #4 7552123787 item 6; Claude Code. The main window's frame table: while its
-// CommFrameModel shows live frames (showsLiveTail), only the newest liveRows() rows of the
-// model; otherwise every row, as the plain proxy it replaced. It only maps rows: the model and
-// the lists it hands out (saving, graphs, flow view, search, sender, scripts, diagnostics,
-// replay) keep every frame. The mapping is taken when the model resets or changes its rows.
+// BlueV8 issue #4 7552123787 item 6; issue #22 7786569171, 7786588058; Claude Code. The main window's
+// frame table. While its CommFrameModel holds live frames (holdsLiveFrames, not overwrite mode) it has
+// one row for each ID (by format, type, bus and direction) with its newest frame, changed in place:
+// nothing scrolls. Where the newest 50 frames were shown, each refresh replaced all of them.
+// - A row comes in at the top of its block when its ID first appears and then keeps its place under the
+//   later ones; the diagnostic IDs are the upper block.
+// - Time: when the ID first and last appeared, by the PC's clock. One that had stopped and comes back
+//   appears anew, in its place. Just appeared: yellow. Stopped: faded.
+// - Frames this program sends are rows too (addSent: the driver's echo, so on the bus), for this table
+//   only: they are in no list, file or log, as before.
+// Otherwise (a loaded file, overwrite mode) it shows every row of the model. The model and the lists it
+// hands out (saving, graphs, flow view, search, sender, scripts, diagnostics, replay) keep every frame.
 class CommFrameLiveView : public QAbstractProxyModel
 {
     Q_OBJECT
 
 public:
     explicit CommFrameLiveView(QObject *parent = nullptr) : QAbstractProxyModel(parent) {}
-    void setSourceModel(QAbstractItemModel *source) override;
+    void setSourceModel(QAbstractItemModel *source) override; // a CommFrameModel
     QModelIndex index(int row, int column, const QModelIndex &parent = QModelIndex()) const override;
     QModelIndex parent(const QModelIndex &) const override { return QModelIndex(); }
-    int rowCount(const QModelIndex &parent = QModelIndex()) const override { return parent.isValid() ? 0 : rows; }
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     int columnCount(const QModelIndex &parent = QModelIndex()) const override;
+    // Live, a row is no row of the model (frameAt has its frame), but a model's row has the row of its ID.
     QModelIndex mapToSource(const QModelIndex &proxyIndex) const override;
     QModelIndex mapFromSource(const QModelIndex &sourceIndex) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    Qt::ItemFlags flags(const QModelIndex &index) const override;
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
-    int firstSourceRow() const { return first; }
-    // Issue #15 item 7: how many of the newest rows are shown live (at least 1).
-    void setLiveRows(int count);
-    int liveRows() const { return live; }
+
+    bool isLive() const { return mLive; }
+    const CommFrame *frameAt(const QModelIndex &index) const; // null when there is none
+    void addSent(const CommFrame &frame); // a frame this program sent, confirmed on the bus
+    // Every UI Frame Refresh: the rows as they are now (new frames, and what only time changes).
+    void refreshLive();
+
+    static constexpr int AppearedMs = 5000; // yellow for this long
+    // No frame for this long: the ID has stopped (faded; its next frame appears anew). One sent rarely
+    // is given 3 of its last periods, up to the maximum, or it would go off and on all the time.
+    static constexpr int SilentMs = 5000, MaxSilentMs = 30000;
+    // A byte is marked for ChangedMs when it changes after it had stayed the same for StillMs. One that
+    // changes all the time (a counter, a checksum) is not: on a busy bus every row would be coloured
+    // (issue #22 7786779476).
+    static constexpr int ChangedMs = 2000, StillMs = 3000;
+    static constexpr int ChangedBytesRole = Qt::UserRole + 1; // Data column: QBitArray, the bytes marked
+    static QColor appearedColor() { return QColor(0xff, 0xf1, 0x76); }
+    std::function<qint64()> nowMs; // tests: instead of the PC's clock (ms since 1970)
 
 private:
-    void takeMapping();
-    int first = 0, rows = 0;
-    int live = CommFrameModel::LiveViewRows;
+    struct Row
+    {
+        CommFrame frame;
+        qint64 firstMs = 0, lastMs = 0, gapMs = 0;
+        // Per byte: when it last changed (at first, when the ID appeared), and when it was marked (0: not).
+        QList<qint64> changedMs, markedMs;
+        bool stopped(qint64 at) const { return at - lastMs > std::clamp<qint64>(3 * gapMs, SilentMs, MaxSilentMs); }
+    };
+    static quint64 keyOf(const CommFrame &frame);
+    qint64 now() const;
+    void take(const CommFrame &frame, qint64 at);
+    QList<quint64> shown(); // the keys of the rows the filters let through, in order; puts new IDs in theirs
+    void sourceChanged();   // after a reset of the model
+    const CommFrameModel *frames() const { return qobject_cast<const CommFrameModel *>(sourceModel()); }
+
+    bool mLive = false;
+    QHash<quint64, Row> mIds;     // every ID since the list was cleared, filtered out or not
+    QList<quint64> mNew;          // of those, not in an order yet
+    QList<quint64> mDiagnostic, mOther; // the two blocks' orders
+    QList<quint64> mRows;         // the table's rows
+};
+
+// Paints the marks of the bytes that changed (ChangedBytesRole) in the Data column.
+class ChangedBytesDelegate : public QStyledItemDelegate
+{
+    Q_OBJECT
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 };
 
 

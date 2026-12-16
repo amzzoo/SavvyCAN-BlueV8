@@ -23,6 +23,7 @@
 #include <QCheckBox>
 #include <QRadioButton>
 #include <QLabel>
+#include <QScrollBar>
 #include <QPushButton>
 #include <QMessageBox>
 #include <QScopeGuard>
@@ -587,14 +588,16 @@ private slots:
         QCOMPARE(window->ui->splitterLeft->indexOf(column), 0);
         QCOMPARE(column->layout()->indexOf(window->leftStats->pcanBox()), 0);
         QCOMPARE(column->layout()->indexOf(window->ui->canFramesView), 1);
+        auto *colours = window->findChild<QWidget *>(QStringLiteral("lblFrameColours")); // #22 7786588058
+        QVERIFY(colours); QCOMPARE(column->layout()->indexOf(colours), 2);
         // Issue #22 7783328597: the button of the Capture Result window and the latest check, above Send Logic.
         auto *result = window->findChild<QWidget *>(QStringLiteral("captureResultRow"));
-        QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 2);
+        QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 3);
         QVERIFY(window->sessionsPanel->isWindow()); QVERIFY(!window->sessionsPanel->isVisible());
         result->findChild<QPushButton *>(QStringLiteral("btnCaptureResult"))->click();
         QVERIFY(window->sessionsPanel->isVisible());
         window->sessionsPanel->close();
-        QCOMPARE(column->layout()->indexOf(window->leftStats), 3);
+        QCOMPARE(column->layout()->indexOf(window->leftStats), 4);
         QCOMPARE(window->sessionsPanel->windowTitle(), QStringLiteral("Capture Result"));
         QTRY_VERIFY(!window->findChild<QLabel *>(QStringLiteral("pcanFramesRead"))->text().isEmpty());
         QTRY_COMPARE(window->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(),
@@ -2076,19 +2079,27 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(text(QStringLiteral("pcanDiagnosticTx")), QStringLiteral("-"));
     }
 
-    // Issue #4 7552123787 item 6: the main window's table shows the newest 50 frames received live,
-    // while the model keeps every one; a table row maps to its own frame (double click, centring on
-    // a frame); a loaded list is shown whole.
-    void mainWindowLiveTableShowsNewestFifty()
+    // Issue #22 7786569171, 7786588058: the main window's table has one row for each ID received live and
+    // does not scroll; the frames sent are in it, in blue, and nowhere else; the colours are explained
+    // under it. Double click, centring on a frame and markers work on the row of the frame's ID. A loaded
+    // list is shown whole.
+    void mainWindowLiveTableOneRowPerId()
     {
         auto *view = window->ui->canFramesView;
-        QVERIFY(qobject_cast<CommFrameLiveView *>(view->model()));
-        auto clear = qScopeGuard([&] { window->model->clearFrames(); });
+        auto *live = qobject_cast<CommFrameLiveView *>(view->model());
+        QVERIFY(live);
+        const bool autoScroll = window->ui->cbAutoScroll->isChecked();
+        auto clear = qScopeGuard([&] {
+            window->model->clearFrames();
+            window->refreshFrameTable();
+            window->ui->cbAutoScroll->setChecked(autoScroll);
+        });
         window->model->clearFrames();
+        window->ui->cbAutoScroll->setChecked(true);
         QVector<CommFrame> frames;
-        for (int i = 0; i < 120; ++i) {
+        for (int i = 0; i < 240; ++i) { // two frames of each of 120 IDs
             CommFrame f;
-            f.setFrameId(0x100 + i);
+            f.setFrameId(0x100 + i % 120);
             f.setBus(0);
             f.setPayload(QByteArray::fromHex("0102"));
             f.setTimeStamp(CommFrame::TimeStamp(0, 1000 * (i + 1)));
@@ -2096,42 +2107,60 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         }
         window->model->addFrames(nullptr, frames);
         window->refreshFrameTable(); // issue #15 item 7: the table's own refresh
-        QCOMPARE(window->model->getListReference()->size(), 120);
-        QCOMPARE(window->model->getFilteredListReference()->size(), 120);
-        QCOMPARE(view->model()->rowCount(), 50);
-        const auto id = [&](const QAbstractItemModel *m, int row) { return m->index(row, int(Column::FrameId)).data().toString(); };
-        QCOMPARE(id(view->model(), 0), id(window->model, 70));
-        QCOMPARE(id(view->model(), 49), id(window->model, 119));
+        QCOMPARE(window->model->getListReference()->size(), 240);
+        QCOMPARE(view->model()->rowCount(), 120);
+        QCOMPARE(view->verticalScrollBar()->value(), 0); // Auto Scroll is for a list of frames
+        const auto id = [&](int row) { return view->model()->index(row, int(Column::FrameId)).data().toString().right(3); };
+        QCOMPARE(id(0), QStringLiteral("100"));
+        QCOMPARE(id(119), QStringLiteral("177"));
+
+        // A frame sent (the driver's echo): a row at once at the next refresh, and in no list.
+        CommFrame sent;
+        sent.setFrameId(0x7E0);
+        sent.setBus(0);
+        sent.setPayload(QByteArray::fromHex("0210030000000000"));
+        sent.setReceived(false);
+        emit CANConManager::getInstance()->framesSent({sent});
+        window->refreshFrameTable();
+        QCOMPARE(view->model()->rowCount(), 121);
+        QCOMPARE(id(0), QStringLiteral("7E0"));
+        QCOMPARE(view->model()->index(0, int(Column::FrameId)).data(Qt::ForegroundRole).value<QColor>(), CommFrameModel::sentColor());
+        QCOMPARE(window->model->getListReference()->size(), 240);
+        QCOMPARE(window->ui->lbNumFrames->text(), QStringLiteral("240"));
+        auto *legend = window->findChild<QLabel *>(QStringLiteral("lblFrameColours"));
+        QVERIFY(legend);
+        for (const QColor &colour : {CommFrameModel::sentColor(), CommFrameModel::answerColor(), CommFrameModel::requestColor(),
+                                     CommFrameLiveView::appearedColor()})
+            QVERIFY(legend->text().contains(colour.name()));
+
         QSignalSpy centre(window, &MainWindow::sendCenterTimeID);
-        window->gridDoubleClicked(view->model()->index(0, 0));
+        window->gridDoubleClicked(view->model()->index(1, 0));
         QCOMPARE(centre.size(), 1);
-        QCOMPARE(centre.at(0).at(0).value<uint32_t>(), uint32_t(0x146)); // its frame, not the model's first
-        const auto centreOn = [&](int row) { // the model's frame at row, by its ID and time
-            const CommFrame &f = window->model->getListReference()->at(row);
-            window->gotCenterTimeID(f.frameId(), (double(f.timeStamp().microSeconds()) + 0.5) / 1000000.0);
-        };
-        centreOn(80); // shown as row 10
-        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 10);
-        view->clearSelection();
-        centreOn(0); // not in the table: nothing selected
-        QVERIFY(view->selectionModel()->selectedIndexes().isEmpty());
-        // Issue #21 audit: a marker takes the time of the clicked frame, and a marker's time selects its frame.
-        view->setCurrentIndex(view->model()->index(10, 0));
+        QCOMPARE(centre.at(0).at(0).value<uint32_t>(), uint32_t(0x100));
+        QCOMPARE(centre.at(0).at(1).toDouble(), 0.121); // its newest frame
+        const CommFrame &f = window->model->getListReference()->at(80);
+        window->gotCenterTimeID(f.frameId(), (double(f.timeStamp().microSeconds()) + 0.5) / 1000000.0);
+        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 81);
+        // Issue #21 audit: a marker takes the time of the clicked row, and a marker's time selects its row.
+        view->setCurrentIndex(view->model()->index(11, 0));
         qint64 timeUs = 0;
         QVERIFY(window->markerTime(timeUs));
-        QCOMPARE(timeUs, qint64(81000)); // the model's row 80, not its row 10
+        QCOMPARE(timeUs, qint64(131000));
+        view->setCurrentIndex(view->model()->index(0, 0)); // a frame sent has no time of the list: the newest frame's
+        QVERIFY(window->markerTime(timeUs));
+        QCOMPARE(timeUs, qint64(240000));
         view->clearSelection();
         window->goToLogTime(91000);
-        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 20);
-        view->clearSelection();
-        window->goToLogTime(1000); // not in the table: nothing selected
-        QVERIFY(view->selectionModel()->selectedIndexes().isEmpty());
+        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 91);
 
         window->model->clearFrames(); // as loading a file
         window->model->insertFrames(frames);
-        window->refreshFrameTable(); // issue #15 item 7: the table's own refresh
-        QCOMPARE(view->model()->rowCount(), 120);
-        QCOMPARE(id(view->model(), 0), id(window->model, 0));
+        window->refreshFrameTable();
+        QCOMPARE(view->model()->rowCount(), 240);
+        window->model->setFilterState(0x100, false); // the row's own frame with a filter on, too
+        window->gridDoubleClicked(view->model()->index(0, 0));
+        QCOMPARE(centre.last().at(0).value<uint32_t>(), uint32_t(0x101));
+        window->model->setFilterState(0x100, true);
     }
 
     // Issue #15 item 7: BlueV8 Settings' display values apply to the main window on Save, and only
@@ -2156,12 +2185,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             window->refreshFrameTable();
         });
         auto *view = window->ui->canFramesView;
-        auto *live = qobject_cast<CommFrameLiveView *>(view->model());
-        QVERIFY(live);
         QCOMPARE(window->updateTimer.interval(), 250); // the defaults: as before
         QCOMPARE(window->frameRefreshTimer.interval(), 250);
         QVERIFY(window->frameRefreshTimer.isActive());
-        QCOMPARE(live->liveRows(), 50);
         QCOMPARE(window->leftStats->refreshMs(), LeftStatsPanel::RefreshMs);
         QCOMPARE(qint64(DisplaySettings().statisticsRefreshMs), LeftStatsPanel::RefreshMs);
 
@@ -2173,11 +2199,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         BlueV8SettingsDialog dialog(BlueV8SettingsDialog::Page::Capture);
         auto edit = [&dialog](const char *name) { return dialog.findChild<QLineEdit *>(QLatin1String(name)); };
         edit("maximumFrames")->setText(QString::number(maximum));
-        edit("liveRows")->setText("10");
         edit("statisticsRefreshMs")->setText("2000");
         edit("frameRefreshMs")->setText("1000");
         QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
-        QCOMPARE(live->liveRows(), 10);
         QCOMPARE(window->leftStats->refreshMs(), qint64(2000));
         QCOMPARE(window->frameRefreshTimer.interval(), 1000);
         QVERIFY(window->frameRefreshTimer.isActive());
@@ -2204,19 +2228,23 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         window->model->addFrames(nullptr, frames);
         window->tickGUIUpdate();
         window->refreshFrameTable();
-        QCOMPARE(view->model()->rowCount(), 10);
-        QCOMPARE(live->firstSourceRow(), 20);
+        QCOMPARE(view->model()->rowCount(), 30);
         QCOMPARE(updated.size(), 1);
         QCOMPARE(updated.at(0).at(0).toInt(), 30);
+        for (CommFrame &f : frames) f.setPayload(QByteArray::fromHex("AA02"));
+        const auto shownData = [&] { return view->model()->index(0, int(Column::Data)).data().toString(); };
+        const QString before = shownData();
+        QSignalSpy drawn(view->model(), &QAbstractItemModel::dataChanged);
         window->model->addFrames(nullptr, frames);
         window->tickGUIUpdate(); // the other windows hear of the 30 new frames now
         QCOMPARE(updated.size(), 2);
         QCOMPARE(updated.at(1).at(0).toInt(), 30);
-        QCOMPARE(live->firstSourceRow(), 20); // the table: on its own refresh
+        QCOMPARE(drawn.size(), 0); // the table: on its own refresh
         QCOMPARE(window->ui->lbNumFrames->text(), QStringLiteral("30"));
         window->refreshFrameTable();
-        QCOMPARE(view->model()->rowCount(), 10);
-        QCOMPARE(live->firstSourceRow(), 50);
+        QCOMPARE(view->model()->rowCount(), 30);
+        QCOMPARE(drawn.size(), 1);
+        QVERIFY(shownData() != before);
         QCOMPARE(window->ui->lbNumFrames->text(), QStringLiteral("60"));
         QCOMPARE(window->model->getListReference()->size(), 60);
         window->tickGUIUpdate(); // nothing new

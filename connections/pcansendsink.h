@@ -141,6 +141,7 @@ public:
         QVector<CommFrame> frames;
         QList<CANConnection::SendTicket> results;
         QList<SendConfirmation> confirmations; // issue #17: after results, before frames
+        QVector<CommFrame> sent; // issue #22 7786569171: the frames confirmed, for the frame table only
     };
     void setDeliveryWake(std::function<void()> wake);
     Delivery takeDelivery();
@@ -199,6 +200,7 @@ private:
     QVector<CommFrame> mReceived;
     QList<CANConnection::SendTicket> mResults;
     QList<SendConfirmation> mConfirmations;
+    QVector<CommFrame> mSent; // at most the delivery buffer; only shown, so more are left out uncounted
     struct Unconfirmed { quint64 ticket = 0; quint32 id = 0; bool extended = false; QByteArray data; };
     std::deque<Unconfirmed> mUnconfirmed; // accepted, echo still to come (device worker)
     std::function<void()> mDeliveryWake;

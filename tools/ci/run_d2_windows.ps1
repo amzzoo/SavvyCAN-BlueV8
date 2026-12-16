@@ -332,7 +332,7 @@ try {
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal','failedStartDoesNotReportPreviousSession',
         'acceptanceVolumeValid','acceptanceVolumeProblems','acceptanceHeaderProblemNamesTheCause(empty)','acceptanceHeaderProblemNamesTheCause(version)','acceptanceSessionReport','acceptancePanelAfterStop',
         'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals','traceSegmentSizeIsASetting','captureStateReceivedCount','captureStateFrameStats',
-        'sendEchoConfirmsFrames','ackErrorsStopSendSession',
+        'sendEchoConfirmsFrames','sentFramesAreForDisplayOnly','ackErrorsStopSendSession',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
         'captureSessionsRestoreAfterRestart','captureSessionsUploadChain','captureSessionsUploadAsksForThePassword','captureSessionsRecheckAfterFail',
@@ -405,11 +405,11 @@ try {
                 'liveInputEndStopsTheRun(start-failed)','liveInputEndStopsTheRun(device-fault)',
                 'liveInputEndStopsTheRun(taken-over)','liveInputEndStopsTheRun(display-dropped)',
                 'mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion','liveChannelUpdate','backlogKeepsTheLogicClock',
-                'startRecordFailureReleasesTheSession','mainWindowLayoutOrder','leftStatsPcanFramesPerSecond','leftStatsNotAvailableAndClear','mainWindowLiveTableShowsNewestFifty','leftStatsRefreshIsASetting','leftStatsLogicFollowsRefresh','displaySettingsApplyOnSave',
+                'startRecordFailureReleasesTheSession','mainWindowLayoutOrder','leftStatsPcanFramesPerSecond','leftStatsNotAvailableAndClear','mainWindowLiveTableOneRowPerId','leftStatsRefreshIsASetting','leftStatsLogicFollowsRefresh','displaySettingsApplyOnSave',
                 'leftStatsDroppedAndFilterDetails','leftStatsLogicStatsFromRun','logicFaultsStopTheRun(onTick)','logicFaultsStopTheRun(error)') } elseif ($case -eq 'afm_isolation') { @(
                 'pcanCaptureAndSimulationExclusive','onFrameFilterPcanSessionRecordsEveryFrame','captureWithJsPcanSession','captureDuringUpdateKeepsCurrentLogic','sustainedLiveLoad','shadowModeNeverSends','mainWindowCaptureExclusion','mainWindowCaptureWithJs','dailyViewAndUpdateDuringCapture','captureDeviceChangedDuringQuestion',
                 'liveAndReplayNeverMix','frameTypesAreSeparated','healthHistoryStopsGrowing','sendSessionDiagnosticRetry','sendSessionMultiFrameRetryNeedsLastEcho') } elseif ($case -eq 'ui') { @(
-                'senderGetsCopiesNotTheLiveList','frameColoursByKind','liveViewShowsNewestFifty','liveViewRowsIsASetting','frameListStartsWhenMaximumCannotBeReserved') } else { @() }
+                'senderGetsCopiesNotTheLiveList','frameColoursByKind','liveViewOneRowPerId','liveViewTimesAndColours','liveViewShowsSentFrames','frameListStartsWhenMaximumCannotBeReserved') } else { @() }
             try {
                 if ($case -eq 'afm') {
                     $env:BLUEV8_AFM_LIVE_CHANNEL = '1'

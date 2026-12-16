@@ -63,6 +63,9 @@ public:
     void deliverTransmitResults(const QList<CANConnection::SendTicket>& results);
     // Issue #17: echo confirmations of a PCAN send session (frameConfirmed), GUI thread.
     void deliverConfirmations(const QList<SendConfirmation>& confirmations);
+    // Issue #22 7786569171: the frames so confirmed, to be shown as sent (framesSent); GUI thread,
+    // connection-local bus numbers.
+    void deliverSentFrames(CANConnection* pConn_p, QVector<CommFrame> frames);
 
     /**
      * @brief Add a new filter for the targetted frames. If a frame matches it will immediately be sent via the targettedFrameReceived signal
@@ -92,6 +95,7 @@ signals:
     void frameTransmitResult(const CANConnection::SendTicket& result);
     // Issue #17: the frame with this ticket was sent on the bus at pcanUs (the driver's echo).
     void frameConfirmed(quint64 ticket, qint64 pcanUs);
+    void framesSent(const QVector<CommFrame>& frames); // display only: not received frames, in no list
     void connectionStatusUpdated(int conns);
     void connectionListChanged();
 
