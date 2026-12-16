@@ -4978,6 +4978,30 @@ private slots:
         QCOMPARE(v.firstNumber, qint64(1)); QCOMPARE(v.lastNumber, qint64(5)); QCOMPARE(v.bytes, qint64(data.size()));
         QVERIFY(v.lastLineComplete); QCOMPARE(v.issueCount, qint64(0));
     }
+    // Issue #22 7781531899: "header missing or wrong" said neither which nor whether the file held data.
+    void acceptanceHeaderProblemNamesTheCause_data() {
+        QTest::addColumn<QByteArray>("data"); QTest::addColumn<QString>("expected");
+        const QByteArray record = trcRecord(1, 0.0);
+        QTest::newRow("empty") << QByteArray()
+            << "PCAN_USBBUS1_1.trc is empty (0 bytes); frames received in this session: 7";
+        QTest::newRow("no header") << record << "PCAN_USBBUS1_1.trc (*, 1 records): no $FILEVERSION line, no $STARTTIME line";
+        QTest::newRow("version") << QByteArray(trcHeader()).replace("=1.1", "=2.0") + record
+            << "PCAN_USBBUS1_1.trc (*, 1 records): file version is 2.0, not 1.1";
+        QTest::newRow("no start time") << ";$FILEVERSION=1.1\r\n" + record << "PCAN_USBBUS1_1.trc (*, 1 records): no $STARTTIME line";
+        QTest::newRow("bad start time") << trcHeader("soon") + record << "PCAN_USBBUS1_1.trc (*, 1 records): $STARTTIME is not a number";
+        QTest::newRow("fine") << trcHeader() + record << "every volume has $FILEVERSION=1.1 and a $STARTTIME";
+    }
+    void acceptanceHeaderProblemNamesTheCause() {
+        QFETCH(QByteArray, data); QFETCH(QString, expected);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        writeFile(dir.filePath("PCAN_USBBUS1_1.trc"), data);
+        writeFile(dir.filePath("session.json"), R"({"final_state":{"received":7}})");
+        const auto r = Acceptance::checkSession(dir.path());
+        const auto* x = row(r, "TRC 1.1 headers"); QVERIFY(x);
+        QCOMPARE(x->mark, qstrcmp(QTest::currentDataTag(), "fine") ? Acceptance::Mark::Fail : Acceptance::Mark::Pass);
+        const QStringList parts = expected.split('*'); // '*': the file size
+        QVERIFY2(x->detail.startsWith(parts.first()) && x->detail.endsWith(parts.last()), qPrintable(x->detail));
+    }
     void acceptanceVolumeProblems() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         QByteArray data = trcHeader();

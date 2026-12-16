@@ -330,7 +330,7 @@ try {
         'traceStorageEmptyVolumeDoesNotProveGrowth','traceStorageLockedVolumeIsQueryFailure',
         'traceReadySnapshotAndRecordingInterval','stopRequestRecordedWhileWorkerBlocked',
         'traceRetryPersistsFinalEvidence','diagnosticsFinalRefreshFailureRetainsOriginal','failedStartDoesNotReportPreviousSession',
-        'acceptanceVolumeValid','acceptanceVolumeProblems','acceptanceSessionReport','acceptancePanelAfterStop',
+        'acceptanceVolumeValid','acceptanceVolumeProblems','acceptanceHeaderProblemNamesTheCause(empty)','acceptanceHeaderProblemNamesTheCause(version)','acceptanceSessionReport','acceptancePanelAfterStop',
         'sessionZipPackAndVerify','sessionZipFailuresKeepOriginals','traceSegmentSizeIsASetting','captureStateReceivedCount','captureStateFrameStats',
         'sendEchoConfirmsFrames','ackErrorsStopSendSession',
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
