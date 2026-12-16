@@ -17,6 +17,7 @@
 #include <QRegularExpression>
 #include "../qtest_serialized_messages.h"
 #include "bluev8settingsdialog.h"
+#include "buildinfo.h"
 #include "r2dialogs.h"
 #include "afm/afmrunsettings.h"
 #include "afm/afmsimworker.h"
@@ -553,6 +554,18 @@ private slots:
     // refused one saves nothing (never cut to fit, an empty field never read as 0); 0 is a value
     // where the range allows it; values saved by older builds are shown and kept; Restore defaults
     // puts the defaults in the fields for Save; the R2 key is replaced only by a complete pair.
+    // Issue #22 7780447578: the title names the build; CI checks the installed program's title too.
+    void titleShowsBuildNumber() {
+        const QString sha = "4f60e7d7947ca59964a3c780bd3af145181f6f1e";
+        QCOMPARE(BlueV8Build::label("243", sha), QString("build 243 (4f60e7d)"));
+        QCOMPARE(BlueV8Build::label("", sha), QString("local build (4f60e7d)"));
+        QCOMPARE(BlueV8Build::label("", ""), QString("local build"));
+        const QString number = qEnvironmentVariable("GITHUB_RUN_NUMBER");
+        QVERIFY2(BlueV8Build::label().startsWith(number.isEmpty() ? QString("local build") : "build " + number + " ("),
+                 qPrintable(BlueV8Build::label()));
+        QVERIFY2(BlueV8Build::windowTitle().startsWith("BlueV8 SavvyCAN - " + BlueV8Build::label() + " [Built "),
+                 qPrintable(BlueV8Build::windowTitle()));
+    }
     void bluev8SettingsWindow() {
         const auto clearSaved = [] {
             QSettings q;

@@ -706,6 +706,9 @@ Integrity
                               uninstaller_present = (Test-Path $uninstaller) }
         $check = Test-PackageStart $inst
         foreach ($k in $check.Keys) { $result["start_$k"] = $check[$k] }
+        # Issue #22 7780447578: the window title names the same build as the installer.
+        $label = if ($env:GITHUB_RUN_NUMBER) { "build $env:GITHUB_RUN_NUMBER ($short)" } else { "local build ($short)" }
+        $result.title_shows_build = "$($result.start_window_title)".Contains($label)
 
         # User data stand-ins: a capture and a file in captures\ must survive upgrade and uninstall.
         $captures = Join-Path $inst 'captures'
@@ -735,7 +738,7 @@ Integrity
             ForEach-Object { [IO.Path]::GetRelativePath($inst, $_.FullName).Replace('\','/') })
         $result.installed_files_left = @($result.left_after_uninstall | Where-Object { $shipped -contains $_ })
         $result | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $logPath 'installer-check.json')
-        $ok = $result.start_ok -and $result.uninstaller_present -and $result.upgrade_keeps_capture -and $result.upgrade_exe_present -and
+        $ok = $result.start_ok -and $result.title_shows_build -and $result.uninstaller_present -and $result.upgrade_keeps_capture -and $result.upgrade_exe_present -and
               $result.registered_install_dir -eq $inst -and $result.registered_uninstall -and
               $result.uninstall_removed_exe -and $result.uninstall_removed_uninstaller -and $result.uninstall_cleared_registry -and
               $result.uninstall_keeps_capture -and

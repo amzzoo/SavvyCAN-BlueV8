@@ -129,6 +129,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     main.cpp
     mainsettingsdialog.cpp mainsettingsdialog.h
     mainwindow.cpp mainwindow.h captureerrorslot.h
+    buildinfo.cpp buildinfo.h # issue #22: the build number in the window title
     readinesspanel.cpp readinesspanel.h systemreadiness.cpp systemreadiness.h connections/capturelocation.h
     systemload.cpp systemload.h systemloadstate.h
     leftstatspanel.cpp leftstatspanel.h # issue #4 7538044052: main-window left-side statistics
@@ -267,7 +268,9 @@ if(USE_LIBUSB)
 endif()
 
 # Issue #2: the build's commit for session.json (CI: GITHUB_SHA; else git at configure time; else UNKNOWN).
-# Only pcandiagnostics.cpp sees it, so a new commit does not rebuild everything.
+# Only pcandiagnostics.cpp and buildinfo.cpp see it, so a new commit does not rebuild everything.
+# Issue #22 7780447578: buildinfo.cpp also gets the CI run number, the installer's version number
+# (run_d2_windows.ps1 AppVer 0.0.0.<number>); none: a local build.
 set(BLUEV8_BUILD_SHA "$ENV{GITHUB_SHA}")
 if(NOT BLUEV8_BUILD_SHA)
     execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -275,6 +278,10 @@ if(NOT BLUEV8_BUILD_SHA)
 endif()
 if(BLUEV8_BUILD_SHA MATCHES "^[0-9a-f]+$")
     set_source_files_properties(connections/pcandiagnostics.cpp PROPERTIES COMPILE_DEFINITIONS "BLUEV8_BUILD_SHA=\"${BLUEV8_BUILD_SHA}\"")
+    set_property(SOURCE buildinfo.cpp APPEND PROPERTY COMPILE_DEFINITIONS "BLUEV8_BUILD_SHA=\"${BLUEV8_BUILD_SHA}\"")
+endif()
+if("$ENV{GITHUB_RUN_NUMBER}" MATCHES "^[0-9]+$")
+    set_property(SOURCE buildinfo.cpp APPEND PROPERTY COMPILE_DEFINITIONS "BLUEV8_BUILD_NUMBER=\"$ENV{GITHUB_RUN_NUMBER}\"")
 endif()
 option(BLUEV8_NATIVE_PCAN "Build the Windows x64 native PCAN-Basic passive backend" ${WIN32})
 set(PCAN_BASIC_INCLUDE_DIR "" CACHE PATH "Directory containing the official PEAK PCANBasic.h")
