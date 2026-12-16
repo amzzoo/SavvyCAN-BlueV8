@@ -8060,15 +8060,18 @@ private slots:
         const QString html = summaryHtml(s, true, nowMs(), capture, true);
         QVERIFY(html.contains("#c62828")); // CPU 90% and memory 91%: high
         QVERIFY(html.contains("UNKNOWN")); QVERIFY(html.contains("N/A"));
-        QVERIFY(html.contains("OVERRUN 3")); QVERIFY(html.contains("QOVERRUN 1"));
-        QVERIFY(html.contains("5/64")); QVERIFY(html.contains("R2"));
-        // Issue #4 7552123787: the drive only, and no Read / Write words; issue #15 item 2: shown as D:\.
-        QVERIFY(html.contains("Disk UNKNOWN active")); // not mapped
+        QVERIFY(html.contains("<b>Receive OVERRUN</b> 3")); QVERIFY(html.contains("<b>QOVERRUN</b> 1"));
+        QVERIFY(html.contains("<b>Backlog</b> 5/64")); QVERIFY(html.contains("R2"));
+        // Issue #4 7552123787: the drive only, and no Read / Write words; issue #15 item 2: shown as D:\,
+        // issue #22 7772193321: as Active(D:\), names bold, the transfer rate named, no "System Load".
+        QVERIFY(html.contains("<b>Active(disk UNKNOWN)</b> ")); // not mapped
+        QVERIFY2(html.startsWith("<b>CPU</b> "), qPrintable(html)); QVERIFY(!html.contains("System Load"));
+        QVERIFY(html.contains("<b>Memory</b> ")); QVERIFY(html.contains("<b>Queue</b> "));
         QVERIFY(!html.contains("Read/write")); QVERIFY(!html.contains("Capture disk"));
-        QVERIFY(html.contains("Latency ")); QVERIFY(html.contains(" MB/s"));
+        QVERIFY(html.contains("<b>Latency</b> ")); QVERIFY(html.contains("<b>Speed</b> ")); QVERIFY(html.contains(" MB/s"));
         s.disk = QStringLiteral("D: (PhysicalDisk 1)");
         const QString mapped = summaryHtml(s, true, nowMs(), capture, false);
-        QVERIFY2(mapped.contains(QStringLiteral("D:\\ active ")), qPrintable(mapped));
+        QVERIFY2(mapped.contains(QStringLiteral("<b>Active(D:\\)</b> ")), qPrintable(mapped));
         QVERIFY(!mapped.contains("PhysicalDisk"));
         QCOMPARE(driveShown(QStringLiteral("C: (PhysicalDisk 0)")), QStringLiteral("C:\\"));
         QCOMPARE(driveShown(QStringLiteral("d:")), QStringLiteral("d:\\"));
@@ -8172,7 +8175,7 @@ private slots:
             QVERIFY(tryLatest(&s)); QCOMPARE(s.sequence, quint64(0)); // the old values were cleared
             QCOMPARE(healthJson(nowMs()).value("state").toString(), QString("no_sample_yet"));
             bar.refresh();
-            QVERIFY(bar.text().contains(QString::fromUtf8("restarts once the previous sample ends")));
+            QVERIFY(bar.text().contains(QString::fromUtf8("Restarts once the previous sample ends")));
             gate->release.release();
             // The stuck sample ends and is dropped; only then the new sampler starts.
             QTRY_VERIFY_WITH_TIMEOUT(!bar.waitingForOldSampler(), 5000);
