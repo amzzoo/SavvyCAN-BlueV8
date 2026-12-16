@@ -9,7 +9,8 @@
 ; then removes folders only if empty: captures\, settings, saved R2 key and upload records are never touched.
 ; Never contains PCANBasic.dll or any PEAK driver: the app's System Readiness check points to PEAK's setup.
 ;
-; Defines (makensis /D): SrcDir (package folder), OutDir, AppVer (x.x.x.x), Commit (short SHA),
+; Defines (makensis /D): SrcDir (package folder), OutDir, AppVer (x.x.x.x), AppLabel (V242.<build number>, the
+; version shown everywhere, issue #22), Commit (short SHA),
 ; InfoFile (README with UTF-8 BOM), UninstallList (generated .nsh of Delete/RMDir lines).
 
 !ifndef SrcDir
@@ -27,6 +28,9 @@
 !ifndef AppVer
   !define AppVer "0.0.0.0"
 !endif
+!ifndef AppLabel
+  !define AppLabel "V${AppVer}"
+!endif
 !ifndef Commit
   !define Commit "local"
 !endif
@@ -43,11 +47,11 @@ Name "${AppName}"
 OutFile "${OutDir}\BlueV8-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\BlueV8 SavvyCAN"
 InstallDirRegKey HKCU "${AppKey}" "InstallDir"
-BrandingText "${AppName} ${AppVer} (${Commit})"
+BrandingText "${AppName} ${AppLabel} (${Commit})"
 
 VIProductVersion "${AppVer}"
 VIAddVersionKey "ProductName" "${AppName}"
-VIAddVersionKey "ProductVersion" "${AppVer} (${Commit})"
+VIAddVersionKey "ProductVersion" "${AppLabel} (${Commit})"
 VIAddVersionKey "FileVersion" "${AppVer}"
 VIAddVersionKey "FileDescription" "${AppName} setup"
 VIAddVersionKey "CompanyName" "BlueV8"
@@ -96,7 +100,7 @@ Section "${AppName}" SecApp
   CreateShortcut "$SMPROGRAMS\${AppName}\Uninstall ${AppName}.lnk" "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "${AppKey}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UninstKey}" "DisplayName" "${AppName}"
-  WriteRegStr HKCU "${UninstKey}" "DisplayVersion" "${AppVer} (${Commit})"
+  WriteRegStr HKCU "${UninstKey}" "DisplayVersion" "${AppLabel} (${Commit})"
   WriteRegStr HKCU "${UninstKey}" "Publisher" "BlueV8"
   WriteRegStr HKCU "${UninstKey}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UninstKey}" "DisplayIcon" "$INSTDIR\SavvyCAN.exe"

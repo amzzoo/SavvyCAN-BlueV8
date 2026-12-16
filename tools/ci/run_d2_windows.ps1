@@ -85,6 +85,13 @@ function Test-PackageStart {
         $result.qt6core_from_package -and $result.vcruntime_from_package -and $result.modules_from_qt_install.Count -eq 0)
     return $result
 }
+function Get-BuildVersion {
+    # Issue #22 7780720498: "V242.244", SavvyCAN's VERSION and the CI run number; the same as BlueV8Build::label().
+    $base = [regex]::Match((Get-Content -Raw (Join-Path $repoRoot 'config.h')), '#define\s+VERSION\s+(\d+)').Groups[1].Value
+    if (-not $base) { throw 'VERSION not found in config.h' }
+    $number = if ($env:GITHUB_RUN_NUMBER) { $env:GITHUB_RUN_NUMBER } else { 'local' }
+    return "V$base.$number"
+}
 function Save-NinjaTiming {
     param([string]$Name, [string]$TestPath)
     # Diagnostic only. Work intervals overlap; their sum is not build wall time.
@@ -540,6 +547,7 @@ try {
 BlueV8 SavvyCAN - Windows x64
 =============================
 
+Version: $(Get-BuildVersion)
 Build: commit $commit, Qt 6.8.3 (MSVC 2022 x64), MSVC tools $env:VCToolsVersion, Release.
 CI run: $run
 
@@ -675,9 +683,10 @@ Integrity
                  @($dirs | ForEach-Object { 'RMDir "$INSTDIR\' + (& $nsisPath $_) + '"' })
         $uninstallList = Join-Path $work 'uninstall-files.nsh'
         [IO.File]::WriteAllLines($uninstallList, [string[]]$lines, [Text.UTF8Encoding]::new($true))
-        $runNo = if ($env:GITHUB_RUN_NUMBER) { $env:GITHUB_RUN_NUMBER } else { '0' }
+        $version = Get-BuildVersion
+        $appVer = $version.Substring(1).Replace('local', '0') + '.0.0' # Windows file versions are four numbers
         $win = { param([string]$Path) [IO.Path]::GetFullPath($Path) }
-        Invoke-Logged 'makensis' $makensis @('/V3', "/DSrcDir=$(& $win $src)", "/DOutDir=$(& $win $outDir)", "/DAppVer=0.0.0.$runNo",
+        Invoke-Logged 'makensis' $makensis @('/V3', "/DSrcDir=$(& $win $src)", "/DOutDir=$(& $win $outDir)", "/DAppVer=$appVer", "/DAppLabel=$version",
             "/DCommit=$short", "/DInfoFile=$(& $win $info)", "/DUninstallList=$(& $win $uninstallList)",
             (Join-Path $repoRoot 'tools/ci/bluev8-setup.nsi'))
         $setup = Join-Path $outDir 'BlueV8-Setup-x64.exe'
@@ -706,9 +715,12 @@ Integrity
                               uninstaller_present = (Test-Path $uninstaller) }
         $check = Test-PackageStart $inst
         foreach ($k in $check.Keys) { $result["start_$k"] = $check[$k] }
-        # Issue #22 7780447578: the window title names the same build as the installer.
-        $label = if ($env:GITHUB_RUN_NUMBER) { "build $env:GITHUB_RUN_NUMBER ($short)" } else { "local build ($short)" }
+        # Issue #22: the window title, Windows' installed apps list and the setup's properties name the same build.
+        $label = "$version ($short)"
         $result.title_shows_build = "$($result.start_window_title)".Contains($label)
+        $result.registered_version = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BlueV8 SavvyCAN' -ErrorAction SilentlyContinue).DisplayVersion
+        $result.setup_version = "$((Get-Item $setup).VersionInfo.ProductVersion)".Trim()
+        $result.versions_match = $result.title_shows_build -and $result.registered_version -eq $label -and $result.setup_version -eq $label
 
         # User data stand-ins: a capture and a file in captures\ must survive upgrade and uninstall.
         $captures = Join-Path $inst 'captures'
@@ -738,7 +750,7 @@ Integrity
             ForEach-Object { [IO.Path]::GetRelativePath($inst, $_.FullName).Replace('\','/') })
         $result.installed_files_left = @($result.left_after_uninstall | Where-Object { $shipped -contains $_ })
         $result | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $logPath 'installer-check.json')
-        $ok = $result.start_ok -and $result.title_shows_build -and $result.uninstaller_present -and $result.upgrade_keeps_capture -and $result.upgrade_exe_present -and
+        $ok = $result.start_ok -and $result.versions_match -and $result.uninstaller_present -and $result.upgrade_keeps_capture -and $result.upgrade_exe_present -and
               $result.registered_install_dir -eq $inst -and $result.registered_uninstall -and
               $result.uninstall_removed_exe -and $result.uninstall_removed_uninstaller -and $result.uninstall_cleared_registry -and
               $result.uninstall_keeps_capture -and

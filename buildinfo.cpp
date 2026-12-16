@@ -1,4 +1,5 @@
 #include "buildinfo.h"
+#include "config.h"
 
 // CMakeLists.txt defines both for this file only, so a new commit rebuilds just this file (which
 // also keeps __DATE__ right).
@@ -11,8 +12,8 @@
 
 QString BlueV8Build::label(const QString& number, const QString& sha)
 {
-    const QString build = number.isEmpty() ? QStringLiteral("local build") : QStringLiteral("build ") + number;
-    return sha.isEmpty() ? build : QStringLiteral("%1 (%2)").arg(build, sha.left(7));
+    const QString version = QStringLiteral("V%1.%2").arg(QString::number(VERSION), number.isEmpty() ? QStringLiteral("local") : number);
+    return sha.isEmpty() ? version : QStringLiteral("%1 (%2)").arg(version, sha.left(7));
 }
 
 QString BlueV8Build::label()
@@ -22,5 +23,5 @@ QString BlueV8Build::label()
 
 QString BlueV8Build::windowTitle()
 {
-    return QStringLiteral("BlueV8 SavvyCAN - %1 [Built %2]").arg(label(), QStringLiteral(__DATE__));
+    return QStringLiteral("BlueV8 SavvyCAN %1 [Built %2]").arg(label(), QStringLiteral(__DATE__));
 }

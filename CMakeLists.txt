@@ -269,8 +269,8 @@ endif()
 
 # Issue #2: the build's commit for session.json (CI: GITHUB_SHA; else git at configure time; else UNKNOWN).
 # Only pcandiagnostics.cpp and buildinfo.cpp see it, so a new commit does not rebuild everything.
-# Issue #22 7780447578: buildinfo.cpp also gets the CI run number, the installer's version number
-# (run_d2_windows.ps1 AppVer 0.0.0.<number>); none: a local build.
+# Issue #22 7780720498: buildinfo.cpp also gets the CI run number, the version's suffix (V242.<number>,
+# as in the installer: run_d2_windows.ps1 Get-BuildVersion); none: a local build.
 set(BLUEV8_BUILD_SHA "$ENV{GITHUB_SHA}")
 if(NOT BLUEV8_BUILD_SHA)
     execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

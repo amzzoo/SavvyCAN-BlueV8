@@ -248,12 +248,13 @@ main 那边只多了名单里的文档时，CI 后再合 main 也行，脚本复
 1. 取 CI 的安装包：`BlueV8-Setup-x64.exe` 这个 artifact 上传时 `archive: false`，`gh run download` 会失败；
    用 `gh api repos/amzzoo/SavvyCAN-BlueV8/actions/artifacts/<id>/zip > BlueV8-Setup-x64.exe`
    （id 用 `gh api repos/amzzoo/SavvyCAN-BlueV8/actions/runs/<run>/artifacts` 查），算 SHA256。
-2. `gh release create installer-<构建号> BlueV8-Setup-x64.exe --target <main 全 40 位 SHA> --title "BlueV8 build <构建号>" --notes-file <说明>`。
-   构建号是那次 CI 的 run number（`gh run view <run> --json number`）。软件标题栏、安装包属性和 Windows「已安装的应用」
-   （`0.0.0.<构建号>`）写的都是它，用户只对这一个数字（#22 7780447578；build 241 及以前的标签用 main 的前 7 位）。
-   说明写：构建号和 CI 测过的提交、源码提交（和 CI 测过的分支提交树相同，或只差上面文档名单里的文件）、CI 链接、SHA256、带加密的默认凭据（第一次用要输 BlueV8 密码，密码不写在说明里；手动在 File → GitHub Account...、
+2. `gh release create installer-<版本> BlueV8-Setup-x64.exe --target <main 全 40 位 SHA> --title "BlueV8 <版本>" --notes-file <说明>`。
+   版本写成 `V242.244`：前面是 `config.h` 的 `VERSION`，后面是那次 CI 的 run number（`gh run view <run> --json number`）。
+   软件标题栏、安装包属性和 Windows「已安装的应用」写的都是它，CI 检查三处一致（#22 7780720498；241 及以前的
+   标签用 main 的前 7 位，「已安装的应用」写 `0.0.0.<run number>`）。
+   说明写：版本和 CI 测过的提交、源码提交（和 CI 测过的分支提交树相同，或只差上面文档名单里的文件）、CI 链接、SHA256、带加密的默认凭据（第一次用要输 BlueV8 密码，密码不写在说明里；手动在 File → GitHub Account...、
    File → BlueV8 Settings… 设的 R2 key 优先）、没有代码签名时 Windows 提示怎么过、要先装 PEAK 驱动。
-3. 不登录验证：不带 token 用 `curl -sSL -o x.exe https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-<构建号>/BlueV8-Setup-x64.exe`
+3. 不登录验证：不带 token 用 `curl -sSL -o x.exe https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-<版本>/BlueV8-Setup-x64.exe`
    下载，比对 SHA256；`releases/latest/download/BlueV8-Setup-x64.exe` 应指向最新这份。
 
 默认凭据由本仓库的 Windows CI 从仓库 Secret 加密后编进去（`fork-build.yml`「Write the encrypted built-in credentials file」）。
