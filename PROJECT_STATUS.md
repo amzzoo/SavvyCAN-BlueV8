@@ -9,7 +9,7 @@
 - **没动：** session.json 仍然记完整提交号；保存的日志文件里 SavvyCAN 的 V242 不变。
 - **测试：** `titleShowsBuildNumber`；CI 的安装检查多比一项：装好的程序标题、「已安装的应用」、安装包属性三处要一致（`versions_match`）。
 - **验证：** CI [49867529453](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49867529453)（run 244，01ec1147）通过，D2 316 项全过，装好的程序三处都是 `V242.244 (01ec114)`。本机：P1 五项通过；D2 314 项通过，只有 `diagnosticsRecoverySkipsLinks` 失败（这台电脑一直失败，CI 通过）。
-- **已发布：** 合并后发 installer-V242.244，结果见 #22。
+- **已发布：** main `6de2fa7`，[installer-V242.244](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-V242.244)，SHA-256 `e1d185f0…`，不登录下载和 latest 都核对过。回报 7781288827。
 
 ## 上一 Checkpoint：诊断线程改普通优先级（2026-12-16，分支 `codex/d2-windows-claude-diag-priority-20261216`）
 
