@@ -190,7 +190,7 @@ bool PcanDiagnostics::refreshFinalState()
     // Owner serializes calls and has joined the previous run. No Reader or GUI I/O.
     if (isRunning() || mFinalAttemptedRevision.load() == mState->finalRevision.load()) return false;
     mRefreshOnly = true;
-    start(QThread::LowPriority);
+    start(QThread::NormalPriority); // as in PCANBasicConnection::piStarted: the owner waits for it
     return true;
 }
 PcanDiagnostics::Startup PcanDiagnostics::waitUntilReady(unsigned long timeoutMs)
