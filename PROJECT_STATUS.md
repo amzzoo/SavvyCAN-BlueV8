@@ -13,7 +13,7 @@
 - **满载测量（这台电脑，不进测试）：** 每秒 4000 帧（500k 跑满）、130 个 ID，列表到 248 万帧：平均每次刷新 12–13 ms（画面每 250 ms 刷新一次）；一次塞进 200 万帧后的第一次 185 ms，其余不超过 43 ms。
 - **测试：** 新加 `liveViewOneRowPerId`、`liveViewTimesAndColours`、`liveViewShowsSentFrames`、`mainWindowLiveTableOneRowPerId`、`sentFramesAreForDisplayOnly`，替掉 `liveViewShowsNewestFifty`、`liveViewRowsIsASetting`、`mainWindowLiveTableShowsNewestFifty`。都是模拟的报文，没有实车验证。
 - **验证：** CI run 49918117355（249，0cf5369d）成功：D2 328 过 0 失败；P1 全过（1 项跳过）；r2 32 过 1 跳过；安装包检查 versions_match。本地 P1 5/5、D2 只有本机一直失败的 `diagnosticsRecoverySkipsLinks`。
-- **已发布：** 待发布 V242.249。
+- **已发布：** `installer-V242.249`（main 6c78a7c9），SHA-256 `e86c63ef3940e0a2a14287a68c6cbad55e0f50090939b69dda3e880c3e4c649f`，两个匿名下载一致。等维护者上车试。
 
 ## 上一 Checkpoint：Capture Result 单独开窗、电池提醒、Vehicle State 记住、Stop 带数字（2026-12-17，分支 `codex/d2-windows-claude-issue22-resultwin-20261217`）
 
