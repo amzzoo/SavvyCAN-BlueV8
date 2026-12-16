@@ -14,6 +14,7 @@
 #include "sessionacceptance.h"
 #include "sessionzip.h"
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QPointer>
 #include <QTimer>
@@ -22,6 +23,7 @@
 #include <functional>
 #include <memory>
 
+class QLabel;
 class QPushButton;
 class QTableWidget;
 class R2UploadDialog;
@@ -60,6 +62,15 @@ public:
     bool checkFolder(const QString& folder);
     // Upload / Resume Upload: Check -> ZIP -> Upload. false when refused at once.
     bool upload(const QString& folder);
+    // Issue #22 7781783595, the Upload All button: every session not uploaded yet whose check is not
+    // FAIL, oldest first, one after the other, each as its own Upload does it. One that fails keeps its
+    // error in its row and the next goes on. It waits during a capture and continues after Stop.
+    void uploadAll();
+    // The session being uploaded is finished; the ones after it are not started.
+    void stopUploadAll();
+    bool uploadingAll() const { return mBatch.on; }
+    QPushButton* uploadAllButton() const { return mUploadAll; }
+    QString uploadAllText() const; // the line under the title: progress, then the result
     // Asks first; false when refused, not confirmed, or not fully deleted (the row says why).
     bool deleteSession(const QString& folder);
 
@@ -89,6 +100,16 @@ private:
         int uploadedPermille = 0;
     };
     struct RowError { Stage stage = Stage::None; QString text; };
+    // What an Upload that did not succeed means for Upload All: the next session, this one again when
+    // it can run (a capture or another R2 operation came first), or the end (it would fail for each).
+    enum class Then { Next, Again, StopAll };
+    struct Batch {
+        bool on = false, stopping = false;
+        QStringList waiting; // keys, in upload order
+        QString current;     // the key being uploaded, empty between two
+        int total = 0, uploaded = 0, failed = 0, skippedFail = 0, left = 0;
+        QString reason;      // why it stopped early, empty when it did not
+    };
     struct WorkProgress {
         std::atomic_int step{0}; // 1 checking, 2 verifying the check, 3 verifying a ZIP, 4 packing
         std::atomic<qint64> done{0}, total{0};
@@ -113,9 +134,14 @@ private:
     void continueWaitingChain();
     void uploadStageFinished(const R2::Uploader::Result& result);
     void pollUploader();
-    void endChain(bool ok, Stage stage = Stage::None, const QString& error = {});
+    void endChain(bool ok, Stage stage = Stage::None, const QString& error = {}, Then then = Then::Next);
+    Then whenNotStarted() const;
+    void continueUploadAll(); // starts the next session when it may run now
+    void renderUploadAll();
 
     QTableWidget* mTable = nullptr;
+    QPushButton* mUploadAll = nullptr;
+    QLabel* mUploadAllText = nullptr;
     QList<Session> mSessions;
     QHash<QString, RowError> mErrors;  // by folder key
     QString mSeenRoot;                 // root of the last session observed (the one in use)
@@ -134,6 +160,11 @@ private:
     QPointer<R2UploadDialog> mUploader;
     bool mChainWaits = false; // the chain's upload paused for a capture: startChainWork after it
     int mUploadPermille = 0;
+
+    Batch mBatch;             // Upload All: the running one, or the result of the last
+    QTimer mBatchTimer;
+    bool mCheckWanted = false; // the session just captured still waits for its automatic check
+    QElapsedTimer mIdleSince;  // since the last capture ended
 
     Acceptance::Report mReport;
     SessionZip::Result mZip;

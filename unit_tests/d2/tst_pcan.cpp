@@ -6066,6 +6066,129 @@ private slots:
         QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
         QVERIFY(panel.error(s).isEmpty());
     }
+    // Issue #22 7781783595, Upload All: one press uploads every session not uploaded yet, oldest first.
+    // One already uploaded and one whose check is FAIL are left alone.
+    void captureSessionsUploadAll() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 16), QTime(2, 0), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_";
+        QStringList s;
+        for (int i = 0; i < 4; ++i) s << makeCheckedSession(root.path(), sessionName(t0.addSecs(60 * i)));
+        QVERIFY(saveCheck(s[0])); QVERIFY(saveCheck(s[3])); // s[2] is not checked yet
+        QVERIFY(QFile::rename(QDir(s[1]).filePath(prefix + "PCAN_USBBUS1_2.trc"), QDir(s[1]).filePath(prefix + "PCAN_USBBUS1_3.trc")));
+        QVERIFY(saveCheck(s[1], false));
+        CaptureSessionsPanel panel;
+        QVERIFY(uploadAndWait(panel, s[0]));
+        const int before = int(r2.s3.objects.size());
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+        QCOMPARE(panel.uploadAllButton()->text(), QString("Upload All"));
+        QVERIFY(panel.uploadAllButton()->isEnabled()); QVERIFY(panel.uploadAllText().isEmpty());
+        panel.uploadAllButton()->click();
+        QVERIFY(panel.uploadingAll());
+        QCOMPARE(panel.uploadAllButton()->text(), QString("Stop Upload All"));
+        QCOMPARE(panel.uploadAllText(), QString("0 of 2 uploaded, 1 skipped: Check FAIL"));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingAll(), 60000);
+        QCOMPARE(done.count(), 2);
+        QCOMPARE(done.at(0).at(0).toString(), s[2]); QVERIFY(done.at(0).at(1).toBool());
+        QCOMPARE(done.at(1).at(0).toString(), s[3]); QVERIFY(done.at(1).at(1).toBool());
+        for (int i : {0, 2, 3}) QCOMPARE(rowText(panel, s[i]), when(t0.addSecs(60 * i)) + " | PASS | Done | Uploaded | Delete");
+        QCOMPARE(panel.cellText(s[1], CaptureSessionsPanel::UploadColumn), QString("\u2014"));
+        QVERIFY(besideZips(s[1]).isEmpty());
+        QCOMPARE(int(r2.s3.objects.size()), before + 2);
+        QCOMPARE(panel.uploadAllText(), QString("Done: 2 of 2 uploaded, 1 skipped: Check FAIL"));
+        QCOMPARE(panel.uploadAllButton()->text(), QString("Upload All"));
+        panel.uploadAllButton()->click(); // only the FAIL is left
+        QVERIFY(!panel.uploadingAll());
+        QCOMPARE(panel.uploadAllText(), QString("Nothing to upload, 1 skipped: Check FAIL"));
+        QCOMPARE(done.count(), 2);
+    }
+    // A session that fails keeps its error in its row and the next goes on; without an R2 key, which
+    // every session would miss, Upload All ends at the first and says why.
+    void captureSessionsUploadAllAfterFailure() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 16), QTime(3, 0), QTimeZone::UTC);
+        const QString prefix = "20261207T130000000_cruise_";
+        QStringList s;
+        for (int i = 0; i < 3; ++i) s << makeCheckedSession(root.path(), sessionName(t0.addSecs(60 * i)));
+        QVERIFY(QFile::rename(QDir(s[0]).filePath(prefix + "PCAN_USBBUS1_2.trc"), QDir(s[0]).filePath(prefix + "PCAN_USBBUS1_3.trc")));
+        const QString refused = QFileInfo(s[1]).fileName();
+        r2.s3.fault = [refused](const FakeS3::Request& r) {
+            return r.key.contains(refused) ? FakeS3::Fault{FakeS3::FaultKind::Status, 403, "AccessDenied"} : FakeS3::Fault{};
+        };
+        {
+            CaptureSessionsPanel panel; QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+            panel.uploadAllButton()->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingAll(), 60000);
+            QCOMPARE(done.count(), 3);
+            QCOMPARE(panel.uploadAllText(), QString("Done: 1 of 3 uploaded, 2 failed (see its row)"));
+            QVERIFY(panel.error(s[0]).contains("Volume sequence")); QVERIFY(!panel.error(s[1]).isEmpty());
+            QCOMPARE(panel.cellText(s[2], CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
+        }
+        r2.s3.fault = {};
+        r2.store.clear();
+        const QString t = makeCheckedSession(root.path(), sessionName(t0.addSecs(300)));
+        CaptureSessionsPanel panel; QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
+        panel.uploadAllButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingAll(), 60000);
+        QCOMPARE(done.count(), 1); QCOMPARE(done.at(0).at(0).toString(), s[1]); // t was not tried
+        QVERIFY(besideZips(t).isEmpty());
+        QVERIFY2(panel.uploadAllText().startsWith("Stopped: 0 of 2 uploaded") && panel.uploadAllText().contains("key"),
+                 qPrintable(panel.uploadAllText()));
+    }
+    // A capture comes first: nothing starts while it runs, the session just captured is checked before
+    // the next upload, and one interrupted at its check goes on. Stop lets the running one finish.
+    void captureSessionsUploadAllAndCapture() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 16), QTime(4, 0), QTimeZone::UTC);
+        QStringList s;
+        for (int i = 0; i < 3; ++i) s << makeCheckedSession(root.path(), sessionName(t0.addSecs(60 * i)));
+        const QString captured = makeCheckedSession(root.path(), sessionName(t0.addSecs(600)));
+        CaptureSessionsPanel panel;
+        QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished), checked(&panel, &CaptureSessionsPanel::checked);
+        const auto idle = qScopeGuard([&] { R2UploadDialog::setCaptureBusy(false); });
+        CANConnection::CaptureControlState info;
+        info.directory = captured; info.active = true;
+        info.deviceReleased = info.diagnosticsComplete = info.namingComplete = false;
+        R2UploadDialog::setCaptureBusy(true); panel.observe(info);
+        panel.uploadAllButton()->click();
+        QTest::qWait(700);
+        QVERIFY(panel.uploadingAll()); QVERIFY(!panel.working()); QCOMPARE(done.count(), 0);
+        QVERIFY2(panel.uploadAllText().contains("waiting for the capture to stop"), qPrintable(panel.uploadAllText()));
+        info.active = false; // Stop, its files not final yet: the uploads still wait for its check
+        R2UploadDialog::setCaptureBusy(false); panel.observe(info);
+        QTest::qWait(700);
+        QVERIFY(!panel.working()); QCOMPARE(checked.count(), 0); QCOMPARE(done.count(), 0);
+        info.deviceReleased = info.diagnosticsComplete = info.namingComplete = true;
+        panel.observe(info);
+        QTRY_VERIFY_WITH_TIMEOUT(checked.count() >= 1, 30000);
+        QCOMPARE(checked.at(0).at(0).toString(), captured); QCOMPARE(done.count(), 0);
+        // The next capture begins while the first session of the list is being checked or packed.
+        QTRY_VERIFY_WITH_TIMEOUT(panel.working(), 30000);
+        panel.setLiveBusy(true); R2UploadDialog::setCaptureBusy(true);
+        QTest::qWait(700);
+        QVERIFY(panel.uploadingAll());
+        for (const auto& call : done) QVERIFY(call.at(1).toBool() || call.at(0).toString() == s[0]);
+        // Stop Upload All once the next upload is under way: that one ends, no other starts.
+        R2UploadDialog::setCaptureBusy(false); panel.setLiveBusy(false);
+        QTRY_VERIFY_WITH_TIMEOUT(panel.cellText(s[0], CaptureSessionsPanel::UploadColumn) == "Uploaded", 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(panel.working() || !panel.uploadingAll(), 30000);
+        panel.uploadAllButton()->click();
+        QVERIFY(!panel.uploadAllButton()->isEnabled() || !panel.uploadingAll());
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingAll(), 30000);
+        QCOMPARE(panel.cellText(s[1], CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
+        QCOMPARE(panel.cellText(s[2], CaptureSessionsPanel::UploadColumn), QString("\u2014"));
+        QCOMPARE(panel.uploadAllText(), QString("Stopped: 2 of 3 uploaded"));
+        panel.uploadAllButton()->click(); // goes on with what is left: s[2] and the session captured
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingAll(), 60000);
+        QCOMPARE(panel.uploadAllText(), QString("Done: 2 of 2 uploaded"));
+        for (const QString& folder : panel.sessions()) QCOMPARE(panel.cellText(folder, CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
+    }
     // Section 7: Delete asks first; a session being captured or uploaded is not deleted; the folder,
     // its ZIP(s), .zip.partial and .r2upload.json go, nothing else, and nothing on R2.
     void captureSessionsDelete() {

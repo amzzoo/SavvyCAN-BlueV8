@@ -436,7 +436,21 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     layout->setContentsMargins(0, 0, 0, 0);
     auto* title = new QLabel(tr("<b>Capture Result</b>"), this); // issue #15: was Capture Status (#4 7552123787: Capture Sessions)
     title->setObjectName(QStringLiteral("lblCaptureSessions"));
-    layout->addWidget(title);
+    mUploadAll = new QPushButton(this); // issue #22 7781783595
+    mUploadAll->setObjectName(QStringLiteral("btnUploadAll"));
+    mUploadAllText = new QLabel(this);
+    mUploadAllText->setObjectName(QStringLiteral("lblUploadAll"));
+    mUploadAllText->setWordWrap(true);
+    mUploadAllText->hide();
+    connect(mUploadAll, &QPushButton::clicked, this, [this] { mBatch.on ? stopUploadAll() : uploadAll(); });
+    mBatchTimer.setInterval(250);
+    connect(&mBatchTimer, &QTimer::timeout, this, &CaptureSessionsPanel::continueUploadAll);
+    auto* titleRow = new QHBoxLayout;
+    titleRow->addWidget(title);
+    titleRow->addStretch(1);
+    titleRow->addWidget(mUploadAll);
+    layout->addLayout(titleRow);
+    layout->addWidget(mUploadAllText);
     mTable = new QTableWidget(0, 5, this);
     mTable->setObjectName(QStringLiteral("tblCaptureSessions"));
     mTable->setHorizontalHeaderLabels({tr("Date / time"), tr("Check"), tr("ZIP"), tr("Upload"), tr("Action")});
@@ -556,6 +570,7 @@ void CaptureSessionsPanel::updateRows()
 {
     for (int row = 0; row < mSessions.size(); ++row) renderRow(row);
     mTable->resizeRowsToContents();
+    renderUploadAll();
 }
 
 void CaptureSessionsPanel::renderRow(int row)
@@ -708,6 +723,7 @@ void CaptureSessionsPanel::applyBusy()
     // A live session has the disk to itself: a check or ZIP of an earlier session stops now
     // (an upload pauses by itself: R2UploadDialog::setCaptureBusy).
     if (mCaptureBusy && mFileCancel) mFileCancel->store(true);
+    if (was && !mCaptureBusy) mIdleSince.start();
     if (was && !mCaptureBusy) refresh(); // the session just captured is final now
     else if (was != mCaptureBusy) updateRows();
     continueWaitingChain();
@@ -744,6 +760,8 @@ void CaptureSessionsPanel::observe(const CANConnection::CaptureControlState& inf
     } else if (capturingChanged) {
         updateRows();
     }
+    // Upload All starts its next session after the automatic check below, not before it.
+    mCheckWanted = !mRecorded.isEmpty() || (checkSession && !info.directory.isEmpty() && info.directory != mAutoChecked);
     applyBusy();
     pollUploader();
     if (mCaptureBusy) return;
@@ -756,7 +774,7 @@ void CaptureSessionsPanel::observe(const CANConnection::CaptureControlState& inf
         if (now != mRecorded) { mRecorded = now; refresh(); }
         // While the state still shows that same session not fully ended (session.json not final), wait.
         if (info.directory == mRecorded && !ended) return;
-        if (checkFolder(mRecorded)) { mAutoChecked = mRecorded; mRecorded.clear(); }
+        if (checkFolder(mRecorded)) { mAutoChecked = mRecorded; mRecorded.clear(); mCheckWanted = false; }
         return;
     }
     if (!checkSession) return;
@@ -764,7 +782,7 @@ void CaptureSessionsPanel::observe(const CANConnection::CaptureControlState& inf
     if (!ended) return;
     // Marked only once the check is under way: while other file work is still running (or a
     // canceled ZIP winding down) the check is refused, and the next tick tries again.
-    if (checkFolder(info.directory)) mAutoChecked = info.directory;
+    if (checkFolder(info.directory)) { mAutoChecked = info.directory; mCheckWanted = false; }
 }
 
 bool CaptureSessionsPanel::checkFolder(const QString& folder)
@@ -857,7 +875,7 @@ void CaptureSessionsPanel::fileWorkFinished(const QString& folder, bool chain, c
     if (r.failed == Stage::Zip || r.ok) mZip = r.zip;
     if (r.checkedNow) emit checked(folder);
     if (!r.ok) {
-        endChain(false, r.failed, r.canceled ? interrupted : r.error);
+        endChain(false, r.failed, r.canceled ? interrupted : r.error, r.canceled ? Then::Again : Then::Next);
         return;
     }
     refresh();
@@ -902,7 +920,7 @@ void CaptureSessionsPanel::startUploadStage(const QString& folder, const QString
     connect(dialog, &R2UploadDialog::passwordAnswered, this, [this] { pollUploader(); updateRows(); });
     dialog->startUpload();
     if (!dialog->running() && !dialog->waitingForPassword()) { // no key, another R2 operation, not a finished ZIP: the window says which
-        endChain(false, Stage::Upload, dialog->statusText());
+        endChain(false, Stage::Upload, dialog->statusText(), whenNotStarted());
         return;
     }
     updateRows();
@@ -928,10 +946,102 @@ void CaptureSessionsPanel::pollUploader()
     // A paused upload continues by itself after Stop. When it cannot (no key, another R2 operation),
     // the window stops waiting, and so does this Upload.
     if (!mUploader || mUploader->running() || mUploader->waitingForPassword() || mUploader->pausedForCapture()) return;
-    endChain(false, Stage::Upload, mUploader->statusText());
+    endChain(false, Stage::Upload, mUploader->statusText(), whenNotStarted());
 }
 
-void CaptureSessionsPanel::endChain(bool ok, Stage stage, const QString& error)
+CaptureSessionsPanel::Then CaptureSessionsPanel::whenNotStarted() const
+{
+    // Another R2 operation ends by itself; a missing key or password stays missing for every session.
+    return R2UploadDialog::networkBusyReason(this).isEmpty() ? Then::StopAll : Then::Again;
+}
+
+void CaptureSessionsPanel::uploadAll()
+{
+    if (mBatch.on) return;
+    mBatch = {};
+    for (const auto& s : mSessions) {
+        if (s.upload == Session::Upload::Done || s.key == mCapturingKey || s.key == mChainKey || CaptureNaming::renamePending(s.folder))
+            continue;
+        if (s.check == Session::Check::Fail) ++mBatch.skippedFail;
+        else mBatch.waiting << s.key;
+    }
+    mBatch.total = int(mBatch.waiting.size());
+    mBatch.on = true;
+    mBatchTimer.start();
+    continueUploadAll();
+}
+
+void CaptureSessionsPanel::stopUploadAll()
+{
+    if (!mBatch.on || mBatch.stopping) return;
+    mBatch.stopping = true;
+    mBatch.left += int(mBatch.waiting.size());
+    mBatch.waiting.clear();
+    continueUploadAll();
+}
+
+void CaptureSessionsPanel::continueUploadAll()
+{
+    // Any refusal here passes (a capture, another check or upload): the timer asks again.
+    if (mBatch.on && mBatch.current.isEmpty()) {
+        while (!mBatch.waiting.isEmpty()) {
+            const Session* s = find(mBatch.waiting.first());
+            if (!s) --mBatch.total; // deleted meanwhile
+            else if (s->upload == Session::Upload::Done) ++mBatch.uploaded; // by its own button
+            else break;
+            mBatch.waiting.removeFirst();
+        }
+        if (mBatch.waiting.isEmpty()) {
+            mBatch.on = false;
+            mBatchTimer.stop();
+        } else if (!mCaptureBusy && !mFileCancel && mChainKey.isEmpty() && R2UploadDialog::networkBusyReason(this).isEmpty() &&
+                   // The check after Stop first: its PASS or FAIL is what the operator waits for. A session
+                   // that never becomes final has no check, so this does not wait for it without end.
+                   !(mCheckWanted && mIdleSince.isValid() && mIdleSince.elapsed() < 30000)) {
+            mBatch.current = mBatch.waiting.takeFirst();
+            if (!upload(find(mBatch.current)->folder)) {
+                mBatch.waiting.prepend(mBatch.current);
+                mBatch.current.clear();
+            }
+        }
+    }
+    renderUploadAll();
+}
+
+QString CaptureSessionsPanel::uploadAllText() const
+{
+    QStringList parts;
+    if (mBatch.on) {
+        if (mBatch.stopping) return tr("Stopping after the session being uploaded.");
+        parts << tr("%1 of %2 uploaded").arg(mBatch.uploaded).arg(mBatch.total);
+        if (mCaptureBusy) parts << tr("waiting for the capture to stop");
+    } else {
+        if (!mBatch.total && !mBatch.skippedFail) return {};
+        if (!mBatch.total) parts << tr("Nothing to upload");
+        else parts << (mBatch.left ? tr("Stopped: %1 of %2 uploaded") : tr("Done: %1 of %2 uploaded")).arg(mBatch.uploaded).arg(mBatch.total);
+    }
+    if (mBatch.failed) parts << tr("%1 failed (see its row)").arg(mBatch.failed);
+    if (mBatch.skippedFail) parts << tr("%1 skipped: Check FAIL").arg(mBatch.skippedFail);
+    QString text = parts.join(QStringLiteral(", "));
+    if (!mBatch.reason.isEmpty()) text += QStringLiteral(". ") + mBatch.reason;
+    return text;
+}
+
+void CaptureSessionsPanel::renderUploadAll()
+{
+    bool any = false;
+    for (const auto& s : mSessions) any = any || (s.upload != Session::Upload::Done && s.key != mCapturingKey && s.key != mChainKey);
+    mUploadAll->setText(mBatch.on ? tr("Stop Upload All") : tr("Upload All"));
+    mUploadAll->setEnabled(mBatch.on ? !mBatch.stopping : any);
+    const QString text = uploadAllText();
+    mUploadAllText->setText(text);
+    if (mUploadAllText->isHidden() == text.isEmpty()) return;
+    mUploadAllText->setVisible(!text.isEmpty());
+    // The main window fixed this panel's minimum height: it has to hold this line too.
+    if (minimumHeight() > 0) setMinimumHeight(minimumSizeHint().height());
+}
+
+void CaptureSessionsPanel::endChain(bool ok, Stage stage, const QString& error, Then then)
 {
     const QString folder = mChainFolder, key = mChainKey;
     mChainFolder.clear();
@@ -944,6 +1054,17 @@ void CaptureSessionsPanel::endChain(bool ok, Stage stage, const QString& error)
     }
     if (ok) mErrors.remove(key);
     else if (stage != Stage::None) setError(key, stage, error);
+    if (mBatch.on && key == mBatch.current) { // the timer starts the next one
+        mBatch.current.clear();
+        if (ok) ++mBatch.uploaded;
+        else if (then == Then::Next) ++mBatch.failed;
+        else if (then == Then::Again && !mBatch.stopping) mBatch.waiting.prepend(key);
+        else {
+            mBatch.left += 1 + int(mBatch.waiting.size());
+            mBatch.waiting.clear();
+            if (then == Then::StopAll) mBatch.reason = error;
+        }
+    }
     refresh();
     emit uploadFinished(folder, ok);
 }

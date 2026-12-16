@@ -1,7 +1,18 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：采集检查写明 TRC 文件头哪里不对（2026-12-17，分支 `codex/d2-windows-claude-issue22-trchdr-20261217`）
+## 当前 Checkpoint：Capture Result 批量上传 Upload All（2026-12-17，分支 `codex/d2-windows-claude-issue22-uploadall-20261217`）
+
+维护者 #22 7781783595「怎么样批量上传，采集的次数太多了」。原来只能一行一行按 Upload。
+- **现在：** 标题右边加 Upload All。按一次，把还没上传、检查不是 FAIL 的采集从旧到新一个接一个传，每一个走的就是那一行自己的 Upload（检查 → ZIP → 上传 → R2 确认）。下面一行小字写进度和结果。
+- **失败：** 写在那一行，接着传下一个。没有 R2 key 或没输密码时每个都会失败，所以整批停下并写原因。
+- **采集优先：** 采集时不开始，正在检查或打包的那个会中断，之后重来；Stop 后先做刚采那次的自动检查，再接着传（最多等 30 秒，免得没收尾的采集把上传一直挡住）。
+- **停下：** 传的时候按钮变 Stop Upload All，传完当前这个就停；再按 Upload All 从剩下的继续。关掉软件后不会自己接着传，要再按一次。
+- **测试：** `captureSessionsUploadAll`、`captureSessionsUploadAllAfterFailure`、`captureSessionsUploadAllAndCapture`（都用假 R2 和模拟的采集状态，没有实机验证）。
+- **验证：** CI 49877673035（第 247 号，46770234）通过：D2 325 过、0 败，三项新测试都过，标题和安装程序的版本都是 V242.247。本机：P1 五项全过；D2 完整跑的是前一个提交 b30d21bf（322 过、2 败：`diagnosticsRecoverySkipsLinks` 在这台电脑上一直失败，`captureSessionsUploadAllAndCapture` 是测试把采集状态设错），改好后三项新测试连跑 5 次都过。
+- **已发布：** 合并后马上发 installer-V242.247，SHA-256 见发布页。
+
+## 上一 Checkpoint：采集检查写明 TRC 文件头哪里不对（2026-12-17，分支 `codex/d2-windows-claude-issue22-trchdr-20261217`）
 
 维护者 #22 7781531899 贴了 12-08 两次采集的 FAIL「TRC 1.1 headers: header missing or wrong in PCAN_USBBUS1_1.trc」，问是什么错误。那句话分不出文件是空的还是有数据。
 - **现在写：** `<文件> is empty (0 bytes)`，或 `<文件> (<大小>, <条数> records): no $FILEVERSION line / file version is 2.0, not 1.1 / no $STARTTIME line / $STARTTIME is not a number`。没有一条记录时再写这次收到多少报文，用来分清「没收到」和「收到了但没存下」。通过和不通过的条件没变。
@@ -9,7 +20,7 @@
 - **还没查清：** 那两个文件为什么没有正确的文件头，等维护者报大小（7781581204）。
 - **测试：** `acceptanceHeaderProblemNamesTheCause`（空文件、没有文件头、版本不对、没有开始时间、开始时间不是数字、正常）。
 - **验证：** CI 49873955551（第 245 号，6872a3ae）通过：D2 322 过、0 败、0 跳过；上面六种情况都过，标题和安装程序的版本都是 V242.245。本机 D2 320 过、1 败（`diagnosticsRecoverySkipsLinks` 在这台电脑上一直失败，CI 过）、1 跳过；P1 五项全过。
-- **已发布：** 合并后马上发 installer-V242.245，SHA-256 见发布页。
+- **已发布：** installer-V242.245（main ed513a34），SHA-256 `71fd4631931775a9906acc439a73a25d4d87e578988a63d9901653218ae178f6`，两处匿名下载都相同。
 
 ## 上一 Checkpoint：构建号当版本后缀 V242.<构建号>（2026-12-17，分支 `codex/d2-windows-claude-issue22-buildno-20261217`）
 
