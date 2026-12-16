@@ -13,6 +13,8 @@
 #include "frameplaybackwindow.h"
 #include "canframemodel.h"
 #include <QApplication>
+#include <QBitArray>
+#include <QPainter>
 #include <QPalette>
 #include <QRegularExpression>
 #include "../qtest_serialized_messages.h"
@@ -104,8 +106,9 @@ private slots:
         QCOMPARE(model.data(model.index(0,int(Column::Data)),Qt::DisplayRole).toString(),text);
     }
     // Issue #4 7552123787 item 6: error, remote-request and invalid frames grey; CAN frames with a
-    // diagnostic ID red (11-bit 0x7DF, 0x7E0-0x7EF; 29-bit 0x18DAxxxx, 0x18DBxxxx); the rest in the
-    // default text colour.
+    // diagnostic ID (11-bit 0x7DF, 0x7E0-0x7EF; 29-bit 0x18DAxxxx, 0x18DBxxxx) by who sent them (issue
+    // #22 7786569171): this program blue, an ECU's answer orange, another device's request red; the
+    // rest in the default text colour.
     void frameColoursByKind() {
         CommFrameModel model; model.setInterpretMode(false);
         const auto colour = [&](const CommFrame &f) {
@@ -114,18 +117,26 @@ private slots:
             return model.data(model.index(0, int(Column::FrameId)), Qt::ForegroundRole).value<QColor>();
         };
         const QColor normal = QApplication::palette().color(QPalette::WindowText);
-        const QColor red = CommFrameModel::diagnosticColor(), grey = CommFrameModel::unusualColor();
-        QVERIFY(red != normal && grey != normal && red != grey);
+        const QColor red = CommFrameModel::requestColor(), grey = CommFrameModel::unusualColor(),
+                     orange = CommFrameModel::answerColor(), blue = CommFrameModel::sentColor();
+        const QList<QColor> all{normal, red, grey, orange, blue};
+        for (int i = 0; i < all.size(); ++i) QCOMPARE(all.indexOf(all.at(i)), i);
         QCOMPARE(colour(frame(0x123)), normal);
-        for (quint32 id : {0x7DFu, 0x7E0u, 0x7E7u, 0x7E8u, 0x7EFu}) QCOMPARE(colour(frame(id)), red);
+        for (quint32 id : {0x7DFu, 0x7E0u, 0x7E7u}) QCOMPARE(colour(frame(id)), red);
+        for (quint32 id : {0x7E8u, 0x7EFu}) QCOMPARE(colour(frame(id)), orange);
+        for (quint32 id : {0x7DFu, 0x7E0u, 0x7E8u}) {
+            auto sent = frame(id); sent.setReceived(false);
+            QCOMPARE(colour(sent), blue);
+        }
         for (quint32 id : {0x7DEu, 0x7F0u, 0x101u}) QCOMPARE(colour(frame(id)), normal);
         auto extended = frame(0x18DAF110); extended.setExtendedFrameFormat(true);
-        QCOMPARE(colour(extended), red);
+        QCOMPARE(colour(extended), orange);
+        extended.setFrameId(0x18DA10F1); QCOMPARE(colour(extended), red);
         extended.setFrameId(0x18DB33F1); QCOMPARE(colour(extended), red);
         extended.setFrameId(0x18DC33F1); QCOMPARE(colour(extended), normal);
         extended.setFrameId(0x7E8); QCOMPARE(colour(extended), normal); // 29-bit 0x000007E8: not 11-bit addressing
         auto fd = frame(0x7E8); fd.setFrameType(CommFrame::CANFDDataFrame);
-        QCOMPARE(colour(fd), red);
+        QCOMPARE(colour(fd), orange);
         auto remote = frame(0x7E0); remote.setFrameType(CommFrame::RemoteRequestFrame);
         QCOMPARE(colour(remote), grey); // not a diagnostic message, whatever its ID
         auto error = frame(0); error.setFrameType(CommFrame::ErrorFrame); error.setError(CommFrame::UnknownError);
@@ -134,115 +145,242 @@ private slots:
         QCOMPARE(CommFrameModel::frameKind(invalid), CommFrameModel::FrameKind::Unusual);
         QCOMPARE(colour(invalid), grey);
     }
-    // Issue #4 7552123787 item 6: while the model holds frames received live (addFrames), the main
-    // window's table (CommFrameLiveView) shows only its newest 50 rows; the model and its lists keep
-    // every frame. A loaded list (insertFrames) and overwrite mode (one row per ID) show every row.
-    void liveViewShowsNewestFifty() {
+    static QStringList shownIds(const QAbstractItemModel &m) {
+        QStringList ids;
+        for (int row = 0; row < m.rowCount(); ++row) ids << m.index(row, int(Column::FrameId)).data().toString().right(3);
+        return ids;
+    }
+    // Issue #22 7786569171, 7786588058: while the model holds frames received live (addFrames), the main
+    // window's table (CommFrameLiveView) has one row for each ID, changed in place; a new ID comes in at
+    // the top of its block (the diagnostic IDs are the upper one) and keeps its place. The model and its
+    // lists keep every frame. A loaded list (insertFrames) and overwrite mode show the model's rows.
+    void liveViewOneRowPerId() {
         CommFrameModel model; model.setInterpretMode(false);
+        Utility::decimalMode = false; // a test before this one may have left it on
         CommFrameLiveView view; view.setSourceModel(&model);
-        QVector<CommFrame> batch;
-        for (int i = 0; i < 120; ++i) batch.append(frame(0x100 + i));
-        const auto id = [](const QAbstractItemModel &m, int row) { return m.index(row, int(Column::FrameId)).data().toString(); };
-        model.addFrames(nullptr, batch);
-        model.sendBulkRefresh();
-        QCOMPARE(model.rowCount(), 120);
-        QCOMPARE(model.getListReference()->size(), 120);
-        QCOMPARE(model.getFilteredListReference()->size(), 120);
-        QCOMPARE(view.rowCount(), CommFrameModel::LiveViewRows);
-        QCOMPARE(view.rowCount(), 50);
-        QCOMPARE(view.firstSourceRow(), 70);
-        QCOMPARE(id(view, 0), id(model, 70));
-        QCOMPARE(id(view, 49), id(model, 119));
-        QVERIFY(!view.index(50, 0).isValid());
-        QCOMPARE(view.mapToSource(view.index(0, 0)).row(), 70);
-        QVERIFY(!view.mapFromSource(model.index(69, 0)).isValid());
-        QCOMPARE(view.mapFromSource(model.index(119, 2)), view.index(49, 2));
-        QCOMPARE(view.headerData(0, Qt::Vertical).toString(), QStringLiteral("71")); // the frame's own number
+        qint64 now = 1000000; view.nowMs = [&now] { return now; };
+        QSignalSpy reset(&view, &QAbstractItemModel::modelReset), inserted(&view, &QAbstractItemModel::rowsInserted),
+            removed(&view, &QAbstractItemModel::rowsRemoved);
+        const auto add = [&](QList<quint32> ids) {
+            QVector<CommFrame> batch;
+            for (quint32 id : ids) batch.append(frame(id));
+            model.addFrames(nullptr, batch);
+            model.sendBulkRefresh();
+        };
+        add({0x300, 0x7E8, 0x100, 0x300, 0x7E0}); // those that came together: the lowest ID first
+        QVERIFY(view.isLive());
+        QCOMPARE(reset.size(), 1);
+        QCOMPARE(model.rowCount(), 5);
+        QCOMPARE(shownIds(view), QStringList({"7E0", "7E8", "100", "300"}));
+        QCOMPARE(view.headerData(0, Qt::Vertical).toString(), QStringLiteral("1"));
         QCOMPARE(view.headerData(int(Column::FrameId), Qt::Horizontal).toString(), QStringLiteral("ID"));
-        QCOMPARE(view.columnCount(), model.columnCount(QModelIndex()));
-        QCOMPARE(view.index(0, int(Column::FrameId)).data(Qt::ForegroundRole), model.index(70, int(Column::FrameId)).data(Qt::ForegroundRole));
+        QVERIFY(view.headerData(int(Column::TimeStamp), Qt::Horizontal).toString() !=
+                model.headerData(int(Column::TimeStamp), Qt::Horizontal, Qt::DisplayRole).toString());
+        QVERIFY(!view.index(4, 0).isValid());
+        QVERIFY(view.flags(view.index(0, 0)).testFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled));
 
-        model.addFrames(nullptr, batch.mid(0, 10)); // more: still the newest 50
+        // Known IDs, also in another order: no row moves, comes or goes, and a selection stays.
+        const QPersistentModelIndex kept(view.index(3, 0));
+        QSignalSpy changed(&view, &QAbstractItemModel::dataChanged);
+        for (int i = 0; i < 20; ++i) add({0x300, 0x100, 0x7E8, 0x7E0});
+        QCOMPARE(inserted.size(), 0); QCOMPARE(removed.size(), 0); QCOMPARE(reset.size(), 1);
+        QCOMPARE(changed.size(), 20);
+        QCOMPARE(shownIds(view), QStringList({"7E0", "7E8", "100", "300"}));
+        add({0x7DF, 0x200, 0x100}); // new IDs: at the top of their blocks
+        QCOMPARE(shownIds(view), QStringList({"7DF", "7E0", "7E8", "200", "100", "300"}));
+        QCOMPARE(inserted.size(), 2); QCOMPARE(reset.size(), 1);
+        QCOMPARE(kept.row(), 5);
+        // Another bus, format or direction is another row; another payload length is not.
+        auto longer = frame(0x200); longer.setPayload(QByteArray::fromHex("010203"));
+        auto extended = frame(0x200); extended.setExtendedFrameFormat(true);
+        auto bus1 = frame(0x200); bus1.setBus(1);
+        model.addFrames(nullptr, {longer, extended, bus1});
         model.sendBulkRefresh();
-        QCOMPARE(model.rowCount(), 130);
-        QCOMPARE(view.rowCount(), 50);
-        QCOMPARE(id(view, 49), id(model, 129));
+        QCOMPARE(view.rowCount(), 8);
 
-        model.clearFrames();
-        QCOMPARE(view.rowCount(), 0);
-        model.addFrames(nullptr, batch.mid(0, 20)); // fewer than 50: all
-        model.sendBulkRefresh();
-        QCOMPARE(view.rowCount(), 20);
-        QCOMPARE(view.firstSourceRow(), 0);
+        // A row of the model has the row of its ID; a live row has its frame, not a row of the model.
+        QCOMPARE(view.mapFromSource(model.index(0, 2)).row(), 7);
+        QCOMPARE(view.mapFromSource(model.index(0, 2)).column(), 2);
+        QVERIFY(!view.mapToSource(view.index(0, 0)).isValid());
+        QCOMPARE(view.frameAt(view.index(7, 0))->frameId(), quint32(0x300));
+        QVERIFY(!view.frameAt(QModelIndex()));
 
-        model.clearFrames(); // a loaded file: every row
-        model.insertFrames(batch);
-        model.sendBulkRefresh();
-        QCOMPARE(view.rowCount(), 120);
-        QCOMPARE(id(view, 0), id(model, 0));
+        // A filter takes the ID's row out and brings it back in its place; new frames meanwhile count.
+        model.setFilterState(0x100, false);
+        QCOMPARE(shownIds(view).filter("100").size(), 0);
+        QCOMPARE(view.rowCount(), 7);
+        add({0x100});
+        QCOMPARE(view.rowCount(), 7);
+        model.setFilterState(0x100, true);
+        QCOMPARE(view.rowCount(), 8);
+        QCOMPARE(shownIds(view).indexOf("100"), 6);
+        QCOMPARE(reset.size(), 1);
 
-        model.clearFrames();
-        model.addFrames(nullptr, batch + batch); // two frames for each of 120 IDs
-        model.sendBulkRefresh();
-        QCOMPARE(view.rowCount(), 50);
-        model.setOverwriteMode(true); // one row per ID: every ID
-        QCOMPARE(model.rowCount(), 120);
-        QCOMPARE(view.rowCount(), 120);
+        const int all = model.getListReference()->size();
+        model.setOverwriteMode(true); // the model's own one row per ID
+        QVERIFY(!view.isLive());
+        QCOMPARE(view.rowCount(), model.rowCount());
         model.setOverwriteMode(false);
         model.sendRefresh();
-        QCOMPARE(model.getListReference()->size(), 240);
-        QCOMPARE(view.rowCount(), 50);
+        QVERIFY(view.isLive());
+        QCOMPARE(view.rowCount(), 8);
+        QCOMPARE(model.getListReference()->size(), all);
+
+        model.clearFrames(); // Clear: the IDs appear anew
+        QCOMPARE(view.rowCount(), 0);
+        QVERIFY(!view.isLive());
+        add({0x300});
+        QCOMPARE(shownIds(view), QStringList({"300"}));
+        model.clearFrames(); // a loaded file: every row
+        QVector<CommFrame> file;
+        for (int i = 0; i < 120; ++i) file.append(frame(0x100 + i % 3));
+        model.insertFrames(file);
+        model.sendBulkRefresh();
+        QCOMPARE(view.rowCount(), 120);
+        QCOMPARE(view.mapToSource(view.index(70, 1)), model.index(70, 1));
+        QCOMPARE(view.frameAt(view.index(70, 0))->frameId(), quint32(0x100 + 70 % 3));
+        QCOMPARE(view.headerData(int(Column::TimeStamp), Qt::Horizontal).toString(),
+                 model.headerData(int(Column::TimeStamp), Qt::Horizontal, Qt::DisplayRole).toString());
+        view.addSent(frame(0x7E0)); // not into a loaded file
+        QCOMPARE(view.rowCount(), 120);
     }
 
-    // Issue #15 item 7: Live Display Frames sets how many of the newest rows are shown live (at least
-    // 1; more than the model holds: all); the model keeps every frame and a loaded file shows every
-    // row. The model counts new frames for the GUI tick (takeNewFrameCount) apart from the table's
-    // refresh (sendBulkRefresh), which now has its own interval.
-    void liveViewRowsIsASetting() {
+    // Issue #22 7786588058: a row says when its ID first and last appeared (the PC's clock); it is yellow
+    // when it just appeared, faded when the ID has stopped, and one that comes back appears anew in its
+    // place. A byte that changed after it had stayed the same is marked.
+    void liveViewTimesAndColours() {
         CommFrameModel model; model.setInterpretMode(false);
+        Utility::decimalMode = false; // a test before this one may have left it on
         CommFrameLiveView view; view.setSourceModel(&model);
-        QCOMPARE(view.liveRows(), CommFrameModel::LiveViewRows);
-        QVector<CommFrame> batch;
-        for (int i = 0; i < 120; ++i) batch.append(frame(0x100 + i));
-        const auto id = [](const QAbstractItemModel &m, int row) { return m.index(row, int(Column::FrameId)).data().toString(); };
-        model.addFrames(nullptr, batch);
-        QCOMPARE(model.takeNewFrameCount(), 120); // the GUI tick, before the table is refreshed
+        qint64 now = QDateTime(QDate(2026, 12, 17), QTime(13, 5, 12)).toMSecsSinceEpoch();
+        view.nowMs = [&now] { return now; };
+        const auto add = [&](quint32 id, const char *hex = "0102") {
+            auto f = frame(id); f.setPayload(QByteArray::fromHex(hex));
+            model.addFrames(nullptr, {f});
+            model.sendBulkRefresh();
+        };
+        const auto cell = [&](int row, Column column, int role = Qt::DisplayRole) { return view.index(row, int(column)).data(role); };
+        const auto time = [&](int row) { return cell(row, Column::TimeStamp).toString(); };
+        const auto yellow = [&](int row) {
+            return cell(row, Column::FrameId, Qt::BackgroundRole).value<QColor>() == CommFrameLiveView::appearedColor();
+        };
+        const auto text = [&](int row) { return cell(row, Column::FrameId, Qt::ForegroundRole).value<QColor>(); };
+        const QColor normal = QApplication::palette().color(QPalette::WindowText);
+        add(0x100); add(0x7E8);
+        QCOMPARE(shownIds(view), QStringList({"7E8", "100"}));
+        QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:12"));
+        QVERIFY(yellow(0) && yellow(1));
+        QCOMPARE(text(0), CommFrameModel::answerColor());
+        QCOMPARE(text(1), QColor(Qt::black)); // readable on yellow in a dark theme too
+        for (int s = 0; s < 36; ++s) { now += 1000; add(0x100); } // 7E8 was there once
+        QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:48"));
+        QCOMPARE(time(0), QStringLiteral("13:05:12 – 13:05:12"));
+        QVERIFY(!yellow(0) && !yellow(1));
+        QCOMPARE(text(1), normal);
+        QVERIFY(text(0) != CommFrameModel::answerColor()); // stopped: faded
+
+        now += 5000; // up to this it has not stopped
+        QCOMPARE(text(1), normal);
+        now += 1;
+        view.refreshLive(); // without new frames
+        QVERIFY(text(1) != normal);
+        now += 10000;
+        add(0x100); // back: anew, where it was
+        QCOMPARE(shownIds(view), QStringList({"7E8", "100"}));
+        QCOMPARE(time(1), QStringLiteral("13:06:03 – 13:06:03"));
+        QVERIFY(yellow(1));
+        // One sent every 10 s has not stopped between two frames.
+        for (int i = 0; i < 3; ++i) { now += 10000; add(0x100); }
+        QCOMPARE(time(1), QStringLiteral("13:06:03 – 13:06:33"));
+        now += 9000;
+        QCOMPARE(text(1), normal);
+
+        const auto marked = [&](int row) { return cell(row, Column::Data, CommFrameLiveView::ChangedBytesRole).toBitArray(); };
+        const auto hold = [&](const char *hex, int ms) { for (; ms > 0; ms -= 500) { now += 500; add(0x200, hex); } };
+        add(0x200, "01020304");
+        const int row = int(shownIds(view).indexOf("200"));
+        QCOMPARE(marked(row).count(true), 0); // the first frame changed nothing
+        hold("01020304", 3000);
+        QCOMPARE(marked(row).count(true), 0);
+        now += 100; add(0x200, "01FF0304");
+        QCOMPARE(marked(row).count(true), 1); QVERIFY(marked(row).testBit(1));
+        now += 500; add(0x200, "01FF0305");
+        QCOMPARE(marked(row).count(true), 2); QVERIFY(marked(row).testBit(3));
+        hold("01FF0305", 1500);
+        QCOMPARE(marked(row).count(true), 1); // the first one is two seconds old
+        hold("01FF0305", 500);
+        QCOMPARE(marked(row).count(true), 0);
+        QVERIFY(!cell(row, Column::FrameId, CommFrameLiveView::ChangedBytesRole).isValid());
+        // One that changes all the time (a counter; issue #22 7786779476) is not marked, only when it
+        // changes after it had stopped.
+        for (int i = 0; i < 100; ++i) {
+            now += 100;
+            add(0x200, i % 2 ? "0AFF0305" : "0BFF0305");
+            QCOMPARE(marked(row).count(true), i < 20 ? 1 : 0); // it had been still for seconds at the first
+        }
+        hold("0AFF0305", 3000);
+        // The mark is on its byte: with the last of four changed, left of it nothing is painted.
+        now += 100; add(0x200, "0AFF0306");
+        QCOMPARE(marked(row).count(true), 1); QVERIFY(marked(row).testBit(3));
+        const auto paint = [&](bool mark) {
+            QImage image(300, 24, QImage::Format_RGB32); image.fill(Qt::white);
+            QPainter painter(&image);
+            QStyleOptionViewItem option; option.rect = image.rect(); option.font = QApplication::font();
+            option.fontMetrics = QFontMetrics(option.font); option.state = QStyle::State_Enabled;
+            if (mark) ChangedBytesDelegate().paint(&painter, option, view.index(row, int(Column::Data)));
+            else QStyledItemDelegate().paint(&painter, option, view.index(row, int(Column::Data)));
+            return image;
+        };
+        const QImage with = paint(true), without = paint(false);
+        int first = -1, last = -1;
+        for (int x = 0; x < with.width(); ++x)
+            for (int y = 0; y < with.height(); ++y)
+                if (with.pixel(x, y) != without.pixel(x, y)) { if (first < 0) first = x; last = x; }
+        const QFontMetrics metrics(QApplication::font());
+        QVERIFY2(first >= metrics.horizontalAdvance("0A FF 03"), qPrintable(QString::number(first)));
+        QVERIFY2(last <= metrics.horizontalAdvance("0A FF 03 06") + 8, qPrintable(QString::number(last)));
+
+        model.setChangingOnly(true); // a repeated payload is as if it had not come
+        const QString before = time(row);
+        now += 2000; add(0x200, "0AFF0306");
+        QCOMPARE(time(row), before);
+        add(0x200, "0AFF0307");
+        QVERIFY(time(row) != before);
+    }
+
+    // Issue #22 7786569171: the frames this program sent are rows of the live table too, in blue; they are
+    // in no list. The model counts new frames for the GUI tick (takeNewFrameCount) apart from the table's
+    // refresh (sendBulkRefresh), which has its own interval (issue #15 item 7).
+    void liveViewShowsSentFrames() {
+        CommFrameModel model; model.setInterpretMode(false);
+        Utility::decimalMode = false; // a test before this one may have left it on
+        CommFrameLiveView view; view.setSourceModel(&model);
+        auto request = frame(0x7E0); request.setReceived(false);
+        auto own = frame(0x123); own.setReceived(false);
+        view.addSent(request); // before any frame was received
+        QVERIFY(view.isLive());
+        QCOMPARE(shownIds(view), QStringList({"7E0"}));
+        model.addFrames(nullptr, {frame(0x7E0), frame(0x7E8), frame(0x123)});
+        QCOMPARE(model.takeNewFrameCount(), 3); // the GUI tick, before the table is refreshed
         QCOMPARE(model.takeNewFrameCount(), 0);
-        QCOMPARE(model.sendBulkRefresh(), 120);   // the table keeps its own count
-        QCOMPARE(model.sendBulkRefresh(), 0);
-        QCOMPARE(view.rowCount(), 50);
-        QSignalSpy reset(&view, &QAbstractItemModel::modelReset);
-        view.setLiveRows(10);
-        QCOMPARE(reset.size(), 1);
-        QCOMPARE(view.rowCount(), 10);
-        QCOMPARE(view.firstSourceRow(), 110);
-        QCOMPARE(id(view, 0), id(model, 110));
-        QCOMPARE(id(view, 9), id(model, 119));
-        view.setLiveRows(10); // unchanged: no reset
-        QCOMPARE(reset.size(), 1);
-        view.setLiveRows(0); // at least 1
-        QCOMPARE(view.liveRows(), 1);
         QCOMPARE(view.rowCount(), 1);
-        view.setLiveRows(1000); // more than the model holds: every row
-        QCOMPARE(view.rowCount(), 120);
-        QCOMPARE(view.firstSourceRow(), 0);
-        QCOMPARE(model.getListReference()->size(), 120);
-        view.setLiveRows(5);
-        model.addFrames(nullptr, batch.mid(0, 3));
-        QCOMPARE(model.takeNewFrameCount(), 3);
-        QCOMPARE(view.rowCount(), 5); // the table changes on its refresh
-        QCOMPARE(id(view, 4), id(model, 119));
-        QCOMPARE(model.sendBulkRefresh(), 3);
-        QCOMPARE(view.rowCount(), 5);
-        QCOMPARE(id(view, 4), id(model, 122));
-        model.addFrames(nullptr, batch.mid(0, 2));
-        model.clearFrames(); // both counts start again
-        QCOMPARE(model.takeNewFrameCount(), 0);
+        QCOMPARE(model.sendBulkRefresh(), 3); // the table keeps its own count
         QCOMPARE(model.sendBulkRefresh(), 0);
-        model.insertFrames(batch); // a loaded file: every row
-        QCOMPARE(model.takeNewFrameCount(), 120);
-        QCOMPARE(model.sendBulkRefresh(), 120);
-        QCOMPARE(view.rowCount(), 120);
+        view.addSent(own);
+        view.refreshLive();
+        QCOMPARE(shownIds(view), QStringList({"7E0", "7E8", "7E0", "123", "123"}));
+        const auto colour = [&](int row) { return view.index(row, int(Column::FrameId)).data(Qt::ForegroundRole).value<QColor>(); };
+        QCOMPARE(colour(0), CommFrameModel::requestColor()); // another device's 7E0
+        QCOMPARE(colour(1), CommFrameModel::answerColor());
+        QCOMPARE(colour(2), CommFrameModel::sentColor());
+        QCOMPARE(colour(3), CommFrameModel::sentColor());
+        QCOMPARE(view.index(2, int(Column::Direction)).data().toString(), QStringLiteral("Tx"));
+        QCOMPARE(view.index(0, int(Column::Direction)).data().toString(), QStringLiteral("Rx"));
+        QCOMPARE(model.getListReference()->size(), 3);
+        QCOMPARE(model.getFilteredListReference()->size(), 3);
+        QCOMPARE(model.takeNewFrameCount(), 0);
+        model.clearFrames();
+        QCOMPARE(view.rowCount(), 0);
     }
 
     // Issue #15 (7559491139): a Maximum Frames this PC cannot reserve room for does not stop the frame
@@ -612,7 +750,6 @@ private slots:
             {"traceSegmentMb", "Capture/TraceSegmentMb", c.traceSegmentMb, C::MinTraceSegmentMb, C::MaxTraceSegmentMb, 1}, // 7537201658
             // Issue #15 item 7: the main window's display.
             {"maximumFrames", "Main/MaximumFrames", v.maximumFrames, V::MinMaximumFrames, V::MaxMaximumFrames, 1},
-            {"liveRows", "Display/LiveRows", v.liveRows, V::MinLiveRows, V::MaxLiveRows, 1},
             {"statisticsRefreshMs", "Display/StatisticsRefreshMs", v.statisticsRefreshMs, V::MinStatisticsRefreshMs,
              V::MaxStatisticsRefreshMs, 1},
             {"frameRefreshMs", "Display/FrameRefreshMs", v.frameRefreshMs, V::MinFrameRefreshMs, V::MaxFrameRefreshMs, 1},
@@ -657,12 +794,10 @@ private slots:
         QCOMPARE(A::MaxNotes, 10000); QCOMPARE(A::MaxInsufficient, 10000); QCOMPARE(C::MaxReadsPerBatch, 65536);
         QCOMPARE(c.traceSegmentMb, 100); QCOMPARE(C::MinTraceSegmentMb, 1); QCOMPARE(C::MaxTraceSegmentMb, 100);
         // Issue #15 item 7: the defaults are the values before: SavvyCAN's Maximum Frames (and its
-        // Preferences range), the newest 50 rows live, statistics every second, the table every 250 ms.
+        // Preferences range), statistics every second, the table every 250 ms.
         QCOMPARE(v.maximumFrames, QSysInfo::WordSize > 32 ? 10000000 : 2000000);
         QCOMPARE(V::MinMaximumFrames, 100000); QCOMPARE(V::MaxMaximumFrames, 1000000000);
-        QCOMPARE(v.liveRows, CommFrameModel::LiveViewRows); QCOMPARE(v.liveRows, 50);
         QCOMPARE(v.statisticsRefreshMs, 1000); QCOMPARE(v.frameRefreshMs, 250);
-        QCOMPARE(V::MinLiveRows, 1); QCOMPARE(V::MaxLiveRows, NoMax);
         QCOMPARE(V::MinStatisticsRefreshMs, 250); QCOMPARE(V::MaxStatisticsRefreshMs, 60000);
         QCOMPARE(V::MinFrameRefreshMs, 50); QCOMPARE(V::MaxFrameRefreshMs, 60000);
         // Issue #17: the ACK error stop threshold 100 (1-10000), diagnostic attempts 3 (1-10).
@@ -679,7 +814,7 @@ private slots:
             QVERIFY2(e, f.name);
             QVERIFY2(e->text().isEmpty(), f.name);
             // Open-ended but the ones the maintainer bounded (issue #4 7536403933, 7537201658) and
-            // the display values of issue #15 item 7 but Live Display Frames.
+            // the display values of issue #15 item 7.
             const bool bounded = f.max != NoMax && f.max != NoMax / 1000;
             static const QStringList boundedNames{"maxFramesPerSecond", "recordCloseWaitMs", "queueCapacity",
                                                   "deliveryBuffer", "afmMaxNotes", "afmMaxInsufficient", "afmInputQueue",
@@ -853,11 +988,11 @@ private slots:
         QVERIFY(dialog.saveAll());
         QCOMPARE(C::load().traceSegmentMb, 1);
         // Issue #15 item 7: one under each display minimum is refused (the value in use kept); the
-        // minimum is a value; a large Live Display Frames is kept as typed (no upper limit).
+        // minimum is a value.
         QCOMPARE(V::load().maximumFrames, 1000000000); QCOMPARE(V::load().statisticsRefreshMs, 60000);
         QCOMPARE(V::load().frameRefreshMs, 60000);
         const struct { const char* name; const char* label; int min; } floors[] = {
-            {"maximumFrames", "Maximum Frames", 100000}, {"liveRows", "Live Display Frames", 1},
+            {"maximumFrames", "Maximum Frames", 100000},
             {"statisticsRefreshMs", "UI Statistics Refresh", 250}, {"frameRefreshMs", "UI Frame Refresh", 50}};
         for (const auto& floor : floors) {
             edit(floor.name)->setText(QString::number(floor.min - 1));
@@ -868,11 +1003,8 @@ private slots:
             edit(floor.name)->setText(QString::number(floor.min));
             QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
         }
-        QCOMPARE(V::load().maximumFrames, 100000); QCOMPARE(V::load().liveRows, 1);
+        QCOMPARE(V::load().maximumFrames, 100000);
         QCOMPARE(V::load().statisticsRefreshMs, 250); QCOMPARE(V::load().frameRefreshMs, 50);
-        edit("liveRows")->setText("5000000");
-        QVERIFY2(dialog.saveAll(), qPrintable(dialog.statusText()));
-        QCOMPARE(V::load().liveRows, 5000000);
         // Save tells the main window (its display values apply from Save).
         int applied = 0;
         BlueV8SettingsDialog::displaySaved = [&applied] { ++applied; };

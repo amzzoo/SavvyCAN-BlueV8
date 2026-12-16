@@ -374,6 +374,7 @@ bool PCANBasicConnection::startSendSession(std::shared_ptr<PcanSendSink> sink)
             // the echo confirmations, which also precede the answers read after them.
             manager->deliverTransmitResults(delivery.results);
             manager->deliverConfirmations(delivery.confirmations);
+            if (self) manager->deliverSentFrames(self.data(), std::move(delivery.sent));
             if (self) manager->deliverProtocolFrames(self.data(), std::move(delivery.frames));
         }, Qt::QueuedConnection);
     });
@@ -1291,7 +1292,8 @@ void PCANBasicConnection::accept(const TPCANMsg& msg, const TPCANTimestamp& stam
     const quint64 us = quint64(stamp.micros) + quint64(stamp.millis)*1000ULL + quint64(stamp.millis_overflow)*0x100000000ULL*1000ULL;
     if (mActiveSink && (msg.MSGTYPE & PCAN_MESSAGE_ECHO)) {
         // Issue #17: the echo of a frame this session sent says it went out on the bus. It is not
-        // a received frame: not counted as received, not displayed, not given to the JS logic.
+        // a received frame: not counted as received, not in the frame list, not given to the JS
+        // logic. Issue #22 7786569171: the frame table shows it as sent.
         mHealth->ackErrorStreak = 0; // a frame was acknowledged
         mHealth->ackErrorStreakFirstUs = -1;
         if (msg.LEN <= 8 && !(msg.MSGTYPE & (PCAN_MESSAGE_RTR | PCAN_MESSAGE_FD | PCAN_MESSAGE_STATUS | PCAN_MESSAGE_ERRFRAME))) {

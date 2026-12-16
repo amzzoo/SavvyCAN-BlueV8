@@ -262,6 +262,14 @@ void CANConManager::deliverProtocolFrames(CANConnection* pConn_p, QVector<CommFr
     emit protocolFramesReceived(pConn_p, frames);
 }
 
+void CANConManager::deliverSentFrames(CANConnection* pConn_p, QVector<CommFrame> frames)
+{
+    if (frames.isEmpty() || !mConns.contains(pConn_p)) return;
+    const int busBase = getBusBase(pConn_p);
+    for (CommFrame& frame : frames) frame.setBus(frame.getBus() + busBase);
+    emit framesSent(frames);
+}
+
 void CANConManager::deliverTransmitResults(const QList<CANConnection::SendTicket>& results)
 {
     for (const CANConnection::SendTicket& result : results) emit frameTransmitResult(result);

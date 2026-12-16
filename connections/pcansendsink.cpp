@@ -141,6 +141,7 @@ PcanSendSink::Delivery PcanSendSink::takeDelivery()
     delivery.frames.swap(mReceived);
     delivery.results.swap(mResults);
     delivery.confirmations.swap(mConfirmations);
+    delivery.sent.swap(mSent);
     mDeliveryPending = false;
     return delivery;
 }
@@ -427,11 +428,17 @@ bool PcanSendSink::echoed(const CommFrame& echo)
         mCounters.echoMissing += quint64(i); // the driver echoes in sending order: these were passed
         mUnconfirmed.erase(mUnconfirmed.begin(), mUnconfirmed.begin() + i + 1);
         ++mCounters.confirmed;
+        if (mSent.size() < mSettings.deliveryBuffer) {
+            CommFrame own = echo;
+            own.setReceived(false);
+            mSent.append(own);
+            wake = deliveryWake();
+        }
         if (ticket) {
             if (mConfirmations.size() >= mSettings.deliveryBuffer) ++mCounters.confirmationsDropped;
             else {
                 mConfirmations.append({ticket, echo.timeStamp().microSeconds()});
-                wake = deliveryWake();
+                if (!wake) wake = deliveryWake();
             }
         }
         return true;

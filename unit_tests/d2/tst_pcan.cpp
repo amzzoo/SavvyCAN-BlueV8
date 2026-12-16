@@ -7256,6 +7256,45 @@ private slots:
         QCOMPARE(summary["confirmed"].toInt(), 3); QCOMPARE(summary["echo_missing"].toInt(), 1);
         QCOMPARE(sink->header()["settings"].toObject()["ack_error_stop"].toInt(), 100);
     }
+    // Issue #22 7786569171: a frame sent and confirmed by its echo is announced for display (framesSent),
+    // as sent and on the manager's bus; one without an echo is not. No received frame comes of either.
+    void sentFramesAreForDisplayOnly() {
+        QTemporaryDir dir; auto api=std::make_shared<WriteApi>();
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api,16);
+        auto* manager=CANConManager::getInstance();
+        manager->add(&c);
+        auto finish=qScopeGuard([&] { (void)stopAndWait(c); manager->remove(&c); c.prepareForDestruction(); });
+        std::atomic<bool> echo{false};
+        api->onSent=[&](const TPCANMsg& m) { // device thread
+            if (!echo) return;
+            FakeApi::Record r; r.msg=m; r.msg.MSGTYPE|=PCAN_MESSAGE_ECHO; r.stamp={DWORD(1000), 0, WORD(0)};
+            api->records.push_back(r);
+#ifdef Q_OS_WIN
+            if (api->receiveEvent) SetEvent(api->receiveEvent);
+#endif
+        };
+        QSignalSpy protocol(manager, &CANConManager::protocolFramesReceived);
+        QVector<CommFrame> shown;
+        qsizetype received=0;
+        QObject context;
+        connect(manager, &CANConManager::framesReceived, &context, [&](CANConnection*, QVector<CommFrame>& f) { received += f.size(); });
+        connect(manager, &CANConManager::framesSent, &context, [&](const QVector<CommFrame>& f) { shown += f; });
+        auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench, fastRetry(3, 1));
+        QVERIFY(sendStartAndWait(c, sink));
+        QCOMPARE(sink->submit(canFrame(0x321, "a")), PcanSendSink::Submit::Queued);
+        QTRY_COMPARE_WITH_TIMEOUT(c.captureControlState().stats.txAccepted, qint64(1), 3000);
+        echo=true;
+        QCOMPARE(sink->submit(canFrame(0x7E0, QByteArray::fromHex("0322F190"))), PcanSendSink::Submit::Queued); // no ticket
+        QTRY_COMPARE_WITH_TIMEOUT(shown.size(), 1, 3000);
+        QCOMPARE(shown[0].frameId(), quint32(0x7E0)); QCOMPARE(shown[0].payload(), QByteArray::fromHex("0322F190"));
+        QVERIFY(!shown[0].isReceived());
+        QCOMPARE(shown[0].getBus(), manager->getBusBase(&c));
+        QVERIFY(stopAndWait(c));
+        QCOMPARE(shown.size(), 1);
+        QCOMPARE(protocol.size(), 0);
+        QCOMPARE(c.captureControlState().received, quint64(0));
+        QCOMPARE(received, qsizetype(0));
+    }
     // Issue #17: transmit ACK errors (PCAN error frames, transmit direction, ACK slot) in a row stop
     // the send session at the threshold: sending closes and the channel is released, which ends the
     // controller's resending; the reason, counts and times are recorded (session.json, the error
