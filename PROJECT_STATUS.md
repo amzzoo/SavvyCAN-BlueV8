@@ -8,7 +8,7 @@
 - **改法：** 改成 NormalPriority（`piStarted`、`refreshFinalState`）。收报文的 Reader 是 HighPriority，仍在它上面。其他低优先级线程没动。
 - **测试：** `diagnosticsSessionIsolation` 加一行，锁住这个优先级。
 - **验证：** 本机用 8 个进程占满 8 个 CPU，跑相邻的 28 项测试，新旧交替各 3 轮：旧程序每轮失败 7 到 11 项，110 秒还没跑完；新程序每轮全过，约 25 秒。本机完整测试：P1 五项通过；D2 314 项通过，只有 `diagnosticsRecoverySkipsLinks` 失败（这台电脑一直失败，CI 通过）。CI [49820223924](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49820223924)（4f60e7d7）通过，D2 316 项全过。
-- **安装包：** 随下一个安装包发，installer-0262a23 里没有。
+- **已发布：** main `0274f2f`，[installer-0274f2f](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-0274f2f)，SHA-256 `cae260a0…`，不登录下载和 latest 都核对过。维护者 7780214177 问「发布了吗」，回报 7780361077。
 
 ## 上一 Checkpoint：#22 health.jsonl 加 IOPS（2026-12-16，分支 `codex/d2-windows-claude-issue22-iops-20261216`）
 
