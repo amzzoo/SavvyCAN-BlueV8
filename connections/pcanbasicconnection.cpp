@@ -1158,7 +1158,9 @@ void PCANBasicConnection::piStarted()
 #endif
     // Signal-only forwarding: error delivery never waits for the PCAN Reader event loop.
     connect(mDiagnostics.get(), &PcanDiagnostics::diagnosticError, this, &CANConnection::error, Qt::DirectConnection);
-    mDiagnostics->start(QThread::LowPriority);
+    // Below the Reader (HighPriority) but not below other programs: with every CPU busy a LowPriority
+    // thread waits for seconds, and Start and Stop then run into their 2 s limits.
+    mDiagnostics->start(QThread::NormalPriority);
     // Pre-acquisition handshake only. A failed/stalled diagnostic disk must not
     // prevent CAN acquisition; timeout is latched as incomplete evidence.
     if (mDiagnostics->waitUntilReady(2000) == PcanDiagnostics::Startup::Waiting) {

@@ -1,7 +1,16 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：#22 health.jsonl 加 IOPS（2026-12-16，分支 `codex/d2-windows-claude-issue22-iops-20261216`）
+## 当前 Checkpoint：诊断线程改普通优先级（2026-12-16，分支 `codex/d2-windows-claude-diag-priority-20261216`）
+
+#22 测试时发现，不是 IOPS 改动引起的。
+- **问题：** 写 `health.jsonl`、`session.json` 的诊断线程是 LowPriority。CPU 被别的程序占满时它抢不到 CPU，超过 2 秒的等待：Start 记成诊断不完整，Stop / Reset 报没有确认完成，要再按一次。
+- **改法：** 改成 NormalPriority（`piStarted`、`refreshFinalState`）。收报文的 Reader 是 HighPriority，仍在它上面。其他低优先级线程没动。
+- **测试：** `diagnosticsSessionIsolation` 加一行，锁住这个优先级。
+- **验证：** 本机用 8 个进程占满 8 个 CPU，跑相邻的 28 项测试，新旧交替各 3 轮：旧程序每轮失败 7 到 11 项，110 秒还没跑完；新程序每轮全过，约 25 秒。本机完整测试：P1 五项通过；D2 314 项通过，只有 `diagnosticsRecoverySkipsLinks` 失败（这台电脑一直失败，CI 通过）。CI [49820223924](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49820223924)（4f60e7d7）通过，D2 316 项全过。
+- **安装包：** 随下一个安装包发，installer-0262a23 里没有。
+
+## 上一 Checkpoint：#22 health.jsonl 加 IOPS（2026-12-16，分支 `codex/d2-windows-claude-issue22-iops-20261216`）
 
 维护者 7772990628「加 IOPS」（建议和数据量见 7772707474）。
 - **做法：** `system_load` 加 `reads_per_s`、`writes_per_s`，来自 PhysicalDisk 的 Disk Reads/sec、Disk Writes/sec，和带宽同一块硬盘、同一次取样（每 2 秒）。没测到时写 UNKNOWN。顶部监视条不显示，其他字段不变。

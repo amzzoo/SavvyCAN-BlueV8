@@ -4275,6 +4275,7 @@ private slots:
         c.start(); const auto old=c.sessionDirectory();
         QVERIFY(QFile::exists(QDir(old).filePath("session.json")));
         QVERIFY(QFile::exists(QDir(old).filePath("health.jsonl")));
+        QCOMPARE(c.mDiagnostics->priority(),QThread::NormalPriority); // a busy PC must not starve it: Stop waits 2 s
         QTRY_VERIFY_WITH_TIMEOUT(c.mDiagnostics->history().size()>=2,2000);
         QString sessionIdentity;
         { QFile initial(QDir(old).filePath("session.json")); QVERIFY(initial.open(QIODevice::ReadOnly));
