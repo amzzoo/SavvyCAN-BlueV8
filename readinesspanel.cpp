@@ -176,6 +176,29 @@ int ReadinessPanel::message(const QString& title, const QString& text, bool ques
     return box.exec();
 }
 
+QMessageBox* ReadinessPanel::notice(const QString& title, const QString& text)
+{
+    // Not modal (open() would lock the main window, Stop included, until it is closed).
+    auto* box = new QMessageBox(QMessageBox::Warning, title, text, QMessageBox::Ok, window());
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setAttribute(Qt::WA_ShowWithoutActivating);
+    box->setWindowModality(Qt::NonModal);
+    box->show();
+    return box;
+}
+
+void ReadinessPanel::batteryNotice(const Readiness::Power& power)
+{
+    if (!Readiness::batteryBelow(power, Readiness::batteryNoticePercent) || mBatteryNotice) return;
+    if (mBatteryClosed.isValid() && mBatteryClosed.elapsed() < batteryQuietMs) return;
+    const QString title = tr("Battery"), text = tr("Battery at %1%, not plugged in: connect the AC adapter.\n"
+                                                   "The capture is not affected by this message.").arg(power.percent);
+    if (messageForTest) { messageForTest(title, text, false); mBatteryClosed.start(); return; }
+    mBatteryNotice = notice(title, text);
+    mBatteryNotice->setObjectName(QStringLiteral("batteryNotice"));
+    connect(mBatteryNotice, &QDialog::finished, this, [this] { mBatteryClosed.start(); });
+}
+
 bool ReadinessPanel::captureBusy()
 {
     for (auto* connection : CANConManager::getInstance()->getConnections()) {
@@ -259,9 +282,13 @@ void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<v
     ++mPending;
     mRecheck->setEnabled(false);
     auto checks = systemChecksForTest;
-    runInBackground<QList<Item>>([folder, checks] {
-        return gather(folder, true, checks); // a failed runtime search is repeated
-    }, [this, done, target = QPointer<CANConnection>(connection)](const QList<Item>& items) {
+    auto power = powerForTest;
+    struct Checked { QList<Item> items; Readiness::Power power; };
+    runInBackground<Checked>([folder, checks, power] {
+        return Checked{gather(folder, true, checks), // a failed runtime search is repeated
+                       power ? power() : Readiness::queryPower()};
+    }, [this, done, target = QPointer<CANConnection>(connection)](const Checked& checked) {
+        const QList<Item>& items = checked.items;
         // After done(): a Start it triggers is already in flight, so the folder stays fixed.
         const auto unlock = qScopeGuard([this] { mStartCheckPending = false; });
         --mPending;
@@ -274,7 +301,8 @@ void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<v
             blocks = blocks || PcanRuntime::blocksStart(item);
 #endif
             if (blocks) blocking << item;
-            else if (item.level == Level::Warning || item.level == Level::Severe) warnings << item;
+            // Issue #22 7783328597: the battery never asks before Start; batteryNotice says it.
+            else if (item.key != QLatin1String("power") && (item.level == Level::Warning || item.level == Level::Severe)) warnings << item;
         }
         bool runtimeLoaded = true;
 #ifdef BLUEV8_NATIVE_PCAN
@@ -299,9 +327,11 @@ void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<v
             const int answer = message(tr("Start capture?"),
                 tr("Check before starting:\n\n%1\n\nStart the capture anyway?").arg(itemLines(warnings)), true);
             done(answer == QMessageBox::Yes);
+            if (answer == QMessageBox::Yes) batteryNotice(checked.power);
             return;
         }
-        done(true);
+        done(true); // the Start first, then the notice
+        batteryNotice(checked.power);
     });
 }
 
@@ -312,7 +342,7 @@ void ReadinessPanel::monitorTick()
     if (!active) {
         // A new capture starts from a clean slate: alerts are per capture.
         mCaptureActive = false;
-        mSpaceAlert = mPowerAlert = Level::Ok;
+        mSpaceAlert = Level::Ok;
         return;
     }
     mCaptureActive = true;
@@ -346,10 +376,7 @@ void ReadinessPanel::monitorTick()
         if (space != Level::Unknown && space > mSpaceAlert)
             alerts << tr("Disk space low: %1 left in the capture folder's drive.").arg(Readiness::formatBytes(o.available));
         if (space != Level::Unknown) mSpaceAlert = space;
-        const Level power = Readiness::powerAlert(o.power);
-        if (power > mPowerAlert)
-            alerts << tr("Laptop on battery at %1%: connect the AC adapter.").arg(o.power.percent);
-        mPowerAlert = power;
+        batteryNotice(o.power);
         // Keep the summary current without another full check.
         QList<Item> items = mItems;
         for (auto& item : items) {
@@ -362,8 +389,6 @@ void ReadinessPanel::monitorTick()
         const QString text = alerts.join('\n') + tr("\nThe capture continues; no data is deleted.");
         emit monitorAlert(text);
         if (messageForTest) { messageForTest(tr("Capture warning"), text, false); return; }
-        auto* box = new QMessageBox(QMessageBox::Warning, tr("Capture warning"), text, QMessageBox::Ok, window());
-        box->setAttribute(Qt::WA_DeleteOnClose);
-        box->open(); // non-modal: the capture and GUI keep running
+        notice(tr("Capture warning"), text);
     });
 }

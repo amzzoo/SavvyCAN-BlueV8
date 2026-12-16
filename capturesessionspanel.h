@@ -7,6 +7,8 @@
 // r2upload.h). Delete removes the session's local folder, ZIP and upload record after a
 // confirmation; nothing on R2 is deleted. It also keeps the duties of the former Session Check
 // panel (issue #2): the check once after each Stop, and no file work while a capture is live.
+// Issue #22 7783328597: a window of its own, opened by the button of launcher(), which the main
+// window shows in its place with the latest session's check beside it.
 #ifndef CAPTURESESSIONSPANEL_H
 #define CAPTURESESSIONSPANEL_H
 #include "connections/canconnection.h"
@@ -17,6 +19,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QPointer>
+#include <QSet>
 #include <QTimer>
 #include <QWidget>
 #include <atomic>
@@ -62,15 +65,26 @@ public:
     bool checkFolder(const QString& folder);
     // Upload / Resume Upload: Check -> ZIP -> Upload. false when refused at once.
     bool upload(const QString& folder);
-    // Issue #22 7781783595, the Upload All button: every session not uploaded yet whose check is not
-    // FAIL, oldest first, one after the other, each as its own Upload does it. One that fails keeps its
-    // error in its row and the next goes on. It waits during a capture and continues after Stop.
-    void uploadAll();
+    // Issue #22 7783328597: sessions are ticked in their Date / time cell; one uploaded or being
+    // captured has no box. Select All ticks every session not uploaded yet whose check is not FAIL
+    // (a FAIL is not uploaded; ticked by hand it is checked again), or, all ticked, unticks them.
+    bool selected(const QString& folder) const;
+    void setSelected(const QString& folder, bool on);
+    void selectAll();
+    QPushButton* selectAllButton() const { return mSelectAll; }
+    // Issue #22 7781783595, the Upload Selected button: the ticked sessions, oldest first, one after the
+    // other, each as its own Upload does it. One that fails keeps its error in its row and the next
+    // goes on. It waits during a capture and continues after Stop.
+    void uploadSelected();
     // The session being uploaded is finished; the ones after it are not started.
-    void stopUploadAll();
-    bool uploadingAll() const { return mBatch.on; }
-    QPushButton* uploadAllButton() const { return mUploadAll; }
-    QString uploadAllText() const; // the line under the title: progress, then the result
+    void stopUploads();
+    bool uploadingSelected() const { return mBatch.on; }
+    QPushButton* uploadSelectedButton() const { return mUploadSelected; }
+    QString uploadSelectedText() const; // the line under the buttons: progress, then the result
+    // The main window's row: the button that opens this window and the latest session's check.
+    QWidget* launcher(QWidget* parent);
+    void openWindow();
+    QString latestText() const; // as launcher() shows it, without colour
     // Asks first; false when refused, not confirmed, or not fully deleted (the row says why).
     bool deleteSession(const QString& folder);
 
@@ -100,14 +114,14 @@ private:
         int uploadedPermille = 0;
     };
     struct RowError { Stage stage = Stage::None; QString text; };
-    // What an Upload that did not succeed means for Upload All: the next session, this one again when
+    // What an Upload that did not succeed means for Upload Selected: the next session, this one again when
     // it can run (a capture or another R2 operation came first), or the end (it would fail for each).
     enum class Then { Next, Again, StopAll };
     struct Batch {
         bool on = false, stopping = false;
         QStringList waiting; // keys, in upload order
         QString current;     // the key being uploaded, empty between two
-        int total = 0, uploaded = 0, failed = 0, skippedFail = 0, left = 0;
+        int total = 0, uploaded = 0, failed = 0, left = 0;
         QString reason;      // why it stopped early, empty when it did not
     };
     struct WorkProgress {
@@ -117,6 +131,9 @@ private:
 
     QStringList roots() const;
     const Session* find(const QString& key) const;
+    bool canSelect(const Session& s) const;
+    QStringList selectable() const; // the keys Select All ticks
+    void renderLatest();
     void rebuild();
     void renderRow(int row);
     void updateRows();
@@ -136,12 +153,17 @@ private:
     void pollUploader();
     void endChain(bool ok, Stage stage = Stage::None, const QString& error = {}, Then then = Then::Next);
     Then whenNotStarted() const;
-    void continueUploadAll(); // starts the next session when it may run now
-    void renderUploadAll();
+    void continueUploads(); // starts the next session when it may run now
+    void renderUploads();
 
     QTableWidget* mTable = nullptr;
-    QPushButton* mUploadAll = nullptr;
-    QLabel* mUploadAllText = nullptr;
+    QPushButton* mSelectAll = nullptr;
+    QPushButton* mUploadSelected = nullptr;
+    QLabel* mUploadSelectedText = nullptr;
+    QPointer<QLabel> mLatest;
+    QStringList mRowKeys;    // the sessions the table's rows were made for
+    QSet<QString> mSelected; // keys
+    bool mRendering = false; // the table is written by renderRow, not ticked by the operator
     QList<Session> mSessions;
     QHash<QString, RowError> mErrors;  // by folder key
     QString mSeenRoot;                 // root of the last session observed (the one in use)
@@ -161,7 +183,7 @@ private:
     bool mChainWaits = false; // the chain's upload paused for a capture: startChainWork after it
     int mUploadPermille = 0;
 
-    Batch mBatch;             // Upload All: the running one, or the result of the last
+    Batch mBatch;             // Upload Selected: the running one, or the result of the last
     QTimer mBatchTimer;
     bool mCheckWanted = false; // the session just captured still waits for its automatic check
     QElapsedTimer mIdleSince;  // since the last capture ended

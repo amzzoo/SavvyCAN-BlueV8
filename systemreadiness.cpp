@@ -201,12 +201,9 @@ Power queryPower()
     return power;
 }
 
-Level powerAlert(const Power& power)
+bool batteryBelow(const Power& power, int percent)
 {
-    if (!power.queried || power.battery == 0 || power.ac != 0 || power.percent < 0) return Level::Ok;
-    if (power.percent < batteryCriticalPercent) return Level::Severe;
-    if (power.percent < batteryLowPercent) return Level::Warning;
-    return Level::Ok;
+    return power.queried && power.battery != 0 && power.ac != 1 && power.percent >= 0 && power.percent < percent;
 }
 
 Item powerItem(const Power& power)
@@ -229,18 +226,11 @@ Item powerItem(const Power& power)
     }
     const QString percent = power.percent >= 0 ? QStringLiteral("battery %1%").arg(power.percent) : QStringLiteral("battery level unknown");
     item.detail = QStringLiteral("%1; %2%3").arg(ac, percent, power.charging ? QStringLiteral(" (charging)") : QString());
-    if (power.ac == 0 && power.percent >= 0 && power.percent < batteryCriticalPercent) {
+    if (batteryBelow(power, batteryFailPercent)) {
         item.level = Level::Severe;
-        item.action = QStringLiteral("Battery below 15% and not charging: connect the AC adapter now. The laptop may shut down during the capture.");
-    } else if (power.ac == 0 && power.percent >= batteryNoAlertPercent) {
-        item.level = Level::Ok; // issue #4 7552123787: 60% or more never alerts
-    } else if (power.ac == 0) {
-        item.level = Level::Warning;
-        item.action = QStringLiteral("The laptop is running on battery: connect the AC adapter, or confirm the battery will last for the whole capture.");
-    } else if (power.percent >= 0 && power.percent < batteryLowPercent) {
-        item.level = Level::Warning;
-        item.action = QStringLiteral("Battery below 30%: keep the AC adapter connected during the capture.");
-    } else if (power.ac == 1) {
+        item.action = QStringLiteral("Battery below %1% and not plugged in: connect the AC adapter now. The laptop may shut down during the capture.")
+                          .arg(batteryFailPercent);
+    } else if (power.ac == 1 || (power.ac == 0 && power.percent >= 0)) {
         item.level = Level::Ok;
     } else {
         item.level = Level::Unknown; // never warn on an unknown state alone

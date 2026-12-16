@@ -21,6 +21,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QTableWidget>
 #include <QThread>
@@ -433,24 +434,24 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
 {
     setObjectName(QStringLiteral("captureSessionsPanel"));
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    auto* title = new QLabel(tr("<b>Capture Result</b>"), this); // issue #15: was Capture Status (#4 7552123787: Capture Sessions)
-    title->setObjectName(QStringLiteral("lblCaptureSessions"));
-    mUploadAll = new QPushButton(this); // issue #22 7781783595
-    mUploadAll->setObjectName(QStringLiteral("btnUploadAll"));
-    mUploadAllText = new QLabel(this);
-    mUploadAllText->setObjectName(QStringLiteral("lblUploadAll"));
-    mUploadAllText->setWordWrap(true);
-    mUploadAllText->hide();
-    connect(mUploadAll, &QPushButton::clicked, this, [this] { mBatch.on ? stopUploadAll() : uploadAll(); });
+    setWindowTitle(tr("Capture Result")); // issue #15: was Capture Status (#4 7552123787: Capture Sessions)
+    mSelectAll = new QPushButton(this); // issue #22 7783328597
+    mSelectAll->setObjectName(QStringLiteral("btnSelectAll"));
+    mSelectAll->setToolTip(tr("Ticks every session not uploaded yet. Sessions whose Check is FAIL are not ticked: they cannot be uploaded."));
+    connect(mSelectAll, &QPushButton::clicked, this, &CaptureSessionsPanel::selectAll);
+    mUploadSelected = new QPushButton(this); // issue #22 7781783595
+    mUploadSelected->setObjectName(QStringLiteral("btnUploadSelected"));
+    mUploadSelectedText = new QLabel(this);
+    mUploadSelectedText->setObjectName(QStringLiteral("lblUploadSelected"));
+    mUploadSelectedText->setWordWrap(true);
+    connect(mUploadSelected, &QPushButton::clicked, this, [this] { mBatch.on ? stopUploads() : uploadSelected(); });
     mBatchTimer.setInterval(250);
-    connect(&mBatchTimer, &QTimer::timeout, this, &CaptureSessionsPanel::continueUploadAll);
-    auto* titleRow = new QHBoxLayout;
-    titleRow->addWidget(title);
-    titleRow->addStretch(1);
-    titleRow->addWidget(mUploadAll);
-    layout->addLayout(titleRow);
-    layout->addWidget(mUploadAllText);
+    connect(&mBatchTimer, &QTimer::timeout, this, &CaptureSessionsPanel::continueUploads);
+    auto* buttons = new QHBoxLayout;
+    buttons->addWidget(mSelectAll);
+    buttons->addWidget(mUploadSelected);
+    buttons->addWidget(mUploadSelectedText, 1);
+    layout->addLayout(buttons);
     mTable = new QTableWidget(0, 5, this);
     mTable->setObjectName(QStringLiteral("tblCaptureSessions"));
     mTable->setHorizontalHeaderLabels({tr("Date / time"), tr("Check"), tr("ZIP"), tr("Upload"), tr("Action")});
@@ -462,10 +463,10 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     header->setSectionResizeMode(QHeaderView::ResizeToContents);
     for (int column : {CheckColumn, ZipColumn, UploadColumn}) header->setSectionResizeMode(column, QHeaderView::Stretch);
     layout->addWidget(mTable);
-    // Issue #15 item 4: the main window gives this panel less height so the frame table can be about twice
-    // as tall; it keeps at least the header and three rows.
-    mTable->setMinimumHeight(header->sizeHint().height() + 3 * mTable->verticalHeader()->defaultSectionSize()
-                             + 2 * mTable->frameWidth());
+    connect(mTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
+        if (mRendering || item->column() != DateTimeColumn || item->row() >= mSessions.size()) return;
+        setSelected(mSessions.at(item->row()).folder, item->checkState() == Qt::Checked);
+    });
     mTicker.setInterval(250);
     connect(&mTicker, &QTimer::timeout, this, &CaptureSessionsPanel::updateRows);
     refresh(); // the list as it is on disk: also after a restart
@@ -555,14 +556,22 @@ void CaptureSessionsPanel::refresh()
         return QFileInfo(a.folder).fileName() < QFileInfo(b.folder).fileName();
     });
     mSessions = list;
+    mSelected.intersect(keys);
     rebuild();
 }
 
 void CaptureSessionsPanel::rebuild()
 {
+    // Only the rows from the first changed one on are made again, so the list does not jump to its
+    // top under the operator each time a capture or an upload ends (issue #22 7783328597).
     // Removed rows' buttons are deleted later by the view, so a row may go from its own button's click.
-    mTable->setRowCount(0);
-    mTable->setRowCount(int(mSessions.size()));
+    QStringList keys;
+    for (const auto& s : mSessions) keys << s.key;
+    int same = 0;
+    while (same < keys.size() && same < mRowKeys.size() && keys.at(same) == mRowKeys.at(same)) ++same;
+    mTable->setRowCount(same);
+    mTable->setRowCount(int(keys.size()));
+    mRowKeys = keys;
     updateRows();
 }
 
@@ -570,11 +579,13 @@ void CaptureSessionsPanel::updateRows()
 {
     for (int row = 0; row < mSessions.size(); ++row) renderRow(row);
     mTable->resizeRowsToContents();
-    renderUploadAll();
+    renderUploads();
+    renderLatest();
 }
 
 void CaptureSessionsPanel::renderRow(int row)
 {
+    const QScopedValueRollback<bool> rendering(mRendering, true);
     const Session& s = mSessions.at(row);
     const RowError e = mErrors.value(s.key);
     const bool chain = s.key == mChainKey;
@@ -596,6 +607,16 @@ void CaptureSessionsPanel::renderRow(int row)
 
     cell(DateTimeColumn, s.startedUtc.toLocalTime().toString(QStringLiteral("MM-dd HH:mm:ss")), errorOf(Stage::Delete),
          !errorOf(Stage::Delete).isEmpty());
+    {
+        QTableWidgetItem* tick = mTable->item(row, DateTimeColumn);
+        const bool can = canSelect(s);
+        if (!can) mSelected.remove(s.key);
+        Qt::ItemFlags flags = Qt::ItemIsEnabled;
+        if (can && !mBatch.on) flags |= Qt::ItemIsUserCheckable; // fixed while the ticked ones are uploaded
+        if (tick->flags() != flags) tick->setFlags(flags);
+        const QVariant state = can ? QVariant(int(mSelected.contains(s.key) ? Qt::Checked : Qt::Unchecked)) : QVariant();
+        if (tick->data(Qt::CheckStateRole) != state) tick->setData(Qt::CheckStateRole, state);
+    }
 
     QString check = s.check == Session::Check::Pass ? tr("PASS") : s.check == Session::Check::Fail ? tr("FAIL") : tr("Not checked");
     QString checkMore = errorOf(Stage::Check);
@@ -760,7 +781,7 @@ void CaptureSessionsPanel::observe(const CANConnection::CaptureControlState& inf
     } else if (capturingChanged) {
         updateRows();
     }
-    // Upload All starts its next session after the automatic check below, not before it.
+    // Upload Selected starts its next session after the automatic check below, not before it.
     mCheckWanted = !mRecorded.isEmpty() || (checkSession && !info.directory.isEmpty() && info.directory != mAutoChecked);
     applyBusy();
     pollUploader();
@@ -955,32 +976,65 @@ CaptureSessionsPanel::Then CaptureSessionsPanel::whenNotStarted() const
     return R2UploadDialog::networkBusyReason(this).isEmpty() ? Then::StopAll : Then::Again;
 }
 
-void CaptureSessionsPanel::uploadAll()
+bool CaptureSessionsPanel::canSelect(const Session& s) const
 {
-    if (mBatch.on) return;
-    mBatch = {};
-    for (const auto& s : mSessions) {
-        if (s.upload == Session::Upload::Done || s.key == mCapturingKey || s.key == mChainKey || CaptureNaming::renamePending(s.folder))
-            continue;
-        if (s.check == Session::Check::Fail) ++mBatch.skippedFail;
-        else mBatch.waiting << s.key;
-    }
-    mBatch.total = int(mBatch.waiting.size());
-    mBatch.on = true;
-    mBatchTimer.start();
-    continueUploadAll();
+    return s.upload != Session::Upload::Done && s.key != mCapturingKey && !CaptureNaming::renamePending(s.folder);
 }
 
-void CaptureSessionsPanel::stopUploadAll()
+QStringList CaptureSessionsPanel::selectable() const
+{
+    QStringList keys;
+    for (const auto& s : mSessions)
+        if (canSelect(s) && s.check != Session::Check::Fail) keys << s.key;
+    return keys;
+}
+
+bool CaptureSessionsPanel::selected(const QString& folder) const { return mSelected.contains(keyOf(folder)); }
+
+void CaptureSessionsPanel::setSelected(const QString& folder, bool on)
+{
+    const Session* s = find(keyOf(folder));
+    if (!s || mBatch.on) return;
+    if (on && canSelect(*s)) mSelected.insert(s->key);
+    else mSelected.remove(s->key);
+    updateRows();
+}
+
+void CaptureSessionsPanel::selectAll()
+{
+    if (mBatch.on) return;
+    const QStringList keys = selectable();
+    const QSet<QString> all(keys.begin(), keys.end());
+    mSelected = mSelected.contains(all) ? QSet<QString>() : mSelected + all;
+    updateRows();
+}
+
+void CaptureSessionsPanel::uploadSelected()
+{
+    if (mBatch.on) return;
+    QStringList keys;
+    for (const auto& s : mSessions)
+        if (mSelected.contains(s.key) && canSelect(s) && s.key != mChainKey) keys << s.key;
+    if (keys.isEmpty()) return;
+    mBatch = {};
+    mBatch.waiting = keys;
+    mBatch.total = int(keys.size());
+    mBatch.on = true;
+    mBatchTimer.start();
+    continueUploads();
+    updateRows();
+}
+
+void CaptureSessionsPanel::stopUploads()
 {
     if (!mBatch.on || mBatch.stopping) return;
     mBatch.stopping = true;
     mBatch.left += int(mBatch.waiting.size());
     mBatch.waiting.clear();
-    continueUploadAll();
+    continueUploads();
 }
 
-void CaptureSessionsPanel::continueUploadAll()
+void CaptureSessionsPanel::continueUploads()
 {
     // Any refusal here passes (a capture, another check or upload): the timer asks again.
     if (mBatch.on && mBatch.current.isEmpty()) {
@@ -994,6 +1048,7 @@ void CaptureSessionsPanel::continueUploadAll()
         if (mBatch.waiting.isEmpty()) {
             mBatch.on = false;
             mBatchTimer.stop();
+            updateRows(); // the boxes can be ticked again
         } else if (!mCaptureBusy && !mFileCancel && mChainKey.isEmpty() && R2UploadDialog::networkBusyReason(this).isEmpty() &&
                    // The check after Stop first: its PASS or FAIL is what the operator waits for. A session
                    // that never becomes final has no check, so this does not wait for it without end.
@@ -1005,10 +1060,10 @@ void CaptureSessionsPanel::continueUploadAll()
             }
         }
     }
-    renderUploadAll();
+    renderUploads();
 }
 
-QString CaptureSessionsPanel::uploadAllText() const
+QString CaptureSessionsPanel::uploadSelectedText() const
 {
     QStringList parts;
     if (mBatch.on) {
@@ -1016,29 +1071,73 @@ QString CaptureSessionsPanel::uploadAllText() const
         parts << tr("%1 of %2 uploaded").arg(mBatch.uploaded).arg(mBatch.total);
         if (mCaptureBusy) parts << tr("waiting for the capture to stop");
     } else {
-        if (!mBatch.total && !mBatch.skippedFail) return {};
-        if (!mBatch.total) parts << tr("Nothing to upload");
-        else parts << (mBatch.left ? tr("Stopped: %1 of %2 uploaded") : tr("Done: %1 of %2 uploaded")).arg(mBatch.uploaded).arg(mBatch.total);
+        if (!mBatch.total) return {};
+        parts << (mBatch.left ? tr("Stopped: %1 of %2 uploaded") : tr("Done: %1 of %2 uploaded")).arg(mBatch.uploaded).arg(mBatch.total);
     }
     if (mBatch.failed) parts << tr("%1 failed (see its row)").arg(mBatch.failed);
-    if (mBatch.skippedFail) parts << tr("%1 skipped: Check FAIL").arg(mBatch.skippedFail);
     QString text = parts.join(QStringLiteral(", "));
     if (!mBatch.reason.isEmpty()) text += QStringLiteral(". ") + mBatch.reason;
     return text;
 }
 
-void CaptureSessionsPanel::renderUploadAll()
+void CaptureSessionsPanel::renderUploads()
 {
-    bool any = false;
-    for (const auto& s : mSessions) any = any || (s.upload != Session::Upload::Done && s.key != mCapturingKey && s.key != mChainKey);
-    mUploadAll->setText(mBatch.on ? tr("Stop Upload All") : tr("Upload All"));
-    mUploadAll->setEnabled(mBatch.on ? !mBatch.stopping : any);
-    const QString text = uploadAllText();
-    mUploadAllText->setText(text);
-    if (mUploadAllText->isHidden() == text.isEmpty()) return;
-    mUploadAllText->setVisible(!text.isEmpty());
-    // The main window fixed this panel's minimum height: it has to hold this line too.
-    if (minimumHeight() > 0) setMinimumHeight(minimumSizeHint().height());
+    const QStringList keys = selectable();
+    mSelectAll->setText(!keys.isEmpty() && mSelected.contains(QSet<QString>(keys.begin(), keys.end())) ? tr("Select None") : tr("Select All"));
+    mSelectAll->setEnabled(!mBatch.on && (!keys.isEmpty() || !mSelected.isEmpty()));
+    mUploadSelected->setText(mBatch.on ? tr("Stop Upload") : tr("Upload Selected (%1)").arg(mSelected.size()));
+    mUploadSelected->setEnabled(mBatch.on ? !mBatch.stopping : !mSelected.isEmpty());
+    mUploadSelectedText->setText(uploadSelectedText());
+}
+
+QWidget* CaptureSessionsPanel::launcher(QWidget* parent)
+{
+    auto* row = new QWidget(parent);
+    row->setObjectName(QStringLiteral("captureResultRow"));
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* open = new QPushButton(tr("Capture Result…"), row);
+    open->setObjectName(QStringLiteral("btnCaptureResult"));
+    connect(open, &QPushButton::clicked, this, &CaptureSessionsPanel::openWindow);
+    mLatest = new QLabel(row);
+    mLatest->setObjectName(QStringLiteral("lblCaptureResultLatest"));
+    mLatest->setTextFormat(Qt::PlainText);
+    mLatest->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred); // one line: cut off, whole in the tool tip
+    layout->addWidget(open);
+    layout->addWidget(mLatest, 1);
+    renderLatest();
+    return row;
+}
+
+void CaptureSessionsPanel::openWindow()
+{
+    const bool opening = !isVisible();
+    if (isMinimized()) showNormal();
+    else show();
+    raise();
+    activateWindow();
+    if (opening) mTable->scrollToBottom(); // the latest session
+}
+
+QString CaptureSessionsPanel::latestText() const
+{
+    if (mSessions.isEmpty()) return tr("No captures yet");
+    const Session& s = mSessions.last();
+    const QString what = s.key == mCapturingKey ? tr("capturing")
+                                                : cellText(s.folder, CheckColumn).replace(QLatin1Char('\n'), QStringLiteral(": "));
+    return tr("Latest: %1  %2").arg(s.startedUtc.toLocalTime().toString(QStringLiteral("MM-dd HH:mm:ss")), what);
+}
+
+void CaptureSessionsPanel::renderLatest()
+{
+    if (!mLatest) return;
+    const QString text = latestText();
+    if (mLatest->text() == text) return;
+    mLatest->setText(text);
+    mLatest->setToolTip(text);
+    const QTableWidgetItem* check = mSessions.isEmpty() ? nullptr : mTable->item(int(mSessions.size()) - 1, CheckColumn);
+    const bool red = check && check->foreground().color() == kErrorColor && check->foreground().style() != Qt::NoBrush;
+    mLatest->setStyleSheet(red ? QStringLiteral("color: %1; font-weight: bold;").arg(kErrorColor.name()) : QString());
 }
 
 void CaptureSessionsPanel::endChain(bool ok, Stage stage, const QString& error, Then then)

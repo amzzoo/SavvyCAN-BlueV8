@@ -3,6 +3,7 @@
 #include <QAction>
 #include <QHBoxLayout>
 #include <QLineEdit>
+#include <QSettings>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QToolButton>
@@ -87,6 +88,13 @@ protected:
 private:
     bool mPressed = false;
 };
+}
+
+void VehicleState::keep(QLineEdit* box)
+{
+    const QString key = QStringLiteral("Capture/VehicleState");
+    if (const QVariant last = QSettings().value(key); last.isValid()) box->setText(last.toString());
+    QObject::connect(box, &QLineEdit::textChanged, box, [key](const QString& text) { QSettings().setValue(key, text); });
 }
 
 VehicleStatePicker::VehicleStatePicker(QLineEdit* box, QWidget* parent) : QWidget(parent), mBox(box)

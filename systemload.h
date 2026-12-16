@@ -7,6 +7,7 @@
 #ifndef SYSTEMLOAD_H
 #define SYSTEMLOAD_H
 #include "systemloadstate.h"
+#include "systemreadiness.h"
 #include <QMutex>
 #include <QThread>
 #include <QTimer>
@@ -31,8 +32,11 @@ struct Capture {
     qint64 overruns = -1, queueOverruns = -1, displayDropped = -1;
     int queueDepth = -1, queueCapacity = -1;
 };
+// blinkOn: the battery's value in its highlighted phase, when batteryLow().
 QString summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now, const Capture& capture,
-                    bool uploadActive);
+                    bool uploadActive, bool blinkOn = false);
+// Issue #22 7783328597: below 20% and not plugged in, by a sample that is not stale.
+bool batteryLow(const Snapshot& s, qint64 now);
 // Issue #15 item 2: the drive shown for a disk label, C:\ for "C: (PhysicalDisk 0)" (issue #4
 // 7552123787 showed C); a volume mounted in a folder shows that folder. health.jsonl keeps the full label.
 QString driveShown(const QString& disk);
@@ -50,6 +54,7 @@ public:
     // Copied when the sampler is constructed (GUI thread): the thread only calls its own copy, so
     // a test may reset the hook while an old sampler is still ending (Codex 7489314844).
     static std::function<void()>& testSampleHook();
+    static std::function<Readiness::Power()>& testPower(); // instead of the PC's own power status
 protected:
     void run() override;
 private:
@@ -61,6 +66,7 @@ private:
     const int mIntervalMs;
     const quint64 mGeneration;
     const std::function<void()> mTestHook;
+    const std::function<Readiness::Power()> mTestPower;
 };
 }
 
@@ -84,9 +90,12 @@ private:
     void stopSampler(unsigned long waitMs);
     void oldSamplerFinished(BlueV8Load::Sampler* sampler);
     void orphan(BlueV8Load::Sampler* sampler);
+    void render();
     QCheckBox* mToggle = nullptr;
     QLabel* mText = nullptr;
     QTimer mTimer;
+    QTimer mBlink; // runs only while the battery is low
+    bool mBlinkOn = false;
     BlueV8Load::Sampler* mSampler = nullptr;
     // A stopped sampler still inside a slow system call. No second thread starts until it ends.
     BlueV8Load::Sampler* mRetiring = nullptr;

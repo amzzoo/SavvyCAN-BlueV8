@@ -35,6 +35,9 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QMessageBox>
+#include <QScrollBar>
+#include <QTableWidget>
+#include <QVBoxLayout>
 #include "connections/connectionwindow.h"
 #include "connections/canconfactory.h"
 #include "ui_connectionwindow.h"
@@ -6066,9 +6069,10 @@ private slots:
         QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
         QVERIFY(panel.error(s).isEmpty());
     }
-    // Issue #22 7781783595, Upload All: one press uploads every session not uploaded yet, oldest first.
-    // One already uploaded and one whose check is FAIL are left alone.
-    void captureSessionsUploadAll() {
+    // Issue #22 7781783595, 7783328597: Select All ticks every session not uploaded yet, Upload Selected
+    // uploads the ticked ones, oldest first. One uploaded has no box; one whose check is FAIL is not
+    // ticked by Select All.
+    void captureSessionsUploadSelected() {
         SessionsR2 r2;
         QTemporaryDir root; QVERIFY(root.isValid());
         const RootGuard guard(root.path());
@@ -6083,13 +6087,28 @@ private slots:
         QVERIFY(uploadAndWait(panel, s[0]));
         const int before = int(r2.s3.objects.size());
         QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
-        QCOMPARE(panel.uploadAllButton()->text(), QString("Upload All"));
-        QVERIFY(panel.uploadAllButton()->isEnabled()); QVERIFY(panel.uploadAllText().isEmpty());
-        panel.uploadAllButton()->click();
-        QVERIFY(panel.uploadingAll());
-        QCOMPARE(panel.uploadAllButton()->text(), QString("Stop Upload All"));
-        QCOMPARE(panel.uploadAllText(), QString("0 of 2 uploaded, 1 skipped: Check FAIL"));
-        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingAll(), 60000);
+        auto* table = panel.findChild<QTableWidget*>("tblCaptureSessions"); QVERIFY(table);
+        QCOMPARE(panel.uploadSelectedButton()->text(), QString("Upload Selected (0)"));
+        QVERIFY(!panel.uploadSelectedButton()->isEnabled()); QVERIFY(panel.uploadSelectedText().isEmpty());
+        QCOMPARE(panel.selectAllButton()->text(), QString("Select All"));
+        panel.selectAllButton()->click();
+        QVERIFY(!panel.selected(s[0])); QVERIFY(!panel.selected(s[1])); QVERIFY(panel.selected(s[2])); QVERIFY(panel.selected(s[3]));
+        QVERIFY(!table->item(0, 0)->data(Qt::CheckStateRole).isValid()); // uploaded: no box
+        QCOMPARE(table->item(1, 0)->checkState(), Qt::Unchecked); QCOMPARE(table->item(2, 0)->checkState(), Qt::Checked);
+        QCOMPARE(panel.selectAllButton()->text(), QString("Select None"));
+        panel.selectAllButton()->click(); QVERIFY(!panel.selected(s[2]) && !panel.selected(s[3]));
+        table->item(2, 0)->setCheckState(Qt::Checked); QVERIFY(panel.selected(s[2])); // by its own box
+        QCOMPARE(panel.uploadSelectedButton()->text(), QString("Upload Selected (1)"));
+        panel.refresh(); QVERIFY(panel.selected(s[2])); // kept when the list is read again
+        table->item(2, 0)->setCheckState(Qt::Unchecked); QVERIFY(!panel.selected(s[2]));
+        panel.selectAllButton()->click();
+        QCOMPARE(panel.uploadSelectedButton()->text(), QString("Upload Selected (2)"));
+        panel.uploadSelectedButton()->click();
+        QVERIFY(panel.uploadingSelected());
+        QCOMPARE(panel.uploadSelectedButton()->text(), QString("Stop Upload"));
+        QVERIFY(!panel.selectAllButton()->isEnabled()); QVERIFY(!(table->item(3, 0)->flags() & Qt::ItemIsUserCheckable));
+        QCOMPARE(panel.uploadSelectedText(), QString("0 of 2 uploaded"));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingSelected(), 60000);
         QCOMPARE(done.count(), 2);
         QCOMPARE(done.at(0).at(0).toString(), s[2]); QVERIFY(done.at(0).at(1).toBool());
         QCOMPARE(done.at(1).at(0).toString(), s[3]); QVERIFY(done.at(1).at(1).toBool());
@@ -6097,16 +6116,19 @@ private slots:
         QCOMPARE(panel.cellText(s[1], CaptureSessionsPanel::UploadColumn), QString("\u2014"));
         QVERIFY(besideZips(s[1]).isEmpty());
         QCOMPARE(int(r2.s3.objects.size()), before + 2);
-        QCOMPARE(panel.uploadAllText(), QString("Done: 2 of 2 uploaded, 1 skipped: Check FAIL"));
-        QCOMPARE(panel.uploadAllButton()->text(), QString("Upload All"));
-        panel.uploadAllButton()->click(); // only the FAIL is left
-        QVERIFY(!panel.uploadingAll());
-        QCOMPARE(panel.uploadAllText(), QString("Nothing to upload, 1 skipped: Check FAIL"));
-        QCOMPARE(done.count(), 2);
+        QCOMPARE(panel.uploadSelectedText(), QString("Done: 2 of 2 uploaded"));
+        QCOMPARE(panel.uploadSelectedButton()->text(), QString("Upload Selected (0)"));
+        QVERIFY(!panel.selectAllButton()->isEnabled()); // only the FAIL is left
+        QVERIFY(table->item(1, 0)->flags() & Qt::ItemIsUserCheckable);
+        panel.setSelected(s[1], true); // ticked by hand it is checked again, as by its own Upload
+        panel.uploadSelectedButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingSelected(), 60000);
+        QCOMPARE(panel.uploadSelectedText(), QString("Done: 0 of 1 uploaded, 1 failed (see its row)"));
+        QVERIFY(panel.selected(s[1])); // still ticked
     }
     // A session that fails keeps its error in its row and the next goes on; without an R2 key, which
-    // every session would miss, Upload All ends at the first and says why.
-    void captureSessionsUploadAllAfterFailure() {
+    // every session would miss, Upload Selected ends at the first and says why.
+    void captureSessionsUploadSelectedAfterFailure() {
         SessionsR2 r2;
         QTemporaryDir root; QVERIFY(root.isValid());
         const RootGuard guard(root.path());
@@ -6121,10 +6143,10 @@ private slots:
         };
         {
             CaptureSessionsPanel panel; QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
-            panel.uploadAllButton()->click();
-            QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingAll(), 60000);
+            panel.selectAll(); panel.uploadSelectedButton()->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingSelected(), 60000);
             QCOMPARE(done.count(), 3);
-            QCOMPARE(panel.uploadAllText(), QString("Done: 1 of 3 uploaded, 2 failed (see its row)"));
+            QCOMPARE(panel.uploadSelectedText(), QString("Done: 1 of 3 uploaded, 2 failed (see its row)"));
             QVERIFY(panel.error(s[0]).contains("Volume sequence")); QVERIFY(!panel.error(s[1]).isEmpty());
             QCOMPARE(panel.cellText(s[2], CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
         }
@@ -6132,16 +6154,16 @@ private slots:
         r2.store.clear();
         const QString t = makeCheckedSession(root.path(), sessionName(t0.addSecs(300)));
         CaptureSessionsPanel panel; QSignalSpy done(&panel, &CaptureSessionsPanel::uploadFinished);
-        panel.uploadAllButton()->click();
-        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingAll(), 60000);
+        panel.selectAll(); panel.uploadSelectedButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingSelected(), 60000);
         QCOMPARE(done.count(), 1); QCOMPARE(done.at(0).at(0).toString(), s[1]); // t was not tried
         QVERIFY(besideZips(t).isEmpty());
-        QVERIFY2(panel.uploadAllText().startsWith("Stopped: 0 of 2 uploaded") && panel.uploadAllText().contains("key"),
-                 qPrintable(panel.uploadAllText()));
+        QVERIFY2(panel.uploadSelectedText().startsWith("Stopped: 0 of 2 uploaded") && panel.uploadSelectedText().contains("key"),
+                 qPrintable(panel.uploadSelectedText()));
     }
     // A capture comes first: nothing starts while it runs, the session just captured is checked before
     // the next upload, and one interrupted at its check goes on. Stop lets the running one finish.
-    void captureSessionsUploadAllAndCapture() {
+    void captureSessionsUploadSelectedAndCapture() {
         SessionsR2 r2;
         QTemporaryDir root; QVERIFY(root.isValid());
         const RootGuard guard(root.path());
@@ -6156,10 +6178,11 @@ private slots:
         info.directory = captured; info.active = true;
         info.deviceReleased = info.diagnosticsComplete = info.namingComplete = false;
         R2UploadDialog::setCaptureBusy(true); panel.observe(info);
-        panel.uploadAllButton()->click();
+        panel.selectAll(); QVERIFY(!panel.selected(captured));
+        panel.uploadSelectedButton()->click();
         QTest::qWait(700);
-        QVERIFY(panel.uploadingAll()); QVERIFY(!panel.working()); QCOMPARE(done.count(), 0);
-        QVERIFY2(panel.uploadAllText().contains("waiting for the capture to stop"), qPrintable(panel.uploadAllText()));
+        QVERIFY(panel.uploadingSelected()); QVERIFY(!panel.working()); QCOMPARE(done.count(), 0);
+        QVERIFY2(panel.uploadSelectedText().contains("waiting for the capture to stop"), qPrintable(panel.uploadSelectedText()));
         info.active = false; // Stop, its files not final yet: the uploads still wait for its check
         R2UploadDialog::setCaptureBusy(false); panel.observe(info);
         QTest::qWait(700);
@@ -6172,22 +6195,61 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(panel.working(), 30000);
         panel.setLiveBusy(true); R2UploadDialog::setCaptureBusy(true);
         QTest::qWait(700);
-        QVERIFY(panel.uploadingAll());
+        QVERIFY(panel.uploadingSelected());
         for (const auto& call : done) QVERIFY(call.at(1).toBool() || call.at(0).toString() == s[0]);
-        // Stop Upload All once the next upload is under way: that one ends, no other starts.
+        // Stop Upload once the next upload is under way: that one ends, no other starts.
         R2UploadDialog::setCaptureBusy(false); panel.setLiveBusy(false);
         QTRY_VERIFY_WITH_TIMEOUT(panel.cellText(s[0], CaptureSessionsPanel::UploadColumn) == "Uploaded", 30000);
-        QTRY_VERIFY_WITH_TIMEOUT(panel.working() || !panel.uploadingAll(), 30000);
-        panel.uploadAllButton()->click();
-        QVERIFY(!panel.uploadAllButton()->isEnabled() || !panel.uploadingAll());
-        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingAll(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(panel.working() || !panel.uploadingSelected(), 30000);
+        panel.uploadSelectedButton()->click();
+        QVERIFY(!panel.uploadSelectedButton()->isEnabled() || !panel.uploadingSelected());
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingSelected(), 30000);
         QCOMPARE(panel.cellText(s[1], CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
         QCOMPARE(panel.cellText(s[2], CaptureSessionsPanel::UploadColumn), QString("\u2014"));
-        QCOMPARE(panel.uploadAllText(), QString("Stopped: 2 of 3 uploaded"));
-        panel.uploadAllButton()->click(); // goes on with what is left: s[2] and the session captured
-        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingAll(), 60000);
-        QCOMPARE(panel.uploadAllText(), QString("Done: 2 of 2 uploaded"));
+        QCOMPARE(panel.uploadSelectedText(), QString("Stopped: 2 of 3 uploaded"));
+        QVERIFY(panel.selected(s[2])); // still ticked
+        panel.selectAll(); panel.uploadSelectedButton()->click(); // goes on with what is left: s[2] and the session captured
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingSelected(), 60000);
+        QCOMPARE(panel.uploadSelectedText(), QString("Done: 2 of 2 uploaded"));
         for (const QString& folder : panel.sessions()) QCOMPARE(panel.cellText(folder, CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
+    }
+    // Issue #22 7783328597: the list is a window of its own, opened by a button on the main window, which
+    // shows only the latest session's check. The list does not jump when it is read again.
+    void captureSessionsWindow() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime t0(QDate(2026, 12, 16), QTime(5, 0), QTimeZone::UTC);
+        QWidget main; main.show();
+        CaptureSessionsPanel panel(&main); panel.setWindowFlags(Qt::Window); panel.resize(900, 250);
+        QWidget* row = panel.launcher(&main); row->resize(800, 30); row->show();
+        auto* open = row->findChild<QPushButton*>("btnCaptureResult");
+        auto* latest = row->findChild<QLabel*>("lblCaptureResultLatest"); QVERIFY(open && latest);
+        QCOMPARE(latest->text(), QString("No captures yet")); QVERIFY(!panel.isVisible());
+        QStringList s;
+        for (int i = 0; i < 30; ++i) { s << makeCheckedSession(root.path(), sessionName(t0.addSecs(60 * i))); QVERIFY(saveCheck(s.last())); }
+        panel.refresh();
+        QCOMPARE(latest->text(), "Latest: " + when(t0.addSecs(60 * 29)) + "  PASS"); QVERIFY(latest->styleSheet().isEmpty());
+        open->click();
+        QVERIFY(panel.isVisible()); QVERIFY(panel.isWindow()); QCOMPARE(panel.windowTitle(), QString("Capture Result"));
+        auto* bar = panel.findChild<QTableWidget*>("tblCaptureSessions")->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 5); QTRY_COMPARE(bar->value(), bar->maximum()); // opens at the latest
+        bar->setValue(bar->maximum() / 2); const int at = bar->value(); QVERIFY(at > 0);
+        const QString newest = makeCheckedSession(root.path(), sessionName(t0.addSecs(3600)));
+        QVERIFY(QFile::rename(QDir(newest).filePath("20261207T130000000_cruise_PCAN_USBBUS1_2.trc"),
+                              QDir(newest).filePath("20261207T130000000_cruise_PCAN_USBBUS1_3.trc")));
+        QVERIFY(saveCheck(newest, false));
+        panel.refresh(); QTest::qWait(50);
+        QCOMPARE(bar->value(), at);
+        QVERIFY2(latest->text().startsWith("Latest: " + when(t0.addSecs(3600)) + "  FAIL: ") && latest->text().contains("Volume sequence"),
+                 qPrintable(latest->text()));
+        QVERIFY(latest->styleSheet().contains("color")); QCOMPARE(latest->toolTip(), latest->text());
+        CANConnection::CaptureControlState info; info.active = true; info.directory = newest;
+        const auto idle = qScopeGuard([] { R2UploadDialog::setCaptureBusy(false); });
+        panel.observe(info);
+        QVERIFY(latest->text().endsWith("capturing"));
+        panel.close(); QVERIFY(!panel.isVisible());
+        open->click(); QVERIFY(panel.isVisible());
     }
     // Section 7: Delete asks first; a session being captured or uploaded is not deleted; the folder,
     // its ZIP(s), .zip.partial and .r2upload.json go, nothing else, and nothing on R2.
@@ -7712,29 +7774,25 @@ private slots:
         };
         QCOMPARE(powerItem(Power{}).level, Level::NotApplicable);
         Power failed; failed.supported = true;
-        QCOMPARE(powerItem(failed).level, Level::Unknown); QCOMPARE(powerAlert(failed), Level::Ok);
+        QCOMPARE(powerItem(failed).level, Level::Unknown); QVERIFY(!batteryBelow(failed, 100));
         QCOMPARE(powerItem(power(0, -1, 1)).level, Level::NotApplicable); // desktop: N/A, no error
-        QVERIFY(powerItem(power(0, -1, 1)).detail.contains("desktop"));
-        QCOMPARE(powerItem(power(1, 100, 1)).level, Level::Ok);
-        // Issue #4 7552123787: 60% or more never alerts, also on battery; below that the old rules.
-        QCOMPARE(batteryNoAlertPercent, 60);
-        QCOMPARE(powerItem(power(1, 80, 0)).level, Level::Ok); QVERIFY(powerItem(power(1, 80, 0)).action.isEmpty());
-        QCOMPARE(powerItem(power(1, 60, 0)).level, Level::Ok);
-        QCOMPARE(powerItem(power(1, 100, 0)).level, Level::Ok);
-        QCOMPARE(powerItem(power(1, 59, 0)).level, Level::Warning);  // before Start: on battery asks
-        QCOMPARE(powerItem(power(1, -1, 0)).level, Level::Warning);  // level unknown on battery: asks
-        QCOMPARE(powerItem(power(1, 60, -1)).level, Level::Unknown); // unknown AC alone never warns
-        QCOMPARE(powerAlert(power(1, 80, 0)), Level::Ok);            // during capture: only < 30%
-        QCOMPARE(powerAlert(power(1, 60, 0)), Level::Ok); QCOMPARE(powerAlert(power(1, 59, 0)), Level::Ok);
-        QCOMPARE(powerItem(power(1, 30, 0)).level, Level::Warning); QCOMPARE(powerAlert(power(1, 30, 0)), Level::Ok);
-        QCOMPARE(powerAlert(power(1, 29, 0)), Level::Warning);
-        QCOMPARE(powerItem(power(1, 15, 0)).level, Level::Warning); QCOMPARE(powerAlert(power(1, 15, 0)), Level::Warning);
-        QCOMPARE(powerItem(power(1, 14, 0)).level, Level::Severe); QCOMPARE(powerAlert(power(1, 14, 0)), Level::Severe);
-        QCOMPARE(powerItem(power(1, 20, 1, true)).level, Level::Warning); QCOMPARE(powerAlert(power(1, 20, 1, true)), Level::Ok);
-        QVERIFY(powerItem(power(1, 20, 1, true)).detail.contains("charging"));
-        QCOMPARE(powerItem(power(-1, -1, -1)).level, Level::Unknown); QCOMPARE(powerAlert(power(-1, -1, -1)), Level::Ok);
-        QCOMPARE(powerItem(power(1, 50, -1)).level, Level::Unknown); // unknown AC alone never warns
-        QCOMPARE(powerItem(power(1, 10, -1)).level, Level::Warning);
+        QVERIFY(powerItem(power(0, -1, 1)).detail.contains("desktop")); QVERIFY(!batteryBelow(power(0, 10, 0), 50));
+        // Issue #22 7783328597: the check fails only below 20% and not plugged in; the notice starts below 50%.
+        QCOMPARE(batteryNoticePercent, 50); QCOMPARE(batteryFailPercent, 20);
+        for (int percent : {100, 59, 49, 20}) {
+            QCOMPARE(powerItem(power(1, percent, 0)).level, Level::Ok); QVERIFY(powerItem(power(1, percent, 0)).action.isEmpty());
+        }
+        QCOMPARE(powerItem(power(1, 19, 0)).level, Level::Severe); QVERIFY(powerItem(power(1, 19, 0)).action.contains("20%"));
+        QVERIFY(!ready({powerItem(power(1, 19, 0))})); QVERIFY(ready({powerItem(power(1, 20, 0))}));
+        QVERIFY(!batteryBelow(power(1, 50, 0), 50)); QVERIFY(batteryBelow(power(1, 49, 0), 50));
+        // Plugged in: never, whatever the charge.
+        QCOMPARE(powerItem(power(1, 5, 1, true)).level, Level::Ok); QVERIFY(!batteryBelow(power(1, 5, 1, true), 50));
+        QVERIFY(powerItem(power(1, 5, 1, true)).detail.contains("charging"));
+        // Unknown states alone never fail; a known low charge does, plugged in or not unknown.
+        QCOMPARE(powerItem(power(1, -1, 0)).level, Level::Unknown); QVERIFY(!batteryBelow(power(1, -1, 0), 50));
+        QCOMPARE(powerItem(power(-1, -1, -1)).level, Level::Unknown);
+        QCOMPARE(powerItem(power(1, 50, -1)).level, Level::Unknown);
+        QCOMPARE(powerItem(power(1, 10, -1)).level, Level::Severe);
 #ifndef Q_OS_WIN
         QVERIFY(!queryPower().supported);
 #endif
@@ -7752,6 +7810,8 @@ private slots:
         panel.messageForTest = [&](const QString& title, const QString& text, bool question) { shown << title + "|" + text; return question ? answer : 0; };
         QString folderSeen;
         panel.systemChecksForTest = [&](const QString& folder) { folderSeen = folder; return system; };
+        Readiness::Power power; // not this PC's own battery
+        panel.powerForTest = [&] { return power; };
         auto start = [&](CANConnection* connection = nullptr) {
             int result = -1; shown.clear();
             panel.checkBeforeStart(connection, [&](bool go) { result = go; });
@@ -7771,9 +7831,17 @@ private slots:
         // Maintainer 7535439840 (issue #4): the "Start the capture anyway?" question stays; it is the warning.
         answer = QMessageBox::No;
         QCOMPARE(start(), 0); QCOMPARE(shown.size(), 1); QVERIFY(shown[0].startsWith("Start capture?"));
-        QVERIFY(shown[0].contains("fix disk_space")); QVERIFY(shown[0].contains("fix power"));
+        QVERIFY(shown[0].contains("fix disk_space")); QVERIFY(!shown[0].contains("fix power"));
         answer = QMessageBox::Yes;
         QCOMPARE(start(), 1);
+        // Issue #22 7783328597: a low battery never asks and never holds up Start; one notice says it.
+        system[1] = item("disk_space", Level::Ok);
+        QCOMPARE(start(), 1); QVERIFY(shown.isEmpty());
+        power.supported = power.queried = true; power.battery = 1; power.ac = 0; power.percent = 43;
+        QCOMPARE(start(), 1); QTRY_COMPARE(shown.size(), 1);
+        QVERIFY(shown[0].startsWith("Battery|")); QVERIFY(shown[0].contains("43%"));
+        QCOMPARE(start(), 1); QTest::qWait(50); QVERIFY(shown.isEmpty()); // closed less than 30 minutes ago
+        power = {};
         system[0] = item("capture_folder", Level::ActionRequired); // not writable: no question, refused
         QCOMPARE(start(), 0); QVERIFY(shown[0].startsWith("Capture not started"));
         // A connection whose adapter could not load PCANBasic.dll at creation is refused even
@@ -7863,14 +7931,39 @@ private slots:
         space = Readiness::criticalSpaceBytes - 1;              // crosses 256 MiB: one more
         QCOMPARE(tick(), 1);
         QCOMPARE(tick(), 0);
-        power.ac = 0; power.percent = 80;                       // on battery but above 30%: quiet while capturing
-        QCOMPARE(tick(), 0);
-        power.percent = 29; QCOMPARE(tick(), 1); QVERIFY(alerts.last().contains("29%"));
-        power.percent = 20; QCOMPARE(tick(), 0);
-        power.percent = 14; QCOMPARE(tick(), 1);
+        // Issue #22 7783328597: below 50% and not plugged in, one notice; after it is closed none for 30
+        // minutes, not for a lower charge or the next capture either.
+        QCOMPARE(panel.batteryQuietMs, qint64(30 * 60 * 1000));
+        power.ac = 0; power.percent = 50; QCOMPARE(tick(), 0);
+        power.percent = 49; QCOMPARE(tick(), 1); QVERIFY(alerts.last().contains("49%"));
+        power.percent = 14; QCOMPARE(tick(), 0);
         space = -1; QCOMPARE(tick(), 0);                        // a failed query is not an alert
-        active = false; QCOMPARE(tick(), 0);                    // capture ended: alerts reset
-        active = true; QCOMPARE(tick(), 1);                     // next capture alerts again
+        active = false; QCOMPARE(tick(), 0);                    // capture ended: the space alert is reset
+        space = Readiness::criticalSpaceBytes - 1;
+        active = true; QCOMPARE(tick(), 1); QVERIFY(alerts.last().contains("Disk space")); // next capture alerts again
+        panel.batteryQuietMs = 0; QCOMPARE(tick(), 1); QVERIFY(alerts.last().contains("14%"));
+        power.ac = 1; QCOMPARE(tick(), 0);                      // plugged in
+    }
+    // Issue #22 7783328597: the notice is a window beside the program, not in its way: not modal, the main
+    // window stays usable and focused; only one at a time, and the 30 minutes run from when it is closed.
+    void batteryNoticeBlocksNothing() {
+        QWidget window; auto* layout = new QVBoxLayout(&window);
+        auto* stop = new QPushButton("Stop", &window); layout->addWidget(stop);
+        ReadinessPanel panel(&window); layout->addWidget(&panel);
+        window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        Readiness::Power power; power.supported = power.queried = true; power.battery = 1; power.ac = 0; power.percent = 30;
+        const auto boxes = [&] { return window.findChildren<QMessageBox*>("batteryNotice").size(); };
+        panel.batteryNotice(power); QCOMPARE(boxes(), 1);
+        QPointer<QMessageBox> box = window.findChild<QMessageBox*>("batteryNotice");
+        QVERIFY(box->isVisible()); QCOMPARE(box->windowModality(), Qt::NonModal); QVERIFY(!box->isModal());
+        QVERIFY(!QApplication::activeModalWidget());
+        int stops = 0; connect(stop, &QPushButton::clicked, &window, [&] { ++stops; });
+        QTest::mouseClick(stop, Qt::LeftButton); QCOMPARE(stops, 1);
+        panel.batteryQuietMs = 0; panel.batteryNotice(power); QCOMPARE(boxes(), 1); // still open: no second one
+        panel.batteryQuietMs = 30 * 60 * 1000;
+        box->close(); QTRY_VERIFY(!box);
+        panel.batteryNotice(power); QCOMPARE(boxes(), 0);
+        panel.batteryQuietMs = 0; panel.batteryNotice(power); QCOMPARE(boxes(), 1);
     }
     // Audit of issue #2: the capture folder cannot change from the pre-Start check until the
     // session is finalized; the session is created where it was checked, and the space monitor
@@ -7886,6 +7979,7 @@ private slots:
         ReadinessPanel panel;
         QStringList shown;
         panel.messageForTest = [&](const QString& title, const QString&, bool) { shown << title; return 0; };
+        panel.powerForTest = [] { return Readiness::Power{}; };
         bool busy = false;
         panel.captureBusyForTest = [&] { return busy; };
         QVERIFY(!panel.captureFolderLocked());
@@ -8229,6 +8323,31 @@ private slots:
         QCOMPARE(driveShown(QStringLiteral("C:\\mnt\\data (PhysicalDisk 2)")), QStringLiteral("C:\\mnt\\data")); // mounted in a folder
         s.disk.clear();
         QVERIFY(!summaryHtml(Snapshot{}, false, nowMs(), {}, false).contains("#2e7d32"));
+        // Issue #22 7783328597: the battery's charge; below 20% and not plugged in it blinks.
+        Snapshot b; b.sequence = 1; b.observedMs = nowMs();
+        QVERIFY(!summaryHtml(b, true, nowMs(), {}, false).contains("Battery")); // a PC without one
+        b.batteryPercent = 55; QVERIFY(!batteryLow(b, nowMs()));
+        QVERIFY(summaryHtml(b, true, nowMs(), {}, false).contains("<b>Battery</b> <span style=\"color:#2e7d32\">55%</span>"));
+        b.batteryPercent = 20; QVERIFY(!batteryLow(b, nowMs()));
+        QVERIFY(summaryHtml(b, true, nowMs(), {}, false).contains("<span style=\"color:#ef6c00\">20%</span>"));
+        b.batteryPercent = 19; QVERIFY(batteryLow(b, nowMs()));
+        QVERIFY(summaryHtml(b, true, nowMs(), {}, false).contains("<span style=\"color:#c62828\">19%</span>"));
+        QVERIFY(summaryHtml(b, true, nowMs(), {}, false, true).contains("background-color:#c62828\">19%</span>"));
+        b.pluggedIn = true; QVERIFY(!batteryLow(b, nowMs()));
+        QVERIFY(summaryHtml(b, true, nowMs(), {}, false, true).contains("<span style=\"color:#2e7d32\">19%</span> (plugged in)"));
+        b.pluggedIn = false; b.observedMs = nowMs() - 60000; QVERIFY(!batteryLow(b, nowMs())); // stale: no old value
+        QVERIFY(!summaryHtml(b, true, nowMs(), {}, false, true).contains("Battery"));
+        {
+            const auto unset = qScopeGuard([] { Sampler::testPower() = {}; });
+            static std::atomic_int percent; percent = 12;
+            Sampler::testPower() = [] { Readiness::Power p; p.supported = p.queried = true; p.battery = 1; p.ac = 0; p.percent = percent; return p; };
+            SystemLoadBar bar(nullptr, 100); bar.setMonitoring(true);
+            const auto lit = [&] { return bar.text().contains("background-color"); };
+            QTRY_VERIFY_WITH_TIMEOUT(bar.text().contains("12%"), 20000);
+            for (int phase = 0; phase < 2; ++phase) { QTRY_VERIFY(lit()); QTRY_VERIFY(!lit() && bar.text().contains("12%")); }
+            percent = 60; QTRY_VERIFY_WITH_TIMEOUT(bar.text().contains("60%"), 20000);
+            for (int k = 0; k < 12; ++k) { QVERIFY(!lit()); QTest::qWait(100); } // no longer blinks
+        }
     }
     void systemLoadSamplerMapsCaptureDisk() {
         using namespace BlueV8Load;

@@ -30,10 +30,10 @@ QString html(const QList<Item>& items);
 // Thresholds shared by preflight and in-capture monitoring (issue #2).
 constexpr qint64 lowSpaceBytes = 1024LL * 1024 * 1024;
 constexpr qint64 criticalSpaceBytes = 256LL * 1024 * 1024;
-constexpr int batteryLowPercent = 30;
-constexpr int batteryCriticalPercent = 15;
-// Issue #4 7552123787: at this charge or more the battery never alerts, also on battery power.
-constexpr int batteryNoAlertPercent = 60;
+// Issue #22 7783328597, all only while not plugged in: below the first a notice at Start and during a
+// capture (ReadinessPanel::batteryNotice); below the second the check fails and the Monitor line blinks.
+constexpr int batteryNoticePercent = 50;
+constexpr int batteryFailPercent = 20;
 
 QString formatBytes(qint64 bytes);
 // availableBytes < 0 means the query failed. extraBytes is reserved on top (e.g. a ZIP).
@@ -52,8 +52,8 @@ struct Power {
     bool charging = false;
 };
 Power queryPower();
-Item powerItem(const Power& power);      // before Start: on battery below 60%, or < 30%, asks to confirm
-Level powerAlert(const Power& power);    // during capture: < 30% / < 15% without AC only
+Item powerItem(const Power& power);
+bool batteryBelow(const Power& power, int percent); // known charge below it, not known to be plugged in
 Level spaceAlert(qint64 availableBytes); // during capture
 
 QList<Item> systemChecks(const QString& captureFolder);

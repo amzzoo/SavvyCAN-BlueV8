@@ -42,6 +42,9 @@ struct Snapshot {
     Metric readLatencyMs, writeLatencyMs, readBytesPerSec, writeBytesPerSec;
     Metric queueLength;       // Current Disk Queue Length; for reference only
     Metric readsPerSec, writesPerSec; // IOPS; health.jsonl only, not on the main window (issue #22 7772990628)
+    // Issue #22 7783328597: -1 without a battery or when Windows does not say; main window only.
+    int batteryPercent = -1;
+    bool pluggedIn = false;
     // The sampler's own cost: CPU time of its thread and the process memory it added.
     qint64 samplerCpuMs = -1;
     quint64 generation = 0;   // the sampler run that took it (Shared::generation)

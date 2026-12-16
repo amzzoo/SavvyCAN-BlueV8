@@ -24,6 +24,9 @@ bool isChecked(const QString& text, const QString& option);
 // The text with the option checked or unchecked: the checked options in group and option order,
 // then the other words as typed; single spaces between words.
 QString toggled(const QString& text, const QString& option, bool checked);
+// Issue #22 7783328597: puts the last saved text into the box (the first time it keeps its own) and
+// saves every change, so BlueV8 opens with the text it was closed with.
+void keep(QLineEdit* box);
 }
 
 class VehicleStatePicker : public QWidget
