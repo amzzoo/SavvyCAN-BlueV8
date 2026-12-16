@@ -1,7 +1,17 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：构建号当版本后缀 V242.<构建号>（2026-12-17，分支 `codex/d2-windows-claude-issue22-buildno-20261217`）
+## 当前 Checkpoint：采集检查写明 TRC 文件头哪里不对（2026-12-17，分支 `codex/d2-windows-claude-issue22-trchdr-20261217`）
+
+维护者 #22 7781531899 贴了 12-08 两次采集的 FAIL「TRC 1.1 headers: header missing or wrong in PCAN_USBBUS1_1.trc」，问是什么错误。那句话分不出文件是空的还是有数据。
+- **现在写：** `<文件> is empty (0 bytes)`，或 `<文件> (<大小>, <条数> records): no $FILEVERSION line / file version is 2.0, not 1.1 / no $STARTTIME line / $STARTTIME is not a number`。没有一条记录时再写这次收到多少报文，用来分清「没收到」和「收到了但没存下」。通过和不通过的条件没变。
+- **旧的结果：** 列表里显示的是存下来的检查结果，按那一行的 Upload 会重新检查，才会换成新的文字（没通过的不会上传）。
+- **还没查清：** 那两个文件为什么没有正确的文件头，等维护者报大小（7781581204）。
+- **测试：** `acceptanceHeaderProblemNamesTheCause`（空文件、没有文件头、版本不对、没有开始时间、开始时间不是数字、正常）。
+- **验证：** CI 49873955551（第 245 号，6872a3ae）通过：D2 322 过、0 败、0 跳过；上面六种情况都过，标题和安装程序的版本都是 V242.245。本机 D2 320 过、1 败（`diagnosticsRecoverySkipsLinks` 在这台电脑上一直失败，CI 过）、1 跳过；P1 五项全过。
+- **已发布：** 合并后马上发 installer-V242.245，SHA-256 见发布页。
+
+## 上一 Checkpoint：构建号当版本后缀 V242.<构建号>（2026-12-17，分支 `codex/d2-windows-claude-issue22-buildno-20261217`）
 
 维护者 #22 7780447578「怎么知道我的 exe 是什么版本」、7780628019「我的是 v242」（看的是标题里 SavvyCAN 自己的版本号，每个安装包都一样）、7780720498「构建号可以写在标题，就当作版本后缀」。
 - **原来：** 标题栏只有 V242 和编译日期；「已安装的应用」写 `0.0.0.<CI run number> (<CI 测过的提交>)`；发布页用 main 的提交号。三处对不上。
