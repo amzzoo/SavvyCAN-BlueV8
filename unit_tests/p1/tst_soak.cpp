@@ -171,6 +171,8 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
         QSettings s; s.setValue("Main/MaximumFrames", 20000);
         s.setValue("LogNotes/AskOnCapture", false); s.setValue("LogNotes/AskOnSave", false);
+        // Issue #22: these tests add their own connections, so no default PCAN connection in the list.
+        s.setValue("Main/FieldDefaultsVersion", 1); s.setValue("Main/SaveRestoreConnections", false);
         QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
         window = new MainWindow;
         for (auto *socket : window->connectionWindow->findChildren<QUdpSocket*>()) socket->close();

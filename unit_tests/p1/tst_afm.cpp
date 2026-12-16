@@ -458,6 +458,8 @@ private slots:
         s.setValue("LogNotes/AskOnCapture", false);
         s.setValue("LogNotes/AskOnSave", false);
         s.setValue("AFM/UpdateOnStart", false); // no network at MainWindow start; liveChannelUpdate turns it on
+        // Issue #22: these tests add their own connections, so no default PCAN connection in the list.
+        s.setValue("Main/FieldDefaultsVersion", 1); s.setValue("Main/SaveRestoreConnections", false);
         QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
         window = new MainWindow;
         // Keep the capture preflight independent of the Windows runner's hardware.
