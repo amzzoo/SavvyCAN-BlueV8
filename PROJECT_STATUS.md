@@ -1,7 +1,20 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：Capture Result 批量上传 Upload All（2026-12-17，分支 `codex/d2-windows-claude-issue22-uploadall-20261217`）
+## 当前 Checkpoint：Capture Result 单独开窗、电池提醒、Vehicle State 记住、Stop 带数字（2026-12-17，分支 `codex/d2-windows-claude-issue22-resultwin-20261217`）
+
+维护者 #22 7783328597（表在主界面看着吃力，改成按按钮开新窗口、里面能全选上传；电池提醒的规则；车况重开后还在；Stop 也要数字）。
+- **Capture Result：** 主界面的表拿掉，换成 `Capture Result…` 按钮，旁边只写最近一次采集的时间和检查结果（FAIL 红字）。窗口里每行有勾选框，已上传的和正在采的没有。Select All 勾上所有还没上传、不是 FAIL 的；Upload Selected (N) 从旧到新一个接一个传勾选的（就是原来的 Upload All，失败、采集、停下的规则不变）。FAIL 手动勾上会重新检查。列表刷新时不再跳回最上面。
+- **电池（都只在没插电源时）：** 低于 50% 在 Start 后或采集中提醒一次，关掉后 30 分钟内不再弹（只记在内存里，重开软件重新算）；不再出现在 Start 前的确认框里。低于 20% 检查才不通过。Monitor 那一行写电量，低于 20% 每半秒闪一次。没有电池的电脑不显示。
+- **提醒框不挡操作：** 原来采集中的提醒用 `open()`，关掉前主窗口点不了，Stop 也点不了；现在电池和磁盘空间的提醒都改成不锁主窗口。
+- **Vehicle State：** 每次改动都存（`Capture/VehicleState`），重开后填回上次的文字，清空也算。
+- **Stop：** 写 `Stop (3)`，和 Start 同一个计数。
+- **没做：** 报文表滚动看着晕（同一条评论），问了要不要改成每个 ID 固定一行、变化的字节标颜色（7783367633），等回答。
+- **测试：** 新加 `captureSessionsWindow`、`batteryNoticeBlocksNothing`；`captureSessionsUploadAll*` 三项改名 `captureSessionsUploadSelected*`；改了电池规则、Monitor 行、主界面布局、Vehicle State、Stop 文字的测试。都是假 R2 和模拟的电池、采集状态，没有实机验证。
+- **验证：** CI 49890204686（第 248 号，c0d6ac6f）通过：D2 327 过、0 败，P1 全过，标题和安装程序的版本都是 V242.248。本机 P1 五项全过；D2 325 过、1 败（`diagnosticsRecoverySkipsLinks` 在这台电脑上一直失败，CI 过）、1 跳过。主窗口和新窗口都截图看过。
+- **已发布：** 合并后马上发 installer-V242.248，SHA-256 见发布页。
+
+## 上一 Checkpoint：Capture Result 批量上传 Upload All（2026-12-17，分支 `codex/d2-windows-claude-issue22-uploadall-20261217`）
 
 维护者 #22 7781783595「怎么样批量上传，采集的次数太多了」。原来只能一行一行按 Upload。
 - **现在：** 标题右边加 Upload All。按一次，把还没上传、检查不是 FAIL 的采集从旧到新一个接一个传，每一个走的就是那一行自己的 Upload（检查 → ZIP → 上传 → R2 确认）。下面一行小字写进度和结果。
