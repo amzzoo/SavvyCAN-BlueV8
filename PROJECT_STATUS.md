@@ -1,7 +1,21 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：Capture Result 单独开窗、电池提醒、Vehicle State 记住、Stop 带数字（2026-12-17，分支 `codex/d2-windows-claude-issue22-resultwin-20261217`）
+## 当前 Checkpoint：报文表一个 ID 固定一行，颜色分谁发的，写出现的钟点（2026-12-17，分支 `codex/d2-windows-claude-issue22-livetable-20261217`）
+
+维护者 #22 7786569171（屏幕滚得头晕；看到红色诊断报文，分不清是自己发的还是闭缸器）、7786588058（要看得出方向、时间、什么报文什么时候出现）、7786779476（500k 那么多帧，颜色会不会闪不过来）。
+- **采集时：** `CommFrameLiveView` 不再显示最新 50 帧，改成一个 ID 一行（不同总线、格式、类型、收发方向各一行），在原位更新，不滚动。诊断 ID 在上面一块，其余在下面一块；新出现的从所在那块的顶上进来，以后位置不变。打开的文件和 Overwrite Mode 照旧。
+- **时间栏：** 第一次和最后一次出现的钟点（电脑时间）。超过 5 秒没有新帧就变淡；本来就发得慢的 ID 给到自己间隔的 3 倍，最多 30 秒。停过再来的算重新出现：时间重新算，位置不变。
+- **颜色：** 软件自己发的蓝（方向 Tx），车的回答橙，别的设备发的诊断请求红；刚出现的行黄底 5 秒。表下面一行小字说明。字节只在原来 3 秒没变、突然变了的时候标色 2 秒；计数器这类一直变的不标。
+- **软件自己发的报文：** 总线上的 echo 确认后才显示，只进这张表（`CANConManager::framesSent`）；报文列表、TRC、Save Log File、JS、诊断、计数都不变。
+- **拿掉：** 设置里的 Live Display Frames（不再有「最新 50 帧」）。Changing Messages Only 打开时，内容没变的帧不更新那一行。
+- **顺手修的错：** 开着过滤器时双击一行，以前会跳到别的报文。
+- **满载测量（这台电脑，不进测试）：** 每秒 4000 帧（500k 跑满）、130 个 ID，列表到 248 万帧：平均每次刷新 12–13 ms（画面每 250 ms 刷新一次）；一次塞进 200 万帧后的第一次 185 ms，其余不超过 43 ms。
+- **测试：** 新加 `liveViewOneRowPerId`、`liveViewTimesAndColours`、`liveViewShowsSentFrames`、`mainWindowLiveTableOneRowPerId`、`sentFramesAreForDisplayOnly`，替掉 `liveViewShowsNewestFifty`、`liveViewRowsIsASetting`、`mainWindowLiveTableShowsNewestFifty`。都是模拟的报文，没有实车验证。
+- **验证：** CI run 49918117355（249，0cf5369d）成功：D2 328 过 0 失败；P1 全过（1 项跳过）；r2 32 过 1 跳过；安装包检查 versions_match。本地 P1 5/5、D2 只有本机一直失败的 `diagnosticsRecoverySkipsLinks`。
+- **已发布：** 待发布 V242.249。
+
+## 上一 Checkpoint：Capture Result 单独开窗、电池提醒、Vehicle State 记住、Stop 带数字（2026-12-17，分支 `codex/d2-windows-claude-issue22-resultwin-20261217`）
 
 维护者 #22 7783328597（表在主界面看着吃力，改成按按钮开新窗口、里面能全选上传；电池提醒的规则；车况重开后还在；Stop 也要数字）。
 - **Capture Result：** 主界面的表拿掉，换成 `Capture Result…` 按钮，旁边只写最近一次采集的时间和检查结果（FAIL 红字）。窗口里每行有勾选框，已上传的和正在采的没有。Select All 勾上所有还没上传、不是 FAIL 的；Upload Selected (N) 从旧到新一个接一个传勾选的（就是原来的 Upload All，失败、采集、停下的规则不变）。FAIL 手动勾上会重新检查。列表刷新时不再跳回最上面。
