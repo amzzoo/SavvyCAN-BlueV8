@@ -45,6 +45,19 @@ QString levelColor(Level level)
     }
 }
 
+#ifdef BLUEV8_NATIVE_PCAN
+// Issue #22: the default connection exists before the PEAK driver on a new PC. Once the check finds
+// the runtime, the connections that could not load it do so now; no restart of BlueV8.
+void reloadRuntime(const QList<Item>& items)
+{
+    const Item* runtime = Readiness::find(items, QStringLiteral("pcan_runtime"));
+    if (!runtime || runtime->level != Level::Ok) return;
+    for (auto* connection : CANConManager::getInstance()->getConnections())
+        if (connection->getType() == CANCon::PCAN_BASIC)
+            static_cast<PCANBasicConnection*>(connection)->reloadRuntime();
+}
+#endif
+
 QList<Item> gather(const QString& folder, bool refreshRuntime,
                    const std::function<QList<Item>(const QString&)>& checks)
 {
@@ -135,6 +148,7 @@ void ReadinessPanel::refresh(bool refreshRuntime)
         mRecheck->setEnabled(mPending == 0);
         setItems(items);
 #ifdef BLUEV8_NATIVE_PCAN
+        reloadRuntime(items);
         PcanDriverPrompt::update(window(), items);
 #endif
     });
@@ -242,19 +256,12 @@ void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<v
     const QString folder = CaptureLocation::root();
     mSessionRoot = folder; // the session is created where it was checked
     mStartCheckPending = true;
-    bool runtimeLoaded = true;
-#ifdef BLUEV8_NATIVE_PCAN
-    if (connection && connection->getType() == CANCon::PCAN_BASIC)
-        runtimeLoaded = static_cast<PCANBasicConnection*>(connection)->runtimeAvailable();
-#else
-    Q_UNUSED(connection);
-#endif
     ++mPending;
     mRecheck->setEnabled(false);
     auto checks = systemChecksForTest;
     runInBackground<QList<Item>>([folder, checks] {
         return gather(folder, true, checks); // a failed runtime search is repeated
-    }, [this, done, runtimeLoaded](const QList<Item>& items) {
+    }, [this, done, target = QPointer<CANConnection>(connection)](const QList<Item>& items) {
         // After done(): a Start it triggers is already in flight, so the folder stays fixed.
         const auto unlock = qScopeGuard([this] { mStartCheckPending = false; });
         --mPending;
@@ -269,6 +276,12 @@ void ReadinessPanel::checkBeforeStart(CANConnection* connection, std::function<v
             if (blocks) blocking << item;
             else if (item.level == Level::Warning || item.level == Level::Severe) warnings << item;
         }
+        bool runtimeLoaded = true;
+#ifdef BLUEV8_NATIVE_PCAN
+        reloadRuntime(items);
+        if (target && target->getType() == CANCon::PCAN_BASIC)
+            runtimeLoaded = static_cast<PCANBasicConnection*>(target.data())->runtimeAvailable();
+#endif
         const Item* runtime = Readiness::find(items, QStringLiteral("pcan_runtime"));
         if (!runtimeLoaded && runtime && runtime->level == Level::Ok) {
             Item restart{QStringLiteral("pcan_restart"), tr("PCAN connection created before the runtime was installed"),

@@ -26,6 +26,8 @@ class PCANBasicApi
 public:
     virtual ~PCANBasicApi() = default;
     virtual bool available() const = 0;
+    // Issue #22: looks for the library again after a failed load. Never called during a session.
+    virtual bool reload() { return available(); }
     virtual QString loadError() const = 0;
     virtual TPCANStatus initialize(TPCANHandle, TPCANBaudrate) = 0;
     virtual TPCANStatus uninitialize(TPCANHandle) = 0;
@@ -87,8 +89,11 @@ public:
     // Immutable requested setting, available even when initialization failed.
     // This says nothing about device/Trace readiness; use getStatus() for that.
     int requestedBitrate() const { return mBusData[0].mBus.getSpeed(); }
-    // Whether this connection's SDK adapter loaded (fixed at construction).
+    // Whether this connection's SDK adapter loaded: at construction, or by reloadRuntime().
     bool runtimeAvailable() const { return mApi && mApi->available(); }
+    // Issue #22: a connection made before the PEAK driver was installed loads the library once it
+    // is there, without a restart. GUI thread; does nothing while a session is open or unconfirmed.
+    bool reloadRuntime();
     QString sessionDirectory() const { QMutexLocker lock(&mCaptureMetadataMutex); return mSessionDirectory; }
 protected:
     void piStarted() override;

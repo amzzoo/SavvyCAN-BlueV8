@@ -376,25 +376,26 @@ QString BlueV8Load::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now
     }
     const auto cpuT = cpuThresholds(), memT = memoryThresholds(), diskT = diskActiveThresholds(), wlT = writeLatencyThresholds();
     QStringList parts;
-    parts << QObject::tr("CPU %1").arg(span(v.cpu, QString::number(v.cpu.value, 'f', 0) + '%', &cpuT));
-    parts << QObject::tr("Memory %1").arg(span(v.memory, QString::number(v.memory.value, 'f', 0) + '%', &memT));
+    // Issue #22 7772193321: no "System Load" in front, every item's name bold, the drive as Active(C:\).
+    parts << QObject::tr("<b>CPU</b> %1").arg(span(v.cpu, QString::number(v.cpu.value, 'f', 0) + '%', &cpuT));
+    parts << QObject::tr("<b>Memory</b> %1").arg(span(v.memory, QString::number(v.memory.value, 'f', 0) + '%', &memT));
     // Issue #4 7552123787: the capture folder's drive (C:\, D:\ since issue #15) and no Read / Write
     // words; the tool tip says which is which.
-    const QString disk = v.disk.isEmpty() ? QStringLiteral("Disk UNKNOWN") : driveShown(v.disk);
-    parts << QObject::tr("%1 active %2").arg(disk.toHtmlEscaped(),
+    const QString disk = v.disk.isEmpty() ? QStringLiteral("disk UNKNOWN") : driveShown(v.disk);
+    parts << QObject::tr("<b>Active(%1)</b> %2").arg(disk.toHtmlEscaped(),
         span(v.diskActive, QString::number(v.diskActive.value, 'f', 0) + '%', &diskT));
-    parts << QObject::tr("Latency %1 / %2 ms").arg(span(v.readLatencyMs, QString::number(v.readLatencyMs.value, 'f', 1), nullptr),
+    parts << QObject::tr("<b>Latency</b> %1 / %2 ms").arg(span(v.readLatencyMs, QString::number(v.readLatencyMs.value, 'f', 1), nullptr),
         span(v.writeLatencyMs, QString::number(v.writeLatencyMs.value, 'f', 1), &wlT));
-    parts << QObject::tr("%1 / %2 MB/s").arg(span(v.readBytesPerSec, mbps(v.readBytesPerSec.value), nullptr),
+    parts << QObject::tr("<b>Speed</b> %1 / %2 MB/s").arg(span(v.readBytesPerSec, mbps(v.readBytesPerSec.value), nullptr),
         span(v.writeBytesPerSec, mbps(v.writeBytesPerSec.value), nullptr));
-    parts << QObject::tr("Queue %1").arg(span(v.queueLength, QString::number(v.queueLength.value, 'f', 1), nullptr));
+    parts << QObject::tr("<b>Queue</b> %1").arg(span(v.queueLength, QString::number(v.queueLength.value, 'f', 1), nullptr));
     if (capture.valid) {
-        parts << QObject::tr("Receive OVERRUN %1 / QOVERRUN %2").arg(capture.overruns).arg(capture.queueOverruns);
+        parts << QObject::tr("<b>Receive OVERRUN</b> %1 / <b>QOVERRUN</b> %2").arg(capture.overruns).arg(capture.queueOverruns);
         if (capture.queueDepth >= 0)
-            parts << QObject::tr("Backlog %1/%2").arg(capture.queueDepth).arg(capture.queueCapacity);
+            parts << QObject::tr("<b>Backlog</b> %1/%2").arg(capture.queueDepth).arg(capture.queueCapacity);
     }
     if (uploadActive) parts << QObject::tr("R2 upload/network operation in progress");
-    return QObject::tr("<b>System Load</b> ") + parts.join(QStringLiteral(" · ")) + note;
+    return parts.join(QStringLiteral(" · ")) + note;
 }
 
 SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent), mIntervalMs(intervalMs)
@@ -404,7 +405,7 @@ SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent),
     layout->setContentsMargins(0, 0, 0, 0);
     mToggle = new QCheckBox(tr("Monitor"), this);
     mToggle->setObjectName(QStringLiteral("systemLoadToggle"));
-    mToggle->setToolTip(tr("Turn the System Load monitor on or off. Off stops its sampling thread."));
+    mToggle->setToolTip(tr("Turn this monitor on or off. Off stops its sampling thread."));
     mText = new QLabel(this);
     mText->setObjectName(QStringLiteral("systemLoadText"));
     mText->setTextFormat(Qt::RichText);
@@ -412,8 +413,9 @@ SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent),
     mText->setToolTip(tr(
         "Whole-machine load, sampled every %1 s on a low-priority thread; the capture never waits for it.\n"
         "Colors are hints only: CPU 60/85%, memory 70/90%, disk activity 70/90%, write latency 15/50 ms.\n"
+        "Active: how much of the time the disk is busy, with every program on the PC counted.\n"
         "C:\\, D:\\: the drive holding the capture folder, measured on its physical disk.\n"
-        "Latency and MB/s: read / write. Queue length is for reference only.\n"
+        "Latency and Speed: read / write. Queue length is for reference only.\n"
         "N/A: no I/O in that direction. UNKNOWN: not measured (no counter, disk not mapped, stale).\n"
         "Neither means the system is fine.").arg(intervalMs / 1000.0));
     layout->addWidget(mToggle);
@@ -522,11 +524,11 @@ void SystemLoadBar::setCaptureFolder(const QString& folder)
 void SystemLoadBar::refresh()
 {
     if (!mWanted) {
-        mText->setText(tr("<b>System Load</b> off (not sampling)"));
+        mText->setText(tr("Off (not sampling)"));
         return;
     }
     if (!mSampler) {
-        mText->setText(tr("<b>System Load</b> restarts once the previous sample ends (old data not shown)"));
+        mText->setText(tr("Restarts once the previous sample ends (old data not shown)"));
         return;
     }
     BlueV8Load::Snapshot s;

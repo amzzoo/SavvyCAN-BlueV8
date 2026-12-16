@@ -76,7 +76,16 @@ class NativeApi final : public PCANBasicApi
     decltype(&CAN_GetValue) getValue = nullptr;
     decltype(&CAN_SetValue) setValue = nullptr;
 public:
-    NativeApi() {
+    NativeApi() { resolve(); }
+    bool reload() override {
+        if (available()) return true;
+        const auto report = PcanRuntime::dll();
+        if (report.problem != PcanRuntime::Problem::None) return false;
+        dll.setFileName(report.path);
+        resolve();
+        return available();
+    }
+    void resolve() {
         if (!dll.load()) return;
         init = reinterpret_cast<decltype(init)>(dll.resolve("CAN_Initialize"));
         uninit = reinterpret_cast<decltype(uninit)>(dll.resolve("CAN_Uninitialize"));
@@ -223,6 +232,15 @@ bool PCANBasicConnection::startCaptureWithLiveInput(const QString& input, std::s
         emit error("Capture scenario (Vehicle State) is empty"); return false;
     }
     return requestStart(scenario, {}, {}, std::move(sink));
+}
+
+bool PCANBasicConnection::reloadRuntime()
+{
+    if (runtimeAvailable()) return true;
+    const auto info = captureControlState();
+    if (!mApi || info.active || info.startInFlight || info.stopInFlight || info.stopPending || info.releaseUnknown)
+        return false;
+    return mApi->reload();
 }
 
 bool PCANBasicConnection::supportsActiveLiveInput() const

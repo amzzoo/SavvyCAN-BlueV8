@@ -53,6 +53,7 @@ ConnectionWindow::ConnectionWindow(QWidget *parent) :
     {
         /* load connection configuration */
         loadConnections();
+        addDefaultConnection();
     }
 
     connect(ui->btnDisconnect, &QPushButton::clicked, this, &ConnectionWindow::handleRemoveConn); // <-- Disconnect
@@ -805,6 +806,22 @@ void ConnectionWindow::loadConnections()
     if (connModel->rowCount() > 0) {
         ui->tableConnections->selectRow(0);
     }
+}
+
+// Issue #22 (asked in #20): BlueV8 starts with the PCAN-Basic connection already in the list. Only
+// when the list is empty; saved connections, also ones that could not be restored, stay as they are.
+// The values are the New Connection dialog's. Nothing is started here.
+void ConnectionWindow::addDefaultConnection()
+{
+#ifdef BLUEV8_NATIVE_PCAN
+    if (mConnectionSaveBlocked || connModel->rowCount() > 0) return;
+    auto* connection = create(CANCon::PCAN_BASIC, QStringLiteral("PCAN_USBBUS1"), QString(), 0, 500000,
+                              false, 0, false, true, false);
+    if (!connection) return;
+    connModel->add(connection);
+    ui->tableConnections->selectRow(0);
+    persistConnections();
+#endif
 }
 
 void ConnectionWindow::blockConnectionSave()

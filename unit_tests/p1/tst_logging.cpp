@@ -202,6 +202,8 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
         QSettings s; s.setValue("Main/MaximumFrames", 20000);
         s.setValue("LogNotes/AskOnCapture", false); s.setValue("LogNotes/AskOnSave", false);
+        // Issue #22: these tests add their own connections, so no default PCAN connection in the list.
+        s.setValue("Main/FieldDefaultsVersion", 1); s.setValue("Main/SaveRestoreConnections", false);
         QVERIFY(CANConManager::getInstance()->getConnections().isEmpty());
         AfmSimPanel::answerForTest = [](const QString &) { return true; }; // the AFM logic question at Start Capture
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
