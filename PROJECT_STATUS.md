@@ -10,7 +10,7 @@
 - **停下：** 传的时候按钮变 Stop Upload All，传完当前这个就停；再按 Upload All 从剩下的继续。关掉软件后不会自己接着传，要再按一次。
 - **测试：** `captureSessionsUploadAll`、`captureSessionsUploadAllAfterFailure`、`captureSessionsUploadAllAndCapture`（都用假 R2 和模拟的采集状态，没有实机验证）。
 - **验证：** CI 49877673035（第 247 号，46770234）通过：D2 325 过、0 败，三项新测试都过，标题和安装程序的版本都是 V242.247。本机：P1 五项全过；D2 完整跑的是前一个提交 b30d21bf（322 过、2 败：`diagnosticsRecoverySkipsLinks` 在这台电脑上一直失败，`captureSessionsUploadAllAndCapture` 是测试把采集状态设错），改好后三项新测试连跑 5 次都过。
-- **已发布：** 合并后马上发 installer-V242.247，SHA-256 见发布页。
+- **已发布：** installer-V242.247（main ca45ce26），SHA-256 `a5cceb54469fae3a34de560622d7db1d63579e04f8fb5313a2c5f01eef4aae50`，两处匿名下载都相同。还没在真的 R2 和实车上用过，等维护者回报。
 
 ## 上一 Checkpoint：采集检查写明 TRC 文件头哪里不对（2026-12-17，分支 `codex/d2-windows-claude-issue22-trchdr-20261217`）
 
