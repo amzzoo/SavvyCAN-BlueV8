@@ -6154,6 +6154,7 @@ private slots:
         const auto idle = qScopeGuard([&] { R2UploadDialog::setCaptureBusy(false); });
         CANConnection::CaptureControlState info;
         info.directory = captured; info.active = true;
+        info.deviceReleased = info.diagnosticsComplete = info.namingComplete = false;
         R2UploadDialog::setCaptureBusy(true); panel.observe(info);
         panel.uploadAllButton()->click();
         QTest::qWait(700);
@@ -6162,7 +6163,7 @@ private slots:
         info.active = false; // Stop, its files not final yet: the uploads still wait for its check
         R2UploadDialog::setCaptureBusy(false); panel.observe(info);
         QTest::qWait(700);
-        QVERIFY(!panel.working());
+        QVERIFY(!panel.working()); QCOMPARE(checked.count(), 0); QCOMPARE(done.count(), 0);
         info.deviceReleased = info.diagnosticsComplete = info.namingComplete = true;
         panel.observe(info);
         QTRY_VERIFY_WITH_TIMEOUT(checked.count() >= 1, 30000);
