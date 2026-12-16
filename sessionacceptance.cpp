@@ -215,6 +215,20 @@ QDateTime lastRecordTime(const QString& path)
     return {};
 }
 
+// Issue #22 7781531899: what is wrong with a volume's header lines, empty when nothing is.
+QString headerProblem(const Volume& v)
+{
+    if (v.readError && v.version.isEmpty()) return QStringLiteral("%1 could not be read").arg(v.name);
+    if (v.bytes == 0) return QStringLiteral("%1 is empty (0 bytes)").arg(v.name);
+    QStringList what;
+    if (v.version.isEmpty()) what << QStringLiteral("no $FILEVERSION line");
+    else if (v.version != QStringLiteral("1.1")) what << QStringLiteral("file version is %1, not 1.1").arg(v.version);
+    if (v.startTime.isEmpty()) what << QStringLiteral("no $STARTTIME line");
+    else if (!v.startValid) what << QStringLiteral("$STARTTIME is not a number");
+    if (what.isEmpty()) return {};
+    return QStringLiteral("%1 (%2, %3 records): %4").arg(v.name, bytesText(v.bytes), QString::number(v.records), what.join(QStringLiteral(", ")));
+}
+
 qint64 TraceResult::totalBytes() const { qint64 n = 0; for (const auto& v : volumes) n += v.bytes; return n; }
 qint64 TraceResult::totalRecords() const { qint64 n = 0; for (const auto& v : volumes) n += v.records; return n; }
 
@@ -613,10 +627,13 @@ Report checkSession(const QString& folder, const std::atomic_bool* cancel)
                                                               : QStringLiteral("single volume"))
                                   : QStringLiteral("missing volume(s) _%1").arg(missing.join(QStringLiteral(", _"))));
             QStringList bad;
-            for (const auto& v : volumes) if (v.version != QStringLiteral("1.1") || v.startTime.isEmpty() || !v.startValid) bad << v.name;
+            for (const auto& v : volumes) if (const QString why = headerProblem(v); !why.isEmpty()) bad << why;
+            // Tells a capture that received nothing from one whose frames are not in the file.
+            if (!bad.isEmpty() && report.trace.totalRecords() == 0 && received)
+                bad << QStringLiteral("frames received in this session: %1").arg(receivedCount);
             add(files, QStringLiteral("TRC 1.1 headers"), bad.isEmpty() ? Mark::Pass : Mark::Fail,
                 bad.isEmpty() ? QStringLiteral("every volume has $FILEVERSION=1.1 and a $STARTTIME")
-                              : QStringLiteral("header missing or wrong in %1").arg(bad.join(QStringLiteral(", "))));
+                              : bad.join(QStringLiteral("; ")));
             // Issue #18 7586310248 c: a volume whose last line was cut off (a power loss, a forced end) does
             // not stop the Upload: that line is left out of the check and the ZIP, the rest is checked as usual.
             QStringList unreadable, cut;
