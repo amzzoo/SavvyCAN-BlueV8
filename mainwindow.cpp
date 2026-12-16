@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include "mainwindow.h"
 #include "bluev8settingsdialog.h"
+#include "buildinfo.h"
 #include "displaysettings.h"
 #include "connections/pcansendsink.h"
 #include "connections/pcandriverprompt.h"
@@ -695,7 +696,8 @@ MainWindow::MainWindow(QWidget *parent) :
     useColorsByCanId = false;
     selfRef = this;
 
-    this->setWindowTitle("Savvy CAN V" + QString::number(VERSION) + " [Built " + QString(__DATE__) +"]");
+    // Issue #22 7780720498: the build number as the version's suffix, as on the release page.
+    setWindowTitle(BlueV8Build::windowTitle());
 
     model = new CommFrameModel(this); // set parent to mainwindow to prevent canframemodel to change thread (might be done by setModel but just in case)
 

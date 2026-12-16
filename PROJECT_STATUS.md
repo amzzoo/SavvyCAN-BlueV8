@@ -1,7 +1,17 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：诊断线程改普通优先级（2026-12-16，分支 `codex/d2-windows-claude-diag-priority-20261216`）
+## 当前 Checkpoint：构建号当版本后缀 V242.<构建号>（2026-12-17，分支 `codex/d2-windows-claude-issue22-buildno-20261217`）
+
+维护者 #22 7780447578「怎么知道我的 exe 是什么版本」、7780628019「我的是 v242」（看的是标题里 SavvyCAN 自己的版本号，每个安装包都一样）、7780720498「构建号可以写在标题，就当作版本后缀」。
+- **原来：** 标题栏只有 V242 和编译日期；「已安装的应用」写 `0.0.0.<CI run number> (<CI 测过的提交>)`；发布页用 main 的提交号。三处对不上。
+- **现在：** 都写 `V242.244` 这种写法：`config.h` 的 `VERSION` 加 CI run number，后面括号里是 CI 测过的提交。标题栏（`buildinfo.cpp`）、安装包属性的产品版本、「已安装的应用」、包里的 README、发布页的标题和标签。不是 CI 编的写 `V242.local`。
+- **没动：** session.json 仍然记完整提交号；保存的日志文件里 SavvyCAN 的 V242 不变。
+- **测试：** `titleShowsBuildNumber`；CI 的安装检查多比一项：装好的程序标题、「已安装的应用」、安装包属性三处要一致（`versions_match`）。
+- **验证：** CI [49867529453](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49867529453)（run 244，01ec1147）通过，D2 316 项全过，装好的程序三处都是 `V242.244 (01ec114)`。本机：P1 五项通过；D2 314 项通过，只有 `diagnosticsRecoverySkipsLinks` 失败（这台电脑一直失败，CI 通过）。
+- **已发布：** 合并后发 installer-V242.244，结果见 #22。
+
+## 上一 Checkpoint：诊断线程改普通优先级（2026-12-16，分支 `codex/d2-windows-claude-diag-priority-20261216`）
 
 #22 测试时发现，不是 IOPS 改动引起的。
 - **问题：** 写 `health.jsonl`、`session.json` 的诊断线程是 LowPriority。CPU 被别的程序占满时它抢不到 CPU，超过 2 秒的等待：Start 记成诊断不完整，Stop / Reset 报没有确认完成，要再按一次。

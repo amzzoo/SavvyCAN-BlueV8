@@ -54,6 +54,7 @@ SOURCES += main.cpp\
     qcpaxistickerhex.cpp \
     re/dbccomparatorwindow.cpp \
     mainwindow.cpp \
+    buildinfo.cpp \
     readinesspanel.cpp \
     systemload.cpp \
     leftstatspanel.cpp \
@@ -147,6 +148,7 @@ SOURCES += main.cpp\
     pcaplite.cpp
 
 HEADERS  += mainwindow.h \
+    buildinfo.h \
     afm/afmlogic.h \
     afm/afmrunsettings.h \
     afm/afmsimpanel.h \
