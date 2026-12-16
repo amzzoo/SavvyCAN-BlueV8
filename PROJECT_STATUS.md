@@ -12,7 +12,7 @@
 - **没做：** 报文表滚动看着晕（同一条评论），问了要不要改成每个 ID 固定一行、变化的字节标颜色（7783367633），等回答。
 - **测试：** 新加 `captureSessionsWindow`、`batteryNoticeBlocksNothing`；`captureSessionsUploadAll*` 三项改名 `captureSessionsUploadSelected*`；改了电池规则、Monitor 行、主界面布局、Vehicle State、Stop 文字的测试。都是假 R2 和模拟的电池、采集状态，没有实机验证。
 - **验证：** CI 49890204686（第 248 号，c0d6ac6f）通过：D2 327 过、0 败，P1 全过，标题和安装程序的版本都是 V242.248。本机 P1 五项全过；D2 325 过、1 败（`diagnosticsRecoverySkipsLinks` 在这台电脑上一直失败，CI 过）、1 跳过。主窗口和新窗口都截图看过。
-- **已发布：** 合并后马上发 installer-V242.248，SHA-256 见发布页。
+- **已发布：** installer-V242.248（main b6586db9），SHA-256 `aa18635413f02b4bad44c62cf1fc37b7cc8c8127fe9128335e27af81b30f05d6`，两处匿名下载都相同。
 
 ## 上一 Checkpoint：Capture Result 批量上传 Upload All（2026-12-17，分支 `codex/d2-windows-claude-issue22-uploadall-20261217`）
 
