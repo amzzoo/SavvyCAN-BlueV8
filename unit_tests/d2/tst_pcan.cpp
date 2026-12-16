@@ -7637,6 +7637,26 @@ private slots:
         api->loadOK = true;
         QCOMPARE(start(&connection), 1); QCOMPARE(api->initializes.load(), 0); QVERIFY(api->sets.isEmpty());
         QVERIFY(QDir(dir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty()); // no session folder
+        // Issue #22: the default connection is made before the PEAK driver is installed on a new PC.
+        // Recheck, or Start's own check, loads the runtime into it; no restart of BlueV8.
+        auto* manager = CANConManager::getInstance();
+        for (const bool recheck : {true, false}) {
+            auto late = std::make_shared<FakeApi>(); late->loadOK = false;
+            PCANBasicConnection early("PCAN_USBBUS1", 500000, dir.path(), late);
+            manager->add(&early);
+            auto removeEarly = qScopeGuard([&] { manager->remove(&early); });
+            pcan = pcanItems(Level::ActionRequired, Level::Unknown); // not installed yet: not tried
+            QCOMPARE(start(&early), 0); QCOMPARE(late->reloads, 0); QVERIFY(!early.supportsActiveLiveInput());
+            late->installed = true;
+            pcan = pcanItems(Level::Ok, Level::Ok);
+            if (recheck) {
+                panel.refresh(true);
+                QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
+                QVERIFY(early.runtimeAvailable());
+            }
+            QCOMPARE(start(&early), 1); QVERIFY(shown.isEmpty()); QVERIFY(early.runtimeAvailable());
+            QCOMPARE(late->reloads, 1); QCOMPARE(late->initializes.load(), 0);
+        }
         // The startup summary never opens a dialog.
         shown.clear(); panel.refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!panel.checking(), 4000);
@@ -7872,6 +7892,62 @@ private slots:
         CaptureLocation::setRoot(QString());
         QCOMPARE(CaptureLocation::root(), CaptureLocation::defaultRoot());
     }
+    // Issue #22: the PCAN-Basic connection is in the list from the first start, and only there
+    // when the list would be empty. It is not started.
+    void defaultPcanConnectionInEmptyList() {
+        guiApis.clear();
+        QSettings cfg;
+        auto restore = qScopeGuard([] {
+            guiApiFactory = {}; guiSerialFactory = {}; guiApis.clear();
+            QSettings s; s.setValue("Main/SaveRestoreConnections", false); s.remove("connections");
+        });
+        guiApiFactory = [] { return std::make_shared<FakeApi>(); };
+        guiCaptureRoot = QString();
+        cfg.setValue("Main/SaveRestoreConnections", true);
+        // A first start (nothing saved), and a PC where an earlier version saved an empty list.
+        for (const bool emptySaved : {false, true}) {
+            cfg.remove("connections");
+            if (emptySaved)
+                for (const char* key : {"portNames", "driverNames", "devTypes", "serialSpeeds", "busSpeeds",
+                                        "DataRates", "CanFds", "listenOnlys", "actives"})
+                    cfg.setValue(QStringLiteral("connections/") + key, QVariantList());
+            ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+            QCOMPARE(window.connModel->rowCount(), 1);
+            auto* connection = window.connModel->getAtIdx(0);
+            QCOMPARE(connection->getType(), CANCon::PCAN_BASIC);
+            QCOMPARE(connection->getPort(), QStringLiteral("PCAN_USBBUS1"));
+            QCOMPARE(static_cast<PCANBasicConnection*>(connection)->requestedBitrate(), 500000);
+            QVERIFY(!connection->captureControlState().active);
+            QCOMPARE(guiApis.last()->initializes.load(), 0);
+            QCOMPARE(QSettings().value("connections/portNames").toStringList(), QStringList{"PCAN_USBBUS1"});
+            QCOMPARE(QSettings().value("connections/busSpeeds").toList(), QVariantList{500000});
+            QVERIFY(!window.findChild<QMessageBox*>("connectionRestoreWarning"));
+            clearConnections(window);
+        }
+        // Saved connections stay as they are: no PCAN is added to them.
+        cfg.remove("connections"); seedSavedSerialConnections(cfg);
+        guiSerialFactory = [](QString port, QString driver, int serial, int bus, bool fd, int data, bool listen, bool active) {
+            return new SavedBusConnection(port, driver, serial, bus, fd, data, listen, active);
+        };
+        {
+            ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+            QCOMPARE(window.connModel->rowCount(), 2);
+            for (int i = 0; i < 2; ++i) QCOMPARE(window.connModel->getAtIdx(i)->getType(), CANCon::SERIALBUS);
+            clearConnections(window);
+        }
+        // One that cannot be restored is not replaced either, and the saved list is kept.
+        cfg.remove("connections"); seedSavedSerialConnections(cfg); guiSerialFactory = {};
+        const QVariantMap kept = savedConnectionSettings();
+        {
+            ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+            QCOMPARE(window.connModel->rowCount(), 0);
+        }
+        QCOMPARE(savedConnectionSettings(), kept);
+        // Preferences: connections are not loaded at start.
+        cfg.remove("connections"); cfg.setValue("Main/SaveRestoreConnections", false);
+        ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
+        QCOMPARE(window.connModel->rowCount(), 0);
+    }
     void preflightConnectionsSavedImmediately() {
         guiApis.clear();
         QSettings cfg;
@@ -7883,7 +7959,8 @@ private slots:
         QVariantMap saved;
         {
             ConnectionWindow window; window.rxBroadcastGVRET->close(); window.rxBroadcastKayak->close();
-            QCOMPARE(window.connModel->rowCount(), 0);
+            QCOMPARE(window.connModel->rowCount(), 1); // the default connection (issue #22)
+            clearConnections(window);
             auto* connection = window.create(CANCon::PCAN_BASIC, "PCAN_USBBUS1", "", 0, 250000, false, 0, true, true, false);
             QVERIFY(connection);
             window.connModel->add(connection);

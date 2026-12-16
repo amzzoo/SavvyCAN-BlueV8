@@ -48,6 +48,8 @@ public:
         if (owner!=QThread::currentThreadId()) wrongThread=true;
     }
     bool available() const override { return loadOK; }
+    bool installed=false; int reloads=0; // issue #22: the driver was installed after a failed load
+    bool reload() override { ++reloads; loadOK = loadOK || installed; return loadOK; }
     QString loadError() const override { return "injected DLL unavailable"; }
     TPCANStatus initialize(TPCANHandle c,TPCANBaudrate b) override {
         checkThread(); ++initializes; initializedBitrate=b;
