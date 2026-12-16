@@ -81,6 +81,7 @@ private:
     PDH_HQUERY mQuery = nullptr;
     PDH_HCOUNTER mIdlePct = nullptr, mReadSec = nullptr, mWriteSec = nullptr;
     PDH_HCOUNTER mReadBytes = nullptr, mWriteBytes = nullptr, mQueue = nullptr;
+    PDH_HCOUNTER mReads = nullptr, mWrites = nullptr; // operations per second (issue #22)
     bool mQueryFailed = false, mCollected = false;
     std::vector<unsigned char> mBuffer;
     bool value(PDH_HCOUNTER counter, double* out);
@@ -164,10 +165,12 @@ bool Probe::openQuery()
         {L"\\PhysicalDisk(*)\\Disk Read Bytes/sec", &mReadBytes},
         {L"\\PhysicalDisk(*)\\Disk Write Bytes/sec", &mWriteBytes},
         {L"\\PhysicalDisk(*)\\Current Disk Queue Length", &mQueue},
+        {L"\\PhysicalDisk(*)\\Disk Reads/sec", &mReads},
+        {L"\\PhysicalDisk(*)\\Disk Writes/sec", &mWrites},
     };
     for (const auto& c : counters)
         if (PdhAddEnglishCounterW(mQuery, c.path, 0, c.counter) != ERROR_SUCCESS) *c.counter = nullptr;
-    if (!mIdlePct && !mReadSec && !mWriteSec && !mReadBytes && !mWriteBytes && !mQueue) {
+    if (!mIdlePct && !mReadSec && !mWriteSec && !mReadBytes && !mWriteBytes && !mQueue && !mReads && !mWrites) {
         PdhCloseQuery(mQuery); mQuery = nullptr; mQueryFailed = true; return false;
     }
     return true;
@@ -202,7 +205,7 @@ void Probe::disk(const QString& folder, Snapshot* s)
     if (!openQuery()) { s->diskWhy = QStringLiteral("disk performance counters unavailable"); return; }
     if (PdhCollectQueryData(mQuery) != ERROR_SUCCESS) { s->diskWhy = QStringLiteral("disk counters not collected"); mCollected = false; return; }
     if (!mCollected) { mCollected = true; s->diskWhy = QStringLiteral("first sample"); return; } // rates need two
-    double idle = 0, readSec = 0, writeSec = 0, readBytes = 0, writeBytes = 0, queue = 0;
+    double idle = 0, readSec = 0, writeSec = 0, readBytes = 0, writeBytes = 0, queue = 0, reads = 0, writes = 0;
     if (value(mIdlePct, &idle)) s->diskActive = Metric::of(qBound(0.0, 100.0 - idle, 100.0));
     const bool haveRead = value(mReadBytes, &readBytes), haveWrite = value(mWriteBytes, &writeBytes);
     if (haveRead) s->readBytesPerSec = Metric::of(readBytes);
@@ -210,6 +213,8 @@ void Probe::disk(const QString& folder, Snapshot* s)
     if (haveRead && value(mReadSec, &readSec)) s->readLatencyMs = latencyMs(readSec, readBytes);
     if (haveWrite && value(mWriteSec, &writeSec)) s->writeLatencyMs = latencyMs(writeSec, writeBytes);
     if (value(mQueue, &queue)) s->queueLength = Metric::of(queue);
+    if (value(mReads, &reads)) s->readsPerSec = Metric::of(reads);
+    if (value(mWrites, &writes)) s->writesPerSec = Metric::of(writes);
 }
 
 void Probe::close()
