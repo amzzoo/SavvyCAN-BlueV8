@@ -102,6 +102,7 @@ struct CaptureUiState {
 // Start; Stop (and Retry Stop) red; disabled, grey whatever it says.
 enum class CaptureButton { Start, Stop, Other };
 QString startLabel(int starts) { return QObject::tr("Start (%1)").arg(starts); }
+QString stopLabel(int starts) { return QObject::tr("Stop (%1)").arg(starts); } // issue #22 7783328597
 void setCaptureButton(QPushButton* button, const QString& text, CaptureButton kind)
 {
     button->setText(text);
@@ -197,7 +198,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     else if (starting) setCaptureButton(ui->btnTraceCapture, QObject::tr("Starting…"), CaptureButton::Other);
     else if (info.stopInFlight) setCaptureButton(ui->btnTraceCapture, QObject::tr("Stopping…"), CaptureButton::Other);
     else if (stopping) setCaptureButton(ui->btnTraceCapture, QObject::tr("Retry Stop"), CaptureButton::Stop);
-    else if (info.active) setCaptureButton(ui->btnTraceCapture, QObject::tr("Stop"), CaptureButton::Stop);
+    else if (info.active) setCaptureButton(ui->btnTraceCapture, stopLabel(state.starts), CaptureButton::Stop);
     else setCaptureButton(ui->btnTraceCapture, startLabel(state.starts), CaptureButton::Start);
     if (liveOpen && !sendOpen) ui->btnTraceCapture->setEnabled(false);
     // A latched non-fatal failure (error frame, bus warning, overrun) does not stop the capture:
@@ -323,6 +324,7 @@ MainWindow::MainWindow(QWidget *parent) :
     // Issue #4 7552123787: Vehicle State replaced the capture scenario. The box's final text is the
     // capture's scenario (folder, ZIP and R2 names, session.json); the four dropdowns above it write
     // the checked options into it. Issue #16: no 80-character limit (QLineEdit's own maximum, 32767).
+    VehicleState::keep(ui->leVehicleState); // issue #22 7783328597: opens with the last text
     auto* vehicleStatePicker = new VehicleStatePicker(ui->leVehicleState, this);
     if (auto* row = layoutHolding(ui->centralWidget, ui->leVehicleState))
         row->insertWidget(row->indexOf(ui->leVehicleState), vehicleStatePicker);
@@ -353,9 +355,14 @@ MainWindow::MainWindow(QWidget *parent) :
     // readiness panel's own folder check (7538044052 removed the separate Capture Folder row).
     BlueV8SettingsDialog::changeCaptureFolder = [this] { readinessPanel->chooseCaptureFolder(); };
     // Issue #4 7538044052: Capture Result (issue #15; was Capture Sessions, then Capture Status: check
-    // after Stop, Upload, Delete); on the left above Send Logic (7552123787). Issue #2: each stopped
-    // session is checked once, in the background.
+    // after Stop, Upload, Delete). Issue #22 7783328597: a window of its own; its button and the latest
+    // check are on the left above Send Logic. Issue #2: each stopped session is checked once, in the
+    // background.
     sessionsPanel = new CaptureSessionsPanel(this);
+    // No minimize button: a minimized window of the main window has no taskbar button to open it again.
+    sessionsPanel->setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+                                  Qt::WindowMaximizeButtonHint | Qt::WindowCloseButtonHint);
+    sessionsPanel->resize(1100, 600);
     // Issue #2: System Load, its own low-priority sampler thread; at the top (issue #4 7538044052).
     systemLoadBar = new SystemLoadBar(this);
     ui->verticalLayout_2->insertWidget(0, systemLoadBar);
@@ -629,7 +636,7 @@ MainWindow::MainWindow(QWidget *parent) :
         // panel scrolls only vertically, so a longer text would be cut off.
         int widest = 0;
         for (const QString& text : {QObject::tr("Send Logic Live Input"), QObject::tr("Starting…"), QObject::tr("Stopping…"),
-                                    QObject::tr("Retry Stop"), QObject::tr("Stop"), startLabel(9999)}) {
+                                    QObject::tr("Retry Stop"), stopLabel(9999), startLabel(9999)}) {
             setCaptureButton(ui->btnTraceCapture, text, CaptureButton::Start);
             widest = qMax(widest, ui->btnTraceCapture->sizeHint().width());
         }
@@ -642,8 +649,8 @@ MainWindow::MainWindow(QWidget *parent) :
     {
         // Issue #4 7538044052, left side: the PCAN driver's read counts above the frame table, the
         // Send Logic counters (JS Received, Filtered, Dropped, input filter) below it. Both show
-        // existing counters, read on the GUI tick. 7552123787: Capture Result (the capture sessions:
-        // check, ZIP, upload, delete) between the frame table and Send Logic.
+        // existing counters, read on the GUI tick. 7552123787: Capture Result between the frame table
+        // and Send Logic (issue #22 7783328597: its button and the latest check, no table).
         leftStats = new LeftStatsPanel(this);
         QWidget* pcan = leftStats->pcanBox();
         leftStats->layout()->removeWidget(pcan);
@@ -653,13 +660,9 @@ MainWindow::MainWindow(QWidget *parent) :
         columnLayout->setContentsMargins(0, 0, 0, 0);
         ui->splitterLeft->replaceWidget(ui->splitterLeft->indexOf(ui->canFramesView), column);
         columnLayout->addWidget(pcan);
-        // Issue #15 item 4: the frame table about twice as tall as in installer-07e62cd: it and Capture
-        // Result share the height the fixed panels leave 4 : 1, Capture Result keeping at least its title,
-        // header and three rows.
-        sessionsPanel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Ignored);
-        sessionsPanel->setMinimumHeight(sessionsPanel->minimumSizeHint().height());
-        columnLayout->addWidget(ui->canFramesView, 4);
-        columnLayout->addWidget(sessionsPanel, 1);
+        // Issue #15 item 4: the frame table gets all the height the fixed panels leave.
+        columnLayout->addWidget(ui->canFramesView, 1);
+        columnLayout->addWidget(sessionsPanel->launcher(column));
         columnLayout->addWidget(leftStats);
         connect(&updateTimer, &QTimer::timeout, this, [this] {
             int count = 0;

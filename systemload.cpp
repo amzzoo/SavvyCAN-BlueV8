@@ -270,11 +270,17 @@ void Probe::close() {}
 }
 
 Sampler::Sampler(int intervalMs, quint64 generation)
-    : mIntervalMs(qMax(100, intervalMs)), mGeneration(generation), mTestHook(testSampleHook())
+    : mIntervalMs(qMax(100, intervalMs)), mGeneration(generation), mTestHook(testSampleHook()), mTestPower(testPower())
 {
     mFolderEpoch = shared().folderEpoch.load();
 }
 Sampler::~Sampler() = default;
+
+std::function<Readiness::Power()>& Sampler::testPower()
+{
+    static std::function<Readiness::Power()> power;
+    return power;
+}
 
 std::function<void()>& Sampler::testSampleHook()
 {
@@ -316,6 +322,9 @@ void Sampler::run()
         s.generation = mGeneration;
         s.folderEpoch = epoch;
         if (!probe.sample(folder, &s)) ++failures;
+        const Readiness::Power power = mTestPower ? mTestPower() : Readiness::queryPower();
+        if (power.queried && power.battery != 0) s.batteryPercent = power.percent;
+        s.pluggedIn = power.ac == 1;
         s.observedMs = nowMs();
         s.sampleMs = s.observedMs - started;
         s.sequence = ++sequence;
@@ -369,7 +378,13 @@ QString BlueV8Load::driveShown(const QString& disk)
     return shown;
 }
 
-QString BlueV8Load::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now, const Capture& capture, bool uploadActive)
+bool BlueV8Load::batteryLow(const Snapshot& s, qint64 now)
+{
+    return s.sequence != 0 && now - s.observedMs <= staleAfterMs(s.intervalMs) && !s.pluggedIn && s.batteryPercent >= 0 &&
+           s.batteryPercent < Readiness::batteryFailPercent;
+}
+
+QString BlueV8Load::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now, const Capture& capture, bool uploadActive, bool blinkOn)
 {
     Snapshot v = s;
     dropOldDisk(&v); // measured for an earlier capture folder: not this disk
@@ -384,6 +399,14 @@ QString BlueV8Load::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now
     // Issue #22 7772193321: no "System Load" in front, every item's name bold, the drive as Active(C:\).
     parts << QObject::tr("<b>CPU</b> %1").arg(span(v.cpu, QString::number(v.cpu.value, 'f', 0) + '%', &cpuT));
     parts << QObject::tr("<b>Memory</b> %1").arg(span(v.memory, QString::number(v.memory.value, 'f', 0) + '%', &memT));
+    if (v.batteryPercent >= 0) { // issue #22 7783328597; a PC without a battery shows none
+        const bool low = batteryLow(v, now);
+        const QString style = low && blinkOn ? QStringLiteral("color:#ffffff;background-color:%1").arg(color(Level::High))
+            : QStringLiteral("color:%1").arg(color(low ? Level::High : !v.pluggedIn && v.batteryPercent < Readiness::batteryNoticePercent
+                                                   ? Level::Warn : Level::Ok));
+        parts << QObject::tr("<b>Battery</b> %1").arg(QStringLiteral("<span style=\"%1\">%2%</span>").arg(style).arg(v.batteryPercent))
+                     + (v.pluggedIn ? QObject::tr(" (plugged in)") : QString());
+    }
     // Issue #4 7552123787: the capture folder's drive (C:\, D:\ since issue #15) and no Read / Write
     // words; the tool tip says which is which.
     const QString disk = v.disk.isEmpty() ? QStringLiteral("disk UNKNOWN") : driveShown(v.disk);
@@ -418,6 +441,7 @@ SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent),
     mText->setToolTip(tr(
         "Whole-machine load, sampled every %1 s on a low-priority thread; the capture never waits for it.\n"
         "Colors are hints only: CPU 60/85%, memory 70/90%, disk activity 70/90%, write latency 15/50 ms.\n"
+        "Battery: blinks below 20% while not plugged in.\n"
         "Active: how much of the time the disk is busy, with every program on the PC counted.\n"
         "C:\\, D:\\: the drive holding the capture folder, measured on its physical disk.\n"
         "Latency and Speed: read / write. Queue length is for reference only.\n"
@@ -427,6 +451,8 @@ SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent),
     layout->addWidget(mText, 1);
     connect(&mTimer, &QTimer::timeout, this, &SystemLoadBar::refresh);
     mTimer.start(1000);
+    mBlink.setInterval(500);
+    connect(&mBlink, &QTimer::timeout, this, [this] { mBlinkOn = !mBlinkOn; render(); });
     const bool on = QSettings().value(settingKey(), true).toBool();
     mToggle->setChecked(on);
     connect(mToggle, &QCheckBox::toggled, this, &SystemLoadBar::setMonitoring);
@@ -529,16 +555,25 @@ void SystemLoadBar::setCaptureFolder(const QString& folder)
 void SystemLoadBar::refresh()
 {
     if (!mWanted) {
+        mBlink.stop();
         mText->setText(tr("Off (not sampling)"));
         return;
     }
     if (!mSampler) {
+        mBlink.stop();
         mText->setText(tr("Restarts once the previous sample ends (old data not shown)"));
         return;
     }
     BlueV8Load::Snapshot s;
     if (tryLatest(&s)) { mLast = s; mHaveLast = true; } // busy: keep the previous copy this second
-    mText->setText(summaryHtml(mLast, mHaveLast, nowMs(), mCapture, shared().networkActive.load()));
+    if (!mHaveLast || !batteryLow(mLast, nowMs())) { mBlink.stop(); mBlinkOn = false; }
+    else if (!mBlink.isActive()) mBlink.start();
+    render();
+}
+
+void SystemLoadBar::render()
+{
+    mText->setText(summaryHtml(mLast, mHaveLast, nowMs(), mCapture, shared().networkActive.load(), mBlinkOn));
 }
 
 QString SystemLoadBar::text() const { return mText->text(); }

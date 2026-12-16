@@ -3,6 +3,7 @@
 #ifndef READINESSPANEL_H
 #define READINESSPANEL_H
 #include "systemreadiness.h"
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QTimer>
 #include <QWidget>
@@ -11,6 +12,7 @@
 class CANConnection;
 class QDialog;
 class QLabel;
+class QMessageBox;
 class QPushButton;
 class QTextBrowser;
 
@@ -37,6 +39,10 @@ public:
     // Issue #2 audit: the capture folder is fixed from the pre-Start check until the session
     // is finalized (Stop done, Trace confirmed closed, files named).
     bool captureFolderLocked() const;
+    // Issue #22 7783328597: below 50% and not plugged in, one notice at Start or during a capture, and
+    // after it is closed none for batteryQuietMs. It never asks, blocks or delays anything.
+    void batteryNotice(const Readiness::Power& power);
+    qint64 batteryQuietMs = 30 * 60 * 1000; // tests shorten it
     // The folder checked by the last checkBeforeStart(); the session is created in it.
     QString sessionRoot() const { return mSessionRoot; }
 
@@ -58,6 +64,7 @@ private:
     void runInBackground(Work work, Done done);
     void setItems(const QList<Readiness::Item>& items);
     int message(const QString& title, const QString& text, bool question);
+    QMessageBox* notice(const QString& title, const QString& text); // not modal, takes no focus
     static CANConnection* activeCapture();
     static bool captureBusy();
 
@@ -74,6 +81,7 @@ private:
     bool mStartCheckPending = false;
     QString mSessionRoot;
     Readiness::Level mSpaceAlert = Readiness::Level::Ok;
-    Readiness::Level mPowerAlert = Readiness::Level::Ok;
+    QPointer<QMessageBox> mBatteryNotice;
+    QElapsedTimer mBatteryClosed; // since the last battery notice was closed
 };
 #endif

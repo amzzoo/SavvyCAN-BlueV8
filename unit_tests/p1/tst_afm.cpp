@@ -534,13 +534,11 @@ private slots:
         QCOMPARE(column->height(), splitter->height()); // the whole left side
         const int frames = window->ui->canFramesView->height();
         // Installer-07e62cd on Windows (maximized, 1920 wide): the frame table was 257 px, with the send table
-        // left at 100 px below it. Now the frame table and Capture Result share the height the PCAN counts and
-        // Send Logic leave 4 : 1, Capture Result keeping its title, header and three rows, and Send Logic is one
-        // row (on Windows: 257 -> about 500 px).
-        QWidget *capture = window->sessionsPanel;
-        auto *table = capture->findChild<QTableWidget *>(QStringLiteral("tblCaptureSessions"));
-        QVERIFY(table->height() >= table->horizontalHeader()->height() + 3 * table->verticalHeader()->defaultSectionSize());
-        QVERIFY2(frames >= 3 * capture->height(), qPrintable(QStringLiteral("%1 px, Capture Result %2 px").arg(frames).arg(capture->height())));
+        // left at 100 px below it. Now it gets all the height the PCAN counts, the Capture Result button
+        // (issue #22 7783328597: its list is a window of its own) and Send Logic leave.
+        QWidget *capture = window->findChild<QWidget *>(QStringLiteral("captureResultRow"));
+        QVERIFY(capture && capture->height() <= capture->sizeHint().height() + 2);
+        QVERIFY2(frames >= 500, qPrintable(QStringLiteral("%1 px, Capture Result %2 px").arg(frames).arg(capture->height())));
         auto *received = window->findChild<QLabel *>(QStringLiteral("logicJsReceived"));
         auto *details = window->findChild<QToolButton *>(QStringLiteral("inputFilterDetailsToggle"));
         const auto middle = [&](QWidget *w) { return w->mapTo(window, w->rect().center()).y(); };
@@ -589,10 +587,15 @@ private slots:
         QCOMPARE(window->ui->splitterLeft->indexOf(column), 0);
         QCOMPARE(column->layout()->indexOf(window->leftStats->pcanBox()), 0);
         QCOMPARE(column->layout()->indexOf(window->ui->canFramesView), 1);
-        QCOMPARE(column->layout()->indexOf(window->sessionsPanel), 2); // Capture Result, above Send Logic
+        // Issue #22 7783328597: the button of the Capture Result window and the latest check, above Send Logic.
+        auto *result = window->findChild<QWidget *>(QStringLiteral("captureResultRow"));
+        QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 2);
+        QVERIFY(window->sessionsPanel->isWindow()); QVERIFY(!window->sessionsPanel->isVisible());
+        result->findChild<QPushButton *>(QStringLiteral("btnCaptureResult"))->click();
+        QVERIFY(window->sessionsPanel->isVisible());
+        window->sessionsPanel->close();
         QCOMPARE(column->layout()->indexOf(window->leftStats), 3);
-        QCOMPARE(window->sessionsPanel->findChild<QLabel *>(QStringLiteral("lblCaptureSessions"))->text(),
-                 QStringLiteral("<b>Capture Result</b>"));
+        QCOMPARE(window->sessionsPanel->windowTitle(), QStringLiteral("Capture Result"));
         QTRY_VERIFY(!window->findChild<QLabel *>(QStringLiteral("pcanFramesRead"))->text().isEmpty());
         QTRY_COMPARE(window->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(),
                      QString::number(window->afmPanel->logicStats().jsReceived));
@@ -673,6 +676,20 @@ private slots:
         picker->action("ColdCrank")->trigger();
         QCOMPARE(box->text(), QStringLiteral("ColdCrank ") + chinese + QStringLiteral(" ") + typed);
         QVERIFY(picker->action("ColdCrank")->isChecked());
+        // Issue #22 7783328597: what the box says is kept; the box of the next start opens with it.
+        {
+            QLineEdit next; next.setText(QStringLiteral("KeyRun"));
+            VehicleState::keep(&next);
+            QCOMPARE(next.text(), box->text());
+            box->clear(); // an empty box is kept as well
+            QLineEdit empty; empty.setText(QStringLiteral("KeyRun"));
+            VehicleState::keep(&empty);
+            QVERIFY(empty.text().isEmpty());
+            QSettings().remove(QStringLiteral("Capture/VehicleState")); // the first start: the box's own text
+            QLineEdit first; first.setText(QStringLiteral("KeyRun"));
+            VehicleState::keep(&first);
+            QCOMPARE(first.text(), QStringLiteral("KeyRun"));
+        }
         // The dropdowns are locked with the box (while a capture starts, runs or stops).
         const bool enabled = box->isEnabled();
         box->setEnabled(false);
@@ -3225,7 +3242,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             auto *scroll = window->findChild<QScrollArea *>(QStringLiteral("rightPanelScroll"));
             QPushButton probe;
             probe.setStyleSheet(button->styleSheet());
-            for (const char *text : {"Send Logic Live Input", "Starting…", "Stopping…", "Retry Stop", "Stop", "Start (999)"}) {
+            for (const char *text : {"Send Logic Live Input", "Starting…", "Stopping…", "Retry Stop", "Stop (999)", "Start (999)"}) {
                 probe.setText(QString::fromUtf8(text));
                 QVERIFY2(probe.sizeHint().width() <= button->minimumWidth(), text);
             }
@@ -3244,7 +3261,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         for (int i = 1; i <= 2; ++i) {
             QTest::mouseClick(button, Qt::LeftButton);
             QTRY_COMPARE(capture.jsCaptureStarts, i);
-            QTRY_COMPARE(button->text(), QStringLiteral("Stop"));
+            QTRY_COMPARE(button->text(), QStringLiteral("Stop (%1)").arg(starts + i)); // issue #22 7783328597: the same number
             QVERIFY(button->isEnabled());
             QCOMPARE(shadeOf(button), QStringLiteral("red"));
             QTest::mouseClick(button, Qt::LeftButton); // Stop
@@ -3623,7 +3640,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_COMPARE(capture.captureControlState().traceClosure, CANConnection::TraceClosure::Active);
         QVERIFY(panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION (send)")));
         QTRY_VERIFY(button->isEnabled());
-        QCOMPARE(button->text(), QStringLiteral("Stop"));
+        QTRY_COMPARE(button->text(), QStringLiteral("Stop (%1)").arg(starts + 1));
         QVERIFY(receive(1));
         QTRY_COMPARE(processed(*panel), quint64(1));
         QTRY_COMPARE(api->writes.load(), 1);

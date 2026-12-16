@@ -336,7 +336,7 @@ try {
         'acceptanceMissingFieldsNotPass','acceptanceVolumePeakExample','preflightCaptureFolderFixedForSession',
         'sessionZipAcceptanceLink','sessionZipFinalOnly','acceptancePanelZipOwnership',
         'captureSessionsRestoreAfterRestart','captureSessionsUploadChain','captureSessionsUploadAsksForThePassword','captureSessionsRecheckAfterFail',
-        'captureSessionsRepackPartial','captureSessionsResumeUpload','captureSessionsLogsDroppedZip','captureSessionsStaleResumeKept','captureSessionsResumeAfterCaptureChecks','captureSessionsUploadedOnlyAfterVerify','captureSessionsUploadAll','captureSessionsUploadAllAfterFailure','captureSessionsUploadAllAndCapture','captureSessionsDelete','captureSessionsLeaveFolderZip',
+        'captureSessionsRepackPartial','captureSessionsResumeUpload','captureSessionsLogsDroppedZip','captureSessionsStaleResumeKept','captureSessionsResumeAfterCaptureChecks','captureSessionsUploadedOnlyAfterVerify','captureSessionsUploadSelected','captureSessionsUploadSelectedAfterFailure','captureSessionsUploadSelectedAndCapture','captureSessionsWindow','batteryNoticeBlocksNothing','captureSessionsDelete','captureSessionsLeaveFolderZip',
         'systemLoadUnknownIsNeverSafe','systemLoadSamplerMapsCaptureDisk','systemLoadSingleSamplerAndFolderChange','systemLoadOnOffSyntheticCapture',
         'shutdownFileFailureStillRequiresSafeOwnership(release-unknown)',
         'shutdownFileFailureStillRequiresSafeOwnership(diagnostics-blocked)',
