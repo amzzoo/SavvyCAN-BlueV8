@@ -6,7 +6,8 @@
 维护者 7772990628「加 IOPS」（建议和数据量见 7772707474）。
 - **做法：** `system_load` 加 `reads_per_s`、`writes_per_s`，来自 PhysicalDisk 的 Disk Reads/sec、Disk Writes/sec，和带宽同一块硬盘、同一次取样（每 2 秒）。没测到时写 UNKNOWN。顶部监视条不显示，其他字段不变。
 - **测试：** System Load 的 JSON 字段测试，和 `systemLoadSamplerMapsCaptureDisk`（Windows 上两个值都要测得到）。
-- **验证：** CI [49813040349](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49813040349)（6b8b0a7）通过，D2 316 项全过。本机：P1 五项通过；D2 除了 `diagnosticsRecoverySkipsLinks`（这台电脑一直失败，CI 通过），另有两项各偶发失败过一次：`guiCreationAndReset(initialize)`、`diagnosticsSessionIsolation`，CI 都通过，原因还在查。本机一边连续写盘一边取样：BlueV8 测到每秒写 7,885–10,086 次，Windows 自带的 typeperf 同时段多在 7,900–10,000 次。当时没有读盘，读取次数没有测到非零值。
+- **验证：** CI [49813040349](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49813040349)（6b8b0a7）通过，D2 316 项全过。本机：P1 五项通过；D2 除了 `diagnosticsRecoverySkipsLinks`（这台电脑一直失败，CI 通过），另有两项各偶发失败过一次：`guiCreationAndReset(initialize)`、`diagnosticsSessionIsolation`，CI 都通过。原因：CPU 被占满时，低优先级的诊断线程抢不到 CPU，超过 2 秒的等待（用 16 个占满 CPU 的进程能稳定重现同类失败），另开分支修。本机一边连续写盘一边取样：BlueV8 测到每秒写 7,885–10,086 次，Windows 自带的 typeperf 同时段多在 7,900–10,000 次。当时没有读盘，读取次数没有测到非零值。
+- **已发布：** main `0262a23`，[installer-0262a23](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-0262a23)，SHA-256 `8eb03375…`，不登录下载和 latest 都核对过。回报 7773880764。
 
 ## 上一 Checkpoint：#22 PCAN-Basic 连接默认就在列表里 + 顶部监视条文字（2026-12-16，分支 `codex/d2-windows-claude-issue22-defaultpcan-20261216`）
 
