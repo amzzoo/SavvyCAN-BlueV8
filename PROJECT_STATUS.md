@@ -8,7 +8,8 @@
 - **新电脑先开软件、后装 PEAK 驱动：** 连接比驱动早建，原来要重开 BlueV8。现在点 Recheck 或 Start 前的检查发现 PCANBasic.dll 后，空闲的连接自己重新载入（`PCANBasicConnection::reloadRuntime`），不用重开。
 - **测试：** `defaultPcanConnectionInEmptyList`、`preflightPanelBeforeStart`（Recheck 和 Start 两条路）。真实 PCANBasic.dll 装好后重新载入这一步没有实机测过（本机和 CI 都没有 PEAK 驱动）。三个 P1 测试自己加连接，准备时关掉「启动时载入连接」，否则和默认那条撞上（Start 只允许一条 PCAN）。
 - **顶部监视条（7772193321）：** 去掉开头的 System Load；`C:\ active` 改成 `Active(C:\)`；MB/s 那一对前面加 Speed；每一项的名字加粗。悬停说明补上 Active 是什么。health.jsonl 的字段没有改。
-- **验证：** CI [49808005311](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49808005311)（5d0488f）通过。本机：P1 五项通过；D2 314 项通过，`diagnosticsRecoverySkipsLinks` 在这台电脑上一直失败（CI 通过）。本机有一轮 D2 里 `guiCreationAndReset(dll)`、`(initialize)` 失败过一次，原因没有确定（怀疑当时写盘慢，关闭诊断线程超过 2 秒）；之后单独跑 15 次、整套重跑 2 次都没有再出现，CI 也没有。
+- **验证：** CI [49808005311](https://github.com/amzzoo/SavvyCAN-BlueV8/actions/runs/49808005311)（5d0488f）通过。本机：P1 五项通过；D2 314 项通过，`diagnosticsRecoverySkipsLinks` 在这台电脑上一直失败（CI 通过）。本机有一轮 D2 里 `guiCreationAndReset(dll)`、`(initialize)` 失败过一次，原因没有确定（怀疑当时写盘慢，关闭诊断线程超过 2 秒）；之后单独跑 15 次、整套重跑 3 次都没有再出现，CI 也没有。
+- **已发布：** main `9d1d89f`，[installer-9d1d89f](https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-9d1d89f)，SHA-256 `1f9180f6…`，不登录下载核对过，latest 指向同一个文件。回报 7773006125；磁盘日志的问题答在 7772707474（缺 IOPS，等维护者决定）。
 
 ## 上一 Checkpoint：#21 内置凭据改为加密 + Fable 审计 3 条（2026-12-15，分支 `codex/d2-windows-claude-issue21-credpw-20261215`）
 
