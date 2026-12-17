@@ -383,6 +383,79 @@ private slots:
         QCOMPARE(view.rowCount(), 0);
     }
 
+    // Issue #23 7802501983: the rows of the frames this program sent can be hidden. Sending starts when this
+    // program sends an ID it was not sending (new, or after it had stopped); a received ID that appears
+    // after the latest start, or comes back after stopping, is new since sending: pale yellow once its
+    // yellow is gone, and "only new" shows those of the received rows only. A frame sent all the time does
+    // not move the start; clearing the list forgets it.
+    void liveViewHidesSentAndShowsOnlyNew() {
+        CommFrameModel model; model.setInterpretMode(false);
+        Utility::decimalMode = false; // a test before this one may have left it on
+        CommFrameLiveView view; view.setSourceModel(&model);
+        qint64 now = 1000000; view.nowMs = [&now] { return now; };
+        const auto receive = [&](QList<quint32> ids) {
+            QVector<CommFrame> batch;
+            for (quint32 id : ids) batch.append(frame(id));
+            model.addFrames(nullptr, batch);
+            model.sendBulkRefresh();
+        };
+        const auto send = [&](quint32 id) { auto f = frame(id); f.setReceived(false); view.addSent(f); view.refreshLive(); };
+        const auto background = [&](int row) { return view.index(row, int(Column::FrameId)).data(Qt::BackgroundRole); };
+        receive({0x100, 0x200});
+        QCOMPARE(view.sendingStartedMs(), qint64(0));
+        view.setOnlyNewSinceSending(true); // nothing sent yet: no received row is new
+        QCOMPARE(view.rowCount(), 0);
+        view.setOnlyNewSinceSending(false);
+        QCOMPARE(shownIds(view), QStringList({"100", "200"}));
+
+        now += 1000;
+        send(0x123);
+        QCOMPARE(view.sendingStartedMs(), now);
+        const qint64 started = now;
+        now += 100;
+        receive({0x300, 0x100});
+        QCOMPARE(shownIds(view), QStringList({"300", "123", "100", "200"}));
+        for (qint64 step : {3000, 2500}) { // the yellow is gone (5.5 s); the new one stays marked
+            now += step;
+            receive({0x100, 0x200, 0x300});
+            send(0x123); // sent all the time: the start stays
+        }
+        QCOMPARE(view.sendingStartedMs(), started);
+        QCOMPARE(background(0).value<QColor>(), CommFrameLiveView::newSinceSendingColor());
+        QVERIFY(background(2).value<QColor>() != CommFrameLiveView::newSinceSendingColor());
+
+        view.setShowSent(false);
+        QCOMPARE(shownIds(view), QStringList({"300", "100", "200"}));
+        view.setOnlyNewSinceSending(true);
+        QCOMPARE(shownIds(view), QStringList({"300"}));
+        view.setShowSent(true);
+        QCOMPARE(shownIds(view), QStringList({"300", "123"}));
+
+        // Another ID sent: sending starts again, and what came before it is no longer new.
+        now += 100;
+        send(0x456);
+        QCOMPARE(view.sendingStartedMs(), now);
+        QCOMPARE(shownIds(view), QStringList({"456", "123"}));
+        now += 100;
+        receive({0x500, 0x300});
+        QCOMPARE(shownIds(view), QStringList({"500", "456", "123"}));
+        // An ID sent again after it had stopped starts sending too; a received one coming back is new.
+        now += CommFrameLiveView::MaxSilentMs + 1000;
+        send(0x123);
+        QCOMPARE(view.sendingStartedMs(), now);
+        QCOMPARE(shownIds(view), QStringList({"456", "123"}));
+        now += 100;
+        receive({0x300});
+        QCOMPARE(shownIds(view), QStringList({"456", "300", "123"})); // its row keeps its place
+
+        model.clearFrames();
+        QCOMPARE(view.sendingStartedMs(), qint64(0));
+        receive({0x100});
+        QCOMPARE(view.rowCount(), 0); // still only new: nothing was sent since the list was cleared
+        view.setOnlyNewSinceSending(false);
+        QCOMPARE(shownIds(view), QStringList({"100"}));
+    }
+
     // Issue #15 (7559491139): a Maximum Frames this PC cannot reserve room for does not stop the frame
     // list (BlueV8 starting): room for the default instead, else none, and the list keeps at most that
     // many and works as before; a warning says so. Clear and a refresh reserve that room again, never
