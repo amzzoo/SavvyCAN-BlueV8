@@ -4,6 +4,8 @@
 #   watch.sh run <dir>      poll until stopped; start it as a background shell of the session
 #   watch.sh status <dir>   exit 0 running and polling, 1 not running, 2 running but no good poll lately
 #   watch.sh stop <dir>     stop the watcher of <dir>
+#   watch.sh get <dir> <object> <file>   download one object of the R2 bucket (as an "R2 NEW" line
+#                                        names it) with the same key; exit 2: no key, 1: failed
 #
 # <dir> is the session's own directory outside the repository (for example ~/.claude/bluev8-afm):
 #   todo.txt     the Mod's todo file: every change that is this session's business is appended
@@ -19,7 +21,7 @@
 export LC_ALL=C
 cmd=$1
 DIR=$2
-[ -n "$cmd" ] && [ -d "$DIR" ] || { echo "usage: watch.sh run|status|stop <dir>" >&2; exit 64; }
+[ -n "$cmd" ] && [ -d "$DIR" ] || { echo "usage: watch.sh run|status|stop|get <dir>" >&2; exit 64; }
 DIR=$(cd "$DIR" && pwd)
 TODO=$DIR/todo.txt
 LOG=$DIR/events.log
@@ -44,6 +46,25 @@ R2_ID_VAR=BLUEV8_CLAUDE_R2_ID
 R2_KEY_VAR=BLUEV8_CLAUDE_R2_KEY
 [ -f "$DIR/watch.conf" ] && . "$DIR/watch.conf"
 R2SNAP=$DIR/r2.snapshot
+# r2_cred <variable>: its value from the environment, else from the Windows user environment.
+r2_cred() {
+  local v=${!1}
+  if [ -z "$v" ] && command -v reg.exe > /dev/null 2>&1; then
+    v=$(MSYS2_ARG_CONV_EXCL='*' reg.exe query 'HKCU\Environment' /v "$1" 2> /dev/null | tr -d '\r' |
+        awk -v n="$1" '$1 == n { sub(/^ *[^ ]+ +REG_[A-Z_]+ +/, ""); print; exit }')
+  fi
+  printf '%s' "$v"
+}
+# r2_path <object>: the object's URL path, every byte outside A-Z a-z 0-9 - . _ ~ / percent-encoded
+# (capture names can be Chinese), which is also the form R2's signature check expects.
+r2_path() {
+  local s=$1 c i out=
+  for ((i = 0; i < ${#s}; i++)); do
+    c=${s:i:1}
+    case "$c" in [A-Za-z0-9._~/-]) out+=$c ;; *) out+=$(printf '%%%02X' "'$c") ;; esac
+  done
+  printf '%s' "$out"
+}
 
 # Prints the pid of the live watcher of $DIR. A pid file left by a killed watcher does not count.
 watcher_pid() {
@@ -78,7 +99,23 @@ if [ "$cmd" = stop ]; then
   exit 0
 fi
 
-[ "$cmd" = run ] || { echo "usage: watch.sh run|status|stop <dir>" >&2; exit 64; }
+if [ "$cmd" = get ]; then
+  obj=${3#"$R2_BUCKET/"}
+  out=$4
+  [ -n "$obj" ] && [ -n "$out" ] || { echo "usage: watch.sh get <dir> <object> <file>" >&2; exit 64; }
+  id=$(r2_cred "$R2_ID_VAR")
+  key=$(r2_cred "$R2_KEY_VAR")
+  [ -n "$id" ] && [ -n "$key" ] || { echo "no R2 key ($R2_ID_VAR, $R2_KEY_VAR) on this machine" >&2; exit 2; }
+  # Through a .part file, so that a broken download never looks like a whole capture.
+  printf 'user = "%s:%s"\n' "$id" "$key" |
+    curl -sS --fail --config - --aws-sigv4 "aws:amz:auto:s3" -o "$out.part" \
+         "$R2_ENDPOINT/$R2_BUCKET/$(r2_path "$obj")" || { rm -f "$out.part"; exit 1; }
+  mv -f "$out.part" "$out" || exit 1
+  echo "$out: $(wc -c < "$out") bytes"
+  exit 0
+fi
+
+[ "$cmd" = run ] || { echo "usage: watch.sh run|status|stop|get <dir>" >&2; exit 64; }
 # One watcher per directory. On Windows a stopped background shell leaves its bash running
 # (2026-12-05: nine such orphans were polling GitHub), so a second start must not add another.
 if p=$(watcher_pid); then echo "already running (pid $p)"; exit 0; fi
@@ -169,15 +206,6 @@ changes() {
 }
 repos_of() { cut -d' ' -f1 | tr 'A-Z' 'a-z' | sort -u | tr '\n' ' '; }
 
-# r2_cred <variable>: its value from the environment, else from the Windows user environment.
-r2_cred() {
-  local v=${!1}
-  if [ -z "$v" ] && command -v reg.exe > /dev/null 2>&1; then
-    v=$(MSYS2_ARG_CONV_EXCL='*' reg.exe query 'HKCU\Environment' /v "$1" 2> /dev/null | tr -d '\r' |
-        awk -v n="$1" '$1 == n { sub(/^ *[^ ]+ +REG_[A-Z_]+ +/, ""); print; exit }')
-  fi
-  printf '%s' "$v"
-}
 # Prints "<key> <size>" for each object under R2_PREFIX. Exit 2: no key; 1: the listing failed (a
 # failed or partial listing is never taken for data, as with GitHub above).
 r2_list() {

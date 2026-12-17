@@ -143,6 +143,7 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
   - `WATCH ERROR: …`：监看没启动或意外结束，照行里说的处理。
 - **R2 采集桶（savvycan-cap#2，维护者 2026-12-17：「你可以监控r2吗 如果我的文件名里面有 claude字样 就表示你可以下载所有可以下载的日志 开始分析？然后自动给结果？」）：** 这台机器有 R2 只读钥匙时，监看每 `R2_EVERY` 轮（默认 60，就是 5 分钟）列一次 `bluev8-capture/captures/`。名字含 `R2_MATCH`（默认 `claude`，不分大小写）的**新**对象，在待办档写一行 `R2 NEW`；第一次列到的只当基线，记在 `events.log`。会话照这行下载、分析，结果开新 issue 写在 savvycan-cap（私有仓库）。
   - **钥匙：** 环境变量 `BLUEV8_CLAUDE_R2_ID`、`BLUEV8_CLAUDE_R2_KEY`（变量名可在 `watch.conf` 用 `R2_ID_VAR`、`R2_KEY_VAR` 改）。Windows 上会话启动以后才设的用户环境变量（`[Environment]::SetEnvironmentVariable(…, 'User')`），监看下一次列表时从注册表 `HKCU\Environment` 读到，不用重启。钥匙经 curl 的标准输入（`--config -`）传，不上命令行，不写进任何档案，不印出来。
+  - **下载：** `bash ~/.claude/bluev8-watch/watch.sh get <dir> <R2 NEW 行里的 桶/对象> <存到哪个档>`，用同一把钥匙。先下到 `<档>.part`，下完才改名，失败不留档；结束码 2 是没钥匙，1 是下载失败。名字里的中文按字节百分号编码（R2 验签也要这个形式；用真钥匙验证前标为未验证）。
   - **没钥匙：** 不列 R2，`events.log` 记一行 `no R2 key`，GitHub 照常监看。
   - **GitHub Actions secrets 里的钥匙会话拿不到：** GitHub 不让任何人读 secret 的值；SavvyCAN-BlueV8 是公开仓库，workflow 日志和产物谁都能看，不在那里下载 CAN 数据（AGENTS.md：不默认上传原始 VIN/CAN 数据）。
   - 列表失败或回来的不是列表（错误内容、401/403）就当这一轮失败，不比较，和 GitHub 查询一样。

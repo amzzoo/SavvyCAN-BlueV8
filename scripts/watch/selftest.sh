@@ -25,7 +25,10 @@ echo "$n" > "$STUB/cn"
 printf '%s\n' "$@" >> "$STUB/curl.args"
 cat > "$STUB/curl.stdin.$n"
 while [ "$n" -gt 1 ] && [ ! -f "$STUB/r2.$n" ]; do n=$((n - 1)); done
-cat "$STUB/r2.$n" 2>/dev/null
+out=
+prev=
+for a in "$@"; do [ "$prev" = -o ] && out=$a; prev=$a; done
+if [ -n "$out" ]; then cat "$STUB/r2.$n" > "$out" 2>/dev/null; else cat "$STUB/r2.$n" 2>/dev/null; fi
 exit "$(cat "$STUB/r2rc.$n" 2>/dev/null || echo 0)"
 EOF
 chmod +x "$T/bin/curl"
@@ -259,7 +262,27 @@ run 1
 ok "r2 saved snapshot + two pages: the new one on page 2 reported" \
    grep -q 'R2 NEW bluev8-capture/captures/20261217_12-00-00_unplug_claude_listen_S05_90s.zip size=5000' "$D/todo.txt"
 ok "r2 two pages: page 2 asked with the token" grep -qx 'continuation-token=tok-1' "$STUB/curl.args"
+
+# watch.sh get: one object, named as an R2 NEW line names it.
+G=20261217_冷车_claude_listen_S01_60s.zip
+new
+echo 'capture bytes' > "$STUB/r2.1"
+ok "r2 get: downloads" bash "$HERE/watch.sh" get "$D" "bluev8-capture/captures/$G" "$D/got.zip"
+ok "r2 get: the file has what R2 sent" test "$(cat "$D/got.zip")" = 'capture bytes'
+ok "r2 get: Chinese in the name is percent-encoded, bucket once" \
+   grep -qx 'https://5d6b524fafd57da2bd6990edc13015c1.r2.cloudflarestorage.com/bluev8-capture/captures/20261217_%E5%86%B7%E8%BD%A6_claude_listen_S01_60s.zip' "$STUB/curl.args"
+no "r2 get: the key is not on curl's command line" grep -q 's3cr3t-key' "$STUB/curl.args"
+no "r2 get: no .part left" test -e "$D/got.zip.part"
+new
+echo 22 > "$STUB/r2rc.1"
+no "r2 get: a failed download fails" bash "$HERE/watch.sh" get "$D" "captures/$G" "$D/got.zip"
+no "r2 get: a failed download leaves no file" test -e "$D/got.zip"
+no "r2 get: a failed download leaves no .part" test -e "$D/got.zip.part"
 unset WATCH_TEST_R2_ID WATCH_TEST_R2_KEY
+new
+bash "$HERE/watch.sh" get "$D" "captures/$G" "$D/got.zip" > /dev/null 2>&1
+ok "r2 get without a key: exit 2" test $? = 2
+no "r2 get without a key: R2 not called" test -e "$STUB/curl.args"
 
 if [ "$1" = --live ]; then
   PATH=$REALPATH
