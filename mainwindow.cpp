@@ -1,3 +1,4 @@
+#include <QGroupBox>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QScopeGuard>
@@ -103,6 +104,8 @@ struct CaptureUiState {
     int starts = 0;
     QPointer<CANConnection> startPendingOn;
     quint64 startPending = 0;
+    // savvycan-cap#7: the send session's counts and records go in the status line's tool tip.
+    QPointer<SendSessionWindow> sendWindow;
 };
 // Issue #15 items 5, 6: the Start button is large, green, with the Start count beside the word
 // Start; Stop (and Retry Stop) red; disabled, grey whatever it says.
@@ -147,6 +150,18 @@ CANConnection* captureConnection(int& count)
     }
     return count == 1 ? selected : nullptr;
 }
+// savvycan-cap#7: the capture status is one line on the left (its first line shows); the whole text,
+// then the send session's own lines (counts, last result, records), are in its tool tip. A send or
+// diagnostics record that is not complete is named on the line itself.
+void showCaptureStatus(Ui::MainWindow* ui, const CaptureUiState& state, const QString& status)
+{
+    const QString send = state.sendWindow ? state.sendWindow->statusText() : QString();
+    const QString shown = state.sendWindow && state.sendWindow->recordProblem()
+                              ? QObject::tr("Send session record not complete (hover for details); ") + status : status;
+    ui->lblTraceCaptureStatus->setText(shown);
+    const QString tip = send.isEmpty() ? shown : shown + QStringLiteral("\n\n") + send;
+    ui->lblTraceCaptureStatus->setToolTip(QStringLiteral("<div style=\"white-space:pre-wrap\">%1</div>").arg(tip.toHtmlEscaped()));
+}
 void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simulationBusy)
 {
     // Issue #15 item 6: the accepted Start counts once its session has started (and the logic of a
@@ -174,7 +189,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     if (!connection) {
         ui->leVehicleState->setEnabled(count == 0);
         setCaptureButton(ui->btnTraceCapture, startLabel(state.starts), CaptureButton::Start);
-        ui->lblTraceCaptureStatus->setText(count ? QObject::tr("Keep only one PCAN connection") : QObject::tr("Set up a PCAN connection first"));
+        showCaptureStatus(ui, state, count ? QObject::tr("Keep only one PCAN connection") : QObject::tr("Set up a PCAN connection first"));
         ui->lblTraceCaptureDirectory->clear(); return;
     }
     const auto info = connection->captureControlState();
@@ -217,13 +232,13 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
                  info.traceOn ? QObject::tr("Capture continues; an error occurred") :
                  info.active ? QObject::tr("Capture error; Trace state UNKNOWN/stale") : QObject::tr("Capture error; not recording");
         if (info.storageSuspect) failed += QObject::tr("; storage suspect");
-        failed += QObject::tr(" (details below); integrity not confirmed");
+        failed += QObject::tr(" (hover for details); integrity not confirmed");
     }
     QString status = starting ? QObject::tr("Starting; not recording yet") :
                      stopping ? QObject::tr("Stop not complete; please retry Stop") : info.failed ? failed :
                      (info.startCompleted && !info.startSucceeded) ? (info.liveInput ?
                          QObject::tr("Send Logic live input failed to start; see the diagnostics log") : QObject::tr("Start failed; see the diagnostics log, then retry")) :
-                     (info.active && info.storageSuspect) ? QObject::tr("Capturing; storage suspect (details below), recording reliability not confirmed") :
+                     (info.active && info.storageSuspect) ? QObject::tr("Capturing; storage suspect (hover for details), recording reliability not confirmed") :
                      info.traceReady ? QObject::tr("Trace Ready, recording; integrity not verified") :
                      info.active ? QObject::tr("Capturing; Trace state UNKNOWN/stale") :
                      info.traceClosure == CANConnection::TraceClosure::ConfirmedOff ? QObject::tr("Stopped; not recording") :
@@ -236,7 +251,7 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     if (liveOpen && noTrace) {
         status = (starting ? QObject::tr("Send Logic live input starting") : QObject::tr("Send Logic running: PCAN live input")) +
                  QObject::tr(" (Trace not used, no TRC recorded; stop it in the Send Logic panel)");
-        if (info.failed) status += QObject::tr("; an error occurred (details below), input integrity not confirmed");
+        if (info.failed) status += QObject::tr("; an error occurred (hover for details), input integrity not confirmed");
     } else if (liveOpen && !starting && !info.failed) {
         status = QObject::tr("Capturing and sending (Send frames): ") + status + QObject::tr(" (Stop ends it and the logic)");
     }
@@ -272,12 +287,12 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     if (!info.health.isEmpty()) status += '\n' + info.health;
 
     if (simulationBlocks) status = QObject::tr("Send Logic running; capture cannot start; ") + status;
-    ui->lblTraceCaptureStatus->setText(status);
+    showCaptureStatus(ui, state, status);
     const QString folderLink = QUrl::fromLocalFile(info.directory).toString(QUrl::FullyEncoded).toHtmlEscaped();
     const bool previousSession = !starting && !info.directory.isEmpty() && info.directory == state.priorDirectory;
     ui->lblTraceCaptureDirectory->setText(info.directory.isEmpty() ? QString() : previousSession ?
-        QObject::tr("This Start did not create a new session. Previous session (files kept): "
-                    "<a href=\"%1\">Open its folder</a>").arg(folderLink) :
+        QObject::tr("<a href=\"%1\">Open its folder</a>: Previous session (files kept); this Start did not create "
+                    "a new session").arg(folderLink) :
         QObject::tr("Saved in: <a href=\"%1\">Open Capture Folder</a>").arg(folderLink));
     ui->lblTraceCaptureDirectory->setToolTip(info.directory);
 }
@@ -330,12 +345,14 @@ MainWindow::MainWindow(QWidget *parent) :
     ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
-    // The PCAN connection and capture status wraps (Stop/health text); the right panel scrolls
-    // instead of squeezing it (issue #4 7538044052 put it back in the right panel).
-    QSizePolicy captureStatusPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
-    captureStatusPolicy.setHeightForWidth(true);
-    ui->lblTraceCaptureStatus->setSizePolicy(captureStatusPolicy);
+    // savvycan-cap#7 ("点击开始采集后，按钮位置不要动"): the capture status is one line on the left, its
+    // height fixed whatever the text (the first line shows; the whole text is in its tool tip). It was
+    // a wrapping block above Start (issue #4 7538044052) that pushed Start down when a session started.
     ui->lblTraceCaptureStatus->setTextFormat(Qt::PlainText);
+    ui->lblTraceCaptureStatus->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    ui->lblTraceCaptureStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    ui->lblTraceCaptureStatus->setFixedHeight(ui->lblTraceCaptureStatus->fontMetrics().lineSpacing());
+    ui->lblTraceCaptureDirectory->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     // Issue #4 7552123787: Vehicle State replaced the capture scenario. The box's final text is the
     // capture's scenario (folder, ZIP and R2 names, session.json); the four dropdowns above it write
     // the checked options into it. Issue #16: no 80-character limit (QLineEdit's own maximum, 32767).
@@ -376,7 +393,7 @@ MainWindow::MainWindow(QWidget *parent) :
         }
         new EnabledMirror(ui->leVehicleState, {vehicleStatePicker, disablerRow, video});
     }
-    // Issue #2: readiness summary; checked at startup without blocking. Placed in the right panel below.
+    // Issue #2: readiness summary; checked at startup without blocking. Placed on the left below (savvycan-cap#7).
     readinessPanel = new ReadinessPanel(this);
     readinessPanel->refresh();
     // Issue #4 7533130257: the capture folder is changed from File > BlueV8 Settings, Capture, by the
@@ -528,7 +545,7 @@ MainWindow::MainWindow(QWidget *parent) :
             // folder is made. Read-only on the PCAN side; Stop is never delayed by this.
             captureUi->busy = true; captureUi->error = tr("Checking the PC and the PCAN adapter before Start…");
             ui->btnTraceCapture->setEnabled(false); ui->leVehicleState->setEnabled(false);
-            ui->lblTraceCaptureStatus->setText(captureUi->error);
+            showCaptureStatus(ui, *captureUi, captureUi->error);
             readinessPanel->checkBeforeStart(connection, [this, captureUi, again, checked = QPointer<CANConnection>(connection)](bool go) {
                 captureUi->busy = false; captureUi->error.clear();
                 int count = 0;
@@ -544,7 +561,7 @@ MainWindow::MainWindow(QWidget *parent) :
         // writes the slot: it only moves its own baseline.
         if (!stopping) captureUi->errorBase = captureUi->backend->count.load();
         ui->btnTraceCapture->setEnabled(false); ui->leVehicleState->setEnabled(false);
-        ui->lblTraceCaptureStatus->setText(stopping ? tr("Stopping…") : tr("Starting…"));
+        showCaptureStatus(ui, *captureUi, stopping ? tr("Stopping…") : tr("Starting…"));
         // The GUI owns queue consumption; discard only old published display
         // records before starting a new session, never the producer's index.
         if (!stopping) connection->getQueue().discardPending();
@@ -638,6 +655,7 @@ MainWindow::MainWindow(QWidget *parent) :
     // main window's Start/Stop start and end the capture, the send session and the logic.
     sendSessionWindow = new SendSessionWindow(ui->rightPanelWidget);
     sendSessionWindow->setWindowFlags(Qt::Widget);
+    captureUi->sendWindow = sendSessionWindow;
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), sendSessionWindow);
     connect(sendSessionWindow, &SendSessionWindow::openSettings, this,
             [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Send); });
@@ -662,15 +680,14 @@ MainWindow::MainWindow(QWidget *parent) :
     }
     {
         // Issue #4 7538044052: the right panel, top to bottom: Vehicle State (its dropdowns and box,
-        // 7552123787), AFM disabler (savvycan-cap#2), video file name, Send Logic, Send frames, PCAN connection and
-        // capture status, system readiness, Start/Stop, then SavvyCAN's display controls and filters.
-        // Capture Result (the capture sessions) is on the left (7552123787).
+        // 7552123787), AFM disabler (savvycan-cap#2), video file name, Send Logic, Send frames, Start/Stop,
+        // then SavvyCAN's display controls and filters. Capture Result (the capture sessions) is on the
+        // left (7552123787); so are the capture status, its folder and system readiness (savvycan-cap#7).
         QWidget* const order[] = {ui->lblVehicleState, vehicleStatePicker,
                                   ui->leVehicleState,
                                   findChild<QWidget*>(QStringLiteral("captureDisablerRow")),
                                   findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName")),
-                                  afmPanel, sendSessionWindow, ui->lblTraceCaptureStatus,
-                                  ui->lblTraceCaptureDirectory, readinessPanel, ui->btnTraceCapture};
+                                  afmPanel, sendSessionWindow, ui->btnTraceCapture};
         int at = ui->verticalLayout->indexOf(ui->lblVehicleState);
         for (QWidget* w : order) {
             if (auto* from = layoutHolding(ui->centralWidget, w)) from->removeWidget(w);
@@ -752,11 +769,28 @@ MainWindow::MainWindow(QWidget *parent) :
         liveFilters->addWidget(onlyNew);
         columnLayout->addLayout(liveFilters);
         columnLayout->addWidget(sessionsPanel->launcher(column));
+        // savvycan-cap#7: moved here from above Start (which they pushed down when a session started): the
+        // capture status (one line, the rest in its tool tip), the session folder and system readiness.
+        auto* captureStatus = new QWidget(column);
+        captureStatus->setObjectName(QStringLiteral("captureStatusPanel"));
+        auto* statusRows = new QVBoxLayout(captureStatus);
+        statusRows->setContentsMargins(0, 0, 0, 0);
+        statusRows->setSpacing(2);
+        for (QWidget* w : {static_cast<QWidget*>(ui->lblTraceCaptureStatus), static_cast<QWidget*>(ui->lblTraceCaptureDirectory)})
+            if (auto* from = layoutHolding(ui->centralWidget, w)) from->removeWidget(w);
+        statusRows->addWidget(ui->lblTraceCaptureStatus);
+        auto* folderRow = new QHBoxLayout;
+        folderRow->addWidget(ui->lblTraceCaptureDirectory, 1);
+        folderRow->addWidget(readinessPanel);
+        statusRows->addLayout(folderRow);
+        columnLayout->addWidget(captureStatus);
         columnLayout->addWidget(leftStats);
-        connect(&updateTimer, &QTimer::timeout, this, [this] {
+        connect(&updateTimer, &QTimer::timeout, this, [this, pcanBox = static_cast<QGroupBox*>(pcan)] {
             int count = 0;
             CANConnection* connection = captureConnection(count);
             const auto state = connection ? connection->captureControlState() : CANConnection::CaptureControlState{};
+            // savvycan-cap#7: the connection's name (was "Connection: …" above Start).
+            pcanBox->setTitle(connection ? tr("PCAN: %1").arg(connection->getPort()) : tr("PCAN"));
             leftStats->updatePcan(connection ? &state : nullptr);
             leftStats->updateLogic(afmPanel->logicStats());
         });

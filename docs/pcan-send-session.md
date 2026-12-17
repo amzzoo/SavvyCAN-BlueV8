@@ -284,8 +284,10 @@ object per line:
 Records wait in a queue (*send-session.jsonl queue*, default 10000). When the disk does not keep
 up and the queue is full, a record is dropped rather than slowing the capture: it is counted, leaves
 a gap in `seq` and an `overflow` line, the final line says how many (`dropped_queue_full`) and is
-not complete, the window shows it, and the session check fails the row. `events.txt` names the
-session mode at its start. The window shows the same counters.
+not complete, the main window's capture status line says so (*Send session record not complete*),
+and the session check fails the row. `events.txt` names the session mode at its start. The same
+counters are in the tool tip of the capture status line (left, under Capture Result; savvycan-cap#7:
+they were a block above Start that pushed Start down when a session started).
 
 `diagnostics.jsonl` (issue #4, 7516969432) in the same folder is the record of the diagnostic
 exchange itself. It is written by the session, not by a window: it is complete with the display
@@ -305,8 +307,8 @@ suspended and with no OBD-II or UDS window open. One JSON object per line:
 
 The record is bounded and asynchronous: handlers hand an entry to a queue (*diagnostics.jsonl queue*, default 10000) and never wait
 for the disk. An entry that does not fit is counted, leaves a gap in `seq` and an `overflow` line;
-a write failure stops the record, counts what was lost and leaves no final line. Both are shown in
-the window, summarized under `diagnostics` in the final line of `send-session.jsonl`, and fail the session check. A
+a write failure stops the record, counts what was lost and leaves no final line. Both are named on
+the capture status line (details in its tool tip), summarized under `diagnostics` in the final line of `send-session.jsonl`, and fail the session check. A
 record without a final line (power loss, process killed) is kept as it is and reported as UNKNOWN.
 
 Which answers are recorded (issue #4 7522133770): a handler records its own requests and the

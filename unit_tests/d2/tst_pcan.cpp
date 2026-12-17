@@ -2277,7 +2277,7 @@ private slots:
         QCOMPARE(jsonLines(sendPath).constFirst().value("mode").toString(), QStringLiteral("send"));
         const auto counts = lastLine().value("counters").toObject();
         QCOMPARE(counts.value("unknown").toInt(), 1); QCOMPARE(counts.value("late_accepted").toInt(), 1);
-        QVERIFY(window.findChild<QLabel*>("statusLabel")->text().contains("UNKNOWN"));
+        QVERIFY(window.statusText().contains("UNKNOWN")); // savvycan-cap#7: in the capture status tool tip
         QTRY_VERIFY(sendFrames->isEnabled());
         QCOMPARE(c->captureControlState().active, false);
     }
@@ -2696,8 +2696,8 @@ private slots:
         QCOMPARE(summary.value("file").toString(), QStringLiteral("diagnostics.jsonl"));
         QVERIFY(summary.value("complete").toBool()); QVERIFY(summary.value("finalized").toBool());
         QCOMPARE(summary.value("entries_written").toInteger(), fin.value("entries_written").toInteger());
-        QVERIFY2(window.findChild<QLabel*>("statusLabel")->text().contains("Diagnostics record: diagnostics.jsonl"),
-                 qPrintable(window.findChild<QLabel*>("statusLabel")->text()));
+        QVERIFY2(window.statusText().contains("Diagnostics record: diagnostics.jsonl"), qPrintable(window.statusText()));
+        QVERIFY(!window.recordProblem());
 
         // Maintainer 2026-12-08: the send session records TRC as a capture does (Trace enabled,
         // verified, closed and named), so the session is checked with its TRC and its records.

@@ -577,8 +577,7 @@ private slots:
             window->ui->leVehicleState,
             window->findChild<QWidget *>(QStringLiteral("captureDisablerRow")),
             window->findChild<QLineEdit *>(QStringLiteral("leCaptureVideoName")),
-            window->afmPanel, window->sendSessionWindow, window->ui->lblTraceCaptureStatus,
-            window->ui->lblTraceCaptureDirectory, window->readinessPanel, window->ui->btnTraceCapture,
+            window->afmPanel, window->sendSessionWindow, window->ui->btnTraceCapture,
             window->ui->btnCaptureToggle};
         int last = -1;
         for (QWidget *w : order) {
@@ -671,6 +670,17 @@ private slots:
         // Issue #22 7783328597: the button of the Capture Result window and the latest check, above Send Logic.
         auto *result = window->findChild<QWidget *>(QStringLiteral("captureResultRow"));
         QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 4);
+        // savvycan-cap#7: the capture status, its folder and readiness under it, not above Start (they
+        // pushed Start down when a session started); the status is one line.
+        auto *captureStatus = window->findChild<QWidget *>(QStringLiteral("captureStatusPanel"));
+        QVERIFY(captureStatus); QCOMPARE(column->layout()->indexOf(captureStatus), 5);
+        for (QWidget *w : std::initializer_list<QWidget *>{window->ui->lblTraceCaptureStatus, window->ui->lblTraceCaptureDirectory,
+                                                           window->readinessPanel}) {
+            QVERIFY2(captureStatus->isAncestorOf(w), qPrintable(w->objectName()));
+            QCOMPARE(right->indexOf(w), -1);
+        }
+        QVERIFY(!window->ui->lblTraceCaptureStatus->wordWrap());
+        QCOMPARE(window->ui->lblTraceCaptureStatus->maximumHeight(), window->ui->lblTraceCaptureStatus->fontMetrics().lineSpacing());
         QVERIFY(window->sessionsPanel->isWindow()); QVERIFY(!window->sessionsPanel->isVisible());
         result->findChild<QPushButton *>(QStringLiteral("btnCaptureResult"))->click();
         QVERIFY(window->sessionsPanel->isVisible());
@@ -691,7 +701,7 @@ private slots:
         const int rightWidth = rightPanel->minimumSizeHint().width(), pickerWidth = picker->minimumSizeHint().width();
         QVERIFY2(rightWidth <= pickerWidth, qPrintable(QStringLiteral("%1 > %2").arg(rightWidth).arg(pickerWidth)));
         window->sessionsPanel->close();
-        QCOMPARE(column->layout()->indexOf(window->leftStats), 5);
+        QCOMPARE(column->layout()->indexOf(window->leftStats), 6); // savvycan-cap#7: under the capture status
         QCOMPARE(window->sessionsPanel->windowTitle(), QStringLiteral("Capture Result"));
         QTRY_VERIFY(!window->findChild<QLabel *>(QStringLiteral("pcanFramesRead"))->text().isEmpty());
         QTRY_COMPARE(window->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(),
@@ -4024,6 +4034,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY(startsShown(button) >= 0);
         const int starts = startsShown(button);
         QTRY_VERIFY(button->isEnabled());
+        // savvycan-cap#7: Start stays where it is while the session starts, runs and ends (the capture
+        // status is one line on the left, the session's counts in its tool tip; the Send Logic panel's
+        // mode and status lines keep one line's height).
+        QTest::qWait(300);
+        const QPoint startAt = button->mapTo(window, QPoint());
 
         // 1. Send frames (the default): one Start starts the send session and the logic on it.
         QTest::mouseClick(button, Qt::LeftButton);
@@ -4043,6 +4058,12 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_COMPARE(processed(*panel), quint64(1));
         QTRY_COMPARE(api->writes.load(), 1);
         QCOMPARE(api->sent.last().ID, DWORD(0x123));
+        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->toolTip().contains(QStringLiteral("Accepted 1")));
+        QTRY_VERIFY(!original->modeLabel->isHidden()); // the window's own panel shows the session's mode
+        QTRY_VERIFY(panel->statusLabel->toolTip().contains(QStringLiteral("RUNNING")));
+        QCOMPARE(panel->statusLabel->maximumHeight(), panel->statusLabel->fontMetrics().lineSpacing());
+        QTest::qWait(300); // the next refresh of the controls and the panel, then the layout
+        QCOMPARE(button->mapTo(window, QPoint()), startAt);
 
         // 2. One Stop ends the logic and the session; nothing is written after it.
         QTest::mouseClick(button, Qt::LeftButton);
@@ -4059,6 +4080,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(api->writes.load(), written);
         QTRY_VERIFY(sendFrames->isEnabled());
         QTRY_COMPARE(startsShown(button), starts + 1); // the send session started
+        QTRY_VERIFY(window->ui->lblTraceCaptureStatus->toolTip().contains(QStringLiteral("Session ended (send)")));
+        QTest::qWait(300);
+        QCOMPARE(button->mapTo(window, QPoint()), startAt);
 
         // 3. Unchecked: Start only captures (Trace ON, listen-only), the logic passive on it.
         sendFrames->setChecked(false);
