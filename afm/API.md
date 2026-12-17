@@ -331,6 +331,8 @@ verdict 不会把输入写成可靠：
 
 测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。向量按默认 onTick 周期（1 ms）回放，`ticks` 写的是 1 ms 时的 tick 数（#4 7536403933 起；原来按 10 ms）。`fault` 非空时，只断言 FAULT 包含该文本。示例有三组向量：`threshold-example.test.json`（正常判定）、`threshold-example-stale.test.json`（输入中断、恢复）和 `filter-example.test.json`（onFrameFilter；`expect.filtered` 为被筛掉的帧数，不写为 0）。
 
+带发送组的逻辑照新装的程序回放：`sendGroups` 声明的组都开着（菜单里没关过），`engageGroups` 里的组关着（Engage 没按），例子见 `groups-example.js`。savvycan-cap#4：原来回放不传组，带 `sendGroups` 的逻辑载入就 FAULT。
+
 向量在运行时读取，因此修改 `.js` 或 `.test.json` 后不需要重新编译。
 
 - 本地运行：`bluev8_p1_afm.exe replayVectors`

@@ -1,7 +1,16 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：监看写待办不再粘到上一行（2026-12-17，分支 `codex/d2-windows-claude-watch-eol-20261217`）
+## 当前 Checkpoint：离线回放测试支持发送组（2026-12-17，分支 `codex/d2-windows-claude-replay-groups-20261217`）
+
+savvycan-cap#4 要写 GM 发送组逻辑时发现：`replayVectors` 的回放不把脚本声明的发送组交给引擎，带 `sendGroups` 的逻辑载入就 FAULT（`sendGroups: the logic's list is not the one written in the script`），所以「只改逻辑时跑 replayVectors」对带组的逻辑用不了。
+- **修法（只改测试）：** `tst_afm.cpp` 的 `replay()` 照程序的做法用 `AfmLogic::declaredGroups` 读出组，按新装的程序设开关：声明的组都开着，`engageGroups` 里的组关着（Engage 没按）。
+- **新例子：** `afm/examples/groups-example.{js,test.json}`（合成数据）：Idle 组开着、每 10 ms 发 0x300；Cylinders 组等 Engage、不发。`afm/API.md`「离线测试」补一句。
+- **验证：**
+  - 本机修之前：GM 逻辑的向量载入就 FAULT。
+  - 本机修之后：`replayVectors` 6/0（含新例子），GM 逻辑向量 3/0。
+
+## 上一 Checkpoint：监看写待办不再粘到上一行（2026-12-17，分支 `codex/d2-windows-claude-watch-eol-20261217`）
 
 维护者 savvycan-cap#3 14:25：「监控收到了吗」。他 14:14 的留言，监看 14:14:11 就写进了待办，但会话 14:25 以后才被叫醒。
 - **原因：** 会话 13:4x 改写待办档时少了最后一个换行。监看追加的那一行接在了「等：」行的尾巴上，Mod 把它当成在等的行（Mod 日志 14:21:29 `items=0`）。14:25 的下一条留言是单独一行，Mod 马上叫醒了会话。
