@@ -20,17 +20,20 @@ enum TriggerMask
 class Trigger
 {
 public:
-    bool readyCount; //ready to do millisecond ticks?
-    int ID; //which ID to match against
-    int milliseconds; //interval for triggering
-    int msCounter; //how many MS have ticked since last trigger
-    int maxCount; //max # of these frames to trigger for
-    int currCount; //how many we have triggered for so far.
-    int bus; //which bus to monitor (-1 if we aren't picky)
+    //Every field starts at a known value: the Frame Sender's default single shot and the trigger dialog
+    //leave some unset, and a count or tick counter left at whatever was in memory made such a row never
+    //send, or send at once (issue #23).
+    bool readyCount = true; //ready to do millisecond ticks? (an ID trigger is not until its ID arrives)
+    int ID = 0; //which ID to match against
+    int milliseconds = 0; //interval for triggering
+    int msCounter = 0; //how many MS have ticked since last trigger
+    int maxCount = 0; //max # of these frames to trigger for
+    int currCount = 0; //how many we have triggered for so far.
+    int bus = -1; //which bus to monitor (-1 if we aren't picky)
     QString sigName; //which signal to trigger on
-    int64_t sigValueInt; //value to trigger on (integer)
-    double sigValueDbl; //value to trigger on (floating point)
-    uint32_t triggerMask;
+    int64_t sigValueInt = 0; //value to trigger on (integer)
+    double sigValueDbl = 0.0; //value to trigger on (floating point)
+    uint32_t triggerMask = 0;
 };
 
 //referece for a source location for a single modifier.
