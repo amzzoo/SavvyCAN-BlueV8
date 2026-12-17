@@ -1,7 +1,22 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：采集 ACK 勾选框（2026-12-17，分支 `codex/d2-windows-claude-cap3-ack-20261217`）
+## 当前 Checkpoint：R2 每 10 秒列整个桶；`watch.sh sync` 累计下载全部；`tools/capture_overview.py` 分析（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2sync-20261217`）
+
+维护者 savvycan-cap#2 12:32Z：「每 5 分钟列一次 每10s或5s一次吧 r2有没有什么限制? 是后台shell监控的吧 不浪费额度吧，，只要是包含claude，就下载rs里面所有的文件，开始分析，后续下载用累计方式，已经下载的就跳过」（已回 7806093504）
+- **轮询：** `R2_EVERY` 默认 2，即 10 秒一次；`R2_PREFIX` 默认空，列整个桶。约每月 26 万次 A 类操作，免费额度是 100 万次。
+- **`watch.sh sync <dir> <镜像>`：** 把桶里所有对象下到镜像目录。已有、大小一样的跳过；每个经 `.part` 下完才改名；印出 NEW / FAILED / 汇总。
+- **`R2 NEW` 行：** 对象名带空格时也完整（之前按第一个空格切）；XML 里的 `&amp;` 等实体还原。
+- **`tools/capture_overview.py`：** 直接读采集 ZIP 或会话目录，每个会话一行 ID 统计（send/ack/listen，ack 是 savvycan-cap#3 的 ACK 采集），加 listen 会话的每秒风暴时间线。只用标准库，用 `python -I` 跑。
+- **分析结果：** 现有 `captures/captures.zip` 已分析，见 savvycan-cap#3。
+- **保护（防意外，请审）：**
+  - 对象名会写到镜像目录外的（`..`、`.`、`//`、`\`、`:`）不下载，印 `SKIP UNSAFE`。
+  - 结尾是 `/` 的目录标记不当成档案。
+  - 有下载失败时结束码 1。
+- **issue 的 CHANGE 行列出新留言的作者（防漏看，请审）：** 接 ` | new comments: amzzoo/OWNER, amzzoo/OWNER (Claude Code)`，会话自己的回覆标 `(Claude Code)`。事故：维护者 11:29 在 #23 的留言被当成会话自己的（会话也用 amzzoo 发，`by=` 只显示最后一条），一小时没回。每个有变化的 issue 多一次 REST 查询；读不到写 `UNKNOWN`。
+- **验证：** `bash scripts/watch/selftest.sh` 92 过、0 失败（本机没有 jq，两条查询文字测试跳过；新的留言查询已拿 #23 的真留言跑过，维护者和会话的留言分得开）。`capture_overview.py` 对 captures.zip 跑出的结果和 #3 一致。CI run 50064300858（268，已合 main 25861978、含 ACK）成功。
+
+## 上一 Checkpoint：采集 ACK 勾选框（2026-12-17，分支 `codex/d2-windows-claude-cap3-ack-20261217`）
 
 维护者 savvycan-cap#3 12:49：「ack按钮加在 开始采集的下面？ 有ack 就ack？」。7806623936 第 7 条回复了做法和风险。
 - **勾选框：** Start 下面的 *ACK*。
@@ -44,6 +59,9 @@
   - 本机编测 09b8c33f：P1 5 个全过，包括 `logicEngage`。
   - D2 只失败本机一直失败的 `diagnosticsRecoverySkipsLinks`（327 过）；r2 32 过。
   - CI run 50051049134（261）成功。
+  - CI run 50053638672（262，52c4e99c = 合 main 后）失败一次：旧测试 `sessionFolderNames` 第一次 `stopCapture()` 返回 false，记录里没原因；同样的 C++ 在 261 过、本机 50 次都过，判为偶发。603f1109 让这个测试失败时印出连接的 `error()`，再出现就知道原因。
+  - CI run 50055930112（264，603f1109）成功；merge_tested → main 6f3a83e3。
+- **已发布：** V242.259，CI run 50055930112（264，603f1109）成功，main 6f3a83e3，https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-V242.259 ，SHA-256 `de8f34f0dba9b4bb561acf3d5a1c9d70815aeadff76f153b1bcdfa3f24862ecc`，两个匿名下载一致。#23 回报 7806731237。
 
 ## 上一 Checkpoint：监看 R2，名字含 claude 的新采集写进待办（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2watch-20261217`）
 
