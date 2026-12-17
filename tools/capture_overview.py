@@ -4,14 +4,15 @@
     python -I tools/capture_overview.py <capture ZIP or session folder> ...
 
 Reads each session's PEAK .trc inside a ZIP (without extracting it) or a folder, and prints:
-  1. one line per session: send or listen, seconds, error frames, the vehicle-state part of its name,
+  1. one line per session: send, ack or listen, seconds, error frames, the vehicle-state part of its name,
      and each ID as <R|T><id>:<frames>(<distinct payloads>u), most frames first;
   2. for listen sessions, one character per second: S = more than 20 frames that second, . = some, _ = none.
 
 Why the second part (savvycan-cap#3): in listen mode the PCAN does not acknowledge. With no other
 active node on the bus, a sender repeats each frame without end, so the same frame shows hundreds of
 times a second with error frames ("S"). Normal rates (".") mean some other node acknowledges, for
-example a disabler that is plugged in even when it sends nothing. Send sessions acknowledge themselves.
+example a disabler that is plugged in even when it sends nothing. Send sessions, and ack sessions (the
+ACK checkbox below Start), acknowledge themselves, so they never show this.
 
 Standard library only; run it with -I on downloaded data (it never runs code from the input).
 """
@@ -63,9 +64,9 @@ def frames(lines):
 
 
 def label(name):
-    """The vehicle-state part of a session name (between the time and _jsv/_send/_listen)."""
+    """The vehicle-state part of a session name (between the time and _jsv/_send/_ack/_listen)."""
     rest = name.split('_', 2)[2] if name.count('_') >= 2 else name
-    for end in ('_jsv', '_send_', '_listen_'):
+    for end in ('_jsv', '_send_', '_ack_', '_listen_'):
         if end in rest:
             rest = rest.split(end)[0]
     return rest
@@ -89,7 +90,7 @@ def main(paths):
                 payloads[(kind, ident)].add(data)
                 if kind == 'Rx':
                     per_second[int(ms // 1000)] += 1
-            mode = 'send' if '_send_' in name else ('listen' if '_listen_' in name else '?')
+            mode = next((m for m in ('send', 'ack', 'listen') if f'_{m}_' in name), '?')
             ids = ' '.join(f'{k[0]}{i}:{n}({len(payloads[(k, i)])}u)'
                            for (k, i), n in sorted(count.items(), key=lambda kv: (-kv[1], kv[0])))
             print(f'{name[:17]:17} {mode:6} {last / 1000:6.0f}s err={errors:<5} {label(name)[:28]:28} {ids}')

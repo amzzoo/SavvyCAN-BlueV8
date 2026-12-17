@@ -7,7 +7,7 @@
 - **轮询：** `R2_EVERY` 默认 2，即 10 秒一次；`R2_PREFIX` 默认空，列整个桶。约每月 26 万次 A 类操作，免费额度是 100 万次。
 - **`watch.sh sync <dir> <镜像>`：** 把桶里所有对象下到镜像目录。已有、大小一样的跳过；每个经 `.part` 下完才改名；印出 NEW / FAILED / 汇总。
 - **`R2 NEW` 行：** 对象名带空格时也完整（之前按第一个空格切）；XML 里的 `&amp;` 等实体还原。
-- **`tools/capture_overview.py`：** 直接读采集 ZIP 或会话目录，每个会话一行 ID 统计，加 listen 会话的每秒风暴时间线。只用标准库，用 `python -I` 跑。
+- **`tools/capture_overview.py`：** 直接读采集 ZIP 或会话目录，每个会话一行 ID 统计（send/ack/listen，ack 是 savvycan-cap#3 的 ACK 采集），加 listen 会话的每秒风暴时间线。只用标准库，用 `python -I` 跑。
 - **分析结果：** 现有 `captures/captures.zip` 已分析，见 savvycan-cap#3。
 - **保护（防意外，请审）：**
   - 对象名会写到镜像目录外的（`..`、`.`、`//`、`\`、`:`）不下载，印 `SKIP UNSAFE`。

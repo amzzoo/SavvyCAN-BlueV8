@@ -146,7 +146,7 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
   - **钥匙：** 环境变量 `BLUEV8_CLAUDE_R2_ID`、`BLUEV8_CLAUDE_R2_KEY`（变量名可在 `watch.conf` 用 `R2_ID_VAR`、`R2_KEY_VAR` 改）。Windows 上会话启动以后才设的用户环境变量（`[Environment]::SetEnvironmentVariable(…, 'User')`），监看下一次列表时从注册表 `HKCU\Environment` 读到，不用重启。钥匙经 curl 的标准输入（`--config -`）传，不上命令行，不写进任何档案，不印出来。
   - **下载：** `bash ~/.claude/bluev8-watch/watch.sh get <dir> <R2 NEW 行里的 桶/对象> <存到哪个档>`，用同一把钥匙。先下到 `<档>.part`，下完才改名，失败不留档；结束码 2 是没钥匙，1 是下载失败。名字里的中文按字节百分号编码（R2 验签也要这个形式；用真钥匙验证前标为未验证）。
   - **同步（维护者 12:32：「只要是包含claude，就下载r2里面所有的文件……后续下载用累计方式，已经下载的就跳过」）：** `bash ~/.claude/bluev8-watch/watch.sh sync <dir> ~/.claude/bluev8-afm/r2`。把桶里所有对象下到 `<镜像>/<对象名>`。本机已有、大小一样的跳过，只下新的和大小变了的，每个都经 `.part` 下完才改名。每下一个印一行 `NEW <档>`，失败的印 `FAILED <对象>`，最后印 `N downloaded, M already there, K failed`。有失败结束码 1，没钥匙 2。名字会写到镜像目录外的（含 `..`、`.`、`//`、`\`、`:`）不下载，印 `SKIP UNSAFE <对象>`，要在报告里列出。镜像目录在仓库外，原始 CAN 数据不进仓库。
-  - **分析：** `python -I tools/capture_overview.py <ZIP 或会话目录> …`：每个会话一行（send/listen、秒数、错误帧数、车况、每个 ID 的帧数和不同内容数），listen 会话再画每秒一格的风暴时间线，说明见脚本开头和 savvycan-cap#3。
+  - **分析：** `python -I tools/capture_overview.py <ZIP 或会话目录> …`：每个会话一行（send/ack/listen、秒数、错误帧数、车况、每个 ID 的帧数和不同内容数），listen 会话再画每秒一格的风暴时间线（ack 会话自己回 ACK，不会风暴），说明见脚本开头和 savvycan-cap#3。
   - **没钥匙：** 不列 R2，`events.log` 记一行 `no R2 key`，GitHub 照常监看。
   - **GitHub Actions secrets 里的钥匙会话拿不到：** GitHub 不让任何人读 secret 的值；SavvyCAN-BlueV8 是公开仓库，workflow 日志和产物谁都能看，不在那里下载 CAN 数据（AGENTS.md：不默认上传原始 VIN/CAN 数据）。
   - 列表失败或回来的不是列表（错误内容、401/403）就当这一轮失败，不比较，和 GitHub 查询一样。
