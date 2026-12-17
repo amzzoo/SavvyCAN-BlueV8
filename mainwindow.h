@@ -44,6 +44,7 @@
 #include <QPointer>
 
 class CANConnection;
+class AppUpdater;
 class LogNotesPanel;
 class ConnectionWindow;
 class ISOTP_InterpreterWindow;
@@ -77,6 +78,13 @@ public:
     ~MainWindow();
 
     void handleDroppedFile(const QString &filename);
+
+    // savvycan-cap#7: what main() starts once the program has ended through the close flow (File >
+    // Restart: this program again; a verified update: the installer). Empty: nothing.
+    struct StartAfterExit { QString program; QStringList arguments; };
+    const StartAfterExit &startAfterExit() const { return mStartAfterExit; }
+    // savvycan-cap#7 (maintainer 22:48): asks GitHub for a newer installer; main() calls it at start.
+    void checkForUpdate();
 
 private slots:
     void handleLoadFile();
@@ -128,6 +136,7 @@ private slots:
     void showSearchWindow();
     void jumpToSearchFrame(int frameIndex);
     void exitApp();
+    void restartApp();
     void handleSaveDecoded();
     void handleSaveDecodedCsv();
     void connectionStatusUpdated(int conns);
@@ -296,6 +305,12 @@ private:
     // Issue #18 7586310248: X (and Exit) and a Windows shutdown or sign-out first end the live session
     // as Stop does and wait until its files are final (sessionToFinish), then close as before.
     bool mCloseStopping = false;      // X: waiting for the session's files
+    // savvycan-cap#7: Restart or the update closes as X does, then main() starts the program. The
+    // request lasts while that close runs: a cancelled close (or Exit) clears it; only the close
+    // that ends the program hands it to main() (mStartAfterExit).
+    StartAfterExit mStartAfterClose, mStartAfterExit;
+    void closeThenStart(const QString &program, const QStringList &arguments);
+    void offerUpdate(AppUpdater *updater);
     bool mEndingSession = false;      // Windows shutdown or sign-out: waiting in WM_QUERYENDSESSION
     bool mExitLogicStopped = false;   // the Send Logic was asked to stop
     QList<QPointer<CANConnection>> mExitStopped; // asked to Stop: still active afterwards = Stop failed

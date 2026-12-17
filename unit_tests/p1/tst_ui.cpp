@@ -18,8 +18,12 @@
 #include <QPalette>
 #include <QRegularExpression>
 #include "../qtest_serialized_messages.h"
+#include "appupdate.h"
+#include "local_http.h"
 #include "bluev8settingsdialog.h"
 #include "buildinfo.h"
+#include <QCryptographicHash>
+#include <QNetworkReply>
 #include "config.h"
 #include "r2dialogs.h"
 #include "afm/afmrunsettings.h"
@@ -894,6 +898,159 @@ private slots:
                  qPrintable(BlueV8Build::label()));
         QVERIFY2(BlueV8Build::windowTitle().startsWith("BlueV8 SavvyCAN " + BlueV8Build::label() + " [Built "),
                  qPrintable(BlueV8Build::windowTitle()));
+    }
+    // savvycan-cap#7 (maintainer 22:48): the update check compares the latest release's tag with the
+    // version in the title.
+    void updateVersionCompare() {
+        using namespace AppUpdate;
+        QCOMPARE(parseVersion("V242.277").base, 242); QCOMPARE(parseVersion("V242.277").number, 277);
+        QCOMPARE(parseVersion("installer-V242.277").base, 242); QCOMPARE(parseVersion("installer-V242.277").number, 277);
+        for (const char* other : {"V242.local", "installer-9d1d89f", "", "V242", "V242.277 (4f60e7d)", "installer-V242.277x",
+                                  "v242.277", "V242.-1", "release-V242.277", "V242.1234567890"})
+            QVERIFY2(!parseVersion(other).valid(), other);
+        QVERIFY(isNewer(parseVersion("V242.278"), parseVersion("V242.277")));
+        QVERIFY(!isNewer(parseVersion("V242.277"), parseVersion("V242.277")));
+        QVERIFY(!isNewer(parseVersion("V242.276"), parseVersion("V242.277")));
+        QVERIFY(isNewer(parseVersion("V242.1000"), parseVersion("V242.999"))); // numbers, not text
+        QVERIFY(isNewer(parseVersion("V243.1"), parseVersion("V242.277")));    // a later SavvyCAN VERSION
+        QVERIFY(!isNewer(parseVersion("V241.999"), parseVersion("V242.1")));
+        QVERIFY(!isNewer(parseVersion("V242.278"), parseVersion("V242.local"))); // a local build: no number
+        QVERIFY(!isNewer(parseVersion("installer-9d1d89f"), parseVersion("V242.1")));
+        // This program's version is the one in the title; only a CI build has a number to compare.
+        QVERIFY2(BlueV8Build::windowTitle().startsWith("BlueV8 SavvyCAN " + BlueV8Build::version() + ' '),
+                 qPrintable(BlueV8Build::windowTitle()));
+        QCOMPARE(parseVersion(BlueV8Build::version()).valid(), !qEnvironmentVariable("GITHUB_RUN_NUMBER").isEmpty());
+    }
+    void updateReleaseReply_data() {
+        QTest::addColumn<QByteArray>("json");
+        QTest::addColumn<bool>("valid");
+        // The fields GitHub returned for GET /repos/amzzoo/SavvyCAN-BlueV8/releases/latest on 2026-12-18.
+        const QString tag = "installer-V242.277", url = "https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-V242.277/BlueV8-Setup-x64.exe";
+        const QString digest = "sha256:bb82a21a0ee073a030e089af97ebaf4fe274e34b81f74ef1a949b41958e2ed8c";
+        QTest::newRow("github") << releaseJson(tag, url, digest) << true;
+        QTest::newRow("upper-case-digest") << releaseJson(tag, url, digest.toUpper().replace("SHA256:", "sha256:")) << true;
+        QTest::newRow("tag-is-a-commit") << releaseJson("installer-9d1d89f", url, digest) << false;
+        QTest::newRow("no-digest") << releaseJson(tag, url, QString()) << false;
+        QTest::newRow("other-hash") << releaseJson(tag, url, "md5:" + QString(32, 'a')) << false;
+        QTest::newRow("short-digest") << releaseJson(tag, url, "sha256:bb82a21a") << false;
+        QTest::newRow("other-asset") << releaseJson(tag, url, digest, "BlueV8-Setup-arm64.exe") << false;
+        QTest::newRow("no-url") << releaseJson(tag, QString(), digest) << false;
+        QTest::newRow("not-a-web-url") << releaseJson(tag, "file:///C:/BlueV8-Setup-x64.exe", digest) << false;
+        QTest::newRow("rate-limited") << QByteArray(R"({"message":"API rate limit exceeded"})") << false;
+        QTest::newRow("not-json") << QByteArray("<html>proxy login</html>") << false;
+        QTest::newRow("empty") << QByteArray() << false;
+    }
+    void updateReleaseReply() {
+        QFETCH(QByteArray, json);
+        QFETCH(bool, valid);
+        AppUpdate::Release release;
+        QCOMPARE(AppUpdate::parseRelease(json, &release), valid);
+        if (!valid) return;
+        QCOMPARE(release.version, QString("V242.277"));
+        QCOMPARE(release.parsed.number, 277);
+        QCOMPARE(release.installerUrl.toString(), QString("https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-V242.277/BlueV8-Setup-x64.exe"));
+        QCOMPARE(release.sha256, QByteArray("bb82a21a0ee073a030e089af97ebaf4fe274e34b81f74ef1a949b41958e2ed8c"));
+    }
+    void updateInstallerDigest() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("BlueV8-Setup-x64.exe");
+        QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("installer bytes"); file.close();
+        const QByteArray sha = QCryptographicHash::hash("installer bytes", QCryptographicHash::Sha256).toHex();
+        QCOMPARE(AppUpdate::checkSha256(path, sha), QString());
+        QCOMPARE(AppUpdate::checkSha256(path, sha.toUpper()), QString());
+        const QString other = AppUpdate::checkSha256(path, QByteArray(64, '0'));
+        QVERIFY2(other.contains(QString::fromLatin1(sha)) && other.contains(QString(64, '0')), qPrintable(other));
+        QVERIFY(!AppUpdate::checkSha256(dir.filePath("missing.exe"), sha).isEmpty());
+    }
+    // The check shows something only for a newer installer; any other reply, or none, shows nothing.
+    void updateCheckOffersOnlyNewer() {
+        LocalHttp http;
+        const QByteArray sha = QByteArray(64, 'a');
+        const auto reply = [&](const QString& tag) { return releaseJson(tag, http.url("/installer.exe"), "sha256:" + QString::fromLatin1(sha)); };
+        QTcpServer closed; QVERIFY(closed.listen(QHostAddress::LocalHost)); const quint16 closedPort = closed.serverPort(); closed.close();
+        struct Case { const char* name; int status; QByteArray body; QString url; bool offered; };
+        const QList<Case> cases{
+            {"newer", 200, reply("installer-V242.278"), http.url("/latest"), true},
+            {"same", 200, reply("installer-V242.277"), http.url("/latest"), false},
+            {"older", 200, reply("installer-V242.276"), http.url("/latest"), false},
+            {"commit-tag", 200, reply("installer-9d1d89f"), http.url("/latest"), false},
+            {"not-found", 404, reply("installer-V242.278"), http.url("/latest"), false},
+            {"rate-limited", 403, R"({"message":"API rate limit exceeded"})", http.url("/latest"), false},
+            {"garbage", 200, "\x01\x02 not json", http.url("/latest"), false},
+            {"unreachable", 200, {}, QString("http://127.0.0.1:%1/latest").arg(closedPort), false},
+        };
+        for (const Case& c : cases) {
+            http.answers["/latest"] = {c.status, c.body};
+            AppUpdater updater(AppUpdate::parseVersion("V242.277"));
+            int offered = 0;
+            connect(&updater, &AppUpdater::newerVersion, this, [&] { ++offered; });
+            updater.check(QUrl(c.url));
+            QTRY_VERIFY2_WITH_TIMEOUT(updater.findChildren<QNetworkReply*>().isEmpty(), c.name, 5000); // the reply has ended
+            QCoreApplication::processEvents();
+            QVERIFY2(offered == (c.offered ? 1 : 0), c.name);
+            if (c.offered) {
+                QCOMPARE(updater.release().version, QString("V242.278"));
+                QCOMPARE(updater.release().installerUrl, QUrl(http.url("/installer.exe")));
+                QCOMPARE(updater.release().sha256, sha);
+            }
+        }
+        // A local build has no number to compare: it does not ask.
+        http.answers["/latest"] = {200, reply("installer-V242.278")};
+        const int before = http.requests;
+        AppUpdater local(AppUpdate::parseVersion("V242.local"));
+        int offered = 0;
+        connect(&local, &AppUpdater::newerVersion, this, [&] { ++offered; });
+        local.check(QUrl(http.url("/latest")));
+        QVERIFY(local.findChildren<QNetworkReply*>().isEmpty());
+        QTest::qWait(100);
+        QCOMPARE(http.requests, before); QCOMPARE(offered, 0);
+    }
+    // Download: only a file with GitHub's SHA-256 is kept and reported; anything else is a failure
+    // with its reason and leaves no file.
+    void updateDownloadChecksDigest() {
+        LocalHttp http;
+        const QByteArray installer = QByteArray("MZ BlueV8 test installer ").repeated(8000); // ~200 KB
+        const QByteArray sha = QCryptographicHash::hash(installer, QCryptographicHash::Sha256).toHex();
+        http.answers["/installer.exe"] = {200, installer};
+        http.answers["/changed.exe"] = {200, installer.left(installer.size() - 1) + 'x'};
+        QTemporaryDir dir;
+        const QString path = dir.filePath("BlueV8-update/BlueV8-Setup-x64.exe");
+        struct Case { const char* name; QString file; QString target; QString reason; };
+        QFile blocker(dir.filePath("not-a-folder")); QVERIFY(blocker.open(QIODevice::WriteOnly)); blocker.close();
+        const QList<Case> cases{
+            {"verified", "/installer.exe", path, QString()},
+            {"changed", "/changed.exe", path, "SHA-256"},
+            {"not-found", "/missing.exe", path, "download failed"},
+            {"cannot-write", "/installer.exe", dir.filePath("not-a-folder/BlueV8-Setup-x64.exe"), "Cannot write"},
+        };
+        for (const Case& c : cases) {
+            QFile::remove(path);
+            http.answers["/latest"] = {200, releaseJson("installer-V242.278", http.url(c.file), "sha256:" + QString::fromLatin1(sha))};
+            AppUpdater updater(AppUpdate::parseVersion("V242.277"));
+            bool offered = false;
+            connect(&updater, &AppUpdater::newerVersion, this, [&] { offered = true; });
+            updater.check(QUrl(http.url("/latest")));
+            QTRY_VERIFY2_WITH_TIMEOUT(offered, c.name, 5000);
+            QString done, failed; qint64 total = 0;
+            connect(&updater, &AppUpdater::downloaded, this, [&](const QString& p) { done = p; });
+            connect(&updater, &AppUpdater::downloadFailed, this, [&](const QString& r) { failed = r; });
+            connect(&updater, &AppUpdater::downloadProgress, this, [&](qint64, qint64 t) { total = t; });
+            updater.download(c.target);
+            QTRY_VERIFY2_WITH_TIMEOUT(!done.isEmpty() || !failed.isEmpty(), c.name, 5000);
+            if (c.reason.isEmpty()) {
+                QVERIFY2(failed.isEmpty(), qPrintable(failed));
+                QCOMPARE(done, c.target);
+                QCOMPARE(total, qint64(installer.size()));
+                QFile got(c.target); QVERIFY(got.open(QIODevice::ReadOnly)); QCOMPARE(got.readAll(), installer);
+            } else {
+                QVERIFY2(done.isEmpty(), c.name);
+                QVERIFY2(failed.contains(c.reason), qPrintable(failed));
+                QVERIFY2(!QFile::exists(c.target), c.name);
+            }
+            // Nothing else is left in the download folder (no partial or temporary file).
+            const QStringList left = QDir(QFileInfo(path).absolutePath()).entryList(QDir::Files);
+            QVERIFY2(left == (c.reason.isEmpty() ? QStringList{"BlueV8-Setup-x64.exe"} : QStringList{}), qPrintable(left.join(',')));
+        }
     }
     void bluev8SettingsWindow() {
         const auto clearSaved = [] {

@@ -43,6 +43,10 @@
 #include <QToolButton>
 #include "r2dialogs.h"
 #include <QUrl>
+#include <QCryptographicHash>
+#include <QProgressDialog>
+#include "appupdate.h"
+#include "local_http.h"
 #if defined(BLUEV8_PCAN_TEST_HOOKS) || defined(BLUEV8_PCAN_ISOLATION_TESTS)
 #include "connections/pcanruntime.h"
 #include "../qtest_serialized_messages.h"
@@ -688,7 +692,145 @@ private slots:
             QCOMPARE(parsed.size(), 1); QCOMPARE(parsed[0].payload(), frame(7).payload());
         }
     }
+    // savvycan-cap#7 (maintainer 22:49): File > Restart (just above Exit) closes as X does. Only the
+    // close that ends the program hands main() this program and its arguments; a cancelled close
+    // starts nothing, and neither does a later Exit.
+    void restartUsesTheCloseFlow() {
+        QEventLoopLocker keepQtTestAlive;
+        window->show();
+        auto* restart = window->findChild<QAction*>(QStringLiteral("actionRestart"));
+        QVERIFY(restart);
+        const auto actions = window->ui->menuFile->actions();
+        QCOMPARE(actions.indexOf(restart) + 1, actions.indexOf(window->ui->actionExit_Application));
+        const int index = window->dbcHandler->getFileCount(); window->dbcHandler->createBlankFile();
+        auto* file = window->dbcHandler->getFileByIdx(index); QVERIFY(file);
+        file->setDirtyFlag();
+        auto reply = QMessageBox::No; int questions = 0;
+        QTimer answers;
+        connect(&answers, &QTimer::timeout, this, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                ++questions; QTest::mouseClick(box->button(reply), Qt::LeftButton);
+            }
+        });
+        auto cleanup = qScopeGuard([&] {
+            answers.stop();
+            window->dbcHandler->removeDBCFile(index);
+            window->mStartAfterExit = {}; window->mStartAfterClose = {};
+            window->show();
+        });
+        answers.start(10);
+        const auto newClose = [&] { window->mClosePrepared = false; window->mCloseConfirmedDBC.clear(); window->show(); };
+        restart->trigger(); // "Unsaved DBC ... Really close without saving?" No
+        QCOMPARE(questions, 1);
+        QVERIFY(window->isVisible());
+        QVERIFY(window->mStartAfterClose.program.isEmpty()); QVERIFY(window->startAfterExit().program.isEmpty());
+        reply = QMessageBox::Yes;
+        window->ui->actionExit_Application->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 2000);
+        QCOMPARE(questions, 2);
+        QVERIFY(window->startAfterExit().program.isEmpty());
+        newClose();
+        restart->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 2000);
+        QCOMPARE(questions, 3);
+        QCOMPARE(window->startAfterExit().program, QCoreApplication::applicationFilePath());
+        QCOMPARE(window->startAfterExit().arguments, QCoreApplication::arguments().mid(1));
+    }
+    // savvycan-cap#7 (maintainer 22:48): the question at start. Later: nothing. Download: an installer
+    // that does not match GitHub's SHA-256 is not installed (the reason is shown, nothing is started);
+    // a matching one closes the program as X does and main() then starts it.
+    void updateQuestionDownloadsThenCloses() {
+        QEventLoopLocker keepQtTestAlive;
+        window->show();
+        LocalHttp http;
+        const QByteArray installer = QByteArray("MZ BlueV8 test installer ").repeated(4000);
+        const QString sha = QString::fromLatin1(QCryptographicHash::hash(installer, QCryptographicHash::Sha256).toHex());
+        http.answers["/good.exe"] = {200, installer};
+        http.answers["/changed.exe"] = {200, installer.left(installer.size() - 1) + 'x'};
+        const QString path = AppUpdate::downloadPath();
+        QFile::remove(path);
+        QString choice; QStringList texts;
+        QTimer answers;
+        connect(&answers, &QTimer::timeout, this, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            texts.append(box->text());
+            QAbstractButton* press = box->button(QMessageBox::Ok); // the warning
+            for (auto* button : box->buttons()) if (button->text() == choice) press = button;
+            if (press) press->click();
+        });
+        QList<AppUpdater*> updaters;
+        auto cleanup = qScopeGuard([&] {
+            answers.stop();
+            qDeleteAll(updaters);
+            QFile::remove(path);
+            window->mStartAfterExit = {}; window->mStartAfterClose = {};
+            window->show();
+        });
+        answers.start(10);
+        const auto offer = [&](const QString& file) { // as MainWindow::checkForUpdate, from this server
+            http.answers["/latest"] = {200, releaseJson("installer-V242.278", http.url(file), "sha256:" + sha)};
+            auto* updater = new AppUpdater(AppUpdate::parseVersion("V242.277"), window);
+            updaters.append(updater);
+            connect(updater, &AppUpdater::newerVersion, window, [this, updater] { window->offerUpdate(updater); });
+            updater->check(QUrl(http.url("/latest")));
+        };
+        const QString question = "A new version V242.278 is available. Download the update?";
+        choice = "Later";
+        offer("/good.exe");
+        QTRY_COMPARE_WITH_TIMEOUT(texts, QStringList{question}, 5000);
+        QTest::qWait(200);
+        QCOMPARE(http.requests, 1); // nothing downloaded
+        QVERIFY(!window->findChild<QProgressDialog*>(QStringLiteral("updateProgress")));
+        QVERIFY(window->isVisible()); QVERIFY(window->mStartAfterClose.program.isEmpty());
+
+        texts.clear(); choice = "Download";
+        offer("/changed.exe");
+        QTRY_COMPARE_WITH_TIMEOUT(texts.size(), 2, 5000);
+        QCOMPARE(texts[0], question);
+        QVERIFY2(texts[1].startsWith("BlueV8 V242.278 was not installed.") && texts[1].contains("SHA-256") && texts[1].contains(sha),
+                 qPrintable(texts[1]));
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(!window->findChild<QProgressDialog*>(QStringLiteral("updateProgress")));
+        QVERIFY(window->isVisible()); QVERIFY(window->mStartAfterClose.program.isEmpty());
+        QVERIFY(window->startAfterExit().program.isEmpty());
+
+        texts.clear();
+        offer("/good.exe");
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 5000);
+        QCOMPARE(texts, QStringList{question});
+        QCOMPARE(window->startAfterExit().program, path);
+        QVERIFY(window->startAfterExit().arguments.isEmpty());
+        QFile got(path); QVERIFY(got.open(QIODevice::ReadOnly)); QCOMPARE(got.readAll(), installer);
+    }
 #ifdef BLUEV8_PCAN_ISOLATION_TESTS
+    // savvycan-cap#7: Restart while capturing first stops the capture and closes its files as X does
+    // (issue #18), and only then hands main() the program to start.
+    void restartStopsTheCaptureFirst() {
+        QEventLoopLocker keepQtTestAlive;
+        window->show();
+        auto api = std::make_shared<FakeApi>();
+        PCANBasicConnection capture("PCAN_USBBUS1", 500000, temp.filePath("restart-capture"), api);
+        auto* manager = CANConManager::getInstance(); manager->add(&capture);
+        auto cleanup = qScopeGuard([&] {
+            QVERIFY(QTest::qWaitFor([&] { const auto s = capture.captureControlState(); return !s.startInFlight && !s.stopInFlight; }, 4000));
+            manager->remove(&capture); capture.prepareForDestruction();
+            window->mStartAfterExit = {}; window->mStartAfterClose = {};
+            window->show();
+        });
+        QVERIFY(capture.startCapture("restart"));
+        QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight, 4000);
+        QVERIFY(capture.captureControlState().active);
+        window->findChild<QAction*>(QStringLiteral("actionRestart"))->trigger();
+        QVERIFY(window->isVisible()); // waits for the capture's files first
+        QVERIFY(window->startAfterExit().program.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 4000);
+        QVERIFY(!capture.captureControlState().active);
+        QVERIFY(capture.captureControlState().retirementReady);
+        QCOMPARE(capture.captureControlState().traceClosure, CANConnection::TraceClosure::ConfirmedOff);
+        QCOMPARE(api->uninitializes.load(), 1);
+        QCOMPARE(window->startAfterExit().program, QCoreApplication::applicationFilePath());
+    }
     void captureRefusedStartShowsPreviousSessionAsPrevious() {
         // Issue #2: when a new Start is refused before it makes a session, the folder link
         // still points at the last session and must say so; nothing is deleted.

@@ -12,8 +12,10 @@
 #include <QEvent>
 #include <QLineEdit>
 #include "mainwindow.h"
+#include "appupdate.h"
 #include "bluev8settingsdialog.h"
 #include "buildinfo.h"
+#include <QProgressDialog>
 #include "displaysettings.h"
 #include "connections/pcansendsink.h"
 #include "connections/pcandriverprompt.h"
@@ -977,6 +979,11 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->actionFlow_View, &QAction::triggered, this, &MainWindow::showFlowViewWindow);
     connect(ui->action_Custom, &QAction::triggered, this, &MainWindow::showFrameSenderWindow);
     connect(ui->actionExit_Application, &QAction::triggered, this, &MainWindow::exitApp);
+    // savvycan-cap#7 (maintainer 22:49): File > Restart closes as X does, then starts the program again.
+    auto* restartAction = new QAction(tr("Restart"), this);
+    restartAction->setObjectName(QStringLiteral("actionRestart"));
+    ui->menuFile->insertAction(ui->actionExit_Application, restartAction);
+    connect(restartAction, &QAction::triggered, this, &MainWindow::restartApp);
     connect(ui->actionFuzzy_Scope, &QAction::triggered, this, &MainWindow::showFuzzyScopeWindow);
     connect(ui->actionRange_State_2, &QAction::triggered, this, &MainWindow::showRangeWindow);
     connect(ui->actionSave_Decoded_Frames, &QAction::triggered, this, &MainWindow::handleSaveDecoded);
@@ -1331,7 +1338,74 @@ void MainWindow::killWindow(QDialog *win)
 
 void MainWindow::exitApp()
 {
+    mStartAfterClose = {}; // Exit after a Restart that is still closing: the last choice counts
     this->close(); // closeEvent finalizes logging and can reject the close on failure
+}
+
+// savvycan-cap#7 (maintainer 22:49): "点击重启，软件自动关闭再打开". The same executable with the
+// same arguments, once the close has ended the program.
+void MainWindow::restartApp()
+{
+    closeThenStart(QCoreApplication::applicationFilePath(), QCoreApplication::arguments().mid(1));
+}
+
+// The close is exactly X's: the live session is stopped and saved by the close rules, and every
+// question can still cancel it, which also cancels the start.
+void MainWindow::closeThenStart(const QString &program, const QStringList &arguments)
+{
+    mStartAfterClose = {program, arguments};
+    close();
+}
+
+void MainWindow::checkForUpdate()
+{
+    auto* updater = new AppUpdater(AppUpdate::parseVersion(BlueV8Build::version()), this);
+    connect(updater, &AppUpdater::newerVersion, this, [this, updater] { offerUpdate(updater); });
+    updater->check();
+}
+
+// savvycan-cap#7 (maintainer 22:48): "如果有新版本，启动软件后就弹出菜单问要不要下载更新". Download: the
+// installer is downloaded and its SHA-256 checked against GitHub's; only a file that matches is
+// started, after the program has closed (the installer cannot replace a running SavvyCAN.exe).
+// Later: nothing; the next start asks again.
+void MainWindow::offerUpdate(AppUpdater *updater)
+{
+    const QString version = updater->release().version;
+    QMessageBox question(QMessageBox::Question, tr("BlueV8 Update"),
+        tr("A new version %1 is available. Download the update?").arg(version), QMessageBox::NoButton, this);
+    auto* download = question.addButton(tr("Download"), QMessageBox::AcceptRole);
+    question.addButton(tr("Later"), QMessageBox::RejectRole);
+    question.setDefaultButton(download);
+    question.exec();
+    if (question.clickedButton() != download) return;
+
+    auto* progress = new QProgressDialog(tr("Downloading BlueV8 %1…").arg(version), QString(), 0, 0, this);
+    progress->setObjectName(QStringLiteral("updateProgress"));
+    progress->setWindowTitle(tr("BlueV8 Update"));
+    progress->setCancelButton(nullptr);
+    // Not modal: a modal QProgressDialog processes events inside setValue, where the end of the
+    // download could delete it. The program stays usable while it downloads.
+    progress->setWindowModality(Qt::NonModal);
+    progress->setMinimumDuration(0);
+    progress->setAutoClose(false);
+    progress->setAutoReset(false);
+    progress->show();
+    connect(updater, &AppUpdater::downloadProgress, progress, [progress](qint64 received, qint64 total) {
+        if (total <= 0) return;
+        progress->setMaximum(100);
+        progress->setValue(int(received * 100 / total));
+    });
+    // Deleted at once (not deleteLater), so it is not left on screen behind the warning below.
+    QPointer<QProgressDialog> shown(progress);
+    connect(updater, &AppUpdater::downloaded, this, [this, shown](const QString &path) {
+        delete shown.data();
+        closeThenStart(path, {});
+    });
+    connect(updater, &AppUpdater::downloadFailed, this, [this, shown, version](const QString &reason) {
+        delete shown.data();
+        QMessageBox::warning(this, tr("BlueV8 Update"), tr("BlueV8 %1 was not installed.\n\n%2").arg(version, reason));
+    });
+    updater->download(AppUpdate::downloadPath());
 }
 
 
@@ -1391,6 +1465,7 @@ void MainWindow::checkPendingCaptureClose()
                 if (answer != QMessageBox::Yes) {
                     mClosePending = false; mClosePrepared = false;
                     mCloseRetirementRequests.clear();
+                    mStartAfterClose = {}; // savvycan-cap#7: no restart or update without the close
                     return;
                 }
                 if (!retained) continue;
@@ -1418,6 +1493,7 @@ void MainWindow::checkPendingCaptureClose()
         mClosePending = false;
         mClosePrepared = false;
         mCloseRetirementRequests.clear();
+        mStartAfterClose = {};
         QMessageBox::warning(this, tr("PCAN shutdown incomplete"),
             tr("PCAN shutdown is not confirmed. The connection owner is retained. Resolve the reported error and close again.\n\n") + failures.join("\n\n"));
         return;
@@ -1524,7 +1600,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
             if (approval.file == file && approval.revision == file->getDirtyRevision()) return true;
         return false;
     };
-    const auto cancel = [&] { mClosePrepared = false; event->ignore(); };
+    const auto cancel = [&] { mClosePrepared = false; mStartAfterClose = {}; event->ignore(); };
     // Revalidate on the final close too. An unchanged approval survives the
     // asynchronous wait; edits to an already dirty DBC require a new decision.
     for (int i = 0; i < dbcHandler->getFileCount(); ++i) {
@@ -1584,6 +1660,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     mCloseRetirementRequests.clear();
     removeEventFilter(this);
     writeSettings();
+    mStartAfterExit = mStartAfterClose; // savvycan-cap#7: main() starts it after the program ends
     event->accept();
     QApplication::quit();
 }

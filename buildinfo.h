@@ -10,5 +10,6 @@ namespace BlueV8Build
 // "V242.local (4f60e7d)"; the commit is left out when it is not known.
 QString label(const QString& number, const QString& sha);
 QString label();       // this program's
+QString version();     // this program's label without the commit: "V242.244", "V242.local" (savvycan-cap#7 update check)
 QString windowTitle(); // the main window's title
 }

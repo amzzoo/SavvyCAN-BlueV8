@@ -1,7 +1,18 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：离线回放测试支持发送组（2026-12-17，分支 `codex/d2-windows-claude-replay-groups-20261217`）
+## 当前 Checkpoint：启动时检查更新、File → Restart（2026-12-18，savvycan-cap#7，分支 `codex/d2-windows-claude-cap7-ui-20261217`）
+
+维护者 savvycan-cap#7 22:48「软件加一个自动更新，如果有新版本，启动软件后就弹出菜单问要不要下载更新」；22:49「软件加一个重启功能，点击重启，软件自动关闭再打开」。
+- **检查更新：** 启动后在后台问一次 GitHub `releases/latest`（公开仓库 amzzoo/SavvyCAN-BlueV8，不登录；`appupdate.cpp`）。它的 tag `installer-V242.<n>` 比标题栏的版本新，并且有 `BlueV8-Setup-x64.exe` 和 GitHub 给的 `digest`（`sha256:…`），才弹「A new version V242.xxx is available. Download the update?」，按钮 Download / Later。Later 什么都不做，下次启动再问。没网、连不上、回答不对（限流、没有 digest、tag 不是版本号）都不显示，不拖慢启动。本机构建（`V242.local`）没有编号可比，不检查。
+- **Download：** 下到 `%TEMP%\BlueV8-update\BlueV8-Setup-x64.exe`，有进度窗，下载时软件照常能用。下完算 SHA-256 和 digest 比：相同才照 X 的关闭流程关软件（采集、发送先像 Stop 一样收尾存好；关闭时的问题照常能取消，取消就不装），关完以后启动安装包（安装包不查软件是否还开着，开着的 SavvyCAN.exe 覆盖不了，所以等关完）。不同或下载失败：不装，文件删掉，弹窗写原因。60 秒收不到数据算下载失败。
+- **File → Restart：** 在 Exit 上面。关闭流程和关窗口完全一样；关闭被取消就不重启；关完以后用同一个程序、同样的参数再启动。启动不了时弹窗说明。
+- **发布要求：** 软件只看 `releases/latest`，发安装包照 `scripts/README.md`「安装包发到公开 Releases」第 4 步。
+- **测试：** P1 ui 加 `updateVersionCompare`、`updateReleaseReply`（含 2026-12-18 GitHub 真实回答的字段）、`updateInstallerDigest`、`updateCheckOffersOnlyNewer`、`updateDownloadChecksDigest`（本机 HTTP 服务器）；P1 logging 加 `restartUsesTheCloseFlow`、`updateQuestionDownloadsThenCloses`；isolation 加 `restartStopsTheCaptureFirst`。
+- **验证：** 本机 P1 ui 42、logging 34、isolation 39、afm 111 过 0 失败；afm_isolation 在编译后紧接着的那次（两次都是）有 2 个失败（`mainWindowStartCaptureSendSession` 的 Start 位置 449→435、`closeDuringSendSessionStopsFirst` 没等到会话开始；那次跑了 74 秒，平时 55 秒），不重新编译单独重跑和按原顺序重跑五个 P1 都是 125 过 0 失败，没查清原因，可能是编译完马上跑时机器慢；D2 328 过（只有本机没有符号链接权限的 `diagnosticsRecoverySkipsLinks` 失败，和本改动无关）、r2 32 过。另用临时用例（没提交）连真的 GitHub：假装本机是 V242.270，查到 V242.277，下载 19,803,525 字节，SHA-256 和 digest 相同；假装是 V242.277 时不提示。
+- **没验证的：** 没有在装好的软件里走过一次完整的提示→下载→关闭→安装（要等下一个比装着的新的 release），下载的安装包没有运行过；File → Restart 真的再开一个进程（`main.cpp` 里关完后的 `QProcess::startDetached`）没有在本机运行软件试过，关闭流程和「关完以后启动什么」由上面的测试覆盖。
+
+## 上一 Checkpoint：离线回放测试支持发送组（2026-12-17，分支 `codex/d2-windows-claude-replay-groups-20261217`）
 
 savvycan-cap#4 要写 GM 发送组逻辑时发现：`replayVectors` 的回放不把脚本声明的发送组交给引擎，带 `sendGroups` 的逻辑载入就 FAULT（`sendGroups: the logic's list is not the one written in the script`），所以「只改逻辑时跑 replayVectors」对带组的逻辑用不了。
 - **修法（只改测试）：** `tst_afm.cpp` 的 `replay()` 照程序的做法用 `AfmLogic::declaredGroups` 读出组，按新装的程序设开关：声明的组都开着，`engageGroups` 里的组关着（Engage 没按）。

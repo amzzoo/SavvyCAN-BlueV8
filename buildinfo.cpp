@@ -21,6 +21,11 @@ QString BlueV8Build::label()
     return label(QStringLiteral(BLUEV8_BUILD_NUMBER), QStringLiteral(BLUEV8_BUILD_SHA));
 }
 
+QString BlueV8Build::version()
+{
+    return label(QStringLiteral(BLUEV8_BUILD_NUMBER), QString());
+}
+
 QString BlueV8Build::windowTitle()
 {
     return QStringLiteral("BlueV8 SavvyCAN %1 [Built %2]").arg(label(), QStringLiteral(__DATE__));

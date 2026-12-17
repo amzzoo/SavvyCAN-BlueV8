@@ -271,6 +271,9 @@ main 那边只多了名单里的文档时，CI 后再合 main 也行，脚本复
    File → BlueV8 Settings… 设的 R2 key 优先）、没有代码签名时 Windows 提示怎么过、要先装 PEAK 驱动。
 3. 不登录验证：不带 token 用 `curl -sSL -o x.exe https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-<版本>/BlueV8-Setup-x64.exe`
    下载，比对 SHA256；`releases/latest/download/BlueV8-Setup-x64.exe` 应指向最新这份。
+4. 装着的软件启动时读 `GET /repos/amzzoo/SavvyCAN-BlueV8/releases/latest`（savvycan-cap#7）：这份 release 要是 Latest、
+   tag 是 `installer-V<版本>`、资产名是 `BlueV8-Setup-x64.exe`（GitHub 自动给它 `digest: sha256:…`），软件才会提示更新；
+   下载后的 SHA256 和 digest 不同就不装。不要把别的 release 标成 Latest。
 
 默认凭据由本仓库的 Windows CI 从仓库 Secret 加密后编进去（`fork-build.yml`「Write the encrypted built-in credentials file」）。
 私有仓库 `amzzoo/savvycan-cap` 的 `bluev8-private-installer.yml` 不再能用：它传的是明文凭据文件，CMake 已没有那个选项。
