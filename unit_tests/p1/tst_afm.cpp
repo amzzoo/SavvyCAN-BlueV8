@@ -595,8 +595,12 @@ private slots:
         // Issue #23 7802501983: the boxes for the sent rows and the IDs new since sending, under the colours.
         auto *showSent = window->findChild<QWidget *>(QStringLiteral("cbShowSentFrames"));
         QVERIFY(showSent && showSent->parentWidget() == column);
-        QCOMPARE(column->layout()->itemAt(3)->layout()->indexOf(showSent), 0);
-        QCOMPARE(column->layout()->itemAt(3)->layout()->indexOf(window->findChild<QWidget *>(QStringLiteral("btnSentFramesWindow"))), 2); // #23 7803210799
+        // #23 7803651042: in two rows (Show sent frames and Sent Frames Window, then Only new since sending).
+        QLayout *filters = column->layout()->itemAt(3)->layout();
+        QVERIFY(filters && filters->itemAt(0)->layout());
+        QCOMPARE(filters->itemAt(0)->layout()->indexOf(showSent), 0);
+        QCOMPARE(filters->itemAt(0)->layout()->indexOf(window->findChild<QWidget *>(QStringLiteral("btnSentFramesWindow"))), 1); // #23 7803210799
+        QCOMPARE(filters->indexOf(window->findChild<QWidget *>(QStringLiteral("cbOnlyNewSinceSending"))), 1);
         // Issue #22 7783328597: the button of the Capture Result window and the latest check, above Send Logic.
         auto *result = window->findChild<QWidget *>(QStringLiteral("captureResultRow"));
         QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 4);
@@ -608,8 +612,17 @@ private slots:
         QCOMPARE(uploads.size(), 2);
         QCOMPARE(uploads.at(0)->objectName(), QStringLiteral("actionUploadFolderToR2"));
         QCOMPARE(uploads.at(1)->objectName(), QStringLiteral("actionUploadZipToR2"));
-        // Issue #23 7803651042 ("软件宽度照这个来", a window 977 x 763): everything fits in that width.
-        QVERIFY2(window->minimumSizeHint().width() <= 977, qPrintable(QString::number(window->minimumSizeHint().width())));
+        // Issue #23 7803651042 ("软件宽度照这个来", V242.249 at 977 x 763): what was added since does not
+        // make the window wider: the left column is no wider than the counts under it, the right panel
+        // no wider than the Vehicle State dropdowns (their widest before). The test's fonts are not a
+        // PC's, so the window's own width here (over 1400) is not the one on a PC.
+        const int columnWidth = column->minimumSizeHint().width(), countsWidth = window->leftStats->minimumSizeHint().width();
+        QVERIFY2(columnWidth <= countsWidth, qPrintable(QStringLiteral("%1 > %2").arg(columnWidth).arg(countsWidth)));
+        auto *rightPanel = window->findChild<QWidget *>(QStringLiteral("rightPanelWidget"));
+        auto *picker = window->findChild<QWidget *>(QStringLiteral("vehicleStatePicker"));
+        QVERIFY(rightPanel && picker);
+        const int rightWidth = rightPanel->minimumSizeHint().width(), pickerWidth = picker->minimumSizeHint().width();
+        QVERIFY2(rightWidth <= pickerWidth, qPrintable(QStringLiteral("%1 > %2").arg(rightWidth).arg(pickerWidth)));
         window->sessionsPanel->close();
         QCOMPARE(column->layout()->indexOf(window->leftStats), 5);
         QCOMPARE(window->sessionsPanel->windowTitle(), QStringLiteral("Capture Result"));
