@@ -6,7 +6,12 @@
 Reads each session's PEAK .trc inside a ZIP (without extracting it) or a folder, and prints:
   1. one line per session: send, ack or listen, seconds, error frames, the vehicle-state part of its name,
      and each ID as <R|T><id>:<frames>(<distinct payloads>u), most frames first;
-  2. for listen sessions, one character per second: S = more than 20 frames that second, . = some, _ = none.
+  2. for listen sessions, one character per second: S = more than 20 frames that second, . = some, _ = none;
+  3. savvycan-cap#4 18:34 ("关键是找到闭缸器发了哪些报文"): every frame received on a diagnostic request ID
+     (OBD 0x7DF and 0x7E0-0x7E7, GMLAN 0x101, 29-bit 0x18DB33F1 and 0x18DAxxF1), so sent by another
+     node, such as a disabler, never by BlueV8 (its own frames are Tx). The same ID and bytes again in a
+     session make one line: first time, count, last time. Each is decoded as ISO-TP (single, first,
+     consecutive or flow control frame) with the service name of a request.
 
 Why the second part (savvycan-cap#3): in listen mode the PCAN does not acknowledge. With no other
 active node on the bus, a sender repeats each frame without end, so the same frame shows hundreds of
@@ -63,6 +68,50 @@ def frames(lines):
             yield ms, p[2], p[3], ' '.join(p[5:5 + dlc])
 
 
+REQUEST_IDS = {'07DF', '0101'} | {'07E%X' % i for i in range(8)}
+SERVICES = {0x01: 'current data', 0x02: 'freeze frame', 0x03: 'stored DTCs', 0x04: 'clear DTCs',
+            0x07: 'pending DTCs', 0x09: 'vehicle information', 0x0A: 'permanent DTCs',
+            0x10: 'diagnostic session control', 0x11: 'ECU reset', 0x14: 'clear diagnostic information',
+            0x19: 'read DTC information', 0x1A: 'read data by identifier (GMLAN)', 0x20: 'return to normal (GMLAN)',
+            0x22: 'read data by identifier', 0x23: 'read memory by address', 0x27: 'security access',
+            0x28: 'communication control', 0x2C: 'define data identifier', 0x2E: 'write data by identifier',
+            0x2F: 'input output control', 0x31: 'routine control', 0x34: 'request download',
+            0x36: 'transfer data', 0x3B: 'write data by identifier (GMLAN)', 0x3E: 'tester present',
+            0x85: 'control DTC setting', 0xA2: 'report programmed state (GMLAN)',
+            0xA5: 'programming mode (GMLAN)', 0xA9: 'read DTC by status (GMLAN)',
+            0xAA: 'read data by packet identifier (GMLAN)', 0xAE: 'device control (GMLAN)'}
+
+
+def request_id(ident):
+    """Whether a frame ID is a diagnostic request (tester to ECU) ID."""
+    i = ident.upper().zfill(4)
+    return i in REQUEST_IDS or i == '18DB33F1' or (len(i) == 8 and i.startswith('18DA') and i.endswith('F1'))
+
+
+def decode(ident, data):
+    """The ISO-TP frame type and, for a request, its service: e.g. 'single frame: 09 vehicle information, 02'."""
+    try:
+        b = [int(x, 16) for x in data.split()]
+    except ValueError:
+        return '?'
+    if ident.upper().zfill(4) == '0101' and b[:1] == [0xFE]:
+        b = b[1:]  # GMLAN functional requests: target address FE (all nodes) first
+    if not b:
+        return 'no data'
+    kind, low = b[0] >> 4, b[0] & 15
+    if kind == 0 and 1 <= low < len(b):
+        rest = ' '.join('%02X' % x for x in b[2:1 + low])
+        return 'single frame: %02X %s%s' % (b[1], SERVICES.get(b[1], 'service'), ', ' + rest if rest else '')
+    if kind == 1 and len(b) > 2:
+        return 'first frame of %d bytes: %02X %s' % ((low << 8) | b[1], b[2], SERVICES.get(b[2], 'service'))
+    if kind == 2:
+        return 'consecutive frame %d' % low
+    if kind == 3 and len(b) > 2:
+        status = {0: 'continue', 1: 'wait', 2: 'overflow'}.get(low, 'status %d' % low)
+        return 'flow control: %s, block size %d, STmin %d' % (status, b[1], b[2])
+    return 'not ISO-TP'
+
+
 def label(name):
     """The vehicle-state part of a session name (between the time and _jsv/_send/_ack/_listen)."""
     rest = name.split('_', 2)[2] if name.count('_') >= 2 else name
@@ -74,11 +123,13 @@ def label(name):
 
 def main(paths):
     timelines = []
+    requests = []
     for path in paths:
         for name, lines in sessions(path):
             count = collections.Counter()
             payloads = collections.defaultdict(set)
             per_second = collections.Counter()
+            seen = {}  # (id, data) of a received request -> [first ms, count, last ms]
             errors = 0
             last = 0.0
             for ms, kind, ident, data in frames(lines):
@@ -90,6 +141,12 @@ def main(paths):
                 payloads[(kind, ident)].add(data)
                 if kind == 'Rx':
                     per_second[int(ms // 1000)] += 1
+                    if request_id(ident):
+                        s = seen.setdefault((ident, data), [ms, 0, ms])
+                        s[1] += 1
+                        s[2] = ms
+            for (ident, data), (first, n, final) in sorted(seen.items(), key=lambda kv: kv[1][0]):
+                requests.append((name[:17], first, n, final, ident, data))
             mode = next((m for m in ('send', 'ack', 'listen') if f'_{m}_' in name), '?')
             ids = ' '.join(f'{k[0]}{i}:{n}({len(payloads[(k, i)])}u)'
                            for (k, i), n in sorted(count.items(), key=lambda kv: (-kv[1], kv[0])))
@@ -103,6 +160,12 @@ def main(paths):
         print('\nlisten sessions, one character a second (S: over 20 frames, .: some, _: none)')
         for when, what, line in timelines:
             print(f'{when} {what:12} {line}')
+    print('\nframes received on diagnostic request IDs (sent by another node, such as a disabler; never BlueV8)')
+    for when, first, n, final, ident, data in requests:
+        times = f'{first / 1000:8.3f}s' + (f' x{n} to {final / 1000:.3f}s' if n > 1 else '')
+        print(f'{when} {times} {ident:>8} {data}  {decode(ident, data)}')
+    if not requests:
+        print('none')
 
 
 if __name__ == '__main__':
