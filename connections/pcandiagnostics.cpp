@@ -791,7 +791,7 @@ QStringList PcanDiagnostics::recoverInterrupted(const QString& root, QStringList
                                  QStringLiteral("interrupted session: ") + why);
         if (errors) *errors << QStringLiteral("Interrupted session %1: %2").arg(QDir::toNativeSeparators(folder), why);
     };
-    const QRegularExpression atStart(QStringLiteral("^[0-9]{8}_[0-9]{2}-[0-9]{2}-[0-9]{2}_(send|listen)_S[0-9]+(?:-[0-9]+)?$"));
+    const QRegularExpression atStart(QStringLiteral("^[0-9]{8}_[0-9]{2}-[0-9]{2}-[0-9]{2}_(send|listen|ack)_S[0-9]+(?:-[0-9]+)?$"));
     for (const QFileInfo& info : parent.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         if (info.isSymLink() || info.isJunction()) continue;
         const QString path = info.absoluteFilePath();
@@ -846,7 +846,8 @@ QStringList PcanDiagnostics::recoverInterrupted(const QString& root, QStringList
                                             kind.captured(1) == QLatin1String("send"), sequence, ms,
                                             CaptureNaming::maxSessionName(parent.path(), longest, int(suffix.size())),
                                             {o.value("afm_disabler").toString(), // savvycan-cap#2
-                                             o.value("send_logic_groups").toArray()}) + suffix;
+                                             o.value("send_logic_groups").toArray(),
+                                             kind.captured(1) == QLatin1String("ack")}) + suffix;
         };
         QString target, why;
         for (int copy = 1; copy <= CaptureNaming::kMaxCopies && target.isEmpty(); ++copy) {

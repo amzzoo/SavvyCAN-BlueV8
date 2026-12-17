@@ -435,6 +435,10 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
     // as a capture does, under this scenario name; piStarted() enables Trace for it.
     const auto send = std::atomic_load(&mSendSink);
     const bool sendSession = activeSink && send && activeSink.get() == send.get();
+    // savvycan-cap#3: only a capture acknowledges by choice; a send session does anyway, the AFM live
+    // input never.
+    bool ack = false;
+    if (!liveInput && !activeSink) { QMutexLocker metadata(&mCaptureMetadataMutex); ack = mAcknowledge; }
     quint64 request = 0;
     bool previousLive = false, previousJs = false;
     {
@@ -464,14 +468,16 @@ bool PCANBasicConnection::requestStart(const QString& scenario, std::shared_ptr<
     const bool previousBySession = switchProtocol && manager->protocolFramesBySession(this);
     if (switchProtocol) manager->setProtocolFramesBySession(this, sendSession);
 
-    const bool accepted = QMetaObject::invokeMethod(this, [this, request, sink, activeSink, captureSink] {
+    const bool accepted = QMetaObject::invokeMethod(this, [this, request, sink, activeSink, captureSink, ack] {
         if (mStartRequest.load() == request && !mRetired && !mStopInFlight &&
             !mCaptureStopPending && !mReleaseUnknown && traceClosureSafe() &&
             (!activeSink || activeSink->writesAllowed())) {
             mStartLiveSink = sink;
             mStartActiveSink = activeSink;
             mStartCaptureSink = captureSink;
+            mStartAck = ack;
             start(); // runs on the existing Worker; SDK initialization never blocks the GUI
+            mStartAck = false;
             mStartCaptureSink.reset();
             mStartActiveSink.reset();
             mStartLiveSink.reset();
@@ -1057,6 +1063,7 @@ void PCANBasicConnection::piStarted()
     // Issue #4 7521941631: a capture may hand its frames to a passive JS sink too; Trace is
     // still enabled and verified as for every capture.
     const bool js = !live && bool(mStartCaptureSink);
+    const bool ack = !live && !active && mStartAck; // savvycan-cap#3: ACK checked, nothing sent
     mLiveSink = live ? mStartLiveSink : mStartCaptureSink;
     mActiveSink = mStartActiveSink;
     // An AFM live session never enables Trace: NotStarted ("not enabled") is its true state,
@@ -1089,7 +1096,7 @@ void PCANBasicConnection::piStarted()
     const QString name = startedUtc.toString("yyyyMMddTHHmmsszzz") + "-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
     int sequence = 0;
     QString why;
-    const QString folder = dir.mkpath(".") ? CaptureNaming::createSessionFolder(dir, startedUtc.toLocalTime(), active, &sequence, &why)
+    const QString folder = dir.mkpath(".") ? CaptureNaming::createSessionFolder(dir, startedUtc.toLocalTime(), active, &sequence, &why, ack)
                                            : QString();
     if (folder.isEmpty()) {
         mFailure = true;
@@ -1110,7 +1117,7 @@ void PCANBasicConnection::piStarted()
       const QString root = dir.absolutePath();
       const QString estimate = CaptureNaming::finalName(startedUtc.toLocalTime(), traced ? scenario : QString(), logic, active,
           sequence, 0, CaptureNaming::maxSessionName(root, CaptureNaming::kTraceFixedUnits, 0),
-          {traced ? disabler : QString(), groups});
+          {traced ? disabler : QString(), groups, ack});
       mTracePrefix = tracePrefix(name, scenario, CaptureNaming::traceScenarioRoom(root, estimate)); }
     {
         QMutexLocker folders(&mFolderMutex);
@@ -1118,7 +1125,7 @@ void PCANBasicConnection::piStarted()
         f.startPath = f.path = folder;
         f.scenario = traced ? scenario : QString(); // a Trace-off live session has no scenario
         f.logic = logic;
-        f.labels = {traced ? disabler : QString(), groups}; // like the scenario
+        f.labels = {traced ? disabler : QString(), groups, ack}; // like the scenario
         f.localStart = startedUtc.toLocalTime();
         f.send = active; // Send frames checked (an AFM bench's active session sends too)
         f.sequence = sequence;
@@ -1139,7 +1146,10 @@ void PCANBasicConnection::piStarted()
         {"capture_started_local", CaptureNaming::localIso(startedUtc)},
         // Issue #16: the JS Logic versions run in the session (the folder name's jsv); [] for none.
         {"js_logic_versions", QJsonArray::fromStringList(logic)},
-        {"mode", "passive Classic CAN"},
+        {"mode", ack ? "Classic CAN capture acknowledging received frames (listen-only OFF); nothing sent"
+                     : "passive Classic CAN"},
+        // savvycan-cap#3: whether the PCAN acknowledged frames (ACK checked, or a send session).
+        {"pcan_acknowledges", active || ack},
         {"health_file", "health.jsonl"}, {"events_file", "events.txt"},
         {"clock", "process steady milliseconds; unrelated to PCAN timestamp epoch"},
         {"event_preservation", "latest sampled text only; intermediate events not journalled; Status/Error raw text not saved"},
@@ -1194,8 +1204,9 @@ void PCANBasicConnection::piStarted()
     }
     if (!event(QString(active ? "session begin; " + mActiveSink->sessionMode() + (traced ? "; Trace 1.1 100us" : "; Trace not used")
                               : live ? "session begin; passive Classic CAN live input (AFM simulation); Trace not used"
-                                     : js ? "session begin; passive Classic CAN; Trace 1.1 100us; passive JS input attached"
-                                          : "session begin; passive Classic CAN; Trace 1.1 100us") +
+                                     : QString(ack ? "session begin; Classic CAN acknowledging (listen-only OFF, nothing sent)"
+                                                   : "session begin; passive Classic CAN") +
+                                       (js ? "; Trace 1.1 100us; passive JS input attached" : "; Trace 1.1 100us")) +
                "; completeness UNKNOWN; port=" + getPort())) { release(); return; }
     mRuntimeLogging = true; // all subsequent event() calls are memory-only, including startup/fatal release
     if (!mApi || !mApi->available()) { fail(mApi ? mApi->loadError() : "No PCAN API",PCAN_ERROR_OK); return; }
@@ -1207,7 +1218,7 @@ void PCANBasicConnection::piStarted()
     if (s != PCAN_ERROR_OK || condition != PCAN_CHANNEL_AVAILABLE) {
         fail("PCAN-USB channel unavailable or already occupied",s); return;
     }
-    const DWORD listenOnly = active ? PCAN_PARAMETER_OFF : PCAN_PARAMETER_ON;
+    const DWORD listenOnly = active || ack ? PCAN_PARAMETER_OFF : PCAN_PARAMETER_ON;
     if (!setChecked(PCAN_LISTEN_ONLY, listenOnly, "listen-only BEFORE initialize")) return;
     if (active && !mActiveSink->writesAllowed()) { release("active_start_canceled"); return; }
     s = mApi->initialize(mChannel,baudrate(mBusData[0].mBus.getSpeed()));
@@ -1215,7 +1226,7 @@ void PCANBasicConnection::piStarted()
     // Refuse capture, but still release that newly initialized channel.
     if (s == PCAN_ERROR_OK || s == PCAN_ERROR_CAUTION) { mInitialized = true; mDeviceReleased = false; }
     if (s != PCAN_ERROR_OK) { fail("CAN_Initialize",s); return; }
-    DWORD listen = active ? PCAN_PARAMETER_ON : PCAN_PARAMETER_OFF;
+    DWORD listen = listenOnly == PCAN_PARAMETER_ON ? PCAN_PARAMETER_OFF : PCAN_PARAMETER_ON; // the readback must change it
     s = mApi->get(mChannel,PCAN_LISTEN_ONLY,&listen,sizeof(listen));
     if (s != PCAN_ERROR_OK) { fail("listen-only AFTER initialize readback",s); return; }
     if (listen != listenOnly) {
@@ -1295,6 +1306,12 @@ void PCANBasicConnection::setNextSessionRoot(const QString& root)
 {
     QMutexLocker lock(&mCaptureMetadataMutex);
     mNextSessionRoot = root;
+}
+
+void PCANBasicConnection::setCaptureAcknowledges(bool on)
+{
+    QMutexLocker lock(&mCaptureMetadataMutex);
+    mAcknowledge = on;
 }
 
 void PCANBasicConnection::setCaptureLabels(const QString& disabler, const QString& videoName)

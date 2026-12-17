@@ -71,6 +71,11 @@ public:
     // the AFM disabler chosen (it replaced the trial number) for its session.json and folder name.
     // Recorded as given; nothing is published. Call before startCapture().
     void setCaptureLabels(const QString& disabler, const QString& videoName);
+    // savvycan-cap#3 12:49 ("ack按钮加在 开始采集的下面？ 有ack 就ack"): with ACK checked, the next capture
+    // (Trace ON; not a send session, which acknowledges anyway, nor the AFM live input) opens the PCAN
+    // with listen-only OFF: it acknowledges the frames it receives and sends none. Its folder name has
+    // "ack" for "listen", its session.json pcan_acknowledges. Call before startCapture().
+    void setCaptureAcknowledges(bool on);
     // Issue #2 audit: the folder the pre-Start check approved; the next session is created in
     // it even if the setting changes meanwhile. Ignored when a root was given at construction.
     void setNextSessionRoot(const QString& root);
@@ -165,6 +170,7 @@ private:
     QMutex mControlMutex; // serialize Start/Stop acceptance without holding it during SDK work
     QString mCaptureScenario = QStringLiteral("Cruise");
     QString mDisabler, mVideoName; // operator labels (issue #2, savvycan-cap#2); guarded like mCaptureScenario
+    bool mAcknowledge = false; // ACK checked (savvycan-cap#3); guarded like mCaptureScenario
     QString mNextSessionRoot;     // issue #2 audit; guarded like mCaptureScenario
     std::atomic<bool> mCaptureStopPending{false}, mStopInFlight{false};
     std::atomic<bool> mStartInFlight{false}, mStartSucceeded{false}, mRetirementInFlight{false};
@@ -189,6 +195,7 @@ private:
     std::shared_ptr<LiveInputSink> mStartLiveSink, mLiveSink;
     // Worker only: a capture's passive JS sink (Trace stays ON); becomes mLiveSink at Start.
     std::shared_ptr<LiveInputSink> mStartCaptureSink;
+    bool mStartAck = false; // worker only: the queued capture Start acknowledges (savvycan-cap#3)
     std::shared_ptr<ActiveLiveInputSink> mStartActiveSink, mActiveSink;
     std::shared_ptr<PcanSendSink> mSendSink; // atomic_load/atomic_store: read by any sender thread
     std::atomic<bool> mLiveInput{false}; // GUI snapshot: accepted Start or latest session is live input
