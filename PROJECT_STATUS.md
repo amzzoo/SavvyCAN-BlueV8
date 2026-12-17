@@ -1,7 +1,16 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：监看写待办不再粘到上一行（2026-12-17，分支 `codex/d2-windows-claude-watch-eol-20261217`）
+## 当前 Checkpoint：监看的新 issue 行写出是谁开的（2026-12-17，分支 `codex/d2-windows-claude-watch-opener-20261217`）
+
+维护者 savvycan-cap#4 14:45：「监控有问题吗」。他 12:35 开的 #4，监看 12:35:51 就报了，但那一行只有 `by=amzzoo/OWNER`。会话一分钟前自己开了 #3，把这一行也当成自己的删了，两个小时没回。7809679447 已告诉维护者原因和修法。
+- **修法：** 新 issue 的 CHANGE 行接 ` | opened by: 登录名/关系`；正文以【Claude Code 开头的加 `(Claude Code)`。开 issue 的人不是 `OWNER` 的，整行标 `[EXTERNAL …]`；读不到写 `UNKNOWN, read the issue`。
+- **测试：** `selftest.sh` 加 5 例（维护者开的、会话开的、外人开的、读不到、只查那一个 issue），改 1 例（新 issue 的行现在有 `opened by`）。
+- **验证：**
+  - `bash scripts/watch/selftest.sh` 100 过、0 失败。
+  - 拿真的 GitHub 查过：savvycan-cap#3 得 `amzzoo/OWNER (Claude Code)`，#4 得 `amzzoo/OWNER`。
+
+## 上一 Checkpoint：监看写待办不再粘到上一行（2026-12-17，分支 `codex/d2-windows-claude-watch-eol-20261217`）
 
 维护者 savvycan-cap#3 14:25：「监控收到了吗」。他 14:14 的留言，监看 14:14:11 就写进了待办，但会话 14:25 以后才被叫醒。
 - **原因：** 会话 13:4x 改写待办档时少了最后一个换行。监看追加的那一行接在了「等：」行的尾巴上，Mod 把它当成在等的行（Mod 日志 14:21:29 `items=0`）。14:25 的下一条留言是单独一行，Mod 马上叫醒了会话。
