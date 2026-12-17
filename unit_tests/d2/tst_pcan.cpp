@@ -29,6 +29,8 @@
 #include "bus_protocols/uds_handler.h"
 #include "bus_protocols/diagnosticsettings.h"
 #include "afm/afmrunsettings.h"
+#include <QAction>
+#include <QMenu>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSettings>
@@ -6093,7 +6095,7 @@ private slots:
         QCOMPARE(panel.selectAllButton()->text(), QString("Select All"));
         panel.selectAllButton()->click();
         QVERIFY(!panel.selected(s[0])); QVERIFY(!panel.selected(s[1])); QVERIFY(panel.selected(s[2])); QVERIFY(panel.selected(s[3]));
-        QVERIFY(!table->item(0, 0)->data(Qt::CheckStateRole).isValid()); // uploaded: no box
+        QCOMPARE(table->item(0, 0)->checkState(), Qt::Unchecked); // uploaded: a box for Delete Selected (#23 7803651042), not ticked by Select All
         QCOMPARE(table->item(1, 0)->checkState(), Qt::Unchecked); QCOMPARE(table->item(2, 0)->checkState(), Qt::Checked);
         QCOMPARE(panel.selectAllButton()->text(), QString("Select None"));
         panel.selectAllButton()->click(); QVERIFY(!panel.selected(s[2]) && !panel.selected(s[3]));
@@ -6125,6 +6127,68 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingSelected(), 60000);
         QCOMPARE(panel.uploadSelectedText(), QString("Done: 0 of 1 uploaded, 1 failed (see its row)"));
         QVERIFY(panel.selected(s[1])); // still ticked
+    }
+    // Issue #23 7803651042: the Capture Result window's menus. Select lists the days the sessions were
+    // started (a folder it cannot read is left out) and ticks one day's sessions, uploaded or not; Delete
+    // Selected asks once for all the ticked ones; one that cannot be deleted now keeps its tick and says
+    // why in its row. Open Capture Folder opens the capture root.
+    void captureResultMenus() {
+        SessionsR2 r2;
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const RootGuard guard(root.path());
+        const QDateTime day1(QDate(2026, 12, 15), QTime(12, 0)), day2(QDate(2026, 12, 16), QTime(12, 0)); // local
+        QStringList s;
+        for (const QDateTime& t : {day1, day1.addSecs(60), day2, day2.addSecs(60)})
+            s << makeCheckedSession(root.path(), sessionName(t.toUTC()));
+        for (const QString& folder : s) QVERIFY(saveCheck(folder));
+        QVERIFY(QDir(root.path()).mkdir("not a session"));
+        CaptureSessionsPanel panel;
+        QVERIFY(uploadAndWait(panel, s[0]));
+        QCOMPARE(panel.days(), QList<QDate>({day1.date(), day2.date()}));
+        auto* select = panel.findChild<QMenu*>("menuSelectDay"); QVERIFY(select);
+        emit select->aboutToShow();
+        QCOMPARE(select->actions().size(), 2);
+        QCOMPARE(select->actions().at(0)->text(), QString("2026-12-15 (2)"));
+        QCOMPARE(select->actions().at(1)->text(), QString("2026-12-16 (2)"));
+        select->actions().at(1)->trigger();
+        QVERIFY(!panel.selected(s[0]) && !panel.selected(s[1]) && panel.selected(s[2]) && panel.selected(s[3]));
+        select->actions().at(0)->trigger(); // only that day's
+        QVERIFY(panel.selected(s[0]) && panel.selected(s[1]) && !panel.selected(s[2]) && !panel.selected(s[3]));
+        QCOMPARE(panel.uploadSelectedButton()->text(), QString("Upload Selected (1)")); // s[0] is uploaded
+
+        QString asked;
+        bool answer = false;
+        CaptureSessionsPanel::answerForTest = [&](const QString& question) { asked = question; return answer; };
+        auto reset = qScopeGuard([] { CaptureSessionsPanel::answerForTest = nullptr; CaptureSessionsPanel::openFolderForTest = nullptr; });
+        auto* del = panel.findChild<QAction*>("actionDeleteSelected"); QVERIFY(del && del->isEnabled());
+        del->trigger(); // No: nothing is deleted
+        QVERIFY2(asked.startsWith("Delete these 2 capture sessions?\n\n"), qPrintable(asked));
+        QVERIFY(asked.contains(day1.toString("yyyy-MM-dd HH:mm:ss")) && asked.contains(day1.addSecs(60).toString("yyyy-MM-dd HH:mm:ss")));
+        QVERIFY(!asked.contains("2026-12-16"));
+        QVERIFY(QDir(s[0]).exists() && QDir(s[1]).exists());
+        answer = true;
+        QCOMPARE(panel.deleteSelected(), 2);
+        QVERIFY(!QDir(s[0]).exists() && !QDir(s[1]).exists() && QDir(s[2]).exists());
+        QCOMPARE(panel.sessions().size(), 2);
+        QCOMPARE(panel.days(), QList<QDate>({day2.date()}));
+        QVERIFY(!del->isEnabled()); // nothing ticked
+
+        // One being checked is not deleted: it stays ticked and its row says why; the other goes.
+        panel.selectDay(day2.date());
+        QVERIFY(panel.checkFolder(s[3]));
+        QCOMPARE(panel.deleteSelected(), 1);
+        QVERIFY(asked.contains("1 of the ticked sessions cannot be deleted now"));
+        QVERIFY(!QDir(s[2]).exists() && QDir(s[3]).exists());
+        QVERIFY(panel.selected(s[3]));
+        QCOMPARE(panel.error(s[3]), QString("This session is being checked: delete it when the check has finished."));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.working(), 30000);
+
+        QString opened;
+        CaptureSessionsPanel::openFolderForTest = [&opened](const QString& folder) { opened = folder; };
+        auto* open = panel.findChild<QPushButton*>("btnOpenCaptureFolder"); QVERIFY(open);
+        open->click();
+        QCOMPARE(QDir::cleanPath(opened), QDir::cleanPath(root.path()));
+        QVERIFY(panel.uploadMenu() && panel.uploadMenu()->title() == QString("Upload to R2"));
     }
     // A session that fails keeps its error in its row and the next goes on; without an R2 key, which
     // every session would miss, Upload Selected ends at the first and says why.

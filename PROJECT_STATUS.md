@@ -1,7 +1,21 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：报文表先出现的在上、橙色只标回答我们的、只列自己发的窗口（2026-12-17，分支 `codex/d2-windows-claude-issue23-answers-20261217`）
+## 当前 Checkpoint：Capture Result 加菜单 Select、Delete、Upload to R2 和 Open Capture Folder（2026-12-17，分支 `codex/d2-windows-claude-issue23-capmenu-20261217`）
+
+维护者 #23 7803651042：「capture result 加一个菜单 就是删除，选择的行可以删除，加一个菜单 选择哪一天的行……加一个按钮 打开采集目录，再加一个菜单 upload to r2」「软件宽度照这个来」（977×763 的截图）。
+- **Select：** 列出采集目录里各会话是哪天开始的，每天后面写几个。点一天就只勾那天的行。认不出的文件夹不列（和列表一样）。
+- **Delete → Delete Selected…：** 删勾选的行，只问一次（列出每个会话；文件夹里有不进 ZIP 的文件的也列出）。只删本机的，R2 上的不动，和每行的 Delete 一样。
+- **Upload to R2：** 就是 File → Upload to R2 的那两项（Folder…、ZIP…），同一个功能。
+- **Open Capture Folder：** 用资源管理器打开采集目录，没有就先建。
+- **勾选：** 上传过的行现在也能勾（为了删）。Select All 和 Upload Selected 还是只算没上传的；上传成功的会话自动取消勾。
+- **保护（防误操作，请审）：** 正在采集、检查或上传的行不删，留着勾，行里写原因；Upload Selected 正在跑时 Delete Selected 不能点；问的时候开始了采集或上传的，删之前再查一次。
+- **宽度：** V242.249 以后加的控件把主窗口撑宽了：左边「Show sent frames」「Only new since sending…」「Sent Frames Window」一排比下面的计数宽，右边 Groups 放在 Update AFM Logic 旁边比 Vehicle State 下拉宽。改成两排（Show sent frames 和 Sent Frames Window 一排，Only new since sending 一排），Groups 放到 Update AFM Logic 下面。布局测试查：左栏不比计数宽、右栏不比 Vehicle State 下拉宽。不直接查「≤977」：测试环境的字体不是 PC 的，那里光计数就比 977 宽（CI run 50040053045 失败在这条）。
+- **测试：** 新加 `captureResultMenus`（按天勾、删两个、No 不删、检查中的不删并写原因、打开目录）；`captureSessionsUploadSelected` 里上传过的行改成有勾选框、不被 Select All 勾；主窗口布局测试查 Upload to R2 菜单和宽度。
+- **验证：** 没有在本机编测；CI 见合并记录。
+
+
+## 上一 Checkpoint：报文表先出现的在上、橙色只标回答我们的、只列自己发的窗口（2026-12-17，分支 `codex/d2-windows-claude-issue23-answers-20261217`）
 
 维护者 #23 7803210799：「回应是猜测 可能是回应的别人的报文？」「软件可能会发几百个id报文 是几百行吗？ 可以开2个窗口」；7803391034：「诊断报文一块在上 没必要 有颜色分别就行了」「改成先出现的在上面」。
 - **排序：** 一张表，按 ID 第一次出现的先后，先出现的在上，新 ID 加在最下面，已有的行位置不变。不再分诊断块。

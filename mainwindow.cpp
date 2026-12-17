@@ -690,16 +690,20 @@ MainWindow::MainWindow(QWidget *parent) :
         onlyNew->setObjectName(QStringLiteral("cbOnlyNewSinceSending"));
         onlyNew->setToolTip(tr("Only the received IDs that appeared, or came back after stopping, after BlueV8 last "
                                "started sending an ID it was not sending"));
-        auto* liveFilters = new QHBoxLayout;
-        liveFilters->setContentsMargins(0, 0, 0, 0);
-        liveFilters->addWidget(showSent);
-        liveFilters->addWidget(onlyNew);
         // Issue #23 7803210799: hundreds of IDs sent are hundreds of rows; a second window lists only them.
         auto* sentWindow = new QPushButton(tr("Sent Frames Window"), column);
         sentWindow->setObjectName(QStringLiteral("btnSentFramesWindow"));
         sentWindow->setToolTip(tr("A second window with only the frames this program sends, one row per ID"));
-        liveFilters->addWidget(sentWindow);
-        liveFilters->addStretch(1);
+        // Issue #23 7803651042 ("软件宽度照这个来", V242.249 at 977 wide): two rows, so they make the
+        // column no wider than the counts under it.
+        auto* liveFilters = new QVBoxLayout;
+        liveFilters->setContentsMargins(0, 0, 0, 0);
+        auto* sentRow = new QHBoxLayout;
+        sentRow->addWidget(showSent);
+        sentRow->addWidget(sentWindow);
+        sentRow->addStretch(1);
+        liveFilters->addLayout(sentRow);
+        liveFilters->addWidget(onlyNew);
         columnLayout->addLayout(liveFilters);
         columnLayout->addWidget(sessionsPanel->launcher(column));
         columnLayout->addWidget(leftStats);
@@ -916,6 +920,9 @@ MainWindow::MainWindow(QWidget *parent) :
         uploadFolderAction->setObjectName(QStringLiteral("actionUploadFolderToR2"));
         auto* uploadZipAction = uploadMenu->addAction(tr("ZIP…"));
         uploadZipAction->setObjectName(QStringLiteral("actionUploadZipToR2"));
+        // Issue #23 7803651042: the same two in the Capture Result window's Upload to R2 menu.
+        sessionsPanel->uploadMenu()->addAction(uploadFolderAction);
+        sessionsPanel->uploadMenu()->addAction(uploadZipAction);
         // Issue #4 7533130257: the one entry for BlueV8's own settings (R2, capture folder, send and
         // diagnostic parameters, with SavvyCAN's GitHub account beside R2). SavvyCAN's own entries
         // (Preferences, GitHub Account) stay as they are.
