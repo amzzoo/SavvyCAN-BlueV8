@@ -7,8 +7,16 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin"
 # The stub prints answer number N of the test (or the last one there is) and returns its status.
+# A query for an issue's comments is answered by comments.out (comments.rc) instead, without using a
+# number, and its arguments are kept in comments.args.
 cat > "$T/bin/gh" << 'EOF'
 #!/bin/bash
+case "$*" in
+  *"/comments?"*)
+    printf '%s\n' "$@" >> "$STUB/comments.args"
+    cat "$STUB/comments.out" 2>/dev/null
+    exit "$(cat "$STUB/comments.rc" 2>/dev/null || echo 0)" ;;
+esac
 n=$(($(cat "$STUB/n" 2>/dev/null || echo 0) + 1))
 echo "$n" > "$STUB/n"
 while [ "$n" -gt 1 ] && [ ! -f "$STUB/out.$n" ]; do n=$((n - 1)); done
@@ -189,6 +197,36 @@ no "trust: the owner's issue is not marked" grep -q 'issue #12 .*EXTERNAL' "$D/t
 ok "trust: the owner's issue reaches the todo" grep -q 'CHANGE o/a issue #12 ' "$D/todo.txt"
 ok "trust: the mark is in the log too" grep -q 'PR #13 .*EXTERNAL' "$D/events.log"
 
+# Each comment since the issue's previous line, with its author; the session's own replies marked
+# (2026-12-17: the maintainer's comment on #23 was taken for the session's own: both post as owner).
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+printf '%s\n' 'o/OWNER' 'o/OWNER (Claude Code)' > "$STUB/comments.out"
+run 3
+ok "comments: each new one with its author, the session's marked" grep -q 'CHANGE o/a issue #4 OPEN comments=2 .* | new comments: o/OWNER, o/OWNER (Claude Code)$' "$D/todo.txt"
+ok "comments: asked for those since the previous line" grep -qx 'repos/o/a/issues/4/comments?since=2026-01-01T00:00:00Z&per_page=100' "$STUB/comments.args"
+ok "comments: a new issue is not asked" test "$(grep -c '^repos/' "$STUB/comments.args")" = 1
+ok "comments: a new issue's line as before" grep -q 'CHANGE o/a issue #9 OPEN comments=0 updated=2026-01-02T00:00:00Z by=o/OWNER a new request$' "$D/todo.txt"
+no "comments: the owner's are no report" grep -q EXTERNAL "$D/todo.txt"
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+printf '%s\n' 'o/OWNER (Claude Code)' 'stranger/NONE' > "$STUB/comments.out"
+run 3
+ok "comments: an outside one among them marks the line, though the latest is the owner's" grep -q 'issue #4 .*by=o/OWNER .*new comments: o/OWNER (Claude Code), stranger/NONE \[EXTERNAL author stranger/NONE' "$D/todo.txt"
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+echo 1 > "$STUB/comments.rc"
+run 3
+ok "comments: unreadable, said so" grep -q 'issue #4 .* | new comments: UNKNOWN, read the issue$' "$D/todo.txt"
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+run 3
+ok "comments: none (a title or state change)" grep -q 'issue #4 .* | new comments: none$' "$D/todo.txt"
+
 new
 echo "$A" | sed 's/ by=o\/OWNER//' > "$D/watch.snapshot"   # saved by a watcher from before by=
 echo "$B" > "$STUB/out.1"
@@ -209,6 +247,16 @@ if command -v jq > /dev/null; then
   ok "query: latest commenter wins" grep -q '^o/a issue #4 OPEN comments=1 updated=U by=x/NONE t$' <(printf '%s\n' "$out")
   ok "query: no comment, deleted author" grep -q '^o/a issue #5 OPEN comments=0 updated=U by=ghost/NONE t$' <(printf '%s\n' "$out")
   ok "query: PR author" grep -q '^o/a PR #6 OPEN updated=U by=o/OWNER t$' <(printf '%s\n' "$out")
+  # The comments query of newcomments against a canned REST answer.
+  eval "$(sed -n "/^CJQ='/,/'\$/p" "$HERE/watch.sh")"
+  C='[{"user":{"login":"o"},"author_association":"OWNER","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","body":"old"},
+   {"user":{"login":"o"},"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","updated_at":"2026-01-02T00:00:00Z","body":"do X"},
+   {"user":{"login":"o"},"author_association":"OWNER","created_at":"2026-01-02T00:00:01Z","updated_at":"2026-01-02T00:00:01Z","body":"【Claude Code（Opus 5.5）→ 维护者】 ok"},
+   {"user":{"login":"x"},"author_association":"NONE","created_at":"2025-12-01T00:00:00Z","updated_at":"2026-01-03T00:00:00Z","body":null}]'
+  out=$(printf '%s' "$C" | jq -r '"2026-01-01T00:00:00Z" as $since | '"$CJQ")
+  ok "comments query: new ones, the session's marked, an edit said" test "$out" = 'o/OWNER
+o/OWNER (Claude Code)
+x/NONE edited'
 fi
 
 # savvycan-cap#2: the R2 capture bucket, listed every poll here (R2_EVERY=1).
