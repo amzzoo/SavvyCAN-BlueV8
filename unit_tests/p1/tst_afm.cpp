@@ -390,8 +390,21 @@ class TestP1Afm : public QObject
         connect(worker, &AfmSimWorker::faulted, &context, [&] { faulted = true; });
         connect(worker, &AfmSimWorker::finished, &context, [&](const AfmSimSummary &s) { result.summary = s; result.finished = true; });
         thread.start();
+        // The send groups the script declares, as the app passes them (savvycan-cap#4: a logic with
+        // sendGroups faulted here, given none). On as in a new install: none turned off, Engage up, so
+        // the groups in engageGroups are off. A list the app would refuse leaves both empty, and the
+        // logic's own list then faults the run.
+        QStringList groups, engage;
+        QString groupsError;
+        if (!AfmLogic::declaredGroups(script, &groups, &groupsError, &engage)) groups.clear(), engage.clear();
+        QStringList active;
+        for (const QString &group : groups)
+            if (!engage.contains(group)) active.append(group);
+        shared->setActiveGroups(active, false);
         // Replay, outputs queued (as for sending) so every one of them can be compared.
-        QMetaObject::invokeMethod(worker, [worker, script, input] { worker->begin(script, input, false, true); });
+        QMetaObject::invokeMethod(worker, [worker, script, input, groups, engage] {
+            worker->begin(script, input, false, true, false, groups, engage);
+        });
         quint64 received = 0;
         for (const CommFrame &f : input) received += f.isReceived();
         (void)QTest::qWaitFor([&] { return faulted || shared->inputFrames.load() + shared->filtered.load() == received; }, 20000);

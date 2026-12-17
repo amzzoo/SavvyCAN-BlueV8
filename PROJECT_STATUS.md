@@ -1,7 +1,16 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：监看的新 issue 行写出是谁开的（2026-12-17，分支 `codex/d2-windows-claude-watch-opener-20261217`）
+## 当前 Checkpoint：离线回放测试支持发送组（2026-12-17，分支 `codex/d2-windows-claude-replay-groups-20261217`）
+
+savvycan-cap#4 要写 GM 发送组逻辑时发现：`replayVectors` 的回放不把脚本声明的发送组交给引擎，带 `sendGroups` 的逻辑载入就 FAULT（`sendGroups: the logic's list is not the one written in the script`），所以「只改逻辑时跑 replayVectors」对带组的逻辑用不了。
+- **修法（只改测试）：** `tst_afm.cpp` 的 `replay()` 照程序的做法用 `AfmLogic::declaredGroups` 读出组，按新装的程序设开关：声明的组都开着，`engageGroups` 里的组关着（Engage 没按）。
+- **新例子：** `afm/examples/groups-example.{js,test.json}`（合成数据）：Idle 组开着、每 10 ms 发 0x300；Cylinders 组等 Engage、不发。`afm/API.md`「离线测试」补一句。
+- **验证：**
+  - 本机修之前：GM 逻辑的向量载入就 FAULT。
+  - 本机修之后：`replayVectors` 6/0（含新例子），GM 逻辑向量 3/0。
+
+## 上一 Checkpoint：监看的新 issue 行写出是谁开的（2026-12-17，分支 `codex/d2-windows-claude-watch-opener-20261217`）
 
 维护者 savvycan-cap#4 14:45：「监控有问题吗」。他 12:35 开的 #4，监看 12:35:51 就报了，但那一行只有 `by=amzzoo/OWNER`。会话一分钟前自己开了 #3，把这一行也当成自己的删了，两个小时没回。7809679447 已告诉维护者原因和修法。
 - **修法：** 新 issue 的 CHANGE 行接 ` | opened by: 登录名/关系`；正文以【Claude Code 开头的加 `(Claude Code)`。开 issue 的人不是 `OWNER` 的，整行标 `[EXTERNAL …]`；读不到写 `UNKNOWN, read the issue`。
