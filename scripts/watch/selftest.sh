@@ -16,6 +16,22 @@ cat "$STUB/out.$n"
 exit "$(cat "$STUB/rc.$n" 2>/dev/null || echo 0)"
 EOF
 chmod +x "$T/bin/gh"
+# savvycan-cap#2: the curl stub answers R2 listings the same way (r2.N, r2rc.N) and keeps what it
+# was given: its arguments (curl.args) and its standard input, where the key must be (curl.stdin.N).
+cat > "$T/bin/curl" << 'EOF'
+#!/bin/bash
+n=$(($(cat "$STUB/cn" 2>/dev/null || echo 0) + 1))
+echo "$n" > "$STUB/cn"
+printf '%s\n' "$@" >> "$STUB/curl.args"
+cat > "$STUB/curl.stdin.$n"
+while [ "$n" -gt 1 ] && [ ! -f "$STUB/r2.$n" ]; do n=$((n - 1)); done
+out=
+prev=
+for a in "$@"; do [ "$prev" = -o ] && out=$a; prev=$a; done
+if [ -n "$out" ]; then cat "$STUB/r2.$n" > "$out" 2>/dev/null; else cat "$STUB/r2.$n" 2>/dev/null; fi
+exit "$(cat "$STUB/r2rc.$n" 2>/dev/null || echo 0)"
+EOF
+chmod +x "$T/bin/curl"
 REALPATH=$PATH
 PATH="$T/bin:$PATH"
 
@@ -36,7 +52,7 @@ new() {   # a fresh session directory and stub answers
   export STUB=$D/stub
   mkdir "$STUB"
   : > "$D/todo.txt"
-  printf 'REPOS="o/a o/b"\nINTERVAL=0\n' > "$D/watch.conf"
+  printf 'REPOS="o/a o/b"\nINTERVAL=0\nR2_ID_VAR=WATCH_TEST_R2_ID\nR2_KEY_VAR=WATCH_TEST_R2_KEY\n' > "$D/watch.conf"
 }
 run() { WATCH_MAX_POLLS=$1 bash "$HERE/watch.sh" run "$D" > "$D/out" 2>&1; }
 A='o/a branch main 1111111
@@ -194,6 +210,79 @@ if command -v jq > /dev/null; then
   ok "query: no comment, deleted author" grep -q '^o/a issue #5 OPEN comments=0 updated=U by=ghost/NONE t$' <(printf '%s\n' "$out")
   ok "query: PR author" grep -q '^o/a PR #6 OPEN updated=U by=o/OWNER t$' <(printf '%s\n' "$out")
 fi
+
+# savvycan-cap#2: the R2 capture bucket, listed every poll here (R2_EVERY=1).
+obj() { printf '<Contents><Key>captures/%s</Key><LastModified>2026-12-17T10:00:00.000Z</LastModified><ETag>"e"</ETag><Size>%s</Size><StorageClass>STANDARD</StorageClass></Contents>' "$1" "$2"; }
+page() { printf '<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>bluev8-capture</Name><Prefix>captures/</Prefix><IsTruncated>%s</IsTruncated>%s%s</ListBucketResult>\n' "$1" "$2" "$3"; }
+L1=$(page false "" "$(obj 20261217_10-00-00_KeyRun_noafm_listen_S01_60s.zip 1000)$(obj 20261217_10-05-00_claude_old_listen_S02_60s.zip 2000)")
+L2=$(page false "" "$(obj 20261217_10-00-00_KeyRun_noafm_listen_S01_60s.zip 1000)$(obj 20261217_10-05-00_claude_old_listen_S02_60s.zip 2000)$(obj 20261217_11-00-00_Claude_3time_listen_S03_60s.zip 3000)$(obj 20261217_11-05-00_other_listen_S04_60s.zip 4000)")
+
+new
+echo 'R2_EVERY=1' >> "$D/watch.conf"
+echo "$A" > "$STUB/out.1"
+run 2
+ok "r2 no key: logged once" test "$(grep -c 'no R2 key (WATCH_TEST_R2_ID, WATCH_TEST_R2_KEY)' "$D/events.log")" = 1
+ok "r2 no key: nothing in the todo" test ! -s "$D/todo.txt"
+no "r2 no key: R2 not called" test -e "$STUB/curl.args"
+
+export WATCH_TEST_R2_ID=test-id WATCH_TEST_R2_KEY=s3cr3t-key
+new
+echo 'R2_EVERY=1' >> "$D/watch.conf"
+echo "$A" > "$STUB/out.1"
+echo "$L1" > "$STUB/r2.1"
+echo "$L2" > "$STUB/r2.2"
+run 2
+ok "r2 baseline: logged" grep -q "watching R2 bluev8-capture/captures/: 2 objects" "$D/events.log"
+ok "r2 new: the one with claude in its name (any case), with its size" \
+   grep -q 'R2 NEW bluev8-capture/captures/20261217_11-00-00_Claude_3time_listen_S03_60s.zip size=3000: ' "$D/todo.txt"
+ok "r2 new: exactly that line" test "$(grep -c . "$D/todo.txt")" = 1
+ok "r2: snapshot saved" test "$(grep -c . "$D/r2.snapshot")" = 4
+no "r2: the key is not on curl's command line" grep -q 's3cr3t-key' "$STUB/curl.args"
+ok "r2: the key is on curl's standard input" grep -q 'user = "test-id:s3cr3t-key"' "$STUB/curl.stdin.1"
+ok "r2: signed for R2" grep -qx 'aws:amz:auto:s3' "$STUB/curl.args"
+
+new
+echo 'R2_EVERY=1' >> "$D/watch.conf"
+echo "$A" > "$STUB/out.1"
+echo "$L1" > "$STUB/r2.1"
+echo '<?xml version="1.0"?><Error><Code>InternalError</Code></Error>' > "$STUB/r2.2"; echo 22 > "$STUB/r2rc.2"
+echo 'not xml at all' > "$STUB/r2.3"
+echo "$L1" > "$STUB/r2.4"
+run 4
+ok "r2 failed listings: nothing reported" test ! -s "$D/todo.txt"
+ok "r2 failed listings: the snapshot is the good one" test "$(grep -c . "$D/r2.snapshot")" = 2
+
+new
+echo 'R2_EVERY=1' >> "$D/watch.conf"
+echo "$A" > "$STUB/out.1"
+echo 'captures/20261217_10-00-00_KeyRun_noafm_listen_S01_60s.zip 1000' > "$D/r2.snapshot"
+page true "<NextContinuationToken>tok-1</NextContinuationToken>" "$(obj 20261217_10-00-00_KeyRun_noafm_listen_S01_60s.zip 1000)" > "$STUB/r2.1"
+page false "" "$(obj 20261217_12-00-00_unplug_claude_listen_S05_90s.zip 5000)" > "$STUB/r2.2"
+run 1
+ok "r2 saved snapshot + two pages: the new one on page 2 reported" \
+   grep -q 'R2 NEW bluev8-capture/captures/20261217_12-00-00_unplug_claude_listen_S05_90s.zip size=5000' "$D/todo.txt"
+ok "r2 two pages: page 2 asked with the token" grep -qx 'continuation-token=tok-1' "$STUB/curl.args"
+
+# watch.sh get: one object, named as an R2 NEW line names it.
+G=20261217_冷车_claude_listen_S01_60s.zip
+new
+echo 'capture bytes' > "$STUB/r2.1"
+ok "r2 get: downloads" bash "$HERE/watch.sh" get "$D" "bluev8-capture/captures/$G" "$D/got.zip"
+ok "r2 get: the file has what R2 sent" test "$(cat "$D/got.zip")" = 'capture bytes'
+ok "r2 get: Chinese in the name is percent-encoded, bucket once" \
+   grep -qx 'https://5d6b524fafd57da2bd6990edc13015c1.r2.cloudflarestorage.com/bluev8-capture/captures/20261217_%E5%86%B7%E8%BD%A6_claude_listen_S01_60s.zip' "$STUB/curl.args"
+no "r2 get: the key is not on curl's command line" grep -q 's3cr3t-key' "$STUB/curl.args"
+no "r2 get: no .part left" test -e "$D/got.zip.part"
+new
+echo 22 > "$STUB/r2rc.1"
+no "r2 get: a failed download fails" bash "$HERE/watch.sh" get "$D" "captures/$G" "$D/got.zip"
+no "r2 get: a failed download leaves no file" test -e "$D/got.zip"
+no "r2 get: a failed download leaves no .part" test -e "$D/got.zip.part"
+unset WATCH_TEST_R2_ID WATCH_TEST_R2_KEY
+new
+bash "$HERE/watch.sh" get "$D" "captures/$G" "$D/got.zip" > /dev/null 2>&1
+ok "r2 get without a key: exit 2" test $? = 2
+no "r2 get without a key: R2 not called" test -e "$STUB/curl.args"
 
 if [ "$1" = --live ]; then
   PATH=$REALPATH
