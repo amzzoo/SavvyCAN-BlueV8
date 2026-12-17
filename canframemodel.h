@@ -225,6 +225,15 @@ public:
     void setOnlyNewSinceSending(bool only);
     qint64 sendingStartedMs() const { return mSendStartMs; } // 0: nothing sent since the list was cleared
     static QColor newSinceSendingColor() { return QColor(0xff, 0xf9, 0xc4); }
+    // Issue #23 7803210799: the second window lists only the rows of the frames this program sends.
+    void setOnlySent(bool only);
+    // Issue #23 7803210799: whom a received diagnostic answer answers, by its ID (DiagnosticIds::
+    // answerIdFits) and time: Ours, it fits a request (or flow control) this program sent within
+    // the response window; Shared, it also fits another device's request in that time (the ECU
+    // answers once, so whose it is cannot be told); Others, it fits none of ours. Ours and Shared
+    // are orange (Shared in italics); Others look like any frame of another device.
+    enum class Answer { None, Ours, Shared, Others };
+    int answerWindowMs = 0; // the ISO-TP response window (Send and diagnostics settings), read when the list is cleared
     std::function<qint64()> nowMs; // tests: instead of the PC's clock (ms since 1970)
 
 private:
@@ -234,6 +243,7 @@ private:
         qint64 firstMs = 0, lastMs = 0, gapMs = 0;
         // Per byte: when it last changed (at first, when the ID appeared), and when it was marked (0: not).
         QList<qint64> changedMs, markedMs;
+        Answer answer = Answer::None; // a received diagnostic answer: whom its latest frame answers
         bool stopped(qint64 at) const { return at - lastMs > std::clamp<qint64>(3 * gapMs, SilentMs, MaxSilentMs); }
     };
     bool newSinceSending(const Row &row) const { return mSendStartMs && row.frame.isReceived() && row.firstMs >= mSendStartMs; }
@@ -244,9 +254,13 @@ private:
     void sourceChanged();   // after a reset of the model
     const CommFrameModel *frames() const { return qobject_cast<const CommFrameModel *>(sourceModel()); }
 
+    Answer answerOf(quint32 id, qint64 at) const;
+
     bool mLive = false;
-    bool mShowSent = true, mOnlyNew = false;
+    bool mShowSent = true, mOnlyNew = false, mOnlySent = false;
     qint64 mSendStartMs = 0;
+    // Issue #23: when each diagnostic request ID was last sent by this program, and by another device.
+    QHash<quint32, qint64> mOurRequests, mTheirRequests;
     QHash<quint64, Row> mIds;     // every ID since the list was cleared, filtered out or not
     QList<quint64> mNew;          // of those, not in an order yet
     QList<quint64> mDiagnostic, mOther; // the two blocks' orders

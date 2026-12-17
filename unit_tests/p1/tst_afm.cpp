@@ -25,6 +25,7 @@
 #include <QLabel>
 #include <QScrollBar>
 #include <QPushButton>
+#include <QTableView>
 #include <QMessageBox>
 #include <QScopeGuard>
 #include "github/githubsettings.h"
@@ -594,6 +595,7 @@ private slots:
         auto *showSent = window->findChild<QWidget *>(QStringLiteral("cbShowSentFrames"));
         QVERIFY(showSent && showSent->parentWidget() == column);
         QCOMPARE(column->layout()->itemAt(3)->layout()->indexOf(showSent), 0);
+        QCOMPARE(column->layout()->itemAt(3)->layout()->indexOf(window->findChild<QWidget *>(QStringLiteral("btnSentFramesWindow"))), 2); // #23 7803210799
         // Issue #22 7783328597: the button of the Capture Result window and the latest check, above Send Logic.
         auto *result = window->findChild<QWidget *>(QStringLiteral("captureResultRow"));
         QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 4);
@@ -2154,6 +2156,26 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         onlyNew->setChecked(false);
         QCOMPARE(view->model()->rowCount(), 121);
         QCOMPARE(id(0), QStringLiteral("7E0"));
+        // Issue #23 7803210799: the button beside the boxes opens a second window with only the frames
+        // this program sends; a second click shows the same window.
+        auto *sentButton = window->findChild<QPushButton *>(QStringLiteral("btnSentFramesWindow"));
+        QVERIFY(sentButton && sentButton->parentWidget() == showSent->parentWidget());
+        sentButton->click();
+        auto *sentWindow = window->findChild<QWidget *>(QStringLiteral("sentFramesWindow"));
+        QVERIFY(sentWindow && sentWindow->isWindow() && sentWindow->isVisible());
+        auto *sentView = sentWindow->findChild<QTableView *>(QStringLiteral("sentFramesView"));
+        auto *sentLive = sentView ? qobject_cast<CommFrameLiveView *>(sentView->model()) : nullptr;
+        QVERIFY(sentLive && sentLive->isLive());
+        emit CANConManager::getInstance()->framesSent({sent});
+        sentLive->refreshLive();
+        QCOMPARE(sentView->model()->rowCount(), 1);
+        QCOMPARE(sentView->model()->index(0, int(Column::FrameId)).data().toString(), QStringLiteral("7E0"));
+        sentButton->click();
+        QCOMPARE(window->findChildren<QWidget *>(QStringLiteral("sentFramesWindow")).size(), 1);
+        sentWindow->close();
+        QTRY_VERIFY(!window->findChild<QWidget *>(QStringLiteral("sentFramesWindow")));
+        window->refreshFrameTable();
+        QCOMPARE(view->model()->rowCount(), 121);
 
         QSignalSpy centre(window, &MainWindow::sendCenterTimeID);
         window->gridDoubleClicked(view->model()->index(1, 0));

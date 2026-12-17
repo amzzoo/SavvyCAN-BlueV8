@@ -270,14 +270,14 @@ private slots:
         QCOMPARE(shownIds(view), QStringList({"7E8", "100"}));
         QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:12"));
         QVERIFY(yellow(0) && yellow(1));
-        QCOMPARE(text(0), CommFrameModel::answerColor());
+        QCOMPARE(text(0), QColor(Qt::black)); // issue #23: an answer to no request of ours looks like any frame
         QCOMPARE(text(1), QColor(Qt::black)); // readable on yellow in a dark theme too
         for (int s = 0; s < 36; ++s) { now += 1000; add(0x100); } // 7E8 was there once
         QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:48"));
         QCOMPARE(time(0), QStringLiteral("13:05:12 – 13:05:12"));
         QVERIFY(!yellow(0) && !yellow(1));
         QCOMPARE(text(1), normal);
-        QVERIFY(text(0) != CommFrameModel::answerColor()); // stopped: faded
+        QVERIFY(text(0) != normal); // stopped: faded
 
         now += 5000; // up to this it has not stopped
         QCOMPARE(text(1), normal);
@@ -454,6 +454,97 @@ private slots:
         QCOMPARE(view.rowCount(), 0); // still only new: nothing was sent since the list was cleared
         view.setOnlyNewSinceSending(false);
         QCOMPARE(shownIds(view), QStringList({"100"}));
+    }
+
+    // Issue #23 7803210799: whom a diagnostic answer answers. Orange only for an answer that fits a
+    // request (or flow control) this program sent within the response window; "Rx ?" when another
+    // device asked the same ECU in that time; otherwise it looks like any frame (black on yellow while
+    // new). A consecutive frame goes on with its answer; "response pending" starts the window again.
+    // The second window's view lists only the IDs this program sends.
+    void liveViewTellsWhoseAnswer() {
+        CommFrameModel model; model.setInterpretMode(false);
+        Utility::decimalMode = false; // a test before this one may have left it on
+        CommFrameLiveView view; view.setSourceModel(&model);
+        view.answerWindowMs = 150;
+        qint64 now = 1000000; view.nowMs = [&now] { return now; };
+        const auto receive = [&](quint32 id, const char *hex = "0102") {
+            CommFrame f = frame(id); f.setExtendedFrameFormat(id > 0x7FF); f.setPayload(QByteArray::fromHex(hex));
+            model.addFrames(nullptr, {f}); model.sendBulkRefresh();
+        };
+        const auto send = [&](quint32 id) {
+            CommFrame f = frame(id); f.setExtendedFrameFormat(id > 0x7FF); f.setReceived(false);
+            view.addSent(f); view.refreshLive();
+        };
+        const auto rowOf = [&](quint32 id) {
+            for (int r = 0; r < view.rowCount(); ++r)
+                if (view.index(r, int(Column::FrameId)).data().toString().endsWith(QString::number(id, 16), Qt::CaseInsensitive)
+                    && view.index(r, int(Column::Direction)).data().toString() != QStringLiteral("Tx")) return r;
+            return -1;
+        };
+        const auto cell = [&](quint32 id, Column column, int role) { return view.index(rowOf(id), int(column)).data(role); };
+        const auto colour = [&](quint32 id) { return cell(id, Column::FrameId, Qt::ForegroundRole).value<QColor>(); };
+        const auto dir = [&](quint32 id) { return cell(id, Column::Direction, Qt::DisplayRole).toString(); };
+        const auto tip = [&](quint32 id) { return cell(id, Column::FrameId, Qt::ToolTipRole).toString(); };
+        const QColor orange = CommFrameModel::answerColor(), plainNew = QColor(Qt::black);
+        const QString theirs = QStringLiteral("another device's request"), ours = QStringLiteral("request this program sent");
+
+        receive(0x7E8); // no request at all
+        QCOMPARE(colour(0x7E8), plainNew);
+        QCOMPARE(dir(0x7E8), QStringLiteral("Rx"));
+        QVERIFY(tip(0x7E8).contains(theirs));
+
+        send(0x7E0); now += 50; receive(0x7E8); // ours
+        QCOMPARE(colour(0x7E8), orange);
+        QCOMPARE(dir(0x7E8), QStringLiteral("Rx"));
+        QVERIFY(tip(0x7E8).contains(ours) && !tip(0x7E8).contains(QStringLiteral("may be")));
+        now += 50; receive(0x7E9); // another ECU's answer does not fit 7E0
+        QCOMPARE(colour(0x7E9), plainNew);
+        QVERIFY(tip(0x7E9).contains(theirs));
+        now += 200; receive(0x7E8); // past the window
+        QCOMPARE(colour(0x7E8), plainNew);
+        QVERIFY(tip(0x7E8).contains(theirs));
+
+        send(0x7DF); now += 10; receive(0x7E0); now += 10; receive(0x7E8); // another device asked ECU 7E0 too
+        QCOMPARE(colour(0x7E8), orange);
+        QCOMPARE(dir(0x7E8), QStringLiteral("Rx ?"));
+        QVERIFY(tip(0x7E8).contains(QStringLiteral("may be its answer too")));
+        now += 1000; send(0x7DF); now += 10; receive(0x7E8); // theirs is out of the window now
+        QCOMPARE(dir(0x7E8), QStringLiteral("Rx"));
+        QCOMPARE(colour(0x7E8), orange);
+
+        now += 1000; send(0x7E0); now += 100; receive(0x7E8, "037F2278"); // response pending
+        QCOMPARE(colour(0x7E8), orange);
+        now += 140; receive(0x7E8, "0462F190"); // 240 ms after the request, 140 after the pending
+        QCOMPARE(colour(0x7E8), orange);
+        now += 140; receive(0x7E8, "0462F190"); // no pending this time
+        QCOMPARE(colour(0x7E8), plainNew);
+
+        now += 1000; send(0x7E0); now += 10; receive(0x7E8, "1014620102030405"); // a first frame
+        QCOMPARE(colour(0x7E8), orange);
+        now += 200; receive(0x7E8, "2106070809101112"); // consecutive: still the same answer
+        QCOMPARE(colour(0x7E8), orange);
+        now += 10; receive(0x7E8, "0262F1"); // a new single frame past the window
+        QCOMPARE(colour(0x7E8), plainNew);
+
+        // 29-bit: our flow control to ECU 10 counts as a request; ECU 11's answer to us does not fit it.
+        now += 1000; send(0x18DA10F1); now += 5;
+        receive(0x18DAF110, "21"); receive(0x18DAF111, "21");
+        QCOMPARE(colour(0x18DAF110), orange);
+        QCOMPARE(colour(0x18DAF111), plainNew);
+
+        // The second window: only the IDs this program sends.
+        CommFrameLiveView sent; sent.setOnlySent(true); sent.nowMs = view.nowMs; sent.setSourceModel(&model);
+        CommFrame again = frame(0x7E0); again.setReceived(false); sent.addSent(again); sent.refreshLive();
+        receive(0x7E8); receive(0x123);
+        QCOMPARE(shownIds(sent), QStringList({"7E0"}));
+        QCOMPARE(sent.index(0, int(Column::Direction)).data().toString(), QStringLiteral("Tx"));
+
+        // Cleared: the requests are forgotten.
+        send(0x7E0);
+        model.clearFrames();
+        receive(0x7E8);
+        QCOMPARE(colour(0x7E8), plainNew);
+        QVERIFY(tip(0x7E8).contains(theirs));
     }
 
     // Issue #15 (7559491139): a Maximum Frames this PC cannot reserve room for does not stop the frame
