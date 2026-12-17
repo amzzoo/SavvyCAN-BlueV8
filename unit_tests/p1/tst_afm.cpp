@@ -2120,6 +2120,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         sent.setBus(0);
         sent.setPayload(QByteArray::fromHex("0210030000000000"));
         sent.setReceived(false);
+        QTest::qWait(5); // sent after the frames above came (issue #23: the IDs new since sending are counted from it)
         emit CANConManager::getInstance()->framesSent({sent});
         window->refreshFrameTable();
         QCOMPARE(view->model()->rowCount(), 121);
@@ -2130,8 +2131,25 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         auto *legend = window->findChild<QLabel *>(QStringLiteral("lblFrameColours"));
         QVERIFY(legend);
         for (const QColor &colour : {CommFrameModel::sentColor(), CommFrameModel::answerColor(), CommFrameModel::requestColor(),
-                                     CommFrameLiveView::appearedColor()})
+                                     CommFrameLiveView::appearedColor(), CommFrameLiveView::newSinceSendingColor()})
             QVERIFY(legend->text().contains(colour.name()));
+        // Issue #23 7802501983: the boxes under the table hide the sent rows and show only the IDs that
+        // appeared after sending started (its time in the box's text).
+        auto *showSent = window->findChild<QCheckBox *>(QStringLiteral("cbShowSentFrames"));
+        auto *onlyNew = window->findChild<QCheckBox *>(QStringLiteral("cbOnlyNewSinceSending"));
+        QVERIFY(showSent && onlyNew);
+        QVERIFY(showSent->isChecked() && !onlyNew->isChecked());
+        auto boxes = qScopeGuard([&] { showSent->setChecked(true); onlyNew->setChecked(false); });
+        QTRY_VERIFY(onlyNew->text().contains(QDateTime::fromMSecsSinceEpoch(live->sendingStartedMs()).toString(QStringLiteral("HH:mm:ss"))));
+        showSent->setChecked(false);
+        QCOMPARE(view->model()->rowCount(), 120);
+        showSent->setChecked(true);
+        onlyNew->setChecked(true); // the 120 IDs were there before 7E0 was sent
+        QCOMPARE(view->model()->rowCount(), 1);
+        QCOMPARE(id(0), QStringLiteral("7E0"));
+        onlyNew->setChecked(false);
+        QCOMPARE(view->model()->rowCount(), 121);
+        QCOMPARE(id(0), QStringLiteral("7E0"));
 
         QSignalSpy centre(window, &MainWindow::sendCenterTimeID);
         window->gridDoubleClicked(view->model()->index(1, 0));

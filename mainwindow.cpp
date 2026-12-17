@@ -672,9 +672,26 @@ MainWindow::MainWindow(QWidget *parent) :
                                     coloured(CommFrameModel::requestColor(), tr("Red: diagnostic request of another device")),
                                     QStringLiteral("<span style=\"color:#000000;background-color:%1\">&nbsp;%2&nbsp;</span>")
                                         .arg(CommFrameLiveView::appearedColor().name(), tr("Just appeared")),
+                                    QStringLiteral("<span style=\"color:#000000;background-color:%1\">&nbsp;%2&nbsp;</span>")
+                                        .arg(CommFrameLiveView::newSinceSendingColor().name(), tr("Appeared after sending started")),
                                     tr("Faded: stopped")}.join(QStringLiteral(" · ")));
         legend->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         columnLayout->addWidget(legend);
+        // Issue #23 7802501983: hide the rows of the frames BlueV8 sent; show only the received IDs that
+        // appeared after BlueV8 last started sending an ID. Connected to the table once it has its model.
+        auto* showSent = new QCheckBox(tr("Show sent frames (blue)"), column);
+        showSent->setObjectName(QStringLiteral("cbShowSentFrames"));
+        showSent->setChecked(true);
+        auto* onlyNew = new QCheckBox(column);
+        onlyNew->setObjectName(QStringLiteral("cbOnlyNewSinceSending"));
+        onlyNew->setToolTip(tr("Only the received IDs that appeared, or came back after stopping, after BlueV8 last "
+                               "started sending an ID it was not sending"));
+        auto* liveFilters = new QHBoxLayout;
+        liveFilters->setContentsMargins(0, 0, 0, 0);
+        liveFilters->addWidget(showSent);
+        liveFilters->addWidget(onlyNew);
+        liveFilters->addStretch(1);
+        columnLayout->addLayout(liveFilters);
         columnLayout->addWidget(sessionsPanel->launcher(column));
         columnLayout->addWidget(leftStats);
         connect(&updateTimer, &QTimer::timeout, this, [this] {
@@ -727,6 +744,23 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!allowCapture) return; // the display is paused
         for (const CommFrame& frame : frames) proxyModel->addSent(frame);
     });
+    {
+        // Issue #23 7802501983: the two boxes under the table (made with the table's column above). The
+        // second one names the time sending started, so it is clear what "new" is counted from.
+        auto* showSent = findChild<QCheckBox*>(QStringLiteral("cbShowSentFrames"));
+        auto* onlyNew = findChild<QCheckBox*>(QStringLiteral("cbOnlyNewSinceSending"));
+        const auto onlyNewText = [onlyNew, proxyModel] {
+            const qint64 started = proxyModel->sendingStartedMs();
+            const QString text = started ? tr("Only new since sending started at %1")
+                                               .arg(QDateTime::fromMSecsSinceEpoch(started).toString(QStringLiteral("HH:mm:ss")))
+                                         : tr("Only new since sending started (nothing sent yet)");
+            if (onlyNew->text() != text) onlyNew->setText(text);
+        };
+        onlyNewText();
+        connect(showSent, &QCheckBox::toggled, proxyModel, &CommFrameLiveView::setShowSent);
+        connect(onlyNew, &QCheckBox::toggled, proxyModel, &CommFrameLiveView::setOnlyNewSinceSending);
+        connect(&updateTimer, &QTimer::timeout, onlyNew, onlyNewText);
+    }
 
     CaptureLocation::applyFieldDefaults(); // before any settings are read or written below
     settingsDialog = new MainSettingsDialog(); //instantiate the settings dialog so it can initialize settings if this is the first run or the config file was deleted.
