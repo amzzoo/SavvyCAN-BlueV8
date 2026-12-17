@@ -162,6 +162,13 @@ public:
 
     AfmSimSummary snapshot() const;
 
+    // Issue #23 7803210799: the logic's send groups that are on (Send Logic > Groups). The GUI sets
+    // them before the run starts and whenever the menu changes; the logic sees the change
+    // (sim.groupActive) from its next call on.
+    void setActiveGroups(const QStringList &groups);
+    // Simulation thread: true, with the groups on now, when they changed since *seen (then updated).
+    bool activeGroupsSince(quint64 *seen, QStringList *groups) const;
+
     std::atomic<bool> stopping{false};
     std::atomic<bool> ended{false}; // simulation thread: finish() is done, its report is on its way
     std::atomic<quint64> inputFrames{0}, filtered{0}, errorFrames{0}, remoteFrames{0}, invalidFrames{0};
@@ -202,6 +209,10 @@ private:
     mutable QMutex mInfoMutex;
     QStringList mInsufficient, mNotes;
     QString mFault, mInputFilter;
+
+    mutable QMutex mGroupsMutex;
+    QStringList mActiveGroups;
+    std::atomic<quint64> mGroupsVersion{0}; // 0: never set (the run starts with every group on)
 };
 
 // Runs one logic script in its own QJSEngine on the simulation thread. The logic gets no
@@ -243,8 +254,10 @@ public:
     // clock, else replay `replay`. transmit: queue outputs for the send
     // session; otherwise outputs are only counted. diagnostics: isotp/uds calls go to
     // the diagnostics bridge (a PCAN send session runs); otherwise every send is refused.
+    // groups (issue #23): the send groups the script declares (AfmLogic::declaredGroups); which
+    // are on comes from AfmSimShared::setActiveGroups.
     void begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit,
-               bool diagnostics = false);
+               bool diagnostics = false, const QStringList &groups = {});
     void finish();
 
 signals:
@@ -273,7 +286,8 @@ private:
     std::shared_ptr<AfmSimShared> mShared;
     QJSEngine *mEngine = nullptr;
     QTimer *mClock = nullptr; // live: the run clock's tick
-    QJSValue mTake, mCall, mDispatch, mOnFrame, mOnTick, mOnStop;
+    QJSValue mTake, mCall, mDispatch, mSetGroups, mOnFrame, mOnTick, mOnStop;
+    quint64 mGroupsSeen = 0; // the AfmSimShared groups version the logic has (issue #23)
     AfmFrameFilter mFilter; // what reaches onFrame; ALL unless the logic declares onFrameFilter
     bool mLive = false, mTransmit = false, mDiagnostics = false;
     QVector<CommFrame> mReplay;
