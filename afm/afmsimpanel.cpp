@@ -203,13 +203,11 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     stopButton = new QPushButton(tr("Stop Sending"), this);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
-    auto *updateRow = new QHBoxLayout;
-    updateRow->setContentsMargins(0, 0, 0, 0);
-    updateRow->addWidget(updateButton, 1);
-    updateRow->addWidget(groupsButton);
-    for (QWidget *widget : std::initializer_list<QWidget *>{versionLabel, modeLabel, withCaptureBox})
+    // Issue #23 7803651042 ("软件宽度照这个来", V242.249 at 977 wide): Groups under Update AFM Logic,
+    // not beside it, so the panel is no wider than before.
+    groupsButton->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    for (QWidget *widget : std::initializer_list<QWidget *>{versionLabel, modeLabel, withCaptureBox, updateButton, groupsButton})
         layout->addWidget(widget);
-    layout->addLayout(updateRow);
     for (QWidget *widget : std::initializer_list<QWidget *>{startButton, stopButton, statusLabel})
         layout->addWidget(widget);
     // Issue #4 7522801141: the daily view runs the logic with Trace Capture only; the replay
