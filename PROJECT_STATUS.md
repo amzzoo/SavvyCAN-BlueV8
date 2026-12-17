@@ -9,6 +9,7 @@
 - **Only new since sending started at HH:MM:SS：** 第二个勾选框，勾上只看这些接收行（时间写在框的文字里）。还没开始发时框里写 `(nothing sent yet)`，勾上就一行也没有。Clear 清空列表也忘掉开始发的时间。
 - **测试：** 新加 `liveViewHidesSentAndShowsOnlyNew`；`mainWindowLiveTableOneRowPerId` 加两个框的检查；左栏布局测试多算一行。都是模拟报文，没有实车验证。
 - **验证：** CI run 50033968188（252，ac14600d）成功：D2 328 过 0 失败；r2 32 过 1 跳过；P1 38、107、120 过（1 项跳过）；D1 11 过；安装包装/升级/卸载检查通过。
+- **已发布：** `installer-V242.252`（main eda15f20），SHA-256 `74045356624718cf176bb98b169082bcba8b3c918f7925d1e350066aa3c0a503`，两个匿名下载一致。等维护者试。
 
 
 ## 上一 Checkpoint：报文表一个 ID 固定一行，颜色分谁发的，写出现的钟点（2026-12-17，分支 `codex/d2-windows-claude-issue22-livetable-20261217`）
