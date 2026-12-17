@@ -1,7 +1,18 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：Capture Result 加菜单 Select、Delete、Upload to R2 和 Open Capture Folder（2026-12-17，分支 `codex/d2-windows-claude-issue23-capmenu-20261217`）
+## 当前 Checkpoint：闭缸器下拉代替 Trial number；闭缸器和 Send Logic 组写进会话名和 session.json（2026-12-17，分支 `codex/d2-windows-claude-cap2-device-20261217`）
+
+维护者 savvycan-cap#2（2026-12-17 11:02Z）：「把trial number去掉 改成一个 下拉菜单 里面选择闭缸器 boost maxcylinder carbyte bluev8 None 同样加入到文件名和日志里面，同样，send logic用的分组也记录日志和文件名里面」；#23 7803843780：「savvycan-cap/ 有监控吗 有任务」。
+- **下拉：** Vehicle State 下面原来的 Trial number 换成 *AFM disabler*（闭缸器）：Boost、MaxCylinder、Carbyte、BlueV8、None，开程序时是 None。采集开始、进行、停止中和 Vehicle State 框一起不能改。
+- **session.json：** `afm_disabler` 代替 `trial_id`（没开 Trace 的仍是 UNKNOWN）；`send_logic_groups`：逻辑在这个会话里发送时开着的组，逻辑开始一条、Groups 菜单每改一次一条（本地时间带时区）；没有带组的逻辑发过送就是 `[]`。会话结束时写全。
+- **会话名（文件夹、ZIP、R2 对象）：** `<时间>_<Vehicle State>_disabler-<闭缸器>_jsv<版本>_grp-<组>+<组>_<send|listen>_S<nn>_<秒>s`，例如 `20261209_11-44-25_DoorUnlock_KeyRun_Idle_disabler-Boost_jsv1.5_grp-Idle+Cylinders_send_S01_120s`。组都关了写 `grp-none`；没有带组的逻辑发送过就没有 grp 部分。
+- **保护（防意外，请审）：** 名字超过 Windows 长度时先缩 Vehicle State，再缩 grp 部分（session.json 都留全）；程序崩溃留下的会话，下次开时照开始时的 session.json 改名（组的变化只在会话结束时写入）。
+- **监看：** `scripts/watch/watch.sh` 默认也看 `amzzoo/savvycan-cap`（selftest 42 过）。
+- 文档：`docs/session-metadata.md`、`docs/r2-upload.md`。
+- **验证：** 本机编测 bbb41bfb：D2 只有本机一直失败的 `diagnosticsRecoverySkipsLinks`；P1 两处要改，已改：主窗口采集名字多了 `disabler-None`（`captureControlsStartStopAndScenario` 改期望，并加一次选 MaxCylinder），宽度测试（上一项的修法）。CI 见合并记录。
+
+## 上一 Checkpoint：Capture Result 加菜单 Select、Delete、Upload to R2 和 Open Capture Folder（2026-12-17，分支 `codex/d2-windows-claude-issue23-capmenu-20261217`）
 
 维护者 #23 7803651042：「capture result 加一个菜单 就是删除，选择的行可以删除，加一个菜单 选择哪一天的行……加一个按钮 打开采集目录，再加一个菜单 upload to r2」「软件宽度照这个来」（977×763 的截图）。
 - **Select：** 列出采集目录里各会话是哪天开始的，每天后面写几个。点一天就只勾那天的行。认不出的文件夹不列（和列表一样）。
