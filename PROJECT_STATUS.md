@@ -1,7 +1,21 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：监看 R2，名字含 claude 的新采集写进待办（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2watch-20261217`）
+## 当前 Checkpoint：R2 每 10 秒列整个桶；`watch.sh sync` 累计下载全部；`tools/captures/overview.py` 分析（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2sync-20261217`）
+
+维护者 savvycan-cap#2 12:32Z：「每 5 分钟列一次 每10s或5s一次吧 r2有没有什么限制? 是后台shell监控的吧 不浪费额度吧，，只要是包含claude，就下载rs里面所有的文件，开始分析，后续下载用累计方式，已经下载的就跳过」（已回 7806093504）
+- **轮询：** `R2_EVERY` 默认 2，即 10 秒一次；`R2_PREFIX` 默认空，列整个桶。约每月 26 万次 A 类操作，免费额度是 100 万次。
+- **`watch.sh sync <dir> <镜像>`：** 把桶里所有对象下到镜像目录。已有、大小一样的跳过；每个经 `.part` 下完才改名；印出 NEW / FAILED / 汇总。
+- **`R2 NEW` 行：** 对象名带空格时也完整（之前按第一个空格切）；XML 里的 `&amp;` 等实体还原。
+- **`tools/captures/overview.py`：** 直接读采集 ZIP 或会话目录，每个会话一行 ID 统计，加 listen 会话的每秒风暴时间线。只用标准库，用 `python -I` 跑。
+- **分析结果：** 现有 `captures/captures.zip` 已分析，见 savvycan-cap#3。
+- **保护（防意外，请审）：**
+  - 对象名会写到镜像目录外的（`..`、`.`、`//`、`\`、`:`）不下载，印 `SKIP UNSAFE`。
+  - 结尾是 `/` 的目录标记不当成档案。
+  - 有下载失败时结束码 1。
+- **验证：** `bash scripts/watch/selftest.sh` 84 过、0 失败。`overview.py` 对 captures.zip 跑出的结果和 #3 一致。
+
+## 上一 Checkpoint：监看 R2，名字含 claude 的新采集写进待办（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2watch-20261217`）
 
 维护者 savvycan-cap#2 11:55Z：「你可以监控r2吗 如果我的文件名里面有 claude字样 就表示你可以下载所有可以下载的日志 开始分析？然后自动给结果？」
 - **R2 监看：** 这台机器有只读钥匙时，`scripts/watch/watch.sh` 每 5 分钟列一次 `bluev8-capture/captures/`。

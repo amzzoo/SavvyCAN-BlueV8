@@ -6,6 +6,7 @@
 #   watch.sh stop <dir>     stop the watcher of <dir>
 #   watch.sh get <dir> <object> <file>   download one object of the R2 bucket (as an "R2 NEW" line
 #                                        names it) with the same key; exit 2: no key, 1: failed
+#   watch.sh sync <dir> <mirror>         download every object of the bucket not yet in <mirror>
 #
 # <dir> is the session's own directory outside the repository (for example ~/.claude/bluev8-afm):
 #   todo.txt     the Mod's todo file: every change that is this session's business is appended
@@ -21,7 +22,7 @@
 export LC_ALL=C
 cmd=$1
 DIR=$2
-[ -n "$cmd" ] && [ -d "$DIR" ] || { echo "usage: watch.sh run|status|stop|get <dir>" >&2; exit 64; }
+[ -n "$cmd" ] && [ -d "$DIR" ] || { echo "usage: watch.sh run|status|stop|get|sync <dir>" >&2; exit 64; }
 DIR=$(cd "$DIR" && pwd)
 TODO=$DIR/todo.txt
 LOG=$DIR/events.log
@@ -39,9 +40,11 @@ INTERVAL=5
 # on its standard input, never on a command line. No key: R2 is not listed (events.log says so).
 R2_ENDPOINT=https://5d6b524fafd57da2bd6990edc13015c1.r2.cloudflarestorage.com
 R2_BUCKET=bluev8-capture
-R2_PREFIX=captures/
+# The whole bucket (maintainer 12:32: "下载r2里面所有的文件"); every 2 polls, 10 s at INTERVAL=5 ("每10s或5s
+# 一次吧"): about 260 000 listings (R2 class A operations) a month, a quarter of the free million.
+R2_PREFIX=
 R2_MATCH=claude
-R2_EVERY=60   # polls from one listing to the next: 5 minutes at INTERVAL=5
+R2_EVERY=2
 R2_ID_VAR=BLUEV8_CLAUDE_R2_ID
 R2_KEY_VAR=BLUEV8_CLAUDE_R2_KEY
 [ -f "$DIR/watch.conf" ] && . "$DIR/watch.conf"
@@ -99,23 +102,87 @@ if [ "$cmd" = stop ]; then
   exit 0
 fi
 
+# Prints "<key> <size>" for each object under R2_PREFIX. Exit 2: no key; 1: the listing failed (a
+# failed or partial listing is never taken for data, as with GitHub above).
+r2_list() {
+  local id key page token=
+  id=$(r2_cred "$R2_ID_VAR")
+  key=$(r2_cred "$R2_KEY_VAR")
+  [ -n "$id" ] && [ -n "$key" ] || return 2
+  while :; do
+    page=$(printf 'user = "%s:%s"\n' "$id" "$key" |
+           curl -sS --fail --max-time 60 --config - --aws-sigv4 "aws:amz:auto:s3" --get \
+                --data-urlencode "list-type=2" --data-urlencode "prefix=$R2_PREFIX" \
+                ${token:+--data-urlencode "continuation-token=$token"} "$R2_ENDPOINT/$R2_BUCKET/") || return 1
+    case "$page" in *"<ListBucketResult"*) ;; *) return 1 ;; esac
+    # The echo ends the last record of the page, which would otherwise run into the next page's first.
+    { printf '%s' "$page" | tr -d '\r\n' | sed 's/<Contents>/\n/g'; echo; } |
+      sed -n 's/.*<Key>\([^<]*\)<\/Key>.*<Size>\([0-9]*\)<\/Size>.*/\1 \2/p' |
+      sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&#39;/'"'"'/g' -e 's/&amp;/\&/g'
+    case "$page" in *"<IsTruncated>true</IsTruncated>"*) ;; *) return 0 ;; esac
+    token=$(printf '%s' "$page" | sed -n 's/.*<NextContinuationToken>\([^<]*\)<\/NextContinuationToken>.*/\1/p')
+    [ -n "$token" ] || return 1
+  done
+}
+# r2_get <object> <file>: one object to <file>, through <file>.part so that a broken download never
+# looks like a whole capture. 2: no key, 1: failed.
+r2_get() {
+  local id key
+  id=$(r2_cred "$R2_ID_VAR")
+  key=$(r2_cred "$R2_KEY_VAR")
+  [ -n "$id" ] && [ -n "$key" ] || return 2
+  printf 'user = "%s:%s"\n' "$id" "$key" |
+    curl -sS --fail --config - --aws-sigv4 "aws:amz:auto:s3" -o "$2.part" \
+         "$R2_ENDPOINT/$R2_BUCKET/$(r2_path "$1")" || { rm -f "$2.part"; return 1; }
+  mv -f "$2.part" "$2" || return 1
+}
+
 if [ "$cmd" = get ]; then
   obj=${3#"$R2_BUCKET/"}
   out=$4
   [ -n "$obj" ] && [ -n "$out" ] || { echo "usage: watch.sh get <dir> <object> <file>" >&2; exit 64; }
-  id=$(r2_cred "$R2_ID_VAR")
-  key=$(r2_cred "$R2_KEY_VAR")
-  [ -n "$id" ] && [ -n "$key" ] || { echo "no R2 key ($R2_ID_VAR, $R2_KEY_VAR) on this machine" >&2; exit 2; }
-  # Through a .part file, so that a broken download never looks like a whole capture.
-  printf 'user = "%s:%s"\n' "$id" "$key" |
-    curl -sS --fail --config - --aws-sigv4 "aws:amz:auto:s3" -o "$out.part" \
-         "$R2_ENDPOINT/$R2_BUCKET/$(r2_path "$obj")" || { rm -f "$out.part"; exit 1; }
-  mv -f "$out.part" "$out" || exit 1
-  echo "$out: $(wc -c < "$out") bytes"
-  exit 0
+  r2_get "$obj" "$out"
+  rc=$?
+  [ "$rc" = 2 ] && echo "no R2 key ($R2_ID_VAR, $R2_KEY_VAR) on this machine" >&2
+  [ "$rc" = 0 ] && echo "$out: $(wc -c < "$out") bytes"
+  exit "$rc"
 fi
 
-[ "$cmd" = run ] || { echo "usage: watch.sh run|status|stop|get <dir>" >&2; exit 64; }
+# savvycan-cap#2 (maintainer 12:32: "只要是包含claude，就下载r2里面所有的文件 ... 后续下载用累计方式，已经
+# 下载的就跳过"): every object under R2_PREFIX to <mirror>/<object>, except those already there with the
+# same size. Prints "NEW <file>" for each download, "SKIP UNSAFE <object>" for a name that could write
+# outside <mirror> (.., a leading /, \, :), then a summary. Exit 2: no key; 1: the listing or a download failed.
+if [ "$cmd" = sync ]; then
+  mirror=$3
+  [ -n "$mirror" ] || { echo "usage: watch.sh sync <dir> <mirror directory>" >&2; exit 64; }
+  mkdir -p "$mirror" || exit 1
+  list=$(r2_list)
+  rc=$?
+  [ "$rc" = 2 ] && { echo "no R2 key ($R2_ID_VAR, $R2_KEY_VAR) on this machine" >&2; exit 2; }
+  [ "$rc" = 0 ] || { echo "listing R2 $R2_BUCKET/$R2_PREFIX failed" >&2; exit 1; }
+  new=0 same=0 failed=0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    size=${line##* }
+    obj=${line% *}
+    case "$obj" in */) continue ;; esac   # a folder marker, no data
+    case "/$obj/" in */../*|*/./*|*//*|*\\*|*:*) echo "SKIP UNSAFE $obj"; continue ;; esac
+    out=$mirror/$obj
+    if [ -f "$out" ] && [ "$(wc -c < "$out")" = "$size" ]; then same=$((same + 1)); continue; fi
+    if mkdir -p "$(dirname "$out")" && r2_get "$obj" "$out"; then
+      echo "NEW $out"
+      new=$((new + 1))
+    else
+      echo "FAILED $obj" >&2
+      failed=$((failed + 1))
+    fi
+  done <<< "$list"
+  echo "sync $R2_BUCKET/$R2_PREFIX -> $mirror: $new downloaded, $same already there, $failed failed"
+  [ "$failed" = 0 ]
+  exit
+fi
+
+[ "$cmd" = run ] || { echo "usage: watch.sh run|status|stop|get|sync <dir>" >&2; exit 64; }
 # One watcher per directory. On Windows a stopped background shell leaves its bash running
 # (2026-12-05: nine such orphans were polling GitHub), so a second start must not add another.
 if p=$(watcher_pid); then echo "already running (pid $p)"; exit 0; fi
@@ -206,27 +273,6 @@ changes() {
 }
 repos_of() { cut -d' ' -f1 | tr 'A-Z' 'a-z' | sort -u | tr '\n' ' '; }
 
-# Prints "<key> <size>" for each object under R2_PREFIX. Exit 2: no key; 1: the listing failed (a
-# failed or partial listing is never taken for data, as with GitHub above).
-r2_list() {
-  local id key page token=
-  id=$(r2_cred "$R2_ID_VAR")
-  key=$(r2_cred "$R2_KEY_VAR")
-  [ -n "$id" ] && [ -n "$key" ] || return 2
-  while :; do
-    page=$(printf 'user = "%s:%s"\n' "$id" "$key" |
-           curl -sS --fail --max-time 60 --config - --aws-sigv4 "aws:amz:auto:s3" --get \
-                --data-urlencode "list-type=2" --data-urlencode "prefix=$R2_PREFIX" \
-                ${token:+--data-urlencode "continuation-token=$token"} "$R2_ENDPOINT/$R2_BUCKET/") || return 1
-    case "$page" in *"<ListBucketResult"*) ;; *) return 1 ;; esac
-    # The echo ends the last record of the page, which would otherwise run into the next page's first.
-    { printf '%s' "$page" | tr -d '\r\n' | sed 's/<Contents>/\n/g'; echo; } |
-      sed -n 's/.*<Key>\([^<]*\)<\/Key>.*<Size>\([0-9]*\)<\/Size>.*/\1 \2/p'
-    case "$page" in *"<IsTruncated>true</IsTruncated>"*) ;; *) return 0 ;; esac
-    token=$(printf '%s' "$page" | sed -n 's/.*<NextContinuationToken>\([^<]*\)<\/NextContinuationToken>.*/\1/p')
-    [ -n "$token" ] || return 1
-  done
-}
 r2_prev=
 r2_known=0   # 1 once there is a listing to compare with (a saved one counts)
 [ -e "$R2SNAP" ] && { r2_prev=$(cat "$R2SNAP"); r2_known=1; }
@@ -253,8 +299,8 @@ r2_poll() {
     emit "watching R2 $R2_BUCKET/$R2_PREFIX: $(printf '%s\n' "$cur" | grep -c .) objects; new ones with '$R2_MATCH' in the name are reported"
   else
     while IFS= read -r k; do
-      emit "R2 NEW $R2_BUCKET/$k size=$(printf '%s\n' "$cur" | awk -v k="$k" '$1 == k { print $2; exit }'): the name has '$R2_MATCH': download and analyse it (savvycan-cap#2)"
-    done < <(comm -13 <(printf '%s\n' "$r2_prev" | cut -d' ' -f1 | sort) <(printf '%s\n' "$cur" | cut -d' ' -f1 | sort) |
+      emit "R2 NEW $R2_BUCKET/$k size=$(printf '%s\n' "$cur" | awk -v k="$k" '{ n = $NF; sub(/ [0-9]+$/, ""); if ($0 == k) { print n; exit } }'): the name has '$R2_MATCH': sync the bucket and analyse what is new (savvycan-cap#2)"
+    done < <(comm -13 <(printf '%s\n' "$r2_prev" | sed 's/ [0-9]*$//' | sort) <(printf '%s\n' "$cur" | sed 's/ [0-9]*$//' | sort) |
              grep -iF -- "$R2_MATCH")
   fi
   r2_prev=$cur

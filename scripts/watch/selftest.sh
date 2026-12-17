@@ -215,7 +215,7 @@ fi
 obj() { printf '<Contents><Key>captures/%s</Key><LastModified>2026-12-17T10:00:00.000Z</LastModified><ETag>"e"</ETag><Size>%s</Size><StorageClass>STANDARD</StorageClass></Contents>' "$1" "$2"; }
 page() { printf '<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>bluev8-capture</Name><Prefix>captures/</Prefix><IsTruncated>%s</IsTruncated>%s%s</ListBucketResult>\n' "$1" "$2" "$3"; }
 L1=$(page false "" "$(obj 20261217_10-00-00_KeyRun_noafm_listen_S01_60s.zip 1000)$(obj 20261217_10-05-00_claude_old_listen_S02_60s.zip 2000)")
-L2=$(page false "" "$(obj 20261217_10-00-00_KeyRun_noafm_listen_S01_60s.zip 1000)$(obj 20261217_10-05-00_claude_old_listen_S02_60s.zip 2000)$(obj 20261217_11-00-00_Claude_3time_listen_S03_60s.zip 3000)$(obj 20261217_11-05-00_other_listen_S04_60s.zip 4000)")
+L2=$(page false "" "$(obj 20261217_10-00-00_KeyRun_noafm_listen_S01_60s.zip 1000)$(obj 20261217_10-05-00_claude_old_listen_S02_60s.zip 2000)$(obj 20261217_11-00-00_Claude_3time_listen_S03_60s.zip 3000)$(obj 20261217_11-05-00_other_listen_S04_60s.zip 4000)$(obj 'folder/claude run 1.trc' 77)")
 
 new
 echo 'R2_EVERY=1' >> "$D/watch.conf"
@@ -232,11 +232,12 @@ echo "$A" > "$STUB/out.1"
 echo "$L1" > "$STUB/r2.1"
 echo "$L2" > "$STUB/r2.2"
 run 2
-ok "r2 baseline: logged" grep -q "watching R2 bluev8-capture/captures/: 2 objects" "$D/events.log"
+ok "r2 baseline: logged" grep -q "watching R2 bluev8-capture/: 2 objects" "$D/events.log"
 ok "r2 new: the one with claude in its name (any case), with its size" \
    grep -q 'R2 NEW bluev8-capture/captures/20261217_11-00-00_Claude_3time_listen_S03_60s.zip size=3000: ' "$D/todo.txt"
-ok "r2 new: exactly that line" test "$(grep -c . "$D/todo.txt")" = 1
-ok "r2: snapshot saved" test "$(grep -c . "$D/r2.snapshot")" = 4
+ok "r2 new: a name with spaces, whole, with its size" grep -q 'R2 NEW bluev8-capture/captures/folder/claude run 1.trc size=77: ' "$D/todo.txt"
+ok "r2 new: exactly those two lines" test "$(grep -c . "$D/todo.txt")" = 2
+ok "r2: snapshot saved" test "$(grep -c . "$D/r2.snapshot")" = 5
 no "r2: the key is not on curl's command line" grep -q 's3cr3t-key' "$STUB/curl.args"
 ok "r2: the key is on curl's standard input" grep -q 'user = "test-id:s3cr3t-key"' "$STUB/curl.stdin.1"
 ok "r2: signed for R2" grep -qx 'aws:amz:auto:s3' "$STUB/curl.args"
@@ -278,7 +279,39 @@ echo 22 > "$STUB/r2rc.1"
 no "r2 get: a failed download fails" bash "$HERE/watch.sh" get "$D" "captures/$G" "$D/got.zip"
 no "r2 get: a failed download leaves no file" test -e "$D/got.zip"
 no "r2 get: a failed download leaves no .part" test -e "$D/got.zip.part"
+# watch.sh sync (maintainer 12:32): every object, cumulatively; a name that leaves the mirror is skipped.
+new
+M=$D/mirror
+page false "" "$(obj a_claude.zip 11)$(obj 'sub/b c.trc' 3)$(obj '../evil.zip' 5)$(obj 'x/' 0)$(obj 'a&amp;b.zip' 2)" > "$STUB/r2.1"
+printf 'AAAAAAAAAAA' > "$STUB/r2.2"
+printf 'bcd' > "$STUB/r2.3"
+printf 'ab' > "$STUB/r2.4"
+bash "$HERE/watch.sh" sync "$D" "$M" > "$D/sync.out" 2>&1
+ok "sync: runs" test $? = 0
+ok "sync: an object" test "$(cat "$M/captures/a_claude.zip")" = AAAAAAAAAAA
+ok "sync: in a folder, with a space" test "$(cat "$M/captures/sub/b c.trc")" = bcd
+ok "sync: & in a name (XML &amp;)" test "$(cat "$M/captures/a&b.zip")" = ab
+ok "sync: the space percent-encoded" grep -qx 'https://5d6b524fafd57da2bd6990edc13015c1.r2.cloudflarestorage.com/bluev8-capture/captures/sub/b%20c.trc' "$STUB/curl.args"
+ok "sync: a name with .. is not downloaded, and said" grep -qx 'SKIP UNSAFE captures/../evil.zip' "$D/sync.out"
+no "sync: nothing written outside the mirror" test -e "$M/evil.zip"
+no "sync: a folder marker is no file" test -f "$M/captures/x"
+ok "sync: each download named" test "$(grep -c '^NEW ' "$D/sync.out")" = 3
+ok "sync: summary" grep -q ': 3 downloaded, 0 already there, 0 failed' "$D/sync.out"
+page false "" "$(obj a_claude.zip 12)$(obj 'sub/b c.trc' 3)$(obj 'a&amp;b.zip' 2)$(obj d.zip 4)" > "$STUB/r2.5"
+printf 'AAAAAAAAAAAA' > "$STUB/r2.6"
+: > "$STUB/r2.7"; echo 22 > "$STUB/r2rc.7"
+bash "$HERE/watch.sh" sync "$D" "$M" > "$D/sync2.out" 2>&1
+ok "sync again: exit 1 when a download failed" test $? = 1
+ok "sync again: only the changed one, the rest skipped" grep -q ': 1 downloaded, 2 already there, 1 failed' "$D/sync2.out"
+ok "sync again: the changed one replaced" test "$(cat "$M/captures/a_claude.zip")" = AAAAAAAAAAAA
+ok "sync again: the failed one said" grep -qx 'FAILED captures/d.zip' "$D/sync2.out"
+no "sync again: no file for the failed one" test -e "$M/captures/d.zip"
+no "sync again: no .part for the failed one" test -e "$M/captures/d.zip.part"
+
 unset WATCH_TEST_R2_ID WATCH_TEST_R2_KEY
+new
+bash "$HERE/watch.sh" sync "$D" "$D/mirror" > /dev/null 2>&1
+ok "sync without a key: exit 2" test $? = 2
 new
 bash "$HERE/watch.sh" get "$D" "captures/$G" "$D/got.zip" > /dev/null 2>&1
 ok "r2 get without a key: exit 2" test $? = 2
