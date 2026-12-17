@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -109,7 +110,53 @@ bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
                              reinterpret_cast<const uint8_t *>(message.constData()),
                              size_t(message.size())) != 0)
         return fail(error, QStringLiteral("authenticity check failed (signature)"));
+    QString why;
+    if (!declaredGroups(candidate.script, &candidate.groups, &why)) return fail(error, why);
     if (out) *out = candidate;
+    return true;
+}
+
+bool declaredGroups(const QString &script, QStringList *groups, QString *error)
+{
+    if (groups) groups->clear();
+    // var, let or const sendGroups = [   (not the end of a longer name, nor a property x.sendGroups)
+    static const QRegularExpression declaration(QStringLiteral("(?<![\\w$.])(?:var|let|const)\\s+sendGroups\\s*=\\s*\\["));
+    QRegularExpressionMatchIterator matches = declaration.globalMatch(script);
+    if (!matches.hasNext()) return true;
+    const QRegularExpressionMatch first = matches.next();
+    const QString hint = QStringLiteral(" (write it once as: var sendGroups = [\"Idle\", \"Cylinders\"];)");
+    if (matches.hasNext()) return fail(error, QStringLiteral("sendGroups: declared more than once") + hint);
+    // The list ends at the first ] outside a double-quoted string.
+    const qsizetype begin = first.capturedEnd() - 1;
+    qsizetype end = -1;
+    bool inString = false, escaped = false;
+    for (qsizetype i = begin + 1; i < script.size() && end < 0; ++i) {
+        const QChar c = script.at(i);
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (c == u'\\') escaped = true;
+            else if (c == u'"') inString = false;
+        } else if (c == u'"') {
+            inString = true;
+        } else if (c == u']') {
+            end = i;
+        }
+    }
+    if (end < 0) return fail(error, QStringLiteral("sendGroups: the list is not closed with ]") + hint);
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(script.mid(begin, end - begin + 1).toUtf8(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isArray())
+        return fail(error, QStringLiteral("sendGroups: must be a list of names in double quotes") + hint);
+    QStringList names;
+    const QJsonArray list = document.array();
+    for (const QJsonValue &value : list) {
+        if (!value.isString() || value.toString().trimmed().isEmpty())
+            return fail(error, QStringLiteral("sendGroups: each group must be a name, not empty") + hint);
+        if (names.contains(value.toString()))
+            return fail(error, QStringLiteral("sendGroups: \"%1\" is listed twice").arg(value.toString()));
+        names.append(value.toString());
+    }
+    if (groups) *groups = names;
     return true;
 }
 

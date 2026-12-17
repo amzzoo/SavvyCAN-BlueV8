@@ -1,7 +1,34 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：报文表可以藏起自己发的行、只看开始发以后新出现的 ID（2026-12-17，分支 `codex/d2-windows-claude-issue23-hidetx-20261217`）
+## 当前 Checkpoint：报文表先出现的在上、橙色只标回答我们的、只列自己发的窗口（2026-12-17，分支 `codex/d2-windows-claude-issue23-answers-20261217`）
+
+维护者 #23 7803210799：「回应是猜测 可能是回应的别人的报文？」「软件可能会发几百个id报文 是几百行吗？ 可以开2个窗口」；7803391034：「诊断报文一块在上 没必要 有颜色分别就行了」「改成先出现的在上面」。
+- **排序：** 一张表，按 ID 第一次出现的先后，先出现的在上，新 ID 加在最下面，已有的行位置不变。不再分诊断块。
+- **谁的回答：** 表记下软件发的诊断请求（含流控）和别的设备发的请求的时间。收到的诊断回答按 ID 配对（`DiagnosticIds::answerIdFits`，从 ISO-TP 处理挪过来共用）和 ISO-TP 回答时间窗（Send and diagnostics 设置，默认 5 s）判断：
+  - 对得上软件发的请求：橙。
+  - 同一时间别的设备也问了同一个 ECU：橙，Dir 写 `Rx ?`（可能是回答它的）。
+  - 对不上软件发的：和别的设备的普通报文一样。
+  - 多帧回答的后续帧跟着首帧算；ECU 回「response pending」（7F xx 78）就重新开始算时间窗，和 ISO-TP 处理一样。
+  - 每个回答行的提示写明是哪一种。图例改成「Orange: answer to our request (Rx ?: maybe not)」。
+- **Sent Frames Window：** 表下勾选框旁边的按钮，开第二个窗口，只列软件自己发的 ID，一个 ID 一行，和主表一起刷新。
+- **测试：** 新加 `liveViewTellsWhoseAnswer`（三种回答、窗口外、pending、多帧、29 位、第二窗口、清空）；排序相关的 `liveViewOneRowPerId`、`liveViewShowsSentFrames`、`liveViewHidesSentAndShowsOnlyNew`、`mainWindowLiveTableOneRowPerId` 改成新顺序，后者加第二窗口的检查。都是模拟报文，没有实车验证。
+- **验证：** 本地 P1 全过（3f445532），D2 只有本机一直失败的 `diagnosticsRecoverySkipsLinks`。并入逻辑包分组和 main 后的 CI 见合并记录。
+
+
+## 上一 Checkpoint：Send Logic 逻辑包分组，Groups 菜单开关（2026-12-17，分支 `codex/d2-windows-claude-issue23-logicgroups-20261217`）
+
+维护者 #23 7803210799：发送是 Send Logic 逻辑包控制的，不用 SavvyCAN 原来的 Frame Sender；「就在更新逻辑包那里加一个菜单选择，可以激活哪些逻辑包的组」。我 7803273035 回了做法。
+- **声明：** 脚本顶层写一次 `var sendGroups = ["Idle", "Cylinders"];`（JSON 写法，let/const 也行）。检查逻辑包时从文字读出（`AfmLogic::declaredGroups`，不运行脚本），所以没 Start 菜单就有。写法不对，这个包不装，状态行写原因。
+- **菜单：** Update AFM Logic 旁边的 **Groups (N of M on)**，每组一个勾，点了菜单不关。正在运行时也能点，逻辑从下一次回调起看到（`AfmSimShared::setActiveGroups`，工作线程每次调用 JS 前同步）。关掉的组名存 `AFM/GroupsOff`；没关过的组（包括新版本新加的）开着。没声明组的逻辑：按钮灰、写 *No groups in this logic*，整个照旧运行（现在 savvycan-cap 的 v1.5.0 就是这样）。
+- **逻辑里：** `sim.groupActive(name)` 返回开没开。文档 `afm/API.md`「发送组」，给写逻辑的人照着加。
+- **记录：** start 记录 `groups.declared` / `groups.on`；stop 记录 `groups.on` / `groups.changes`（每次改动的运行时钟 ms 和改后开着的组）。
+- **防误操作（列出供审计）：** ① 声明写错拒装；② `sim.groupActive` 用了没声明的名字 → FAULT（拼错的组永远不发，不报错就看不出来）；③ 逻辑载入后自己的 `sendGroups` 和文字读出的不一样（只写在注释里、载入时改了）→ FAULT（否则菜单列的组逻辑里没有）。
+- **测试：** 新加 `logicGroupsDeclaration`、`logicGroupsMenu`、`logicGroupsMistakes`（P1 afm）。模拟逻辑，没有实车验证。
+- **验证：** CI run 50036484244（253，bbc57c7b，并 main 之前）成功；本地 P1 全过、D2 只有本机一直失败的 `diagnosticsRecoverySkipsLinks`。并 main（V242.252）后的 CI 见合并记录。
+
+
+## 上一 Checkpoint：报文表可以藏起自己发的行、只看开始发以后新出现的 ID（2026-12-17，分支 `codex/d2-windows-claude-issue23-hidetx-20261217`）
 
 维护者 #23 7802501983 后的问答（我按默认做的问题 2、3）；7803210799 又要「可以加个 checkbox 选可以显示自己发的和隐藏自己发的」，并说明分组要给 Send Logic 逻辑包（不是 Frame Sender），所以 Frame Sender 分组版（分支 `…-issue23-groups-20261217`）不合并、不发布，这一版只有两个勾选框。
 - **Show sent frames (blue)：** 表下面第一个勾选框，一开始勾着。取消就藏起软件自己发的行（蓝色 Tx），再勾上原样回来，位置不变。

@@ -1,4 +1,5 @@
 #include "isotp_handler.h"
+#include "diagnosticids.h"
 #include "diagnosticnotes.h"
 #include <QDebug>
 #include <QJsonObject>
@@ -236,30 +237,10 @@ SendTicket ISOTP_HANDLER::sendISOTPFrame(int bus, int ID, QByteArray data)
 }
 
 namespace {
-enum class Pair { Known, Wrong, Unknown };
-// Issue #4 7522133770: the answer IDs of the standard diagnostic addressing (ISO 15765-4).
-Pair answerIdFits(quint32 request, quint32 answer)
-{
-    if (request <= 0x7FF && answer <= 0x7FF) {
-        if (request == 0x7DF) return answer >= 0x7E8 && answer <= 0x7EF ? Pair::Known : Pair::Unknown;
-        if (request >= 0x7E0 && request <= 0x7E7) {
-            if (answer == request + 8) return Pair::Known;
-            return answer >= 0x7E8 && answer <= 0x7EF ? Pair::Wrong : Pair::Unknown;
-        }
-        return Pair::Unknown;
-    }
-    if (request > 0x7FF && answer > 0x7FF) {
-        const quint32 kind = request & 0xFFFF0000u, target = (request >> 8) & 0xFF, source = request & 0xFF;
-        const bool answerPhysical = (answer & 0xFFFF0000u) == 0x18DA0000u;
-        const quint32 answerTarget = (answer >> 8) & 0xFF, answerSource = answer & 0xFF;
-        if (kind == 0x18DB0000u) return answerPhysical && answerTarget == source ? Pair::Known : Pair::Unknown;
-        if (kind == 0x18DA0000u) {
-            if (answerPhysical && answerTarget == source) return answerSource == target ? Pair::Known : Pair::Wrong;
-            return Pair::Unknown;
-        }
-    }
-    return Pair::Unknown;
-}
+// Issue #4 7522133770: the answer IDs of the standard diagnostic addressing (ISO 15765-4), shared
+// with the live frame table (issue #23).
+using DiagnosticIds::Pair;
+using DiagnosticIds::answerIdFits;
 bool functionalRequest(quint32 id) { return id == 0x7DF || (id > 0x7FF && (id & 0xFFFF0000u) == 0x18DB0000u); }
 // Issue #18 7586310248 (audit): each ECU answers a functional request from its physical ID; the flow
 // control for its multi-frame answer goes to that ECU's physical request ID (ISO 15765-4), not to

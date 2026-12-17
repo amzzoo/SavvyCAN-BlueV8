@@ -50,6 +50,10 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QPointer>
+#include <QHeaderView>
+#include <QPushButton>
+#include <QTableView>
+#include <QVBoxLayout>
 #include <QMutex>
 #include "captureerrorslot.h"
 #include "afm/afmsimpanel.h"
@@ -668,7 +672,7 @@ MainWindow::MainWindow(QWidget *parent) :
             return QStringLiteral("<span style=\"color:%1\">%2</span>").arg(colour.name(), text);
         };
         legend->setText(QStringList{coloured(CommFrameModel::sentColor(), tr("Blue: sent by BlueV8")),
-                                    coloured(CommFrameModel::answerColor(), tr("Orange: diagnostic answer")),
+                                    coloured(CommFrameModel::answerColor(), tr("Orange: answer to our request (Rx ?: maybe not)")),
                                     coloured(CommFrameModel::requestColor(), tr("Red: diagnostic request of another device")),
                                     QStringLiteral("<span style=\"color:#000000;background-color:%1\">&nbsp;%2&nbsp;</span>")
                                         .arg(CommFrameLiveView::appearedColor().name(), tr("Just appeared")),
@@ -690,6 +694,11 @@ MainWindow::MainWindow(QWidget *parent) :
         liveFilters->setContentsMargins(0, 0, 0, 0);
         liveFilters->addWidget(showSent);
         liveFilters->addWidget(onlyNew);
+        // Issue #23 7803210799: hundreds of IDs sent are hundreds of rows; a second window lists only them.
+        auto* sentWindow = new QPushButton(tr("Sent Frames Window"), column);
+        sentWindow->setObjectName(QStringLiteral("btnSentFramesWindow"));
+        sentWindow->setToolTip(tr("A second window with only the frames this program sends, one row per ID"));
+        liveFilters->addWidget(sentWindow);
         liveFilters->addStretch(1);
         columnLayout->addLayout(liveFilters);
         columnLayout->addWidget(sessionsPanel->launcher(column));
@@ -760,6 +769,43 @@ MainWindow::MainWindow(QWidget *parent) :
         connect(showSent, &QCheckBox::toggled, proxyModel, &CommFrameLiveView::setShowSent);
         connect(onlyNew, &QCheckBox::toggled, proxyModel, &CommFrameLiveView::setOnlyNewSinceSending);
         connect(&updateTimer, &QTimer::timeout, onlyNew, onlyNewText);
+
+        // Issue #23 7803210799: the second window. Its own view of the same list keeps only the rows of
+        // the frames this program sends; it refreshes with the main table (the GUI tick).
+        auto* sentButton = findChild<QPushButton*>(QStringLiteral("btnSentFramesWindow"));
+        auto sentWindow = std::make_shared<QPointer<QWidget>>();
+        connect(sentButton, &QPushButton::clicked, this, [this, sentWindow] {
+            if (!*sentWindow) {
+                auto* window = new QWidget(this, Qt::Window);
+                window->setObjectName(QStringLiteral("sentFramesWindow"));
+                window->setAttribute(Qt::WA_DeleteOnClose);
+                window->setWindowTitle(tr("Frames this program sends"));
+                auto* table = new QTableView(window);
+                table->setObjectName(QStringLiteral("sentFramesView"));
+                auto* sent = new CommFrameLiveView(table);
+                sent->setOnlySent(true);
+                sent->setSourceModel(model);
+                table->setModel(sent);
+                table->setItemDelegateForColumn(int(Column::Data), new ChangedBytesDelegate(table));
+                table->setFont(ui->canFramesView->font());
+                table->verticalHeader()->setVisible(false);
+                table->setSelectionBehavior(QAbstractItemView::SelectRows);
+                table->horizontalHeader()->setStretchLastSection(true);
+                connect(CANConManager::getInstance(), &CANConManager::framesSent, sent, [this, sent](const QVector<CommFrame>& frames) {
+                    if (!allowCapture) return; // the display is paused
+                    for (const CommFrame& frame : frames) sent->addSent(frame);
+                });
+                connect(&updateTimer, &QTimer::timeout, sent, &CommFrameLiveView::refreshLive);
+                auto* layout = new QVBoxLayout(window);
+                layout->setContentsMargins(4, 4, 4, 4);
+                layout->addWidget(table);
+                window->resize(ui->canFramesView->width(), 400);
+                *sentWindow = window;
+            }
+            (*sentWindow)->show();
+            (*sentWindow)->raise();
+            (*sentWindow)->activateWindow();
+        });
     }
 
     CaptureLocation::applyFieldDefaults(); // before any settings are read or written below

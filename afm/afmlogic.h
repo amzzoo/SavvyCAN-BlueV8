@@ -4,6 +4,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 // BlueV8 AFM simulation logic package (issue #4): one JSON file
 //   {"format":"bluev8-afm-logic/1","version":"1.0.0","key":"<id>","sha256":"<hex>",
@@ -20,6 +21,9 @@ struct AfmTrustedKey
 struct AfmLogicPackage
 {
     QString version, keyId, sha256, script;
+    // Issue #23 7803210799: the send groups the script declares (AfmLogic::declaredGroups), in
+    // its order; empty when it declares none. Send Logic > Groups lists them.
+    QStringList groups;
     bool isValid() const { return !version.isEmpty(); }
 };
 
@@ -53,7 +57,14 @@ QList<AfmTrustedKey> builtInKeys();
 QByteArray signedMessage(const QString &keyId, const QString &version, const QString &sha256Hex);
 bool validVersion(const QString &version);
 int compareVersions(const QString &a, const QString &b); // <0, 0, >0
-// Parses and checks format, size, version, key, SHA-256 and signature.
+// Issue #23 7803210799: the send groups a script declares, read from its text (no JavaScript
+// runs), so the menu lists them before any Start. The declaration is written once, at the top
+// level, as a JSON list of names:   var sendGroups = ["Idle", "Cylinders"];   (let or const too).
+// No declaration: true with no groups. Written twice, not a JSON list of distinct non-empty
+// names, or not closed: false with the reason. The run checks that the logic's own sendGroups
+// is this same list once the script has loaded (AfmSimWorker::begin).
+bool declaredGroups(const QString &script, QStringList *groups, QString *error);
+// Parses and checks format, size, version, key, SHA-256, signature and the send groups.
 bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
             AfmLogicPackage *out, QString *error);
 }

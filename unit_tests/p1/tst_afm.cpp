@@ -26,6 +26,7 @@
 #include <QScrollBar>
 #include <QAction>
 #include <QPushButton>
+#include <QTableView>
 #include <QMessageBox>
 #include <QScopeGuard>
 #include "github/githubsettings.h"
@@ -595,6 +596,7 @@ private slots:
         auto *showSent = window->findChild<QWidget *>(QStringLiteral("cbShowSentFrames"));
         QVERIFY(showSent && showSent->parentWidget() == column);
         QCOMPARE(column->layout()->itemAt(3)->layout()->indexOf(showSent), 0);
+        QCOMPARE(column->layout()->itemAt(3)->layout()->indexOf(window->findChild<QWidget *>(QStringLiteral("btnSentFramesWindow"))), 2); // #23 7803210799
         // Issue #22 7783328597: the button of the Capture Result window and the latest check, above Send Logic.
         auto *result = window->findChild<QWidget *>(QStringLiteral("captureResultRow"));
         QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 4);
@@ -1191,6 +1193,122 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             stop = lastStop(*faulty);
             QVERIFY2(stop["fault"].toString().contains("sim.setTickMs: ms must be a number above 0"),
                      qPrintable(stop["fault"].toString()));
+        }
+    }
+
+    // Issue #23 7803210799: the script declares its send groups once, as a JSON list of names; they
+    // are read from its text. Anything else written as the declaration refuses the package.
+    void logicGroupsDeclaration()
+    {
+        struct Case { const char *script; QStringList groups; const char *error; };
+        const QList<Case> cases{
+            {"function onFrame(f) {}", {}, nullptr},
+            {"var sendGroups = [\"Idle\", \"Cylinders\"];\nfunction onFrame(f) {}", {"Idle", "Cylinders"}, nullptr},
+            {"const sendGroups=[ \"a]b\", \"c\\\"d\" ];", {"a]b", "c\"d"}, nullptr},
+            {"let sendGroups = [];", {}, nullptr},
+            {"var mysendGroups = [\"x\"]; o.sendGroups = [\"y\"];", {}, nullptr},
+            {"var sendGroups = ['a'];", {}, "must be a list of names in double quotes"},
+            {"var sendGroups = [\"a\", \"a\"];", {}, "\"a\" is listed twice"},
+            {"var sendGroups = [\"a\", \" \"];", {}, "each group must be a name, not empty"},
+            {"var sendGroups = [1];", {}, "each group must be a name, not empty"},
+            {"var sendGroups = [\"a\"];\nvar sendGroups = [\"b\"];", {}, "declared more than once"},
+            {"var sendGroups = [\"a\"", {}, "not closed"},
+        };
+        for (const Case &c : cases) {
+            QStringList groups{QStringLiteral("stale")};
+            QString error;
+            const bool ok = AfmLogic::declaredGroups(QString::fromUtf8(c.script), &groups, &error);
+            QVERIFY2(ok == !c.error, c.script);
+            if (c.error) {
+                QVERIFY2(error.startsWith(QLatin1String("sendGroups: ")) && error.contains(QLatin1String(c.error)), qPrintable(error));
+            } else {
+                QCOMPARE(groups, c.groups);
+            }
+        }
+        // A package whose declaration is wrong is not installed, and says why.
+        auto panel = panelWith(QStringLiteral("var sendGroups = ['a'];\nfunction onFrame(f) {}"));
+        QVERIFY(!panel->versionLabel->text().contains(QStringLiteral("v1.0.0")));
+        QVERIFY2(panel->statusLabel->text().contains(QStringLiteral("sendGroups: must be a list")), qPrintable(panel->statusLabel->text()));
+    }
+
+    // Issue #23 7803210799: Groups beside Update AFM Logic lists the logic's groups, all on at first.
+    // A click turns one on or off at once, also while the logic runs (it sees the change from its
+    // next call), and is remembered. The start and stop records name the groups on and the changes.
+    void logicGroupsMenu()
+    {
+        QSettings().remove(QStringLiteral("AFM/GroupsOff"));
+        auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("AFM/GroupsOff")); });
+        auto none = panelWith(QStringLiteral("function onFrame(f) {}"));
+        QVERIFY(!none->groupsButton->isEnabled());
+        QCOMPARE(none->groupsButton->text(), QStringLiteral("No groups in this logic"));
+
+        const QString script = QStringLiteral(
+            "var sendGroups = [\"Idle\", \"Cyl & Fuel\"];\n"
+            "var seen = [];\n"
+            "function state() { return (sim.groupActive(\"Idle\") ? \"I\" : \"-\") + (sim.groupActive(\"Cyl & Fuel\") ? \"C\" : \"-\"); }\n"
+            "function onFrame(f) { var s = state(); if (seen[seen.length - 1] !== s) seen.push(s); }\n"
+            "function onStop() { sim.note(seen.join(\",\") + \" stop \" + state()); }\n");
+        auto panel = panelWith(script, frames(20));
+        QVERIFY(panel->groupsButton->isEnabled());
+        QCOMPARE(panel->groupsButton->text(), QStringLiteral("Groups (2 of 2 on)"));
+        const auto action = [&](const QString &group) -> QAction * {
+            for (QAction *a : panel->groupsButton->menu()->actions())
+                if (a->data().toString() == group) return a;
+            return nullptr;
+        };
+        QVERIFY(action("Idle") && action("Idle")->isChecked());
+        QVERIFY(action("Cyl & Fuel") && action("Cyl & Fuel")->isChecked());
+        QCOMPARE(action("Cyl & Fuel")->text(), QStringLiteral("Cyl && Fuel")); // shown as written, no shortcut
+
+        action("Cyl & Fuel")->trigger(); // off before Start
+        QCOMPARE(panel->groupsButton->text(), QStringLiteral("Groups (1 of 2 on)"));
+        QCOMPARE(QSettings().value(QStringLiteral("AFM/GroupsOff")).toStringList(), QStringList{"Cyl & Fuel"});
+        panel->startButton->click();
+        QTRY_COMPARE(processed(*panel), quint64(20));
+        action("Idle")->trigger(); // while it runs: Idle off, then Cyl & Fuel on
+        action("Cyl & Fuel")->trigger();
+        QCOMPARE(panel->groupsButton->text(), QStringLiteral("Groups (1 of 2 on)"));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        const QJsonObject stop = lastStop(*panel);
+        QVERIFY2(stop["fault"].toString().isEmpty(), qPrintable(stop["fault"].toString()));
+        QCOMPARE(stop["notes"].toArray(), QJsonArray({"I- stop -C"}));
+        QCOMPARE(stop["groups"].toObject()["on"].toArray(), QJsonArray({"Cyl & Fuel"}));
+        const QJsonArray changes = stop["groups"].toObject()["changes"].toArray();
+        QCOMPARE(changes.size(), 2);
+        QCOMPARE(changes[0].toObject()["on"].toArray(), QJsonArray());
+        QCOMPARE(changes[1].toObject()["on"].toArray(), QJsonArray({"Cyl & Fuel"}));
+        QJsonObject start;
+        for (const QJsonObject &r : records(*panel))
+            if (r["event"].toString() == QLatin1String("start")) start = r;
+        QCOMPARE(start["groups"].toObject()["declared"].toArray(), QJsonArray({"Idle", "Cyl & Fuel"}));
+        QCOMPARE(start["groups"].toObject()["on"].toArray(), QJsonArray({"Idle"}));
+
+        // Remembered: a new panel (the next program start) has Idle off.
+        auto again = panelWith(script);
+        QCOMPARE(again->groupsButton->text(), QStringLiteral("Groups (1 of 2 on)"));
+    }
+
+    // Issue #23: mistakes in the logic's use of groups stop the run with a fault that says so: a
+    // name not in sendGroups (a typo would otherwise never send), and a sendGroups that is not the
+    // list read from the script's text (here only in a comment, so the menu would list a group the
+    // logic does not have).
+    void logicGroupsMistakes()
+    {
+        const QList<QPair<QString, QString>> cases{
+            {QStringLiteral("var sendGroups = [\"A\"];\nfunction onFrame(f) { sim.groupActive(\"B\"); }"),
+             QStringLiteral("onFrame: RangeError: sim.groupActive: \"B\" is not a group in sendGroups")},
+            {QStringLiteral("// var sendGroups = [\"A\"];\nfunction onFrame(f) {}"),
+             QStringLiteral("loading the logic: sendGroups: the logic's list is not the one written in the script")},
+            {QStringLiteral("var sendGroups = [\"A\"];\nsendGroups.push(\"B\");\nfunction onFrame(f) {}"),
+             QStringLiteral("loading the logic: sendGroups: the logic's list is not the one written in the script")},
+        };
+        for (const auto &c : cases) {
+            auto panel = panelWith(c.first, frames(3));
+            panel->startButton->click();
+            QTRY_VERIFY(!panel->isBusy());
+            const QString fault = lastStop(*panel)["fault"].toString();
+            QVERIFY2(fault.startsWith(c.second), qPrintable(fault));
         }
     }
 
@@ -2136,8 +2254,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         emit CANConManager::getInstance()->framesSent({sent});
         window->refreshFrameTable();
         QCOMPARE(view->model()->rowCount(), 121);
-        QCOMPARE(id(0), QStringLiteral("7E0"));
-        QCOMPARE(view->model()->index(0, int(Column::FrameId)).data(Qt::ForegroundRole).value<QColor>(), CommFrameModel::sentColor());
+        QCOMPARE(id(120), QStringLiteral("7E0")); // at the bottom: the first on top (issue #23 7803391034)
+        QCOMPARE(view->model()->index(120, int(Column::FrameId)).data(Qt::ForegroundRole).value<QColor>(), CommFrameModel::sentColor());
         QCOMPARE(window->model->getListReference()->size(), 240);
         QCOMPARE(window->ui->lbNumFrames->text(), QStringLiteral("240"));
         auto *legend = window->findChild<QLabel *>(QStringLiteral("lblFrameColours"));
@@ -2161,27 +2279,47 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(id(0), QStringLiteral("7E0"));
         onlyNew->setChecked(false);
         QCOMPARE(view->model()->rowCount(), 121);
-        QCOMPARE(id(0), QStringLiteral("7E0"));
+        QCOMPARE(id(120), QStringLiteral("7E0"));
+        // Issue #23 7803210799: the button beside the boxes opens a second window with only the frames
+        // this program sends; a second click shows the same window.
+        auto *sentButton = window->findChild<QPushButton *>(QStringLiteral("btnSentFramesWindow"));
+        QVERIFY(sentButton && sentButton->parentWidget() == showSent->parentWidget());
+        sentButton->click();
+        auto *sentWindow = window->findChild<QWidget *>(QStringLiteral("sentFramesWindow"));
+        QVERIFY(sentWindow && sentWindow->isWindow() && sentWindow->isVisible());
+        auto *sentView = sentWindow->findChild<QTableView *>(QStringLiteral("sentFramesView"));
+        auto *sentLive = sentView ? qobject_cast<CommFrameLiveView *>(sentView->model()) : nullptr;
+        QVERIFY(sentLive && sentLive->isLive());
+        emit CANConManager::getInstance()->framesSent({sent});
+        sentLive->refreshLive();
+        QCOMPARE(sentView->model()->rowCount(), 1);
+        QVERIFY(sentView->model()->index(0, int(Column::FrameId)).data().toString().endsWith(QStringLiteral("7E0")));
+        sentButton->click();
+        QCOMPARE(window->findChildren<QWidget *>(QStringLiteral("sentFramesWindow")).size(), 1);
+        sentWindow->close();
+        QTRY_VERIFY(!window->findChild<QWidget *>(QStringLiteral("sentFramesWindow")));
+        window->refreshFrameTable();
+        QCOMPARE(view->model()->rowCount(), 121);
 
         QSignalSpy centre(window, &MainWindow::sendCenterTimeID);
-        window->gridDoubleClicked(view->model()->index(1, 0));
+        window->gridDoubleClicked(view->model()->index(0, 0));
         QCOMPARE(centre.size(), 1);
         QCOMPARE(centre.at(0).at(0).value<uint32_t>(), uint32_t(0x100));
         QCOMPARE(centre.at(0).at(1).toDouble(), 0.121); // its newest frame
         const CommFrame &f = window->model->getListReference()->at(80);
         window->gotCenterTimeID(f.frameId(), (double(f.timeStamp().microSeconds()) + 0.5) / 1000000.0);
-        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 81);
+        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 80);
         // Issue #21 audit: a marker takes the time of the clicked row, and a marker's time selects its row.
-        view->setCurrentIndex(view->model()->index(11, 0));
+        view->setCurrentIndex(view->model()->index(10, 0));
         qint64 timeUs = 0;
         QVERIFY(window->markerTime(timeUs));
         QCOMPARE(timeUs, qint64(131000));
-        view->setCurrentIndex(view->model()->index(0, 0)); // a frame sent has no time of the list: the newest frame's
+        view->setCurrentIndex(view->model()->index(120, 0)); // a frame sent has no time of the list: the newest frame's
         QVERIFY(window->markerTime(timeUs));
         QCOMPARE(timeUs, qint64(240000));
         view->clearSelection();
         window->goToLogTime(91000);
-        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 91);
+        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 90);
 
         window->model->clearFrames(); // as loading a file
         window->model->insertFrames(frames);
