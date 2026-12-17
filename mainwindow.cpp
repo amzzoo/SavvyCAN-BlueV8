@@ -870,6 +870,9 @@ MainWindow::MainWindow(QWidget *parent) :
         uploadFolderAction->setObjectName(QStringLiteral("actionUploadFolderToR2"));
         auto* uploadZipAction = uploadMenu->addAction(tr("ZIP…"));
         uploadZipAction->setObjectName(QStringLiteral("actionUploadZipToR2"));
+        // Issue #23 7803651042: the same two in the Capture Result window's Upload to R2 menu.
+        sessionsPanel->uploadMenu()->addAction(uploadFolderAction);
+        sessionsPanel->uploadMenu()->addAction(uploadZipAction);
         // Issue #4 7533130257: the one entry for BlueV8's own settings (R2, capture folder, send and
         // diagnostic parameters, with SavvyCAN's GitHub account beside R2). SavvyCAN's own entries
         // (Preferences, GitHub Account) stay as they are.

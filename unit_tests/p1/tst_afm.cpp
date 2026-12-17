@@ -24,6 +24,7 @@
 #include <QRadioButton>
 #include <QLabel>
 #include <QScrollBar>
+#include <QAction>
 #include <QPushButton>
 #include <QMessageBox>
 #include <QScopeGuard>
@@ -600,6 +601,13 @@ private slots:
         QVERIFY(window->sessionsPanel->isWindow()); QVERIFY(!window->sessionsPanel->isVisible());
         result->findChild<QPushButton *>(QStringLiteral("btnCaptureResult"))->click();
         QVERIFY(window->sessionsPanel->isVisible());
+        // Issue #23 7803651042: the Capture Result window's Upload to R2 menu holds File > Upload to R2's two.
+        const QList<QAction *> uploads = window->sessionsPanel->uploadMenu()->actions();
+        QCOMPARE(uploads.size(), 2);
+        QCOMPARE(uploads.at(0)->objectName(), QStringLiteral("actionUploadFolderToR2"));
+        QCOMPARE(uploads.at(1)->objectName(), QStringLiteral("actionUploadZipToR2"));
+        // Issue #23 7803651042 ("软件宽度照这个来", a window 977 x 763): everything fits in that width.
+        QVERIFY2(window->minimumSizeHint().width() <= 977, qPrintable(QString::number(window->minimumSizeHint().width())));
         window->sessionsPanel->close();
         QCOMPARE(column->layout()->indexOf(window->leftStats), 5);
         QCOMPARE(window->sessionsPanel->windowTitle(), QStringLiteral("Capture Result"));

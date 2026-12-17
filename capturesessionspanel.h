@@ -26,7 +26,9 @@
 #include <functional>
 #include <memory>
 
+class QAction;
 class QLabel;
+class QMenu;
 class QPushButton;
 class QTableWidget;
 class R2UploadDialog;
@@ -72,6 +74,16 @@ public:
     void setSelected(const QString& folder, bool on);
     void selectAll();
     QPushButton* selectAllButton() const { return mSelectAll; }
+    // Issue #23 7803651042: the menus Select (a day's sessions), Delete (Delete Selected) and Upload to
+    // R2, and the button Open Capture Folder. A ticked session can be uploaded or deleted; Select All
+    // and Upload Selected take only those not uploaded yet.
+    QList<QDate> days() const;        // the days (local) the sessions were started, oldest first
+    void selectDay(const QDate& day); // ticks that day's sessions, and only those
+    // Asks once; a session that cannot be deleted now keeps its tick and says why in its row.
+    // Returns how many were deleted.
+    int deleteSelected();
+    QMenu* uploadMenu() const { return mUploadMenu; } // the main window's File > Upload to R2 actions
+    void openCaptureFolder();
     // Issue #22 7781783595, the Upload Selected button: the ticked sessions, oldest first, one after the
     // other, each as its own Upload does it. One that fails keeps its error in its row and the next
     // goes on. It waits during a capture and continues after Stop.
@@ -96,6 +108,8 @@ public:
 
     // Test seam: the answer to the Delete question (as AfmSimPanel::answerForTest).
     static inline std::function<bool(const QString& question)> answerForTest;
+    // Test seam: instead of opening the folder in the file manager.
+    static inline std::function<void(const QString& folder)> openFolderForTest;
 
 signals:
     void checked(const QString& folder);               // a check has completed (not canceled)
@@ -131,7 +145,8 @@ private:
 
     QStringList roots() const;
     const Session* find(const QString& key) const;
-    bool canSelect(const Session& s) const;
+    bool canSelect(const Session& s) const; // can be ticked
+    bool canUpload(const Session& s) const; // ticked, Upload Selected takes it
     QStringList selectable() const; // the keys Select All ticks
     void renderLatest();
     void rebuild();
@@ -158,6 +173,10 @@ private:
 
     QTableWidget* mTable = nullptr;
     QPushButton* mSelectAll = nullptr;
+    QPushButton* mOpenFolder = nullptr;
+    QMenu* mSelectMenu = nullptr;
+    QMenu* mUploadMenu = nullptr;
+    QAction* mDeleteSelected = nullptr;
     QPushButton* mUploadSelected = nullptr;
     QLabel* mUploadSelectedText = nullptr;
     QPointer<QLabel> mLatest;

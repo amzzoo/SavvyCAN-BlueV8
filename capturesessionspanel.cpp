@@ -8,6 +8,7 @@
 #include <QBrush>
 #include <QColor>
 #include <QCryptographicHash>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -18,6 +19,8 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLockFile>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -26,6 +29,7 @@
 #include <QTableWidget>
 #include <QThread>
 #include <QTimeZone>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -435,6 +439,31 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     setObjectName(QStringLiteral("captureSessionsPanel"));
     auto* layout = new QVBoxLayout(this);
     setWindowTitle(tr("Capture Result")); // issue #15: was Capture Status (#4 7552123787: Capture Sessions)
+    // Issue #23 7803651042: the menus Select (the sessions of a day), Delete and Upload to R2 (the main
+    // window puts File > Upload to R2's two actions in it).
+    auto* menus = new QMenuBar(this);
+    menus->setObjectName(QStringLiteral("captureResultMenus"));
+    mSelectMenu = menus->addMenu(tr("Select"));
+    mSelectMenu->setObjectName(QStringLiteral("menuSelectDay"));
+    connect(mSelectMenu, &QMenu::aboutToShow, this, [this] {
+        mSelectMenu->clear(); // the days as the folder holds them now
+        const QList<QDate> list = days();
+        if (list.isEmpty()) mSelectMenu->addAction(tr("No sessions"))->setEnabled(false);
+        for (const QDate& day : list) {
+            int count = 0;
+            for (const auto& s : std::as_const(mSessions)) count += s.startedUtc.toLocalTime().date() == day;
+            QAction* action = mSelectMenu->addAction(tr("%1 (%2)").arg(day.toString(Qt::ISODate)).arg(count));
+            action->setEnabled(!mBatch.on);
+            connect(action, &QAction::triggered, this, [this, day] { selectDay(day); });
+        }
+    });
+    QMenu* deleteMenu = menus->addMenu(tr("Delete"));
+    mDeleteSelected = deleteMenu->addAction(tr("Delete Selected…"));
+    mDeleteSelected->setObjectName(QStringLiteral("actionDeleteSelected"));
+    connect(mDeleteSelected, &QAction::triggered, this, &CaptureSessionsPanel::deleteSelected);
+    mUploadMenu = menus->addMenu(tr("Upload to R2"));
+    mUploadMenu->setObjectName(QStringLiteral("menuCaptureUploadToR2"));
+    layout->setMenuBar(menus);
     mSelectAll = new QPushButton(this); // issue #22 7783328597
     mSelectAll->setObjectName(QStringLiteral("btnSelectAll"));
     mSelectAll->setToolTip(tr("Ticks every session not uploaded yet. Sessions whose Check is FAIL are not ticked: they cannot be uploaded."));
@@ -451,6 +480,10 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     buttons->addWidget(mSelectAll);
     buttons->addWidget(mUploadSelected);
     buttons->addWidget(mUploadSelectedText, 1);
+    mOpenFolder = new QPushButton(tr("Open Capture Folder"), this); // issue #23 7803651042
+    mOpenFolder->setObjectName(QStringLiteral("btnOpenCaptureFolder"));
+    connect(mOpenFolder, &QPushButton::clicked, this, &CaptureSessionsPanel::openCaptureFolder);
+    buttons->addWidget(mOpenFolder);
     layout->addLayout(buttons);
     mTable = new QTableWidget(0, 5, this);
     mTable->setObjectName(QStringLiteral("tblCaptureSessions"));
@@ -978,14 +1011,16 @@ CaptureSessionsPanel::Then CaptureSessionsPanel::whenNotStarted() const
 
 bool CaptureSessionsPanel::canSelect(const Session& s) const
 {
-    return s.upload != Session::Upload::Done && s.key != mCapturingKey && !CaptureNaming::renamePending(s.folder);
+    // Issue #23 7803651042: an uploaded session can be ticked too, to be deleted.
+    return s.key != mCapturingKey && !CaptureNaming::renamePending(s.folder);
 }
+bool CaptureSessionsPanel::canUpload(const Session& s) const { return canSelect(s) && s.upload != Session::Upload::Done; }
 
 QStringList CaptureSessionsPanel::selectable() const
 {
     QStringList keys;
     for (const auto& s : mSessions)
-        if (canSelect(s) && s.check != Session::Check::Fail) keys << s.key;
+        if (canUpload(s) && s.check != Session::Check::Fail) keys << s.key;
     return keys;
 }
 
@@ -1014,7 +1049,7 @@ void CaptureSessionsPanel::uploadSelected()
     if (mBatch.on) return;
     QStringList keys;
     for (const auto& s : mSessions)
-        if (mSelected.contains(s.key) && canSelect(s) && s.key != mChainKey) keys << s.key;
+        if (mSelected.contains(s.key) && canUpload(s) && s.key != mChainKey) keys << s.key;
     if (keys.isEmpty()) return;
     mBatch = {};
     mBatch.waiting = keys;
@@ -1085,8 +1120,11 @@ void CaptureSessionsPanel::renderUploads()
     const QStringList keys = selectable();
     mSelectAll->setText(!keys.isEmpty() && mSelected.contains(QSet<QString>(keys.begin(), keys.end())) ? tr("Select None") : tr("Select All"));
     mSelectAll->setEnabled(!mBatch.on && (!keys.isEmpty() || !mSelected.isEmpty()));
-    mUploadSelected->setText(mBatch.on ? tr("Stop Upload") : tr("Upload Selected (%1)").arg(mSelected.size()));
-    mUploadSelected->setEnabled(mBatch.on ? !mBatch.stopping : !mSelected.isEmpty());
+    int uploadable = 0; // issue #23 7803651042: the ticked uploaded ones are for Delete Selected
+    for (const auto& s : std::as_const(mSessions)) uploadable += mSelected.contains(s.key) && canUpload(s);
+    mUploadSelected->setText(mBatch.on ? tr("Stop Upload") : tr("Upload Selected (%1)").arg(uploadable));
+    mUploadSelected->setEnabled(mBatch.on ? !mBatch.stopping : uploadable > 0);
+    mDeleteSelected->setEnabled(!mBatch.on && !mSelected.isEmpty()); // not while the ticked ones are uploaded
     mUploadSelectedText->setText(uploadSelectedText());
 }
 
@@ -1164,6 +1202,7 @@ void CaptureSessionsPanel::endChain(bool ok, Stage stage, const QString& error, 
             if (then == Then::StopAll) mBatch.reason = error;
         }
     }
+    if (ok) mSelected.remove(key); // done: Upload Selected has no more to do with it (it can be ticked again to delete it)
     refresh();
     emit uploadFinished(folder, ok);
 }
@@ -1227,4 +1266,77 @@ bool CaptureSessionsPanel::deleteSession(const QString& folder)
     else setError(key, Stage::Delete, why);
     refresh();
     return ok;
+}
+
+QList<QDate> CaptureSessionsPanel::days() const
+{
+    QList<QDate> out;
+    for (const auto& s : mSessions)
+        if (const QDate day = s.startedUtc.toLocalTime().date(); !out.contains(day)) out << day;
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void CaptureSessionsPanel::selectDay(const QDate& day)
+{
+    if (mBatch.on) return;
+    mSelected.clear();
+    for (const auto& s : std::as_const(mSessions))
+        if (s.startedUtc.toLocalTime().date() == day && canSelect(s)) mSelected.insert(s.key);
+    updateRows();
+}
+
+int CaptureSessionsPanel::deleteSelected()
+{
+    if (mBatch.on) return 0; // the ticked sessions are being uploaded
+    QList<Session> ticked, now;
+    for (const auto& s : std::as_const(mSessions))
+        if (mSelected.contains(s.key)) ticked << s;
+    for (const auto& s : std::as_const(ticked)) {
+        if (const QString why = deleteRefusal(s.key); why.isEmpty()) now << s;
+        else setError(s.key, Stage::Delete, why);
+    }
+    updateRows();
+    if (now.isEmpty()) return 0;
+    QStringList when, extra;
+    for (const auto& s : std::as_const(now)) {
+        when << s.startedUtc.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+        if (!notPacked(s.folder).isEmpty()) extra << when.last();
+    }
+    const auto list = [this](QStringList lines) {
+        const qsizetype all = lines.size();
+        lines = lines.mid(0, 20);
+        if (all > lines.size()) lines << tr("and %n more", nullptr, int(all - lines.size()));
+        return lines.join(QLatin1Char('\n'));
+    };
+    QString question = tr("Delete these %1 capture sessions?").arg(now.size()) + QStringLiteral("\n\n") + list(when) +
+                       QStringLiteral("\n\n") + tr("Their folders, ZIPs and upload records are deleted from this PC. "
+                                                    "Files already on R2 are not deleted.");
+    if (!extra.isEmpty())
+        question += QStringLiteral("\n\n") + tr("These folders also hold files that are in no session ZIP; they are deleted too:") +
+                    QStringLiteral("\n") + list(extra);
+    if (now.size() < ticked.size())
+        question += QStringLiteral("\n\n") + tr("%1 of the ticked sessions cannot be deleted now: their rows say why.")
+                                                  .arg(ticked.size() - now.size());
+    if (!ask(question)) return 0;
+    int deleted = 0;
+    for (const auto& s : std::as_const(now)) {
+        QString why = deleteRefusal(s.key); // a capture or an upload may have started while the question was open
+        if (why.isEmpty() && removeSession(s.folder, &why)) {
+            mErrors.remove(s.key);
+            ++deleted;
+        } else {
+            setError(s.key, Stage::Delete, why);
+        }
+    }
+    refresh();
+    return deleted;
+}
+
+void CaptureSessionsPanel::openCaptureFolder()
+{
+    const QString folder = CaptureLocation::root();
+    QDir().mkpath(folder); // nothing captured on this PC yet
+    if (openFolderForTest) openFolderForTest(folder);
+    else QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
 }
