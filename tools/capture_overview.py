@@ -5,7 +5,11 @@
 
 Reads each session's PEAK .trc inside a ZIP (without extracting it) or a folder, and prints:
   1. one line per session: send, ack or listen, seconds, error frames, the vehicle-state part of its name,
-     and each ID as <R|T><id>:<frames>(<distinct payloads>u), most frames first;
+     and each ID as <R|T><id>:<frames>(<distinct payloads>u), most frames first; then, only when there are
+     any, the sessions whose send record (send-session.jsonl) shows BlueV8 frames refused (queue full or
+     over the send rate limit) with the settings of that session (savvycan-cap#5 7820385709: the GM logic
+     sent 2571-2700 frames/s against a limit of 2000/s, so its answers waited about 1.25 s in a full queue
+     or were refused, and a disabler never saw them in time);
   2. for listen sessions, one character per second: S = more than 20 frames that second, . = some, _ = none;
   3. savvycan-cap#4 18:34 ("关键是找到闭缸器发了哪些报文"): every frame received on a diagnostic request ID
      (OBD 0x7DF and 0x7E0-0x7E7, GMLAN 0x101, 29-bit 0x18DB33F1 and 0x18DAxxF1), so sent by another
@@ -22,28 +26,64 @@ ACK checkbox below Start), acknowledge themselves, so they never show this.
 Standard library only; run it with -I on downloaded data (it never runs code from the input).
 """
 import collections
+import json
 import os
 import sys
 import zipfile
 
 
+SEND_RECORD = 'send-session.jsonl'
+
+
 def sessions(path):
-    """(name, lines of its .trc) for each session in a ZIP or a folder (one level of subfolders)."""
+    """(name, lines of its .trc, text of its send-session.jsonl or None) for each session in a ZIP or a
+    folder (one level of subfolders)."""
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as z:
+            names = {i.filename.replace('\\', '/'): i for i in z.infolist()}
             for info in sorted(z.infolist(), key=lambda i: i.filename):
                 if info.filename.lower().endswith('.trc'):
                     parts = info.filename.replace('\\', '/').split('/')
                     name = parts[-2] if len(parts) > 1 else os.path.basename(path)
-                    yield name, z.read(info).decode('utf-8', 'replace').splitlines()
+                    record = names.get('/'.join(parts[:-1] + [SEND_RECORD]))
+                    yield (name, z.read(info).decode('utf-8', 'replace').splitlines(),
+                           z.read(record).decode('utf-8', 'replace') if record else None)
         return
     folders = [path] + sorted(os.path.join(path, d) for d in os.listdir(path)
                               if os.path.isdir(os.path.join(path, d)))
     for folder in folders:
+        record = os.path.join(folder, SEND_RECORD)
+        text = None
+        if os.path.isfile(record):
+            with open(record, encoding='utf-8', errors='replace') as h:
+                text = h.read()
         for f in sorted(os.listdir(folder)):
             if f.lower().endswith('.trc'):
                 with open(os.path.join(folder, f), encoding='utf-8', errors='replace') as h:
-                    yield os.path.basename(folder), h.read().splitlines()
+                    yield os.path.basename(folder), h.read().splitlines(), text
+
+
+def refusals(record):
+    """'<n> of <submitted> refused: ...' from a send-session.jsonl text when it refused frames, else None."""
+    settings, counters = {}, {}
+    for line in (record or '').splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get('type') == 'header':
+            settings = entry.get('settings') or {}
+        elif isinstance(entry, dict) and entry.get('type') == 'final':
+            counters = entry.get('counters') or {}
+    full, limited = counters.get('queue_full', 0), counters.get('rate_limited', 0)
+    if not full and not limited:
+        return None
+    rate, queue = settings.get('max_frames_per_second'), settings.get('queue_capacity')
+    text = '%d of %d refused: queue full %d, rate limited %d (Send rate limit %s, Queue %s' % (
+        full + limited, counters.get('submitted', 0), full, limited, '%s/s' % rate if rate else 'unlimited', queue)
+    if rate and queue:
+        text += '; a full queue holds a frame %.2f s' % (queue / rate)
+    return text + ')'
 
 
 def frames(lines):
@@ -124,8 +164,9 @@ def label(name):
 def main(paths):
     timelines = []
     requests = []
+    refused = []
     for path in paths:
-        for name, lines in sessions(path):
+        for name, lines, record in sessions(path):
             count = collections.Counter()
             payloads = collections.defaultdict(set)
             per_second = collections.Counter()
@@ -151,11 +192,17 @@ def main(paths):
             ids = ' '.join(f'{k[0]}{i}:{n}({len(payloads[(k, i)])}u)'
                            for (k, i), n in sorted(count.items(), key=lambda kv: (-kv[1], kv[0])))
             print(f'{name[:17]:17} {mode:6} {last / 1000:6.0f}s err={errors:<5} {label(name)[:28]:28} {ids}')
+            r = refusals(record)
+            if r:
+                refused.append(f'{name[:17]} {r}')
             if mode == 'listen':
                 seconds = int(last // 1000) + 1
                 timelines.append((name[:17], label(name)[:12],
                                   ''.join('S' if per_second[s] > 20 else ('.' if per_second[s] else '_')
                                           for s in range(seconds))))
+    if refused:
+        print('\nBlueV8 frames refused (its answers wait in the queue or are lost; see send-session.jsonl)')
+        print('\n'.join(refused))
     if timelines:
         print('\nlisten sessions, one character a second (S: over 20 frames, .: some, _: none)')
         for when, what, line in timelines:

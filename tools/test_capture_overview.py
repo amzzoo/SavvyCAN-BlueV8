@@ -28,12 +28,15 @@ TRACE = """;$FILEVERSION=1.1
 
 
 class CaptureOverviewTest(unittest.TestCase):
-    def run_on(self, trace):
+    def run_on(self, trace, record=None):
         with tempfile.TemporaryDirectory() as root:
             session = os.path.join(root, '20261218_10-00-00_KeyRun_disabler-Carbyte_listen_S01_10s')
             os.mkdir(session)
             with open(os.path.join(session, 'x.trc'), 'w', encoding='utf-8') as f:
                 f.write(trace)
+            if record is not None:
+                with open(os.path.join(session, 'send-session.jsonl'), 'w', encoding='utf-8') as f:
+                    f.write(record)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 c.main([root])
@@ -60,6 +63,24 @@ class CaptureOverviewTest(unittest.TestCase):
     def test_none(self):
         out = self.run_on(';$FILEVERSION=1.1\n     1)       100.0  Rx         045A  8  01 02 03 04 05 06 07 08\n')
         self.assertTrue(out.rstrip().endswith('never BlueV8)\nnone'), out)
+
+    def test_refused_frames(self):
+        # savvycan-cap#5 7820385709: the logic sent more than the send rate limit, so the queue stayed full
+        # and the answers to a disabler waited 1.25 s or were refused. Listed with the session's settings.
+        header = '{"type":"header","settings":{"max_frames_per_second":2000,"queue_capacity":2506}}'
+        final = '{"type":"final","counters":{"submitted":185799,"queue_full":23135,"rate_limited":18548}}'
+        out = self.run_on(TRACE, header + '\n' + final + '\n')
+        self.assertIn('BlueV8 frames refused', out)
+        self.assertIn('20261218_10-00-00 41683 of 185799 refused: queue full 23135, rate limited 18548 '
+                      '(Send rate limit 2000/s, Queue 2506; a full queue holds a frame 1.25 s)', out)
+        unlimited = '{"type":"header","settings":{"max_frames_per_second":0,"queue_capacity":256}}'
+        out = self.run_on(TRACE, unlimited + '\n' + final.replace('"rate_limited":18548', '"rate_limited":0') + '\n')
+        self.assertIn('23135 of 185799 refused: queue full 23135, rate limited 0 (Send rate limit unlimited, '
+                      'Queue 256)', out)
+        # nothing refused, no record, or a record cut short: no such section
+        for record in (header + '\n' + final.replace('23135', '0').replace('18548', '0') + '\n', None,
+                       header + '\n{"type":"fin'):
+            self.assertNotIn('BlueV8 frames refused', self.run_on(TRACE, record), record)
 
     def test_request_ids(self):
         for ident in ('07DF', '07E0', '07E7', '0101', '101', '18DB33F1', '18DA10F1', '18da11f1'):
