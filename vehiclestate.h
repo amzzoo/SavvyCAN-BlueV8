@@ -13,6 +13,7 @@
 #include <QWidget>
 
 class QAction;
+class QComboBox;
 class QLineEdit;
 class QToolButton;
 
@@ -27,6 +28,9 @@ QString toggled(const QString& text, const QString& option, bool checked);
 // Issue #22 7783328597: puts the last saved text into the box (the first time it keeps its own) and
 // saves every change, so BlueV8 opens with the text it was closed with.
 void keep(QLineEdit* box);
+// savvycan-cap#4 7814518588: the same for the AFM disabler dropdown below the box: it opens with the
+// last choice (its own the first time, or when the saved one is not in its list) and saves each change.
+void keepDisabler(QComboBox* box);
 }
 
 class VehicleStatePicker : public QWidget

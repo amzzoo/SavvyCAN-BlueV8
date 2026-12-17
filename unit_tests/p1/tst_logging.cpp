@@ -765,12 +765,29 @@ private slots:
         picker->action(QStringLiteral("KeyRun"))->trigger();
         picker->action(QStringLiteral("DoorLocked"))->trigger();
         QCOMPARE(window->ui->leVehicleState->text(), QStringLiteral("DoorLocked KeyRun"));
-        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        // savvycan-cap#4 7814518588: greyed from the Start click on, the check before Start included
+        // (held here past two 250 ms refreshes, which enabled them again before).
+        {
+            auto hold = std::make_shared<QSemaphore>();
+            const auto quick = window->readinessPanel->systemChecksForTest;
+            window->readinessPanel->systemChecksForTest = [hold](const QString&) { hold->acquire(); return QList<Readiness::Item>{}; };
+            const auto release = qScopeGuard([&] { window->readinessPanel->systemChecksForTest = quick; hold->release(); });
+            QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            QTest::qWait(700);
+            QCOMPARE(capture.captureControlState().active, false); // still checking
+            QVERIFY(!window->ui->btnTraceCapture->isEnabled());
+            QVERIFY(!window->ui->leVehicleState->isEnabled());
+            QVERIFY(!window->findChild<QComboBox*>(QStringLiteral("cbCaptureDisabler"))->isEnabled());
+            QVERIFY(!window->findChild<QCheckBox*>(QStringLiteral("cbCaptureListenOnly"))->isEnabled());
+            for (auto* button : picker->buttons()) QVERIFY(!button->isEnabled());
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QVERIFY(capture.captureControlState().active);
         QVERIFY(!window->ui->leVehicleState->isEnabled());
         QVERIFY(!window->findChild<QComboBox*>(QStringLiteral("cbCaptureDisabler"))->isEnabled()); // savvycan-cap#2: with the box
+        QVERIFY(!window->findChild<QCheckBox*>(QStringLiteral("cbCaptureListenOnly"))->isEnabled()); // savvycan-cap#4 17:13: too
         for (auto* button : picker->buttons()) QVERIFY(!button->isEnabled()); // locked with the box
         const QString first = capture.sessionDirectory();
         QVERIFY(!capture.startCapture(QStringLiteral("不能切换")));
@@ -796,6 +813,7 @@ private slots:
         QVERIFY2(QFileInfo(firstFinal).fileName().contains(QStringLiteral("_DoorLocked_KeyRun_disabler-None_listen_S")), qPrintable(firstFinal));
         auto metadata = QJsonDocument::fromJson(readFile(firstFinal + "/session.json")).object();
         QCOMPARE(metadata["afm_disabler"].toString(), QStringLiteral("None"));
+        QCOMPARE(metadata["pcan_acknowledges"].toBool(true), false); // Listen-Only checked at first
         QCOMPARE(metadata["capture_scenario"].toString(), QStringLiteral("DoorLocked KeyRun"));
         QCOMPARE(metadata["vehicle_state"].toString(), QStringLiteral("DoorLocked KeyRun"));
         QVERIFY(metadata["trace_filename_prefix"].toString().contains(QStringLiteral("_DoorLocked KeyRun_")));
@@ -810,6 +828,12 @@ private slots:
         auto* disabler = window->findChild<QComboBox*>(QStringLiteral("cbCaptureDisabler"));
         QVERIFY(disabler && disabler->isEnabled());
         disabler->setCurrentText(QStringLiteral("MaxCylinder"));
+        // savvycan-cap#4 17:13: Listen-Only (beside Send frames, which these tests leave unchecked) unchecked:
+        // this capture acknowledges, "ack" in its name and pcan_acknowledges in session.json.
+        auto* listenOnly = window->findChild<QCheckBox*>(QStringLiteral("cbCaptureListenOnly"));
+        QVERIFY(listenOnly && listenOnly->isChecked() && listenOnly->isEnabled());
+        listenOnly->setChecked(false);
+        const auto relisten = qScopeGuard([listenOnly] { listenOnly->setChecked(true); });
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
@@ -831,9 +855,10 @@ private slots:
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY(!capture.captureControlState().stopInFlight);
         const QString secondFinal = capture.sessionDirectory(); // the scenario's / and : are not path characters
-        QVERIFY2(QFileInfo(secondFinal).fileName().contains(QStringLiteral("_冷车_启动_自定义_disabler-MaxCylinder_listen_S")), qPrintable(secondFinal));
+        QVERIFY2(QFileInfo(secondFinal).fileName().contains(QStringLiteral("_冷车_启动_自定义_disabler-MaxCylinder_ack_S")), qPrintable(secondFinal));
         metadata = QJsonDocument::fromJson(readFile(secondFinal + "/session.json")).object();
         QCOMPARE(metadata["afm_disabler"].toString(), QStringLiteral("MaxCylinder"));
+        QCOMPARE(metadata["pcan_acknowledges"].toBool(), true);
         QCOMPARE(metadata["capture_scenario"].toString(), custom);
         QCOMPARE(metadata["vehicle_state"].toString(), custom);
         QVERIFY(metadata["trace_filename_prefix"].toString().contains(QStringLiteral("冷车_启动_自定义")));

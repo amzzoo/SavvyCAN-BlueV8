@@ -596,6 +596,52 @@ private slots:
         for (int i = 0; i < disabler->count(); ++i) choices << disabler->itemText(i);
         QCOMPARE(choices, QStringList({"Boost", "MaxCylinder", "Carbyte", "BlueV8", "None"}));
         QCOMPARE(disabler->currentText(), QStringLiteral("None"));
+        // savvycan-cap#4 7814518588: the choice is kept; the dropdown of the next start opens with it
+        // (its own None the first time, or when the saved one is not in its list).
+        {
+            const auto restore = qScopeGuard([disabler] { disabler->setCurrentText(QStringLiteral("None")); });
+            disabler->setCurrentText(QStringLiteral("Carbyte"));
+            QComboBox next; next.addItems(choices); next.setCurrentText(QStringLiteral("None"));
+            VehicleState::keepDisabler(&next);
+            QCOMPARE(next.currentText(), QStringLiteral("Carbyte"));
+            next.setCurrentText(QStringLiteral("BlueV8")); // every change is saved
+            QComboBox after; after.addItems(choices); after.setCurrentText(QStringLiteral("None"));
+            VehicleState::keepDisabler(&after);
+            QCOMPARE(after.currentText(), QStringLiteral("BlueV8"));
+            QSettings().setValue(QStringLiteral("Capture/AfmDisabler"), QStringLiteral("Gone"));
+            QComboBox unknown; unknown.addItems(choices); unknown.setCurrentText(QStringLiteral("None"));
+            VehicleState::keepDisabler(&unknown);
+            QCOMPARE(unknown.currentText(), QStringLiteral("None"));
+            QSettings().remove(QStringLiteral("Capture/AfmDisabler")); // the first start
+            QComboBox first; first.addItems(choices); first.setCurrentText(QStringLiteral("None"));
+            VehicleState::keepDisabler(&first);
+            QCOMPARE(first.currentText(), QStringLiteral("None"));
+        }
+        // savvycan-cap#4 17:13: Listen-Only (was ACK beside Start, savvycan-cap#3) right after Send frames in its
+        // row, checked at first; greyed while Send frames is checked (a send session acknowledges) or the
+        // Vehicle State box is locked by a capture. tst_logging captureControlsStartStopAndScenario: what it does.
+        QVERIFY(!window->findChild<QCheckBox *>(QStringLiteral("cbCaptureAck")));
+        auto *listenOnly = window->findChild<QCheckBox *>(QStringLiteral("cbCaptureListenOnly"));
+        auto *sendFrames = window->sendSessionWindow->findChild<QCheckBox *>(QStringLiteral("sendFrames"));
+        QVERIFY(listenOnly && sendFrames);
+        QCOMPARE(listenOnly->text(), QStringLiteral("Listen-Only"));
+        QVERIFY(listenOnly->isChecked());
+        QBoxLayout *sendRow = nullptr;
+        for (auto *l : window->sendSessionWindow->findChildren<QBoxLayout *>())
+            if (l->indexOf(sendFrames) >= 0) sendRow = l;
+        QVERIFY(sendRow && sendRow->direction() == QBoxLayout::LeftToRight);
+        QCOMPARE(sendRow->indexOf(listenOnly), sendRow->indexOf(sendFrames) + 1);
+        QVERIFY(window->ui->leVehicleState->isEnabled());
+        const bool sending = sendFrames->isChecked();
+        const auto resend = qScopeGuard([&] { sendFrames->setChecked(sending); window->ui->leVehicleState->setEnabled(true); });
+        sendFrames->setChecked(true);
+        QVERIFY(!listenOnly->isEnabled());
+        sendFrames->setChecked(false);
+        QVERIFY(listenOnly->isEnabled());
+        window->ui->leVehicleState->setEnabled(false);
+        QVERIFY(!listenOnly->isEnabled());
+        window->ui->leVehicleState->setEnabled(true);
+        QVERIFY(listenOnly->isEnabled());
         for (int i = 0; i < right->indexOf(window->ui->lblVehicleState); ++i) {
             QWidget *w = right->itemAt(i)->widget();
             QVERIFY2(!w || w->isHidden(), qPrintable(w->objectName() + QStringLiteral(" shown above Vehicle State")));
