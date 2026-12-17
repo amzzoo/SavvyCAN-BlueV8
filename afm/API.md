@@ -393,15 +393,18 @@ curl -fsSL https://raw.githubusercontent.com/amzzoo/SavvyCAN-BlueV8/main/tools/a
 python3 ~/.bluev8-keys/afm_logic_sign.py selftest
 ```
 
-**签名、验签、发布**（在本仓库 main 的工作副本根目录执行；`X.Y.Z` 必须高于渠道上的现有版本，脚本必须是 `afm/examples` 中已审查、带 `.test.json` 的示例）：
+**签名、验签、发布**（在本仓库 main 的工作副本根目录执行；`X.Y.Z` 必须高于渠道上的现有版本，脚本是 `afm/examples` 或私有仓库 `amzzoo/savvycan-cap` 的 `afm-logic/` 中已审查、带回放向量的逻辑；后者先下载到本机再签，例如 `gh api repos/amzzoo/savvycan-cap/contents/afm-logic/<文件> -H "Accept: application/vnd.github.raw" > /tmp/<文件>`，用 `shasum -a 256` 核对 SHA-256）：
 
 ```
 python3 ~/.bluev8-keys/afm_logic_sign.py sign --key ~/.bluev8-keys/bluev8-afm-2.key --key-id bluev8-afm-2 --version X.Y.Z --script afm/examples/threshold-example.js --out /tmp/afm-logic.json
 python3 ~/.bluev8-keys/afm_logic_sign.py verify --package /tmp/afm-logic.json --key-id bluev8-afm-2 --public 653c7186b3c2abbdb1eee71f65c35289ac9288fe5947a6749fce5489b376b85c
-gh api -X PUT repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json -f message="AFM logic vX.Y.Z (bluev8-afm-2)" -f content="$(base64 -i /tmp/afm-logic.json)" -f sha="$(gh api repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json --jq .sha)"
+python3 -c 'import base64,json,sys; json.dump({"message":"AFM logic vX.Y.Z (bluev8-afm-2)","content":base64.b64encode(open("/tmp/afm-logic.json","rb").read()).decode(),"sha":sys.argv[1]},open("/tmp/put.json","w"))' "$(gh api repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json --jq .sha)"
+gh api -X PUT repos/amzzoo/savvycan-cap/contents/afm-logic/afm-logic.json --input /tmp/put.json --jq .commit.sha
 ```
 
-发布后在本仓库 main 上手动运行 Windows CI（`gh workflow run fork-build.yml --ref main`）。其中 `liveChannelUpdate` 会从渠道下载这个包，用内置公钥验签，再按示例的 `.test.json` 检查运行结果。
+发布后在本仓库 main 上手动运行 Windows CI（`gh workflow run fork-build.yml --ref main`）。其中 `liveChannelUpdate` 会从渠道下载这个包，用内置公钥验签，并检查格式和脚本 SHA-256（不运行脚本，见下面“公开 CI”一段）。
+
+发布的请求体从文件读（`--input`），不把 base64 后的包放在命令行上：macOS 一条命令的参数和环境变量合计不能超过 1 MiB（`ARG_MAX`），包大约超过 750 KB 时，原来的 `-f content="$(base64 -i …)"` 写法会报 `argument list too long`（savvycan-cap#4 7813321738：GM 逻辑 v1.9.0 的包约 970 KB）。
 
 **换钥流程**（当前：`bluev8-afm-1` → `bluev8-afm-2`）：
 
