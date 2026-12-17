@@ -590,14 +590,18 @@ private slots:
         QCOMPARE(column->layout()->indexOf(window->ui->canFramesView), 1);
         auto *colours = window->findChild<QWidget *>(QStringLiteral("lblFrameColours")); // #22 7786588058
         QVERIFY(colours); QCOMPARE(column->layout()->indexOf(colours), 2);
+        // Issue #23 7802501983: the boxes for the sent rows and the IDs new since sending, under the colours.
+        auto *showSent = window->findChild<QWidget *>(QStringLiteral("cbShowSentFrames"));
+        QVERIFY(showSent && showSent->parentWidget() == column);
+        QCOMPARE(column->layout()->itemAt(3)->layout()->indexOf(showSent), 0);
         // Issue #22 7783328597: the button of the Capture Result window and the latest check, above Send Logic.
         auto *result = window->findChild<QWidget *>(QStringLiteral("captureResultRow"));
-        QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 3);
+        QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 4);
         QVERIFY(window->sessionsPanel->isWindow()); QVERIFY(!window->sessionsPanel->isVisible());
         result->findChild<QPushButton *>(QStringLiteral("btnCaptureResult"))->click();
         QVERIFY(window->sessionsPanel->isVisible());
         window->sessionsPanel->close();
-        QCOMPARE(column->layout()->indexOf(window->leftStats), 4);
+        QCOMPARE(column->layout()->indexOf(window->leftStats), 5);
         QCOMPARE(window->sessionsPanel->windowTitle(), QStringLiteral("Capture Result"));
         QTRY_VERIFY(!window->findChild<QLabel *>(QStringLiteral("pcanFramesRead"))->text().isEmpty());
         QTRY_COMPARE(window->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(),
@@ -2236,6 +2240,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         sent.setBus(0);
         sent.setPayload(QByteArray::fromHex("0210030000000000"));
         sent.setReceived(false);
+        QTest::qWait(5); // sent after the frames above came (issue #23: the IDs new since sending are counted from it)
         emit CANConManager::getInstance()->framesSent({sent});
         window->refreshFrameTable();
         QCOMPARE(view->model()->rowCount(), 121);
@@ -2246,8 +2251,25 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         auto *legend = window->findChild<QLabel *>(QStringLiteral("lblFrameColours"));
         QVERIFY(legend);
         for (const QColor &colour : {CommFrameModel::sentColor(), CommFrameModel::answerColor(), CommFrameModel::requestColor(),
-                                     CommFrameLiveView::appearedColor()})
+                                     CommFrameLiveView::appearedColor(), CommFrameLiveView::newSinceSendingColor()})
             QVERIFY(legend->text().contains(colour.name()));
+        // Issue #23 7802501983: the boxes under the table hide the sent rows and show only the IDs that
+        // appeared after sending started (its time in the box's text).
+        auto *showSent = window->findChild<QCheckBox *>(QStringLiteral("cbShowSentFrames"));
+        auto *onlyNew = window->findChild<QCheckBox *>(QStringLiteral("cbOnlyNewSinceSending"));
+        QVERIFY(showSent && onlyNew);
+        QVERIFY(showSent->isChecked() && !onlyNew->isChecked());
+        auto boxes = qScopeGuard([&] { showSent->setChecked(true); onlyNew->setChecked(false); });
+        QTRY_VERIFY(onlyNew->text().contains(QDateTime::fromMSecsSinceEpoch(live->sendingStartedMs()).toString(QStringLiteral("HH:mm:ss"))));
+        showSent->setChecked(false);
+        QCOMPARE(view->model()->rowCount(), 120);
+        showSent->setChecked(true);
+        onlyNew->setChecked(true); // the 120 IDs were there before 7E0 was sent
+        QCOMPARE(view->model()->rowCount(), 1);
+        QCOMPARE(id(0), QStringLiteral("7E0"));
+        onlyNew->setChecked(false);
+        QCOMPARE(view->model()->rowCount(), 121);
+        QCOMPARE(id(0), QStringLiteral("7E0"));
 
         QSignalSpy centre(window, &MainWindow::sendCenterTimeID);
         window->gridDoubleClicked(view->model()->index(1, 0));

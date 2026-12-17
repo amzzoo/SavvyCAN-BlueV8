@@ -1442,6 +1442,7 @@ void CommFrameLiveView::setSourceModel(QAbstractItemModel *source)
             });
     }
     mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); mRows.clear();
+    mSendStartMs = 0;
     mLive = frames() && frames()->holdsLiveFrames() && !frames()->overwrites();
     endResetModel();
 }
@@ -1464,12 +1465,14 @@ void CommFrameLiveView::take(const CommFrame &frame, qint64 at)
     if (known == mIds.end()) {
         mIds.insert(key, {frame, at, at, 0, QList<qint64>(frame.payload().size(), at), QList<qint64>(frame.payload().size(), 0)});
         mNew.append(key);
+        if (!frame.isReceived()) mSendStartMs = at; // this program starts sending an ID
         return;
     }
     Row &row = known.value();
     const QByteArray before = row.frame.payload(), bytes = frame.payload();
     if (before == bytes && frames() && frames()->getChangingOnly()) return; // "changing only": as if it had not come
     if (row.stopped(at)) {
+        if (!row.frame.isReceived()) mSendStartMs = at; // sending it again after it had stopped
         row.firstMs = at;
         row.changedMs = QList<qint64>(bytes.size(), at);
         row.markedMs = QList<qint64>(bytes.size(), 0);
@@ -1516,10 +1519,24 @@ QList<quint64> CommFrameLiveView::shown()
     const CommFrameModel *model = frames();
     for (const QList<quint64> *block : {&mDiagnostic, &mOther})
         for (quint64 key : *block) {
-            const CommFrame &frame = mIds.constFind(key)->frame;
+            const Row &row = *mIds.constFind(key);
+            const CommFrame &frame = row.frame;
+            if (!frame.isReceived() ? !mShowSent : mOnlyNew && !newSinceSending(row)) continue;
             if (model && model->passesFrameFilters(frame, !frame.isReceived())) rows.append(key);
         }
     return rows;
+}
+
+void CommFrameLiveView::setShowSent(bool show)
+{
+    mShowSent = show;
+    refreshLive();
+}
+
+void CommFrameLiveView::setOnlyNewSinceSending(bool only)
+{
+    mOnlyNew = only;
+    refreshLive();
 }
 
 void CommFrameLiveView::refreshLive()
@@ -1553,7 +1570,7 @@ void CommFrameLiveView::sourceChanged()
     const bool forget = !model || !model->holdsLiveFrames(); // cleared, or a file was loaded
     if (mLive && live) { refreshLive(); return; } // the model's refresh, or its filters
     if (mLive) beginResetModel();
-    if (forget) { mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); }
+    if (forget) { mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); mSendStartMs = 0; }
     mRows = live ? shown() : QList<quint64>();
     mLive = live;
     endResetModel();
@@ -1624,7 +1641,8 @@ QVariant CommFrameLiveView::data(const QModelIndex &index, int role) const
         return marked;
     }
     const QVariant value = frames()->frameData(row.frame, index.row(), column, role);
-    if (role == Qt::BackgroundRole) return appeared ? QVariant(appearedColor()) : value;
+    if (role == Qt::BackgroundRole)
+        return appeared ? QVariant(appearedColor()) : newSinceSending(row) ? QVariant(newSinceSendingColor()) : value;
     if (role == Qt::ForegroundRole) {
         const bool plain = CommFrameModel::frameKind(row.frame) == CommFrameModel::FrameKind::Normal;
         QColor text = plain && !row.frame.isReceived() ? CommFrameModel::sentColor() // every frame this program sends

@@ -217,6 +217,14 @@ public:
     static constexpr int ChangedMs = 2000, StillMs = 3000;
     static constexpr int ChangedBytesRole = Qt::UserRole + 1; // Data column: QBitArray, the bytes marked
     static QColor appearedColor() { return QColor(0xff, 0xf1, 0x76); }
+    // Issue #23 7802501983: the rows of frames this program sent can be hidden (shown at first). Sending
+    // starts when this program sends an ID it was not sending (new, or stopped); a received ID that
+    // appeared after the latest start (or came back after stopping) is new since sending: pale yellow
+    // once its yellow is gone, and "only new" hides the received rows that are not.
+    void setShowSent(bool show);
+    void setOnlyNewSinceSending(bool only);
+    qint64 sendingStartedMs() const { return mSendStartMs; } // 0: nothing sent since the list was cleared
+    static QColor newSinceSendingColor() { return QColor(0xff, 0xf9, 0xc4); }
     std::function<qint64()> nowMs; // tests: instead of the PC's clock (ms since 1970)
 
 private:
@@ -228,6 +236,7 @@ private:
         QList<qint64> changedMs, markedMs;
         bool stopped(qint64 at) const { return at - lastMs > std::clamp<qint64>(3 * gapMs, SilentMs, MaxSilentMs); }
     };
+    bool newSinceSending(const Row &row) const { return mSendStartMs && row.frame.isReceived() && row.firstMs >= mSendStartMs; }
     static quint64 keyOf(const CommFrame &frame);
     qint64 now() const;
     void take(const CommFrame &frame, qint64 at);
@@ -236,6 +245,8 @@ private:
     const CommFrameModel *frames() const { return qobject_cast<const CommFrameModel *>(sourceModel()); }
 
     bool mLive = false;
+    bool mShowSent = true, mOnlyNew = false;
+    qint64 mSendStartMs = 0;
     QHash<quint64, Row> mIds;     // every ID since the list was cleared, filtered out or not
     QList<quint64> mNew;          // of those, not in an order yet
     QList<quint64> mDiagnostic, mOther; // the two blocks' orders
