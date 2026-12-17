@@ -10,7 +10,7 @@
 - **Open Capture Folder：** 用资源管理器打开采集目录，没有就先建。
 - **勾选：** 上传过的行现在也能勾（为了删）。Select All 和 Upload Selected 还是只算没上传的；上传成功的会话自动取消勾。
 - **保护（防误操作，请审）：** 正在采集、检查或上传的行不删，留着勾，行里写原因；Upload Selected 正在跑时 Delete Selected 不能点；问的时候开始了采集或上传的，删之前再查一次。
-- **宽度：** 主窗口布局测试加一条：最小宽度超过 977 就失败。
+- **宽度：** V242.249 以后加的控件把主窗口撑宽了：左边「Show sent frames」「Only new since sending…」「Sent Frames Window」一排比下面的计数宽，右边 Groups 放在 Update AFM Logic 旁边比 Vehicle State 下拉宽。改成两排（Show sent frames 和 Sent Frames Window 一排，Only new since sending 一排），Groups 放到 Update AFM Logic 下面。布局测试查：左栏不比计数宽、右栏不比 Vehicle State 下拉宽。不直接查「≤977」：测试环境的字体不是 PC 的，那里光计数就比 977 宽（CI run 50040053045 失败在这条）。
 - **测试：** 新加 `captureResultMenus`（按天勾、删两个、No 不删、检查中的不删并写原因、打开目录）；`captureSessionsUploadSelected` 里上传过的行改成有勾选框、不被 Select All 勾；主窗口布局测试查 Upload to R2 菜单和宽度。
 - **验证：** 没有在本机编测；CI 见合并记录。
 
