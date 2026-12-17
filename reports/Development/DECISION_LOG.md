@@ -300,3 +300,10 @@ PCAN 不再提供暂停显示入口；混合后端时原按钮仅影响其他连
 - 起因：savvycan-cap#5，Boost 收到 GM 帧后只发 `0x7E0 07 AE 10 00 00 00 10 00`（每 6.2 s），没有回应就不做别的。
 - 范围：GM 逻辑扮演 ECM，在 `0x7E8` 回肯定回应 `02 EE <CPID> AA AA AA AA AA`（v1.12.0，savvycan-cap 96b7b3b）。BlueV8 不向任何发动机 ECU 发输出控制命令；参数字节的含义不研究。之后闭缸器问别的请求，照它问的回答，范围同上。
 - 和「不采用、研究或复现 Range 专利 Output Control」（AGENTS.md「法律、安全与来源」）的关系：这一步由维护者决定；那条排除不变。
+
+## DEC-RANGE-RESEARCH（2026-12-17）
+
+- 维护者 savvycan-cap#4 [7822877499](https://github.com/amzzoo/savvycan-cap/issues/4#issuecomment-7822877499)（amzzoo/OWNER，22:14 UTC）：「照 DEC-GM-AE-ANSWER 不研究。什么意思 要研究 几个闭缸器都是这样 说明range专利控制不了他们，有漏洞，要好好研究。」
+- 起因：savvycan-cap#4 总结 7822276026，Boost、MaxCylinder、Carbyte、「BlueV8」四个闭缸器都只向 ECM 发 GMLAN `$AE` DeviceControl `0x7E0 07 AE 10 00 00 00 10 00`，再用 `0x101 FE 01 3E` 保持。
+- 范围：可以研究 Range 专利 Output Control（专利公开全文和权利要求、`$AE` / CPID 的公开资料、闭缸器录音），找出闭缸器做法和权利要求的技术异同，报告写 cap 仓库 issue，每条标来源和可信度。只做分析：向发动机 ECU 实际发控制命令另行批准（「法律、安全与来源」：分析和执行分开授权）；不采用、不复现 Range 专利 Output Control 照旧；侵权与否的结论交专利律师。
+- 取代 DEC-GM-AE-ANSWER 里「参数字节的含义不研究」那半句；AGENTS.md「法律、安全与来源」同一条已改。
