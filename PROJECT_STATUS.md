@@ -11,6 +11,7 @@
 - **监看：** `scripts/watch/watch.sh` 默认也看 `amzzoo/savvycan-cap`（selftest 42 过）。
 - 文档：`docs/session-metadata.md`、`docs/r2-upload.md`。
 - **验证：** 本机编测 bbb41bfb：D2 只有本机一直失败的 `diagnosticsRecoverySkipsLinks`；P1 两处要改，已改：主窗口采集名字多了 `disabler-None`（`captureControlsStartStopAndScenario` 改期望，并加一次选 MaxCylinder），宽度测试（上一项的修法）。CI 见合并记录。
+- **已发布：** V242.258，CI run 50043656355（258，1bed26d6）成功，main 9f90699e，https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-V242.258 ，SHA-256 `d06ed84c557b976b7b5f69bc8ae5284ea1fd227d5a948c24afef2f757a676097`（两个下载地址核过）。
 
 ## 上一 Checkpoint：Capture Result 加菜单 Select、Delete、Upload to R2 和 Open Capture Folder（2026-12-17，分支 `codex/d2-windows-claude-issue23-capmenu-20261217`）
 
@@ -24,6 +25,7 @@
 - **宽度：** V242.249 以后加的控件把主窗口撑宽了：左边「Show sent frames」「Only new since sending…」「Sent Frames Window」一排比下面的计数宽，右边 Groups 放在 Update AFM Logic 旁边比 Vehicle State 下拉宽。改成两排（Show sent frames 和 Sent Frames Window 一排，Only new since sending 一排），Groups 放到 Update AFM Logic 下面。布局测试查：左栏不比计数宽、右栏不比 Vehicle State 下拉宽。不直接查「≤977」：测试环境的字体不是 PC 的，那里光计数就比 977 宽（CI run 50040053045 失败在这条）。
 - **测试：** 新加 `captureResultMenus`（按天勾、删两个、No 不删、检查中的不删并写原因、打开目录）；`captureSessionsUploadSelected` 里上传过的行改成有勾选框、不被 Select All 勾；主窗口布局测试查 Upload to R2 菜单和宽度。
 - **验证：** 没有在本机编测；CI 见合并记录。
+- **已发布：** V242.257，CI run 50043648959（257，fb710255，含宽度修法；256 失败在原来的 ≤977 测试）成功，main 81b4bec8，https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-V242.257 ，SHA-256 `20a4f0ff531387715399d2144966e5fd0a653e39adfa13edd18c02c76d3c74d2`（两个下载地址核过）。
 
 
 ## 上一 Checkpoint：报文表先出现的在上、橙色只标回答我们的、只列自己发的窗口（2026-12-17，分支 `codex/d2-windows-claude-issue23-answers-20261217`）
