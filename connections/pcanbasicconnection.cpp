@@ -34,7 +34,8 @@ QJsonArray groupsRecord(const QList<CANConnection::LiveInputSink::GroupsOn>& gro
 {
     QJsonArray out;
     for (const auto& g : groups)
-        out.append(QJsonObject{{"at", CaptureNaming::localIso(g.utc)}, {"on", QJsonArray::fromStringList(g.on)}});
+        out.append(QJsonObject{{"at", CaptureNaming::localIso(g.utc)}, {"on", QJsonArray::fromStringList(g.on)},
+                               {"engaged", g.engaged}});
     return out;
 }
 QString tracePrefix(const QString& sessionId, const QString& scenario, int room = CaptureNaming::kMaxNameUnits)
