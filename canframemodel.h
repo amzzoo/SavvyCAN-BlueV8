@@ -175,8 +175,8 @@ private:
 // frame table. While its CommFrameModel holds live frames (holdsLiveFrames, not overwrite mode) it has
 // one row for each ID (by format, type, bus and direction) with its newest frame, changed in place:
 // nothing scrolls. Where the newest 50 frames were shown, each refresh replaced all of them.
-// - A row comes in at the top of its block when its ID first appears and then keeps its place under the
-//   later ones; the diagnostic IDs are the upper block.
+// - Rows in the order their IDs first appeared, the first on top (issue #23 7803391034); a new ID comes
+//   in at the bottom, and every row keeps its place. Colours tell the diagnostic frames apart.
 // - Time: when the ID first and last appeared, by the PC's clock. One that had stopped and comes back
 //   appears anew, in its place. Just appeared: yellow. Stopped: faded.
 // - Frames this program sends are rows too (addSent: the driver's echo, so on the bus), for this table
@@ -263,7 +263,7 @@ private:
     QHash<quint32, qint64> mOurRequests, mTheirRequests;
     QHash<quint64, Row> mIds;     // every ID since the list was cleared, filtered out or not
     QList<quint64> mNew;          // of those, not in an order yet
-    QList<quint64> mDiagnostic, mOther; // the two blocks' orders
+    QList<quint64> mOrder;        // the order they first appeared in
     QList<quint64> mRows;         // the table's rows
 };
 

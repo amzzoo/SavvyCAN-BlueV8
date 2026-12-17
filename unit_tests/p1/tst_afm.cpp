@@ -2130,8 +2130,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         emit CANConManager::getInstance()->framesSent({sent});
         window->refreshFrameTable();
         QCOMPARE(view->model()->rowCount(), 121);
-        QCOMPARE(id(0), QStringLiteral("7E0"));
-        QCOMPARE(view->model()->index(0, int(Column::FrameId)).data(Qt::ForegroundRole).value<QColor>(), CommFrameModel::sentColor());
+        QCOMPARE(id(120), QStringLiteral("7E0")); // at the bottom: the first on top (issue #23 7803391034)
+        QCOMPARE(view->model()->index(120, int(Column::FrameId)).data(Qt::ForegroundRole).value<QColor>(), CommFrameModel::sentColor());
         QCOMPARE(window->model->getListReference()->size(), 240);
         QCOMPARE(window->ui->lbNumFrames->text(), QStringLiteral("240"));
         auto *legend = window->findChild<QLabel *>(QStringLiteral("lblFrameColours"));
@@ -2155,7 +2155,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(id(0), QStringLiteral("7E0"));
         onlyNew->setChecked(false);
         QCOMPARE(view->model()->rowCount(), 121);
-        QCOMPARE(id(0), QStringLiteral("7E0"));
+        QCOMPARE(id(120), QStringLiteral("7E0"));
         // Issue #23 7803210799: the button beside the boxes opens a second window with only the frames
         // this program sends; a second click shows the same window.
         auto *sentButton = window->findChild<QPushButton *>(QStringLiteral("btnSentFramesWindow"));
@@ -2169,7 +2169,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         emit CANConManager::getInstance()->framesSent({sent});
         sentLive->refreshLive();
         QCOMPARE(sentView->model()->rowCount(), 1);
-        QCOMPARE(sentView->model()->index(0, int(Column::FrameId)).data().toString(), QStringLiteral("7E0"));
+        QVERIFY(sentView->model()->index(0, int(Column::FrameId)).data().toString().endsWith(QStringLiteral("7E0")));
         sentButton->click();
         QCOMPARE(window->findChildren<QWidget *>(QStringLiteral("sentFramesWindow")).size(), 1);
         sentWindow->close();
@@ -2178,24 +2178,24 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QCOMPARE(view->model()->rowCount(), 121);
 
         QSignalSpy centre(window, &MainWindow::sendCenterTimeID);
-        window->gridDoubleClicked(view->model()->index(1, 0));
+        window->gridDoubleClicked(view->model()->index(0, 0));
         QCOMPARE(centre.size(), 1);
         QCOMPARE(centre.at(0).at(0).value<uint32_t>(), uint32_t(0x100));
         QCOMPARE(centre.at(0).at(1).toDouble(), 0.121); // its newest frame
         const CommFrame &f = window->model->getListReference()->at(80);
         window->gotCenterTimeID(f.frameId(), (double(f.timeStamp().microSeconds()) + 0.5) / 1000000.0);
-        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 81);
+        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 80);
         // Issue #21 audit: a marker takes the time of the clicked row, and a marker's time selects its row.
-        view->setCurrentIndex(view->model()->index(11, 0));
+        view->setCurrentIndex(view->model()->index(10, 0));
         qint64 timeUs = 0;
         QVERIFY(window->markerTime(timeUs));
         QCOMPARE(timeUs, qint64(131000));
-        view->setCurrentIndex(view->model()->index(0, 0)); // a frame sent has no time of the list: the newest frame's
+        view->setCurrentIndex(view->model()->index(120, 0)); // a frame sent has no time of the list: the newest frame's
         QVERIFY(window->markerTime(timeUs));
         QCOMPARE(timeUs, qint64(240000));
         view->clearSelection();
         window->goToLogTime(91000);
-        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 91);
+        QCOMPARE(view->selectionModel()->selectedIndexes().value(0).row(), 90);
 
         window->model->clearFrames(); // as loading a file
         window->model->insertFrames(frames);

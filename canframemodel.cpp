@@ -1443,7 +1443,7 @@ void CommFrameLiveView::setSourceModel(QAbstractItemModel *source)
                 for (qsizetype i = list.size() - count; i < list.size(); ++i) take(list.at(i), at);
             });
     }
-    mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); mRows.clear();
+    mIds.clear(); mNew.clear(); mOrder.clear(); mRows.clear();
     mOurRequests.clear(); mTheirRequests.clear();
     mSendStartMs = 0;
     mLive = frames() && frames()->holdsLiveFrames() && !frames()->overwrites();
@@ -1547,26 +1547,18 @@ void CommFrameLiveView::addSent(const CommFrame &frame)
 
 QList<quint64> CommFrameLiveView::shown()
 {
-    // IDs that appeared since the last refresh go on top of their block, the lowest ID first among them.
-    std::sort(mNew.begin(), mNew.end(), [this](quint64 a, quint64 b) {
-        const quint32 idA = quint32(a), idB = quint32(b);
-        return idA != idB ? idA < idB : a < b;
-    });
-    QList<quint64> diagnostic, other;
-    for (quint64 key : std::as_const(mNew))
-        (CommFrameModel::isDiagnostic(CommFrameModel::frameKind(mIds.value(key).frame)) ? diagnostic : other).append(key);
+    // Issue #23 7803391034: one list in the order the IDs first appeared, the first on top; the IDs
+    // that appeared since the last refresh go at the bottom, in the order they came.
+    mOrder += mNew;
     mNew.clear();
-    if (!diagnostic.isEmpty()) mDiagnostic = diagnostic + mDiagnostic;
-    if (!other.isEmpty()) mOther = other + mOther;
     QList<quint64> rows;
     const CommFrameModel *model = frames();
-    for (const QList<quint64> *block : {&mDiagnostic, &mOther})
-        for (quint64 key : *block) {
-            const Row &row = *mIds.constFind(key);
-            const CommFrame &frame = row.frame;
-            if (!frame.isReceived() ? !mShowSent : mOnlySent || (mOnlyNew && !newSinceSending(row))) continue;
-            if (model && model->passesFrameFilters(frame, !frame.isReceived())) rows.append(key);
-        }
+    for (quint64 key : std::as_const(mOrder)) {
+        const Row &row = *mIds.constFind(key);
+        const CommFrame &frame = row.frame;
+        if (!frame.isReceived() ? !mShowSent : mOnlySent || (mOnlyNew && !newSinceSending(row))) continue;
+        if (model && model->passesFrameFilters(frame, !frame.isReceived())) rows.append(key);
+    }
     return rows;
 }
 
@@ -1620,7 +1612,7 @@ void CommFrameLiveView::sourceChanged()
     if (mLive && live) { refreshLive(); return; } // the model's refresh, or its filters
     if (mLive) beginResetModel();
     if (forget) {
-        mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); mSendStartMs = 0;
+        mIds.clear(); mNew.clear(); mOrder.clear(); mSendStartMs = 0;
         mOurRequests.clear(); mTheirRequests.clear();
         answerWindowMs = DiagnosticSettings::load().isotpResponseWindowMs; // issue #23: a changed setting from the next list on
     }

@@ -672,7 +672,7 @@ MainWindow::MainWindow(QWidget *parent) :
             return QStringLiteral("<span style=\"color:%1\">%2</span>").arg(colour.name(), text);
         };
         legend->setText(QStringList{coloured(CommFrameModel::sentColor(), tr("Blue: sent by BlueV8")),
-                                    coloured(CommFrameModel::answerColor(), tr("Orange: answer to our request (Rx ?: maybe also to another device's)")),
+                                    coloured(CommFrameModel::answerColor(), tr("Orange: answer to our request (Rx ?: maybe not)")),
                                     coloured(CommFrameModel::requestColor(), tr("Red: diagnostic request of another device")),
                                     QStringLiteral("<span style=\"color:#000000;background-color:%1\">&nbsp;%2&nbsp;</span>")
                                         .arg(CommFrameLiveView::appearedColor().name(), tr("Just appeared")),
