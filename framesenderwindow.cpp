@@ -3,6 +3,7 @@
 #include "utility.h"
 
 #include <QFileDialog>
+#include <QAction>
 #include <QDebug>
 #include "mainwindow.h"
 #include "helpwindow.h"
@@ -10,12 +11,12 @@
 #include "triggerdialog.h"
 
 //Column order of the tokens in a .fsd file (after the leading enable token). This is the original column
-//order; the FD and BRS columns were added later and are appended at the end so old files still load and
-//older SavvyCAN versions ignore the extra tokens.
+//order; the FD and BRS columns and then the Group column were added later and are appended at the end so old
+//files still load (with no group) and older SavvyCAN versions ignore the extra tokens.
 static const QList<int> fileColumnOrder = {
     ST_COLS::SENDTAB_COL_BUS, ST_COLS::SENDTAB_COL_ID, ST_COLS::SENDTAB_COL_MSGNAME, ST_COLS::SENDTAB_COL_LEN,
     ST_COLS::SENDTAB_COL_EXT, ST_COLS::SENDTAB_COL_REM, ST_COLS::SENDTAB_COL_DATA, ST_COLS::SENDTAB_COL_TRIGGER,
-    ST_COLS::SENDTAB_COL_MODS, ST_COLS::SENDTAB_COL_FD, ST_COLS::SENDTAB_COL_BRS
+    ST_COLS::SENDTAB_COL_MODS, ST_COLS::SENDTAB_COL_FD, ST_COLS::SENDTAB_COL_BRS, ST_COLS::SENDTAB_COL_GROUP
 };
 
 /*
@@ -43,6 +44,14 @@ FrameSenderWindow::FrameSenderWindow(const QVector<CommFrame> *frames, QWidget *
     setupGrid();
     createBlankRow();
 
+    //Groups menu (issue #23): tick groups, then Start Groups sends every row of them until pressed again
+    groupMenu = new QMenu(this);
+    ui->btnGroups->setMenu(groupMenu);
+    groupMenu->installEventFilter(this); //keeps the menu open while groups are ticked, see eventFilter()
+    connect(groupMenu, &QMenu::aboutToShow, this, &FrameSenderWindow::fillGroupMenu);
+    connect(ui->btnStartGroups, &QPushButton::toggled, this, &FrameSenderWindow::startStopGroups);
+    updateGroupLabel();
+
     connect(ui->tableSender, SIGNAL(cellChanged(int,int)), this, SLOT(onCellChanged(int,int)));
     connect(ui->tableSender, SIGNAL(cellDoubleClicked(int, int)), SLOT(onCellDoubleTap(int, int)));
     connect(intervalTimer, SIGNAL(timeout()), this, SLOT(handleTick()));
@@ -65,10 +74,11 @@ FrameSenderWindow::FrameSenderWindow(const QVector<CommFrame> *frames, QWidget *
 void FrameSenderWindow::setupGrid()
 {
     QStringList headers;
-    headers << "En" << "Bus" << "ID" << "MsgName" << "Len" << "Ext" << "Rem" << "FD" << "BRS" << "Data"
+    headers << "En" << "Group" << "Bus" << "ID" << "MsgName" << "Len" << "Ext" << "Rem" << "FD" << "BRS" << "Data"
             << "Trigger" << "Modifications" << "Count";
     ui->tableSender->setColumnCount(ST_COLS::SENDTAB_COL_COUNT + 1);
     ui->tableSender->setColumnWidth(ST_COLS::SENDTAB_COL_EN, 50);
+    ui->tableSender->setColumnWidth(ST_COLS::SENDTAB_COL_GROUP, 100);
     ui->tableSender->setColumnWidth(ST_COLS::SENDTAB_COL_BUS, 50);
     ui->tableSender->setColumnWidth(ST_COLS::SENDTAB_COL_ID, 50);
     ui->tableSender->setColumnWidth(ST_COLS::SENDTAB_COL_MSGNAME, 150);
@@ -87,6 +97,7 @@ void FrameSenderWindow::setupGrid()
 FrameSenderWindow::~FrameSenderWindow()
 {
     removeEventFilter(this);
+    groupMenu->removeEventFilter(this);
     delete ui;
 
     intervalTimer->stop();
@@ -95,6 +106,16 @@ FrameSenderWindow::~FrameSenderWindow()
 
 bool FrameSenderWindow::eventFilter(QObject *obj, QEvent *event)
 {
+    //a click on a group in the Groups menu ticks or unticks it without closing the menu, so several groups
+    //can be ticked in one go
+    if (obj == groupMenu && event->type() == QEvent::MouseButtonRelease) {
+        QAction *action = groupMenu->activeAction();
+        if (action && action->isEnabled() && action->isCheckable()) {
+            action->trigger();
+            return true;
+        }
+        return QObject::eventFilter(obj, event);
+    }
     if (event->type() == QEvent::KeyRelease) {
         QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
         switch (keyEvent->key())
@@ -380,6 +401,7 @@ void FrameSenderWindow::clearGrid()
         sendingData.removeAt(i);
         ui->tableSender->removeRow(i);
     }
+    resetGroupSending(); //the rows Start Groups turned on are gone
 }
 
 void FrameSenderWindow::saveGrid()
@@ -434,10 +456,6 @@ void FrameSenderWindow::loadGrid()
             settings.setValue("FrameSender/LoadSaveDirectory", dialog.directory().path());
         }
     }
-
-    createBlankRow();
-
-    setupGrid();
 }
 
 void FrameSenderWindow::saveSenderFile(QString filename)
@@ -495,6 +513,8 @@ void FrameSenderWindow::loadSenderFile(QString filename)
     ui->tableSender->clear();
     while (ui->tableSender->rowCount() > 0) ui->tableSender->removeRow(0);
     sendingData.clear();
+    //the loaded rows keep the En state saved in the file; Start Groups no longer stands for any of them
+    resetGroupSending();
 
     while (!inFile->atEnd()) {
         inhibitChanged = true;
@@ -553,6 +573,11 @@ void FrameSenderWindow::loadSenderFile(QString filename)
     }
     inFile->close();
     delete inFile;
+
+    //only after a file was read: a cancelled Load used to add another blank row under the grid each time
+    createBlankRow();
+    setupGrid(); //clear() above removed the column headers
+    updateGroupLabel(); //the loaded rows may carry groups ticked before
 }
 
 void FrameSenderWindow::onCellDoubleTap(int row, int column)
@@ -924,10 +949,13 @@ void FrameSenderWindow::processTriggerText(int line)
     //trigger has two levels of syntactic parsing. First you split by comma to get each
     //actual trigger. Then you split by spaces to get the tokens within each trigger
     trigger = ui->tableSender->item(line, ST_COLS::SENDTAB_COL_TRIGGER)->text().toUpper();
+    //start from no triggers either way. The default single shot below used to be appended to the old one each
+    //time the row was enabled, so a row with no trigger sent once more every time it was turned on again
+    //(and twice when it was loaded enabled from a file).
+    sendingData[line].triggers.clear();
     if (trigger != "")
     {
         QStringList triggers = trigger.split(',');
-        sendingData[line].triggers.clear();
         sendingData[line].triggers.reserve(triggers.length());
         for (int k = 0; k < triggers.length(); k++)
         {
@@ -1292,6 +1320,126 @@ void FrameSenderWindow::processCellChange(int line, int col)
         case ST_COLS::SENDTAB_COL_MODS: //modifiers
             processModifierText(line);
             break;
+        case ST_COLS::SENDTAB_COL_GROUP: //group name
+        {
+            //'#' separates the fields of a .fsd file, so a name with one would not load back as it was saved
+            QTableWidgetItem *item = ui->tableSender->item(line, ST_COLS::SENDTAB_COL_GROUP);
+            if (item && item->text().contains('#'))
+            {
+                ui->tableSender->blockSignals(true);
+                item->setText(item->text().remove('#'));
+                ui->tableSender->blockSignals(false);
+            }
+            updateGroupLabel();
+            break;
+        }
     }
+}
+
+QString FrameSenderWindow::rowGroup(int line)
+{
+    QTableWidgetItem *item = ui->tableSender->item(line, ST_COLS::SENDTAB_COL_GROUP);
+    return item ? item->text().trimmed() : QString();
+}
+
+//group names used in the grid, in row order (the last row is the blank row for a new frame)
+QStringList FrameSenderWindow::groupNames()
+{
+    QStringList names;
+    for (int i = 0; i < ui->tableSender->rowCount() - 1; i++)
+    {
+        const QString group = rowGroup(i);
+        if (!group.isEmpty() && !names.contains(group)) names.append(group);
+    }
+    return names;
+}
+
+//filled each time the menu opens, so it always lists the names now in the Group column
+void FrameSenderWindow::fillGroupMenu()
+{
+    groupMenu->clear();
+    const QStringList names = groupNames();
+    if (names.isEmpty())
+    {
+        groupMenu->addAction(tr("No groups yet: type a group name in the Group column"))->setEnabled(false);
+        return;
+    }
+    for (const QString &group : names)
+    {
+        QString label = group;
+        QAction *action = groupMenu->addAction(label.replace('&', "&&")); //a single & would be a shortcut mark
+        action->setCheckable(true);
+        action->setChecked(tickedGroups.contains(group));
+        action->setData(group);
+        connect(action, &QAction::triggered, this, [this, action]() { groupToggled(action); });
+    }
+}
+
+void FrameSenderWindow::groupToggled(QAction *action)
+{
+    const QString group = action->data().toString();
+    if (action->isChecked())
+    {
+        if (!tickedGroups.contains(group)) tickedGroups.append(group);
+    }
+    else tickedGroups.removeAll(group);
+    if (groupsSending) setGroupEnabled(group, action->isChecked()); //ticked while sending: starts or stops now
+    updateGroupLabel();
+}
+
+void FrameSenderWindow::startStopGroups(bool start)
+{
+    if (start)
+    {
+        bool anyRows = false;
+        for (const QString &group : groupNames()) anyRows |= tickedGroups.contains(group);
+        if (!anyRows)
+        {
+            //nothing would be sent: leave the button at Start instead of showing Stop over nothing
+            ui->btnStartGroups->blockSignals(true);
+            ui->btnStartGroups->setChecked(false);
+            ui->btnStartGroups->blockSignals(false);
+            ui->lblGroups->setText(tr("Tick a group in the Groups menu first"));
+            return;
+        }
+    }
+    groupsSending = start;
+    for (const QString &group : tickedGroups) setGroupEnabled(group, start);
+    ui->btnStartGroups->setText(start ? tr("Stop Groups") : tr("Start Groups"));
+    updateGroupLabel();
+}
+
+//ticks or unticks En on every row of the group, the same as clicking each box: the row starts or stops by
+//its own Trigger (periodic, a number of times, once, or on a received ID)
+void FrameSenderWindow::setGroupEnabled(const QString &group, bool enabled)
+{
+    for (int i = 0; i < ui->tableSender->rowCount() - 1; i++)
+    {
+        if (rowGroup(i) != group) continue;
+        QTableWidgetItem *item = ui->tableSender->item(i, ST_COLS::SENDTAB_COL_EN);
+        if (item) item->setCheckState(enabled ? Qt::Checked : Qt::Unchecked);
+    }
+}
+
+void FrameSenderWindow::resetGroupSending()
+{
+    groupsSending = false;
+    ui->btnStartGroups->blockSignals(true);
+    ui->btnStartGroups->setChecked(false);
+    ui->btnStartGroups->blockSignals(false);
+    ui->btnStartGroups->setText(tr("Start Groups"));
+    updateGroupLabel();
+}
+
+void FrameSenderWindow::updateGroupLabel()
+{
+    QStringList shown;
+    const QStringList names = groupNames();
+    for (const QString &group : tickedGroups)
+    {
+        if (names.contains(group)) shown.append(group);
+    }
+    if (shown.isEmpty()) ui->lblGroups->setText(tr("No group ticked"));
+    else ui->lblGroups->setText((groupsSending ? tr("Sending: ") : tr("Ticked: ")) + shown.join(", "));
 }
 

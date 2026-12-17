@@ -11,6 +11,7 @@
 #include "framesenderobject.h"
 #include "frameplaybackobject.h"
 #include "frameplaybackwindow.h"
+#include "framesenderwindow.h"
 #include "canframemodel.h"
 #include <QApplication>
 #include <QBitArray>
@@ -32,6 +33,9 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTabWidget>
+#include <QToolButton>
+#include <QMenu>
+#include <QAction>
 #include <limits>
 
 class TestP1UI : public QObject
@@ -760,6 +764,124 @@ private slots:
         QTRY_VERIFY(observed);
         owner.reset(); // finalization must join the live timer before owned data dies
         disconnect(connection);
+    }
+    // Issue #23 7802501983: Frame Sender groups. Rows named in the Group column start and stop together:
+    // tick groups in the Groups menu (a click leaves it open for the next one), then Start Groups / Stop
+    // Groups; ticking or unticking while sending starts or stops that group; rows without a group or of an
+    // unticked group are left as they are. The group is saved in the .fsd file ('#' is the field separator,
+    // so it is taken out of a name) and older files still load. A row without a trigger sends once each time
+    // it is started (it used to send once more on every start).
+    void frameSenderGroups() {
+        QVector<CommFrame> frames;
+        FrameSenderWindow window(&frames);
+        auto *table = window.findChild<QTableWidget *>("tableSender");
+        auto *groups = window.findChild<QToolButton *>("btnGroups");
+        auto *start = window.findChild<QPushButton *>("btnStartGroups");
+        auto *label = window.findChild<QLabel *>("lblGroups");
+        QVERIFY(table && groups && groups->menu() && start && label);
+        QCOMPARE(table->horizontalHeaderItem(SENDTAB_COL_GROUP)->text(), QString("Group"));
+        const auto set = [&](int row, int col, const QString &text) { table->item(row, col)->setText(text); };
+        const auto enabled = [&](int row) { return table->item(row, SENDTAB_COL_EN)->checkState() == Qt::Checked; };
+        const auto count = [&](int row) { return table->item(row, SENDTAB_COL_COUNT)->text().toInt(); };
+        const QList<QStringList> rows{{"Once", "0x100", ""}, {"Periodic", "0x200", "5ms"},
+                                      {"Other", "0x300", "5ms"}, {"", "0x400", "5ms"}, {"Periodic", "0x201", "5ms"}};
+        for (int r = 0; r < rows.size(); ++r) {
+            set(r, SENDTAB_COL_ID, rows[r][1]);
+            set(r, SENDTAB_COL_TRIGGER, rows[r][2]);
+            set(r, SENDTAB_COL_GROUP, rows[r][0]);
+        }
+        QCOMPARE(table->rowCount(), rows.size() + 1); // and the blank row for a new frame
+        QCOMPARE(label->text(), QString("No group ticked"));
+
+        start->click(); // nothing ticked: nothing starts and the button stays at Start
+        QVERIFY(!start->isChecked());
+        QCOMPARE(start->text(), QString("Start Groups"));
+        for (int r = 0; r < rows.size(); ++r) QVERIFY(!enabled(r));
+
+        QMenu *menu = groups->menu();
+        emit menu->aboutToShow();
+        QStringList names;
+        for (QAction *action : menu->actions()) names << action->data().toString();
+        QCOMPARE(names, QStringList({"Once", "Periodic", "Other"}));
+        menu->popup(QPoint(0, 0));
+        QVERIFY(QTest::qWaitForWindowExposed(menu));
+        for (int i : {0, 1}) {
+            QAction *action = menu->actions().at(i);
+            menu->setActiveAction(action);
+            QTest::mouseRelease(menu, Qt::LeftButton, {}, menu->actionGeometry(action).center());
+            QVERIFY(action->isChecked());
+            QVERIFY(menu->isVisible());
+        }
+        menu->hide();
+        QCOMPARE(label->text(), QString("Ticked: Once, Periodic"));
+
+        table->item(3, SENDTAB_COL_EN)->setCheckState(Qt::Checked); // a row without a group, on by hand
+        start->click();
+        QVERIFY(start->isChecked());
+        QCOMPARE(start->text(), QString("Stop Groups"));
+        QCOMPARE(label->text(), QString("Sending: Once, Periodic"));
+        QVERIFY(enabled(0) && enabled(1) && enabled(4));
+        QVERIFY(!enabled(2) && enabled(3));
+        QTRY_COMPARE(count(0), 1);
+        QTRY_VERIFY(count(1) > 3 && count(4) > 3);
+        QTest::qWait(100);
+        QCOMPARE(count(0), 1);
+        QCOMPARE(count(2), 0);
+
+        emit menu->aboutToShow();
+        menu->actions().at(1)->trigger(); // untick Periodic while sending: it stops now
+        QVERIFY(!enabled(1) && !enabled(4) && enabled(0));
+        QCOMPARE(label->text(), QString("Sending: Once"));
+        menu->actions().at(1)->trigger(); // and ticked again it starts now
+        QVERIFY(enabled(1) && enabled(4));
+
+        start->click();
+        QVERIFY(!start->isChecked());
+        QCOMPARE(start->text(), QString("Start Groups"));
+        QVERIFY(!enabled(0) && !enabled(1) && !enabled(4));
+        QVERIFY(enabled(3)); // not in a group: left on
+        table->item(3, SENDTAB_COL_EN)->setCheckState(Qt::Unchecked);
+
+        start->click(); // started again, the row without a trigger sends once, not twice
+        QTRY_COMPARE(count(0), 1);
+        QTest::qWait(100);
+        QCOMPARE(count(0), 1);
+        start->click();
+        for (int r = 0; r < rows.size(); ++r) QVERIFY(!enabled(r));
+
+        set(2, SENDTAB_COL_GROUP, "Ot#her");
+        QCOMPARE(table->item(2, SENDTAB_COL_GROUP)->text(), QString("Other"));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString saved = dir.filePath("groups.fsd");
+        window.saveSenderFile(saved);
+        QFile file(saved);
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QList<QByteArray> lines = file.readAll().split('\n');
+        file.close();
+        QCOMPARE(lines.size(), rows.size() + 1); // ends with a newline
+        QVERIFY2(lines[0].endsWith("#F#F#Once#"), lines[0].constData()); // FD, BRS, then the group
+        QVERIFY2(lines[3].endsWith("#F#F##"), lines[3].constData());
+
+        table->item(0, SENDTAB_COL_GROUP)->setText("Renamed");
+        window.loadSenderFile(saved);
+        QCOMPARE(table->rowCount(), rows.size() + 1);
+        for (int r = 0; r < rows.size(); ++r) {
+            QCOMPARE(table->item(r, SENDTAB_COL_GROUP)->text(), rows[r][0]);
+            QCOMPARE(table->item(r, SENDTAB_COL_ID)->text(), rows[r][1]);
+        }
+        QCOMPARE(label->text(), QString("Ticked: Once, Periodic")); // still ticked by name
+
+        const QString old = dir.filePath("old.fsd"); // saved before CAN FD and groups
+        QFile oldFile(old);
+        QVERIFY(oldFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        oldFile.write("F#0#0x123##2#F#F#01 02#1000ms##\n");
+        oldFile.close();
+        window.loadSenderFile(old);
+        QCOMPARE(table->rowCount(), 2);
+        QCOMPARE(table->item(0, SENDTAB_COL_ID)->text(), QString("0x123"));
+        QCOMPARE(table->item(0, SENDTAB_COL_GROUP)->text(), QString());
+        QCOMPARE(label->text(), QString("No group ticked"));
     }
     // Issue #4 7533130257: File > BlueV8 Settings. An empty field keeps what is saved (no value
     // saved: the default stays in use, nothing is written); a typed value is checked first and a
