@@ -293,3 +293,10 @@ PCAN 不再提供暂停显示入口；混合后端时原按钮仅影响其他连
 - 本机存派生密钥，不存密码，也不存解开的凭据：固定盐，所以同一个密码做的新版本不用再问。没有采用「每次构建随机盐」，那样每次更新都要重输密码。
 - token 不写进 GitHub 账号设置：那会覆盖用户自己的登录，而且会被发给自定义 API 地址；现有规则是内置 token 只发给 api.github.com 上的 AFM 渠道。
 - 旧凭据已随 installer-a3b4483 及更早的公开安装包以明文流出，加密旧的没有意义：发布用新 Secret 名，旧名只用于没有密码时的 CI 试跑。
+
+## DEC-GM-AE-ANSWER（2026-12-17）
+
+- 维护者 savvycan-cap#4 [7819667555](https://github.com/amzzoo/savvycan-cap/issues/4#issuecomment-7819667555)（amzzoo/OWNER，20:21 UTC）：「必须回， 否则 他什么也不干，。立即更新逻辑包。」回答警报 [#24](https://github.com/amzzoo/SavvyCAN-BlueV8/issues/24)：GM 逻辑回应闭缸器发的 GMLAN $AE（DeviceControl）请求。
+- 起因：savvycan-cap#5，Boost 收到 GM 帧后只发 `0x7E0 07 AE 10 00 00 00 10 00`（每 6.2 s），没有回应就不做别的。
+- 范围：GM 逻辑扮演 ECM，在 `0x7E8` 回肯定回应 `02 EE <CPID> AA AA AA AA AA`（v1.12.0，savvycan-cap 96b7b3b）。BlueV8 不向任何发动机 ECU 发输出控制命令；参数字节的含义不研究。之后闭缸器问别的请求，照它问的回答，范围同上。
+- 和「不采用、研究或复现 Range 专利 Output Control」（AGENTS.md「法律、安全与来源」）的关系：这一步由维护者决定；那条排除不变。
