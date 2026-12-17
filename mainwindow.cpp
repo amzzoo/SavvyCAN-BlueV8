@@ -6,6 +6,8 @@
 #include "connections/pcanbasicconnection.h"
 #endif
 #include <QBoxLayout>
+#include <QComboBox>
+#include <QLabel>
 #include <QEvent>
 #include <QLineEdit>
 #include "mainwindow.h"
@@ -333,13 +335,25 @@ MainWindow::MainWindow(QWidget *parent) :
     if (auto* row = layoutHolding(ui->centralWidget, ui->leVehicleState))
         row->insertWidget(row->indexOf(ui->leVehicleState), vehicleStatePicker);
     {
-        // Issue #2 session metadata: optional trial number and related video file name, written to
-        // session.json as typed (UNKNOWN when empty); never uploaded or published by themselves.
-        auto* trial = new QLineEdit(this);
-        trial->setObjectName(QStringLiteral("leCaptureTrialId"));
-        trial->setPlaceholderText(tr("Trial number (optional)"));
-        trial->setMaxLength(60);
-        trial->setToolTip(tr("Optional trial number, saved in this session's session.json."));
+        // savvycan-cap#2 (maintainer 2026-12-17): the trial number became a dropdown of the AFM
+        // disabler (闭缸器) fitted for the capture: session.json afm_disabler and the session's folder,
+        // ZIP and R2 names (disabler-<choice>). Issue #2: the related video file name, optional,
+        // written to session.json as typed (UNKNOWN when empty); never uploaded or published by itself.
+        auto* disablerRow = new QWidget(this);
+        disablerRow->setObjectName(QStringLiteral("captureDisablerRow"));
+        auto* disablerLayout = new QHBoxLayout(disablerRow);
+        disablerLayout->setContentsMargins(0, 0, 0, 0);
+        auto* disablerLabel = new QLabel(tr("AFM disabler"), disablerRow);
+        auto* disabler = new QComboBox(disablerRow);
+        disabler->setObjectName(QStringLiteral("cbCaptureDisabler"));
+        disabler->addItems({QStringLiteral("Boost"), QStringLiteral("MaxCylinder"), QStringLiteral("Carbyte"),
+                            QStringLiteral("BlueV8"), QStringLiteral("None")});
+        disabler->setCurrentText(QStringLiteral("None"));
+        disabler->setToolTip(tr("The AFM disabler fitted for this capture, or None. Saved in session.json "
+                                "(afm_disabler) and in the session's folder, ZIP and R2 names (disabler-<name>)."));
+        disablerLabel->setBuddy(disabler);
+        disablerLayout->addWidget(disablerLabel);
+        disablerLayout->addWidget(disabler, 1);
         auto* video = new QLineEdit(this);
         video->setObjectName(QStringLiteral("leCaptureVideoName"));
         video->setPlaceholderText(tr("Related video file name (optional)"));
@@ -347,10 +361,10 @@ MainWindow::MainWindow(QWidget *parent) :
         video->setToolTip(tr("Optional name of a video recorded alongside, saved in session.json. The video itself is not copied or uploaded."));
         if (auto* row = layoutHolding(ui->centralWidget, ui->leVehicleState)) {
             const int at = row->indexOf(ui->leVehicleState);
-            row->insertWidget(at + 1, trial);
+            row->insertWidget(at + 1, disablerRow);
             row->insertWidget(at + 2, video);
         }
-        new EnabledMirror(ui->leVehicleState, {vehicleStatePicker, trial, video});
+        new EnabledMirror(ui->leVehicleState, {vehicleStatePicker, disablerRow, video});
     }
     // Issue #2: readiness summary; checked at startup without blocking. Placed in the right panel below.
     readinessPanel = new ReadinessPanel(this);
@@ -526,9 +540,9 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!stopping) connection->getQueue().discardPending();
 #ifdef BLUEV8_NATIVE_PCAN
         if (!stopping && connection->getType() == CANCon::PCAN_BASIC) {
-            const auto* trial = findChild<QLineEdit*>(QStringLiteral("leCaptureTrialId"));
+            const auto* disabler = findChild<QComboBox*>(QStringLiteral("cbCaptureDisabler"));
             const auto* video = findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName"));
-            static_cast<PCANBasicConnection*>(connection)->setCaptureLabels(trial ? trial->text() : QString(),
+            static_cast<PCANBasicConnection*>(connection)->setCaptureLabels(disabler ? disabler->currentText() : QString(),
                                                                              video ? video->text() : QString());
             static_cast<PCANBasicConnection*>(connection)->setNextSessionRoot(readinessPanel->sessionRoot());
         }
@@ -616,12 +630,12 @@ MainWindow::MainWindow(QWidget *parent) :
             [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Send); });
     {
         // Issue #4 7538044052: the right panel, top to bottom: Vehicle State (its dropdowns and box,
-        // 7552123787), trial number, video file name, Send Logic, Send frames, PCAN connection and
+        // 7552123787), AFM disabler (savvycan-cap#2), video file name, Send Logic, Send frames, PCAN connection and
         // capture status, system readiness, Start/Stop, then SavvyCAN's display controls and filters.
         // Capture Result (the capture sessions) is on the left (7552123787).
         QWidget* const order[] = {ui->lblVehicleState, vehicleStatePicker,
                                   ui->leVehicleState,
-                                  findChild<QLineEdit*>(QStringLiteral("leCaptureTrialId")),
+                                  findChild<QWidget*>(QStringLiteral("captureDisablerRow")),
                                   findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName")),
                                   afmPanel, sendSessionWindow, ui->lblTraceCaptureStatus,
                                   ui->lblTraceCaptureDirectory, readinessPanel, ui->btnTraceCapture};

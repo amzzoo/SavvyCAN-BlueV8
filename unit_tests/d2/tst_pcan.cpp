@@ -1004,7 +1004,8 @@ private slots:
         // The sessions list and the old names still read them.
         for (const char* name : {"20261209_11-44-25_DoorUnlock_KeyRun_Idle_jsv1.5_send_S01_120s",
                                  "20261209_11-44-25_车门解锁_钥匙运行_怠速_jsv1.5.2_listen_S02_7s-2",
-                                 "20261209_11-44-25_jsv1.5_send_S04_2s", "20261209_11-44-25_Cruise_restart_both_send_S01_120s"})
+                                 "20261209_11-44-25_jsv1.5_send_S04_2s", "20261209_11-44-25_Cruise_restart_both_send_S01_120s",
+                                 "20261209_11-44-25_Idle_disabler-Boost_jsv1.5_grp-Idle+Cylinders+Diag_send_S01_120s"})
             QCOMPARE(CaptureNaming::parseStart(QString::fromUtf8(name)),local);
 
         // The default limit: 255 less the ZIP's upload record beside the folder. Only the Vehicle
@@ -1022,6 +1023,25 @@ private slots:
         QCOMPARE(CaptureNaming::finalName(local,"A B C",{},true,1,0,18+2+1+11),QString("20261209_11-44-25_A_send_S01_0s")); // no _ left at the cut
         // The fixed parts alone too long: no Vehicle State, the rest as it is.
         QCOMPARE(CaptureNaming::finalName(local,"Idle",{"1.5.0"},true,1,120000,30),QString("20261209_11-44-25_jsv1.5_send_S01_120s"));
+        // savvycan-cap#2: the AFM disabler before the JS part, the Send Logic groups on at any time
+        // after it (grp-none: the logic has groups, all were off); a session without either has no
+        // part. Where a limit needs it the groups give way after the Vehicle State.
+        const auto changes=[](const QList<QStringList>& sets) {
+            QJsonArray a; for (const QStringList& on : sets) a.append(QJsonObject{{"at","x"},{"on",QJsonArray::fromStringList(on)}});
+            return a;
+        };
+        const int whole=CaptureNaming::kMaxNameUnits-CaptureNaming::kBesideTailUnits;
+        QCOMPARE(CaptureNaming::finalName(local,"Idle",{"1.5.0"},true,1,120000,whole,{"Boost",changes({{"Idle","Cylinders"},{"Idle"},{"Idle","Diag"}})}),
+                 QString("20261209_11-44-25_Idle_disabler-Boost_jsv1.5_grp-Idle+Cylinders+Diag_send_S01_120s"));
+        QCOMPARE(CaptureNaming::finalName(local,"Idle",{"1.5.0"},true,1,1000,whole,{"None",changes({{}})}),
+                 QString("20261209_11-44-25_Idle_disabler-None_jsv1.5_grp-none_send_S01_1s"));
+        QCOMPARE(CaptureNaming::finalName(local,"Idle",{},false,2,1000,whole,{"UNKNOWN",{}}),QString("20261209_11-44-25_Idle_listen_S02_1s"));
+        QCOMPARE(CaptureNaming::finalName(local,"",{},false,2,1000,whole,{"MaxCylinder",{}}),QString("20261209_11-44-25_disabler-MaxCylinder_listen_S02_1s"));
+        const QJsonArray idleCyl=changes({{"Idle","Cylinders"}}); // grp-Idle+Cylinders: 18 units
+        QCOMPARE(CaptureNaming::finalName(local,"A B C",{},true,1,0,18+5+1+18+1+11,{{},idleCyl}),QString("20261209_11-44-25_A_B_C_grp-Idle+Cylinders_send_S01_0s"));
+        QCOMPARE(CaptureNaming::finalName(local,"A B C",{},true,1,0,18+18+1+11,{{},idleCyl}),QString("20261209_11-44-25_grp-Idle+Cylinders_send_S01_0s"));
+        QCOMPARE(CaptureNaming::finalName(local,"A B C",{},true,1,0,18+8+1+11,{{},idleCyl}),QString("20261209_11-44-25_grp-Idle_send_S01_0s"));
+        QCOMPARE(CaptureNaming::finalName(local,"A B C",{},true,1,0,18+11,{{},idleCyl}),QString("20261209_11-44-25_send_S01_0s"));
 
         // The limits a folder's name has in a root: 255 less the upload record beside it, and MAX_PATH
         // for its files (at least the session check's acceptance.json) and its ZIP's upload record.
@@ -1185,10 +1205,12 @@ private slots:
         auto finish=qScopeGuard([&] { (void)stopAndWait(c); c.prepareForDestruction(); });
         auto sink=std::make_shared<PcanSendSink>(PcanSendSink::Mode::IsolatedBench,fastRetry());
         sink->setScenario("Bench check");
+        c.setCaptureLabels("BlueV8",{}); // savvycan-cap#2: the AFM disabler chosen
         QVERIFY(sendStartAndWait(c,sink));
         // Issue #16: the JS Logic run on the session starts after it (AfmSimPanel::startSending); a
-        // version run twice is named once.
+        // version run twice is named once. savvycan-cap#2: its groups on at its start and each change.
         sink->addLogicVersion("1.5.0"); sink->addLogicVersion("1.5.0");
+        sink->addLogicGroups({"Idle","Cylinders"}); sink->addLogicGroups({"Idle"});
         const QString atStart=c.sessionDirectory();
         QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_send_S\\d{2,}$").match(QFileInfo(atStart).fileName()).hasMatch(),qPrintable(atStart));
         QVERIFY(stopAndWait(c));
@@ -1201,10 +1223,16 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!CaptureNaming::renamePending(atStart),3000);
         const QString folder=CaptureNaming::currentPath(atStart);
         QCOMPARE(c.sessionDirectory(),folder);
-        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_Bench_check_jsv1\\.5_send_S\\d{2,}_\\d+s$").match(QFileInfo(folder).fileName()).hasMatch(),
+        QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_Bench_check_disabler-BlueV8_jsv1\\.5_grp-Idle\\+Cylinders_send_S\\d{2,}_\\d+s$").match(QFileInfo(folder).fileName()).hasMatch(),
                  qPrintable(folder));
         const auto o=sessionJson(folder);
         QCOMPARE(o["js_logic_versions"].toArray(),QJsonArray({"1.5.0"}));
+        QCOMPARE(o["afm_disabler"].toString(),QString("BlueV8"));
+        const QJsonArray groups=o["send_logic_groups"].toArray();
+        QCOMPARE(groups.size(),2);
+        QCOMPARE(groups[0].toObject()["on"].toArray(),QJsonArray({"Idle","Cylinders"}));
+        QCOMPARE(groups[1].toObject()["on"].toArray(),QJsonArray({"Idle"}));
+        for (const QJsonValue& g : groups) QVERIFY(QDateTime::fromString(g.toObject()["at"].toString(),Qt::ISODateWithMs).isValid());
         QVERIFY(QFile::exists(QDir(folder).filePath(o["trace_filename_prefix"].toString()+"PCAN_USBBUS1.trc")));
         QString kept;
         {
@@ -7459,12 +7487,13 @@ private slots:
         FakeApi::Record r; r.msg.ID=0x100; r.msg.LEN=1; r.stamp={10,0,500}; api->records.push_back(r); // {millis, millis_overflow, micros}
         r.stamp={3010,0,250}; api->records.push_back(r);
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
-        c.setCaptureLabels("  T-042  ", "GX010123.MP4");
+        c.setCaptureLabels("  Carbyte  ", "GX010123.MP4");
         c.start();
         QTRY_VERIFY_WITH_TIMEOUT(c.mHealth->received.load()==2,2000);
         QTRY_VERIFY_WITH_TIMEOUT(contents(QDir(c.sessionDirectory()).filePath("health.jsonl")).contains("\"clock_last_frame\":{"),4000);
         c.stop(); const auto o=QJsonDocument::fromJson(journal(c)).object();
-        QCOMPARE(o["trial_id"].toString(),QString("T-042"));
+        QCOMPARE(o["afm_disabler"].toString(),QString("Carbyte"));
+        QCOMPARE(o["send_logic_groups"].toArray(),QJsonArray()); // no logic sent in it
         QCOMPARE(o["video_name"].toString(),QString("GX010123.MP4"));
         const auto software=o["software"].toObject();
         QVERIFY(!software["build_sha"].toString().isEmpty());
@@ -7494,7 +7523,7 @@ private slots:
         QTemporaryDir dir; auto api=std::make_shared<FakeApi>();
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api); c.start(); c.stop();
         const auto o=QJsonDocument::fromJson(journal(c)).object();
-        QCOMPARE(o["trial_id"].toString(),QString("UNKNOWN"));
+        QCOMPARE(o["afm_disabler"].toString(),QString("UNKNOWN"));
         QCOMPARE(o["video_name"].toString(),QString("UNKNOWN"));
         QVERIFY(o["clock_first_frame"].isNull()); QVERIFY(o["clock_last_frame"].isNull());
         QVERIFY(o["pcan_identity"].toObject()["api_version"].toString().startsWith("UNKNOWN (status"));

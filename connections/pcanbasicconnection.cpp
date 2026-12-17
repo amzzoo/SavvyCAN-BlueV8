@@ -29,6 +29,14 @@ constexpr TPCANStatus busBits = PCAN_ERROR_ANYBUSERR;
 // The TRC names come from the session's own ID (its UTC start), whatever its folder is called.
 // Issue #16: of the scenario they keep at most room UTF-16 units (CaptureNaming::traceScenarioRoom:
 // their paths stay within Windows' limits); with no room the prefix is the ID alone.
+// savvycan-cap#2: the sink's Send Logic groups as session.json's send_logic_groups.
+QJsonArray groupsRecord(const QList<CANConnection::LiveInputSink::GroupsOn>& groups)
+{
+    QJsonArray out;
+    for (const auto& g : groups)
+        out.append(QJsonObject{{"at", CaptureNaming::localIso(g.utc)}, {"on", QJsonArray::fromStringList(g.on)}});
+    return out;
+}
 QString tracePrefix(const QString& sessionId, const QString& scenario, int room = CaptureNaming::kMaxNameUnits)
 {
     QString safe = scenario;
@@ -728,7 +736,8 @@ void PCANBasicConnection::nameSessionFolders()
             const auto nameFor = [&](int copy) {
                 const QString suffix = CaptureNaming::copyName(QString(), copy);
                 return CaptureNaming::finalName(f.localStart, f.scenario, f.logic, f.send, f.sequence, endedMono - f.startedMono,
-                                                CaptureNaming::maxSessionName(parent.path(), longest, int(suffix.size()))) + suffix;
+                                                CaptureNaming::maxSessionName(parent.path(), longest, int(suffix.size())),
+                                                f.labels) + suffix;
             };
             const QString base = nameFor(1);
             QString target, why;
@@ -1089,14 +1098,18 @@ void PCANBasicConnection::piStarted()
     // Issue #16: the JS Logic version the session runs (its folder's jsv part, session.json): a
     // capture's passive JS has it now; a logic started on a send session adds it later (release()).
     const QStringList logic = mLiveSink ? mLiveSink->logicVersions() : QStringList();
-    QString scenario, trialId, videoName;
+    // savvycan-cap#2: a capture's passive JS sends nothing, so it has no groups yet (a send session's
+    // logic adds them after the session started; release() takes them all).
+    const QJsonArray groups = mLiveSink ? groupsRecord(mLiveSink->logicGroups()) : QJsonArray();
+    QString scenario, disabler, videoName;
     { QMutexLocker lock(&mCaptureMetadataMutex); mSessionDirectory = folder; scenario = mCaptureScenario;
-      trialId = mTrialId; videoName = mVideoName;
+      disabler = mDisabler; videoName = mVideoName;
       // Issue #16: the TRC names keep as much of the scenario as their paths leave beside the
       // folder's name after Stop, estimated now with its whole Vehicle State.
       const QString root = dir.absolutePath();
       const QString estimate = CaptureNaming::finalName(startedUtc.toLocalTime(), traced ? scenario : QString(), logic, active,
-          sequence, 0, CaptureNaming::maxSessionName(root, CaptureNaming::kTraceFixedUnits, 0));
+          sequence, 0, CaptureNaming::maxSessionName(root, CaptureNaming::kTraceFixedUnits, 0),
+          {traced ? disabler : QString(), groups});
       mTracePrefix = tracePrefix(name, scenario, CaptureNaming::traceScenarioRoom(root, estimate)); }
     {
         QMutexLocker folders(&mFolderMutex);
@@ -1104,6 +1117,7 @@ void PCANBasicConnection::piStarted()
         f.startPath = f.path = folder;
         f.scenario = traced ? scenario : QString(); // a Trace-off live session has no scenario
         f.logic = logic;
+        f.labels = {traced ? disabler : QString(), groups}; // like the scenario
         f.localStart = startedUtc.toLocalTime();
         f.send = active; // Send frames checked (an AFM bench's active session sends too)
         f.sequence = sequence;
@@ -1131,7 +1145,10 @@ void PCANBasicConnection::piStarted()
         // Issue #2: software build, host time zone, clock meanings and optional operator labels.
         {"software", PcanHealth::softwareInfo()}, {"host_time", PcanHealth::hostTime(startedUtc)},
         {"clock_domains", PcanHealth::clockDomains()},
-        {"trial_id", !traced || trialId.isEmpty() ? QStringLiteral("UNKNOWN") : trialId},
+        // savvycan-cap#2: the AFM disabler chosen beside the Vehicle State (it replaced trial_id), and
+        // the Send Logic groups on while a logic sent in the session (completed when it ends).
+        {"afm_disabler", !traced || disabler.isEmpty() ? QStringLiteral("UNKNOWN") : disabler},
+        {"send_logic_groups", groups},
         {"video_name", !traced || videoName.isEmpty() ? QStringLiteral("UNKNOWN") : videoName}};
     if (live) metadata.insert("mode", active ? mActiveSink->sessionMode()
                                              : QStringLiteral("passive Classic CAN live input for the AFM simulation (issue #4)"));
@@ -1279,10 +1296,10 @@ void PCANBasicConnection::setNextSessionRoot(const QString& root)
     mNextSessionRoot = root;
 }
 
-void PCANBasicConnection::setCaptureLabels(const QString& trialId, const QString& videoName)
+void PCANBasicConnection::setCaptureLabels(const QString& disabler, const QString& videoName)
 {
     QMutexLocker lock(&mCaptureMetadataMutex);
-    mTrialId = trialId.simplified().left(200);
+    mDisabler = disabler.simplified().left(200);
     mVideoName = videoName.simplified().left(260);
 }
 
@@ -1567,6 +1584,7 @@ void PCANBasicConnection::release(const char* reason)
     // Issue #16: the JS Logic versions that ran on the session's sink (a send session's logic starts
     // after the session; a capture's passive JS before it), for its name and session.json.
     const QStringList logic = mLiveSink ? mLiveSink->logicVersions() : QStringList();
+    const QJsonArray groups = mLiveSink ? groupsRecord(mLiveSink->logicGroups()) : QJsonArray(); // savvycan-cap#2
     bool ending = false;
     {
         // Issue #4 7540360218: the duration in the folder's name ends at the session's first end.
@@ -1574,6 +1592,7 @@ void PCANBasicConnection::release(const char* reason)
         if (!mFolders.isEmpty() && mFolders.last().current && mFolders.last().endedMono < 0) {
             mFolders.last().endedMono = endedMono;
             mFolders.last().logic = logic;
+            mFolders.last().labels.groups = groups;
             ending = true;
         }
     }
@@ -1670,6 +1689,7 @@ void PCANBasicConnection::release(const char* reason)
             !mCaptureStarted ? "startup_failure" : QString::fromLatin1(reason);
         ++mHealth->finalRevision;
         if (ending) mDiagnostics->addMetadata(QStringLiteral("js_logic_versions"), QJsonArray::fromStringList(logic));
+        if (ending) mDiagnostics->addMetadata(QStringLiteral("send_logic_groups"), groups);
         mDiagnostics->markEnded(endReason, endedUtc, endedMono);
         if (mDraining) mDiagnosticStopPending = true;
         else if (!mTraceNamingPending) mDiagnostics->requestStop();
