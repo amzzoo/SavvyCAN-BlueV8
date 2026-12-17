@@ -307,3 +307,9 @@ PCAN 不再提供暂停显示入口；混合后端时原按钮仅影响其他连
 - 起因：savvycan-cap#4 总结 7822276026，Boost、MaxCylinder、Carbyte、「BlueV8」四个闭缸器都只向 ECM 发 GMLAN `$AE` DeviceControl `0x7E0 07 AE 10 00 00 00 10 00`，再用 `0x101 FE 01 3E` 保持。
 - 范围：可以研究 Range 专利 Output Control（专利公开全文和权利要求、`$AE` / CPID 的公开资料、闭缸器录音），找出闭缸器做法和权利要求的技术异同，报告写 cap 仓库 issue，每条标来源和可信度。只做分析：向发动机 ECU 实际发控制命令另行批准（「法律、安全与来源」：分析和执行分开授权）；不采用、不复现 Range 专利 Output Control 照旧；侵权与否的结论交专利律师。
 - 取代 DEC-GM-AE-ANSWER 里「参数字节的含义不研究」那半句；AGENTS.md「法律、安全与来源」同一条已改。
+
+## DEC-GM-AE-SEND（2026-12-17）
+
+- 维护者 savvycan-cap#4 [7823098605](https://github.com/amzzoo/savvycan-cap/issues/4#issuecomment-7823098605)（amzzoo/OWNER，22:24 UTC）：「要发ae命令 下一步就是测试这个命令能不能闭缸，我们是相当于诊断仪 不违反专利规定……先给逻辑包加一个组，就是模拟闭缸器的行为 发送ae等相关命令，然后全面研究range专利管理范围」。
+- 范围：GM 逻辑加「模拟闭缸器」组，照录到的闭缸器做法向 `0x7E0` 发 `$AE`（CPID 10，Carbyte 的 CPID 31 做成可选），收到正响应后用 `0x101 FE 01 3E` 保持；关组即停，ECM 照 GMW3110 在 P3C（5 s）内恢复。
+- 取代 DEC-GM-AE-ANSWER 里「BlueV8 不向任何发动机 ECU 发输出控制命令」那半句；AGENTS.md「法律、安全与来源」同一条已改。专利方面：维护者的判断照原话记录，侵权与否的结论交专利律师（研究见 cap#6、R-GM-03）。实车测试前照「法律、安全与来源」做风险评估。
