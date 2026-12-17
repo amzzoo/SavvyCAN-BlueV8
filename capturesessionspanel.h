@@ -27,6 +27,7 @@
 #include <memory>
 
 class QAction;
+class QCheckBox;
 class QLabel;
 class QMenu;
 class QPushButton;
@@ -68,12 +69,17 @@ public:
     // Upload / Resume Upload: Check -> ZIP -> Upload. false when refused at once.
     bool upload(const QString& folder);
     // Issue #22 7783328597: sessions are ticked in their Date / time cell; one uploaded or being
-    // captured has no box. Select All ticks every session not uploaded yet whose check is not FAIL
-    // (a FAIL is not uploaded; ticked by hand it is checked again), or, all ticked, unticks them.
+    // captured has no box. Select All ticks every session not uploaded yet whose check is not FAIL,
+    // or, all ticked, unticks them. savvycan-cap#7: a FAIL session is uploaded too (its ZIP holds the
+    // check with its problems, for finding the fault); Select FAIL ticks every one not uploaded yet,
+    // and Hide FAIL rows hides them (a hidden row is not ticked).
     bool selected(const QString& folder) const;
     void setSelected(const QString& folder, bool on);
     void selectAll();
+    void selectFailed();
     QPushButton* selectAllButton() const { return mSelectAll; }
+    QPushButton* selectFailedButton() const { return mSelectFailed; }
+    QCheckBox* hideFailedBox() const { return mHideFailed; }
     // Issue #23 7803651042: the menus Select (a day's sessions), Delete (Delete Selected) and Upload to
     // R2, and the button Open Capture Folder. A ticked session can be uploaded or deleted; Select All
     // and Upload Selected take only those not uploaded yet.
@@ -141,13 +147,15 @@ private:
     struct WorkProgress {
         std::atomic_int step{0}; // 1 checking, 2 verifying the check, 3 verifying a ZIP, 4 packing
         std::atomic<qint64> done{0}, total{0};
+        std::atomic_bool checkFailed{false}; // savvycan-cap#7: the check went on to the ZIP with problems
     };
 
     QStringList roots() const;
     const Session* find(const QString& key) const;
     bool canSelect(const Session& s) const; // can be ticked
     bool canUpload(const Session& s) const; // ticked, Upload Selected takes it
-    QStringList selectable() const; // the keys Select All ticks
+    QStringList selectable(bool failed = false) const; // the keys Select All (or Select FAIL) ticks
+    bool hidden(const Session& s) const; // savvycan-cap#7: Hide FAIL rows
     void renderLatest();
     void rebuild();
     void renderRow(int row);
@@ -173,6 +181,8 @@ private:
 
     QTableWidget* mTable = nullptr;
     QPushButton* mSelectAll = nullptr;
+    QPushButton* mSelectFailed = nullptr;
+    QCheckBox* mHideFailed = nullptr;
     QPushButton* mOpenFolder = nullptr;
     QMenu* mSelectMenu = nullptr;
     QMenu* mUploadMenu = nullptr;

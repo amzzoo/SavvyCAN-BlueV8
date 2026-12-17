@@ -5784,20 +5784,30 @@ private slots:
         QVERIFY(QFile::rename(two, three));
         QVERIFY(saveCheck(s, false));
         CaptureSessionsPanel panel; QSignalSpy checked(&panel, &CaptureSessionsPanel::checked);
-        QVERIFY(!uploadAndWait(panel, s));
-        QCOMPARE(checked.count(), 1); // checked again, not taken from the saved FAIL
+        // savvycan-cap#7 ("检测错误的行 也可以上传，不要禁止上传，方便排错"): Upload checks it again (not taken
+        // from the saved FAIL) and uploads it although it FAILs; its ZIP holds the check with its problems.
+        QVERIFY(uploadAndWait(panel, s));
+        QCOMPARE(checked.count(), 1);
         const QString check = panel.cellText(s, CaptureSessionsPanel::CheckColumn);
         QVERIFY2(check.startsWith("FAIL\n") && check.contains("Volume sequence"), qPrintable(check));
-        QVERIFY(panel.error(s).contains("Volume sequence"));
-        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ZipColumn), QString("\u2014"));
-        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::UploadColumn), QString("\u2014"));
-        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ActionColumn), QString("Upload / Delete"));
-        QVERIFY(besideZips(s).isEmpty()); QVERIFY(r2.s3.log.isEmpty()); // stopped before the ZIP
-        QVERIFY(QFile::rename(three, two)); // repaired by the operator
-        QVERIFY(uploadAndWait(panel, s));
-        QCOMPARE(checked.count(), 2);
-        QCOMPARE(rowText(panel, s), when(t0) + " | PASS | Done | Uploaded | Delete");
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::ZipColumn), QString("Done"));
+        QCOMPARE(panel.cellText(s, CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
         QVERIFY(panel.error(s).isEmpty());
+        QCOMPARE(panel.zipResult().acceptance, QString("current"));
+        const QString detail = panel.zipResult().acceptanceDetail;
+        QVERIFY2(detail.contains(" problem(s)") && !detail.contains(": 0 problem(s)"), qPrintable(detail));
+        // A FAIL repaired by the operator is checked again at its Upload and passes.
+        const QString f = makeCheckedSession(root.path(), sessionName(t0.addSecs(30)));
+        const QString fTwo = QDir(f).filePath(prefix + "PCAN_USBBUS1_2.trc"), fThree = QDir(f).filePath(prefix + "PCAN_USBBUS1_3.trc");
+        QVERIFY(QFile::rename(fTwo, fThree));
+        QVERIFY(saveCheck(f, false));
+        QVERIFY(QFile::rename(fThree, fTwo)); // repaired
+        panel.refresh();
+        QVERIFY(panel.cellText(f, CaptureSessionsPanel::CheckColumn).startsWith("FAIL"));
+        QVERIFY(uploadAndWait(panel, f));
+        QCOMPARE(checked.count(), 2);
+        QCOMPARE(rowText(panel, f), when(t0.addSecs(30)) + " | PASS | Done | Uploaded | Delete");
+        QVERIFY(panel.error(f).isEmpty());
         // An interrupted check (canceled) counts as not checked and is made again.
         const QString u = makeCheckedSession(root.path(), sessionName(t0.addSecs(60)));
         QVERIFY(saveCheck(u));
@@ -6210,11 +6220,30 @@ private slots:
         QCOMPARE(panel.uploadSelectedButton()->text(), QString("Upload Selected (0)"));
         QVERIFY(!panel.selectAllButton()->isEnabled()); // only the FAIL is left
         QVERIFY(table->item(1, 0)->flags() & Qt::ItemIsUserCheckable);
-        panel.setSelected(s[1], true); // ticked by hand it is checked again, as by its own Upload
+        // savvycan-cap#7: Hide FAIL rows hides it (not ticked while hidden); Select FAIL ticks it; it is
+        // uploaded (checked again, FAIL, its ZIP holds the check).
+        auto* hide = panel.hideFailedBox(); QVERIFY(hide && !hide->isChecked());
+        QVERIFY(panel.selectFailedButton()->isEnabled());
+        panel.setSelected(s[1], true); QVERIFY(panel.selected(s[1]));
+        hide->setChecked(true);
+        QVERIFY(table->isRowHidden(1)); QVERIFY(!table->isRowHidden(0) && !table->isRowHidden(2) && !table->isRowHidden(3));
+        QVERIFY(!panel.selected(s[1])); // hiding unticks it: nothing hidden is uploaded
+        QVERIFY(!panel.selectFailedButton()->isEnabled());
+        panel.setSelected(s[1], true); QVERIFY(!panel.selected(s[1]));
+        hide->setChecked(false);
+        QVERIFY(!table->isRowHidden(1));
+        panel.selectFailedButton()->click();
+        QVERIFY(panel.selected(s[1])); QVERIFY(!panel.selected(s[0]) && !panel.selected(s[2]) && !panel.selected(s[3]));
+        QCOMPARE(panel.uploadSelectedButton()->text(), QString("Upload Selected (1)"));
         panel.uploadSelectedButton()->click();
         QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingSelected(), 60000);
-        QCOMPARE(panel.uploadSelectedText(), QString("Done: 0 of 1 uploaded, 1 failed (see its row)"));
-        QVERIFY(panel.selected(s[1])); // still ticked
+        QCOMPARE(panel.uploadSelectedText(), QString("Done: 1 of 1 uploaded"));
+        QVERIFY2(rowText(panel, s[1]).startsWith(when(t0.addSecs(60)) + " | FAIL\n"), qPrintable(rowText(panel, s[1])));
+        QVERIFY(rowText(panel, s[1]).endsWith(" | Done | Uploaded | Delete"));
+        QCOMPARE(int(r2.s3.objects.size()), before + 3);
+        QVERIFY(!panel.selectFailedButton()->isEnabled()); // uploaded: nothing left to tick
+        hide->setChecked(true);
+        QVERIFY(table->isRowHidden(1));
     }
     // Issue #23 7803651042: the Capture Result window's menus. Select lists the days the sessions were
     // started (a folder it cannot read is left out) and ticks one day's sessions, uploaded or not; Delete
@@ -6278,7 +6307,7 @@ private slots:
         QCOMPARE(QDir::cleanPath(opened), QDir::cleanPath(root.path()));
         QVERIFY(panel.uploadMenu() && panel.uploadMenu()->title() == QString("Upload to R2"));
     }
-    // A session that fails keeps its error in its row and the next goes on; without an R2 key, which
+    // A session whose upload fails keeps its error in its row and the next goes on; without an R2 key, which
     // every session would miss, Upload Selected ends at the first and says why.
     void captureSessionsUploadSelectedAfterFailure() {
         SessionsR2 r2;
@@ -6298,8 +6327,11 @@ private slots:
             panel.selectAll(); panel.uploadSelectedButton()->click();
             QTRY_VERIFY_WITH_TIMEOUT(!panel.uploadingSelected(), 60000);
             QCOMPARE(done.count(), 3);
-            QCOMPARE(panel.uploadSelectedText(), QString("Done: 1 of 3 uploaded, 2 failed (see its row)"));
-            QVERIFY(panel.error(s[0]).contains("Volume sequence")); QVERIFY(!panel.error(s[1]).isEmpty());
+            QCOMPARE(panel.uploadSelectedText(), QString("Done: 2 of 3 uploaded, 1 failed (see its row)"));
+            // savvycan-cap#7: a FAIL check does not stop its upload; its row says FAIL and why.
+            QVERIFY(panel.cellText(s[0], CaptureSessionsPanel::CheckColumn).contains("Volume sequence"));
+            QCOMPARE(panel.cellText(s[0], CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
+            QVERIFY(!panel.error(s[1]).isEmpty());
             QCOMPARE(panel.cellText(s[2], CaptureSessionsPanel::UploadColumn), QString("Uploaded"));
         }
         r2.s3.fault = {};

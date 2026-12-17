@@ -21,6 +21,13 @@
 - 完成后用 HEAD 核对对象大小和上传时写入的 SHA-256 元数据。单次 PUT 时 R2 已核对整个文件的 SHA-256；multipart 时 R2 只核对了每个 part，不另算整文件 SHA-256——要完整核验按 **Verify by download**（下载并比对 SHA-256）。
 - **Discard unfinished upload** 只删除本 ZIP 在 R2 上未完成的 part 和本地记录；本地 ZIP 和会话文件从不自动删除。
 
+**Capture Result 窗口里检查 FAIL 的会话（savvycan-cap#7，「检测错误的行 也可以上传，不要禁止上传，方便排错」）：**
+
+- FAIL 的会话也能上传：Upload / Upload Selected 照样先检查，FAIL 也接着打包、上传；ZIP 里的 `acceptance.json` 记着这次检查和它的问题。上传中 Check 列照实显示 PASS 或 FAIL。
+- **Select All** 只勾没上传、检查不是 FAIL 的会话；**Select FAIL** 勾所有没上传的 FAIL 会话。
+- 勾上 **Hide FAIL rows** 不显示 FAIL 的行。隐藏的行不勾选（隐藏时取消勾选），免得上传看不见的会话；正在检查或上传的、Upload Selected 还要上传的照常显示。
+- ACK 没确认停下的会话（issue #17 的 `ack_error_stop`）为什么 FAIL，见 `docs/pcan-send-session.md`「ACK error stop」。
+
 ## 测试
 
 `unit_tests/d2/tst_r2.cpp`（可执行 `bluev8_d2_r2`，Windows CI 的 `r2` 阶段）：SigV4 对 AWS 官方 S3 示例签名；进程内假 S3（`fake_s3.h`，校验每个请求的签名和正文 SHA-256）上测单次/分段上传、内存上界、取消/重启续传、篡改/缺失/未记录 part、5xx/断连/超时/429 重试、重试耗尽、凭据被拒后续传、完成应答丢失、对象丢失、不覆盖、连接测试只碰测试对象、下载核验、放弃上传，以及设置窗口和上传窗口。不连外网、不用真实密钥。

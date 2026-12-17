@@ -246,6 +246,13 @@ later than the error frames that follow it, so the next line steps back in time.
 or out of order: it is how the driver stamps that status line. The check still reports it, and the
 session has failed anyway (`ack_error_stop`).
 
+Why such a session's check is FAIL (savvycan-cap#7): every CAN error frame, and an ACK error is one,
+marks the capture failed (`final_state.capture_failure`), so the *Ended* row fails ("end reason
+ack_error_stop; a capture failure was recorded"); the BUSHEAVY line above fails *Time offsets within
+each volume*. Both are true: nothing acknowledged the frames sent, and the session did not end by
+Stop. The check is not changed. Such a session can be uploaded from Capture Result like any other
+(savvycan-cap#7); its ZIP holds the check with these rows.
+
 ## CAN_Write results
 
 | Driver result | What BlueV8 does |
