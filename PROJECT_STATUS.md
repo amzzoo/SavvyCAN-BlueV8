@@ -1,7 +1,19 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：报文表可以藏起自己发的行、只看开始发以后新出现的 ID（2026-12-17，分支 `codex/d2-windows-claude-issue23-hidetx-20261217`）
+## 当前 Checkpoint：Send Logic 逻辑包分组，Groups 菜单开关（2026-12-17，分支 `codex/d2-windows-claude-issue23-logicgroups-20261217`）
+
+维护者 #23 7803210799：发送是 Send Logic 逻辑包控制的，不用 SavvyCAN 原来的 Frame Sender；「就在更新逻辑包那里加一个菜单选择，可以激活哪些逻辑包的组」。我 7803273035 回了做法。
+- **声明：** 脚本顶层写一次 `var sendGroups = ["Idle", "Cylinders"];`（JSON 写法，let/const 也行）。检查逻辑包时从文字读出（`AfmLogic::declaredGroups`，不运行脚本），所以没 Start 菜单就有。写法不对，这个包不装，状态行写原因。
+- **菜单：** Update AFM Logic 旁边的 **Groups (N of M on)**，每组一个勾，点了菜单不关。正在运行时也能点，逻辑从下一次回调起看到（`AfmSimShared::setActiveGroups`，工作线程每次调用 JS 前同步）。关掉的组名存 `AFM/GroupsOff`；没关过的组（包括新版本新加的）开着。没声明组的逻辑：按钮灰、写 *No groups in this logic*，整个照旧运行（现在 savvycan-cap 的 v1.5.0 就是这样）。
+- **逻辑里：** `sim.groupActive(name)` 返回开没开。文档 `afm/API.md`「发送组」，给写逻辑的人照着加。
+- **记录：** start 记录 `groups.declared` / `groups.on`；stop 记录 `groups.on` / `groups.changes`（每次改动的运行时钟 ms 和改后开着的组）。
+- **防误操作（列出供审计）：** ① 声明写错拒装；② `sim.groupActive` 用了没声明的名字 → FAULT（拼错的组永远不发，不报错就看不出来）；③ 逻辑载入后自己的 `sendGroups` 和文字读出的不一样（只写在注释里、载入时改了）→ FAULT（否则菜单列的组逻辑里没有）。
+- **测试：** 新加 `logicGroupsDeclaration`、`logicGroupsMenu`、`logicGroupsMistakes`（P1 afm）。模拟逻辑，没有实车验证。
+- **验证：** CI run 50036484244（253，bbc57c7b，并 main 之前）成功；本地 P1 全过、D2 只有本机一直失败的 `diagnosticsRecoverySkipsLinks`。并 main（V242.252）后的 CI 见合并记录。
+
+
+## 上一 Checkpoint：报文表可以藏起自己发的行、只看开始发以后新出现的 ID（2026-12-17，分支 `codex/d2-windows-claude-issue23-hidetx-20261217`）
 
 维护者 #23 7802501983 后的问答（我按默认做的问题 2、3）；7803210799 又要「可以加个 checkbox 选可以显示自己发的和隐藏自己发的」，并说明分组要给 Send Logic 逻辑包（不是 Frame Sender），所以 Frame Sender 分组版（分支 `…-issue23-groups-20261217`）不合并、不发布，这一版只有两个勾选框。
 - **Show sent frames (blue)：** 表下面第一个勾选框，一开始勾着。取消就藏起软件自己发的行（蓝色 Tx），再勾上原样回来，位置不变。
