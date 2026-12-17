@@ -993,6 +993,51 @@ private slots:
     // Issue #16: <time>_<Vehicle State>_jsv<version>_<send|listen>_S<nn>_<seconds>s. The JS part
     // leaves out only a .0 patch; a session no logic ran in has none, one with two logic versions both.
     // A name too long shortens only the Vehicle State, at a character boundary (to nothing if need be).
+    // savvycan-cap#3 12:49 ("ack按钮加在 开始采集的下面？ 有ack 就ack"): with ACK checked a capture's PCAN
+    // acknowledges (listen-only OFF before and after initialize) and can send nothing; its folder says
+    // "ack" and its session.json pcan_acknowledges. Unchecked: listen-only, "listen". The AFM live input
+    // stays listen-only whatever the choice.
+    void ackCapture() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        auto api=std::make_shared<FakeApi>(); api->continuousData=true;
+        PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        c.setCaptureAcknowledges(true);
+        QVERIFY(startAndWait(c,"KeyRun ack"));
+        QString atStart=c.sessionDirectory();
+        QVERIFY2(QRegularExpression(QStringLiteral("_ack_S\\d{2}$")).match(QFileInfo(atStart).fileName()).hasMatch(),qPrintable(atStart));
+        QVERIFY(!api->listenBeforeInit);
+        worker(c,[&] { QCOMPARE(api->values[PCAN_LISTEN_ONLY],DWORD(PCAN_PARAMETER_OFF)); });
+        QVERIFY(c.submitFrame(canFrame(0x7E0,QByteArray::fromHex("0209025555555555"))).state!=TransmitState::Queued);
+        QTest::qWait(300);
+        QVERIFY(c.stopCapture());
+        QString folder=CaptureNaming::currentPath(atStart);
+        QVERIFY2(QFileInfo(folder).fileName().contains("_KeyRun_ack_ack_S"),qPrintable(folder));
+        QJsonObject o=sessionJson(folder);
+        QCOMPARE(o.value("pcan_acknowledges"),QJsonValue(true));
+        QVERIFY2(o.value("mode").toString().contains("acknowledging"),qPrintable(o.value("mode").toString()));
+        QVERIFY(contents(QDir(folder).filePath("events.txt")).contains("Classic CAN acknowledging (listen-only OFF, nothing sent)"));
+
+        c.setCaptureAcknowledges(false);
+        QVERIFY(startAndWait(c,"KeyRun"));
+        atStart=c.sessionDirectory();
+        QVERIFY2(QFileInfo(atStart).fileName().contains("_listen_S"),qPrintable(atStart));
+        QVERIFY(api->listenBeforeInit);
+        worker(c,[&] { QCOMPARE(api->values[PCAN_LISTEN_ONLY],DWORD(PCAN_PARAMETER_ON)); });
+        QTest::qWait(300);
+        QVERIFY(c.stopCapture());
+        folder=CaptureNaming::currentPath(atStart);
+        o=sessionJson(folder);
+        QCOMPARE(o.value("pcan_acknowledges"),QJsonValue(false));
+        QCOMPARE(o.value("mode"),QJsonValue("passive Classic CAN"));
+
+        c.setCaptureAcknowledges(true);
+        QVERIFY(liveStartAndWait(c));
+        QVERIFY(api->listenBeforeInit);
+        worker(c,[&] { QCOMPARE(api->values[PCAN_LISTEN_ONLY],DWORD(PCAN_PARAMETER_ON)); });
+        QVERIFY(c.requestCaptureStop());
+        QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,3000);
+        QVERIFY(c.prepareForDestruction());
+    }
     void sessionNameParts() {
         const QDateTime local(QDate(2026,12,9),QTime(11,44,25));
         QCOMPARE(CaptureNaming::finalName(local,"DoorUnlock KeyRun Idle",{"1.5.0"},true,1,120000),
@@ -1000,6 +1045,13 @@ private slots:
         QCOMPARE(CaptureNaming::finalName(local,QStringLiteral("车门解锁 钥匙运行 怠速"),{"1.5.2"},false,2,7400),
                  QStringLiteral("20261209_11-44-25_车门解锁_钥匙运行_怠速_jsv1.5.2_listen_S02_7s"));
         QCOMPARE(CaptureNaming::finalName(local,"Idle",{},false,3,499),QString("20261209_11-44-25_Idle_listen_S03_0s"));
+        // savvycan-cap#3: a capture with ACK checked.
+        QCOMPARE(CaptureNaming::finalName(local,"Idle",{},false,3,499,CaptureNaming::kMaxNameUnits-CaptureNaming::kBesideTailUnits,{{},{},true}),
+                 QString("20261209_11-44-25_Idle_ack_S03_0s"));
+        QCOMPARE(CaptureNaming::startName(local,false,7,true),QString("20261209_11-44-25_ack_S07"));
+        QCOMPARE(CaptureNaming::parseStart("20261209_11-44-25_Idle_ack_S03_0s"),local);
+        QCOMPARE(CaptureNaming::parseStart("20261209_11-44-25_ack_S07-2"),local);
+        QVERIFY(CaptureNaming::finalName(local,"Idle",{},true,3,499,CaptureNaming::kMaxNameUnits-CaptureNaming::kBesideTailUnits,{{},{},true}).endsWith("_send_S03_0s"));
         QCOMPARE(CaptureNaming::finalName(local,"",{"1.5.0"},true,4,1500),QString("20261209_11-44-25_jsv1.5_send_S04_2s"));
         QCOMPARE(CaptureNaming::finalName(local,"Idle",{"1.5.0","1.6.0","1.5.0"},true,5,1000),
                  QString("20261209_11-44-25_Idle_jsv1.5+1.6_send_S05_1s"));

@@ -1,7 +1,27 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：Send Logic 手动开关 Engage（2026-12-17，分支 `codex/d2-windows-claude-issue23-engage-20261217`）
+## 当前 Checkpoint：采集 ACK 勾选框（2026-12-17，分支 `codex/d2-windows-claude-cap3-ack-20261217`）
+
+维护者 savvycan-cap#3 12:49：「ack按钮加在 开始采集的下面？ 有ack 就ack？」。7806623936 第 7 条回复了做法和风险。
+- **勾选框：** Start 下面的 *ACK*。
+  - 每次开程序都不勾；勾了在这次程序运行期间保持。
+  - 采集中不能改，和 Send frames 一样。
+- **勾了：** 采集的 PCAN 关掉 listen-only（initialize 前设、之后读回核对），收到的帧都回 ACK。这个采集没有发送通道，不发任何报文。
+- **不受影响：**
+  - Send frames 勾着的 send 会话本来就 ACK，和以前一样。
+  - AFM 实时输入照旧只听，不管这个框。
+- **记录：**
+  - 会话文件夹名写 `ack`（代替 `listen`）：开始名、结束名、恢复改名都认。
+  - session.json 加 `pcan_acknowledges`（send 会话也是 true），`mode` 写 acknowledging。
+  - events.txt 会话开始那行写上。
+- **风险（7806623936 已告知）：** ACK 时 PCAN 是总线上的正式节点，回 ACK，也会对它认为有错的帧发错误帧；波特率要和车一致（用设定的 500k，和 send 会话一样）。
+- **测试：** tst_pcan 新加 `ackCapture`（FakeApi 下 ACK 采集 listen-only OFF、提交的帧不排队、`pcan_acknowledges`、文件夹 `_ack_`；不勾仍是 listen；AFM 实时输入不受影响）；命名加 `ack` 例子。
+- **验证：**
+  - 本机编测 939f4c73：P1 5 个全过；D2 只失败本机一直失败的 `diagnosticsRecoverySkipsLinks`（328 过）；r2 32 过。
+  - CI run 50059780631（267）成功。
+
+## 上一 Checkpoint：Send Logic 手动开关 Engage（2026-12-17，分支 `codex/d2-windows-claude-issue23-engage-20261217`）
 
 维护者 #23 7804476605：「send logic加一个按钮 就是手动开关 有的逻辑包 是开始采集就运行的 有的逻辑包 是开关开启后才激活的 ？应该叫什么名字好」。7805543798 回复，建议叫 Engage。
 - **按钮：** Groups 下面的 *Engage*，可以按下、弹起。

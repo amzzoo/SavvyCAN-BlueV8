@@ -462,7 +462,8 @@ void AfmSimPanel::startSending()
         // main window starts the capture (Trace ON) with this sink (startWithCapture).
         mCaptureSink = shared;
     }
-    const QString pcanMode = pcan ? QStringLiteral("listen-only capture session (Trace ON, started by Trace Capture), JS input")
+    const QString pcanMode = pcan ? QStringLiteral("capture session (Trace ON, started by Trace Capture; listen-only, or acknowledging when ACK "
+                                                  "was checked: session.json pcan_acknowledges), JS input")
                            : session ? QStringLiteral("the running PCAN send session (%1): its received frames in, outputs to it")
                                            .arg(sessionSink->sessionMode())
                                      : QStringLiteral("n/a");

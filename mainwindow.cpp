@@ -364,7 +364,18 @@ MainWindow::MainWindow(QWidget *parent) :
             row->insertWidget(at + 1, disablerRow);
             row->insertWidget(at + 2, video);
         }
-        new EnabledMirror(ui->leVehicleState, {vehicleStatePicker, disablerRow, video});
+        // savvycan-cap#3 12:49 ("ack按钮加在 开始采集的下面？ 有ack 就ack"): checked, a capture's PCAN
+        // acknowledges the frames it receives (listen-only OFF) and sends none; unchecked (each time the
+        // program starts), listen-only as before. Fixed for a session from its Start, like the labels.
+        auto* ack = new QCheckBox(tr("ACK"), this);
+        ack->setObjectName(QStringLiteral("cbCaptureAck"));
+        ack->setToolTip(tr("Checked: the capture's PCAN acknowledges every frame it receives (listen-only off) and "
+                           "sends nothing. With a wrong bitrate it then disturbs the bus with error frames. "
+                           "Unchecked: listen-only. A Start with Send frames checked acknowledges anyway. "
+                           "Saved in session.json (pcan_acknowledges) and in the folder name (ack instead of listen)."));
+        if (auto* row = layoutHolding(ui->centralWidget, ui->btnTraceCapture))
+            row->insertWidget(row->indexOf(ui->btnTraceCapture) + 1, ack);
+        new EnabledMirror(ui->leVehicleState, {vehicleStatePicker, disablerRow, video, ack});
     }
     // Issue #2: readiness summary; checked at startup without blocking. Placed in the right panel below.
     readinessPanel = new ReadinessPanel(this);
@@ -544,6 +555,8 @@ MainWindow::MainWindow(QWidget *parent) :
             const auto* video = findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName"));
             static_cast<PCANBasicConnection*>(connection)->setCaptureLabels(disabler ? disabler->currentText() : QString(),
                                                                              video ? video->text() : QString());
+            const auto* ack = findChild<QCheckBox*>(QStringLiteral("cbCaptureAck")); // savvycan-cap#3
+            static_cast<PCANBasicConnection*>(connection)->setCaptureAcknowledges(ack && ack->isChecked());
             static_cast<PCANBasicConnection*>(connection)->setNextSessionRoot(readinessPanel->sessionRoot());
         }
 #endif
