@@ -230,6 +230,13 @@ reached:
 
 ACK errors below the threshold, and error frames received from the bus, do not stop the capture.
 
+Seen in the field (savvycan-cap#4, 2026-12-17 20:09 UTC): the car was locked (KeyLock) and its
+gateway had gone to sleep, and the disabler under test was to be plugged in only after Start. PCAN
+was the only node on the bus, so the session stopped within a second with 100 ACK errors and not one
+frame received from the car. Before Start, make sure another node is awake on the bus: plug the
+other device in first, and wake the car (for example open a door) until its frames show in the
+Monitor.
+
 ## CAN_Write results
 
 | Driver result | What BlueV8 does |
