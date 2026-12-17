@@ -92,6 +92,15 @@ ok "change: deleted branch" grep -q 'GONE o/a branch topic$' "$D/todo.txt"
 ok "change: exactly four lines" test "$(grep -c . "$D/todo.txt")" = 4
 no "change: an issue title with the word branch is not a branch" grep -q 'GONE o/a branch #4' "$D/todo.txt"
 
+# savvycan-cap#3 7809175015: a todo saved without its last newline; the new line must not join the 等： line.
+new
+printf '等：the session waits for someone' > "$D/todo.txt"
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+run 3
+ok "no last newline: the waiting line is left as it was" test "$(head -n 1 "$D/todo.txt")" = '等：the session waits for someone'
+ok "no last newline: each change is a line of its own" test "$(grep -c '^[0-9TZ:-]* \(CHANGE\|GONE\) ' "$D/todo.txt")" = 4
+
 new
 echo "$A" > "$STUB/out.1"
 echo '{"errors":[{"message":"Something went wrong while executing your query."}]}' > "$STUB/out.2"

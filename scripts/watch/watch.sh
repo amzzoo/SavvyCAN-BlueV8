@@ -249,6 +249,9 @@ emit() {
   echo "$stamp $line" >> "$LOG"
   case "$1" in watching*) return ;; esac
   skipped "$1" && return
+  # savvycan-cap#3 7809175015: a todo saved without its last newline glued this line onto a 等： line,
+  # so Mod counted it as waiting and did not wake the session for 11 minutes. Start a line of our own.
+  [ -s "$TODO" ] && [ -n "$(tail -c 1 "$TODO")" ] && echo >> "$TODO"
   echo "$stamp $line" >> "$TODO"
 }
 
