@@ -1,7 +1,16 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：R2 每 10 秒列整个桶；`watch.sh sync` 累计下载全部；`tools/capture_overview.py` 分析（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2sync-20261217`）
+## 当前 Checkpoint：监看写待办不再粘到上一行（2026-12-17，分支 `codex/d2-windows-claude-watch-eol-20261217`）
+
+维护者 savvycan-cap#3 14:25：「监控收到了吗」。他 14:14 的留言，监看 14:14:11 就写进了待办，但会话 14:25 以后才被叫醒。
+- **原因：** 会话 13:4x 改写待办档时少了最后一个换行。监看追加的那一行接在了「等：」行的尾巴上，Mod 把它当成在等的行（Mod 日志 14:21:29 `items=0`）。14:25 的下一条留言是单独一行，Mod 马上叫醒了会话。
+- **修法：** `watch.sh` 的 `emit()` 追加待办前，档尾不是换行就先补一个。
+- **测试：** `selftest.sh` 加一例「待办档尾没有换行」：「等：」行保持原样，每条变化各占一行。去掉修法时这两项失败。
+- **验证：** `bash scripts/watch/selftest.sh` 94 过、0 失败。
+- 7809175015 已告诉维护者原因和修法。
+
+## 上一 Checkpoint：R2 每 10 秒列整个桶；`watch.sh sync` 累计下载全部；`tools/capture_overview.py` 分析（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2sync-20261217`）
 
 维护者 savvycan-cap#2 12:32Z：「每 5 分钟列一次 每10s或5s一次吧 r2有没有什么限制? 是后台shell监控的吧 不浪费额度吧，，只要是包含claude，就下载rs里面所有的文件，开始分析，后续下载用累计方式，已经下载的就跳过」（已回 7806093504）
 - **轮询：** `R2_EVERY` 默认 2，即 10 秒一次；`R2_PREFIX` 默认空，列整个桶。约每月 26 万次 A 类操作，免费额度是 100 万次。
