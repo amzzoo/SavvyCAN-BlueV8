@@ -590,14 +590,18 @@ private slots:
         QCOMPARE(column->layout()->indexOf(window->ui->canFramesView), 1);
         auto *colours = window->findChild<QWidget *>(QStringLiteral("lblFrameColours")); // #22 7786588058
         QVERIFY(colours); QCOMPARE(column->layout()->indexOf(colours), 2);
+        // Issue #23 7802501983: the boxes for the sent rows and the IDs new since sending, under the colours.
+        auto *showSent = window->findChild<QWidget *>(QStringLiteral("cbShowSentFrames"));
+        QVERIFY(showSent && showSent->parentWidget() == column);
+        QCOMPARE(column->layout()->itemAt(3)->layout()->indexOf(showSent), 0);
         // Issue #22 7783328597: the button of the Capture Result window and the latest check, above Send Logic.
         auto *result = window->findChild<QWidget *>(QStringLiteral("captureResultRow"));
-        QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 3);
+        QVERIFY(result); QCOMPARE(column->layout()->indexOf(result), 4);
         QVERIFY(window->sessionsPanel->isWindow()); QVERIFY(!window->sessionsPanel->isVisible());
         result->findChild<QPushButton *>(QStringLiteral("btnCaptureResult"))->click();
         QVERIFY(window->sessionsPanel->isVisible());
         window->sessionsPanel->close();
-        QCOMPARE(column->layout()->indexOf(window->leftStats), 4);
+        QCOMPARE(column->layout()->indexOf(window->leftStats), 5);
         QCOMPARE(window->sessionsPanel->windowTitle(), QStringLiteral("Capture Result"));
         QTRY_VERIFY(!window->findChild<QLabel *>(QStringLiteral("pcanFramesRead"))->text().isEmpty());
         QTRY_COMPARE(window->findChild<QLabel *>(QStringLiteral("logicJsReceived"))->text(),

@@ -1570,7 +1570,7 @@ void CommFrameLiveView::sourceChanged()
     const bool forget = !model || !model->holdsLiveFrames(); // cleared, or a file was loaded
     if (mLive && live) { refreshLive(); return; } // the model's refresh, or its filters
     if (mLive) beginResetModel();
-    if (forget) { mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); }
+    if (forget) { mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); mSendStartMs = 0; }
     mRows = live ? shown() : QList<quint64>();
     mLive = live;
     endResetModel();
