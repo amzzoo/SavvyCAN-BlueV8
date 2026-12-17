@@ -19,23 +19,43 @@ This screen is laid out as a data grid.
 
 * The first field is "En" which stands for Enabled. If the checkbox is checked
   then this line will be active.
-* The second field is "Bus" and sets which bus to use for sending.
-* The third field is "ID" and is the ID to use for sending. It can be specified in hex or decimal formats.
-* The fourth field is "Len" and sets the number of data bytes for this frame. Classic CAN frames carry up to
+* The second field is "Group", an optional group name. Rows with the same name form a group that can be
+  started and stopped together, see "Sending Groups" below.
+* The third field is "Bus" and sets which bus to use for sending.
+* The fourth field is "ID" and is the ID to use for sending. It can be specified in hex or decimal formats.
+* The fifth field is "Len" and sets the number of data bytes for this frame. Classic CAN frames carry up to
   8 bytes. CAN FD frames carry up to 64; a length that isn't a valid CAN FD size is padded with zeros up to
   the next one (12, 16, 20, 24, 32, 48 or 64).
 * The check boxes "Ext", "Rem", "FD" and "BRS" select an extended (29 bit) ID, a remote frame, a CAN FD
   frame, and CAN FD bit rate switching (a faster data phase). BRS implies FD, and CAN FD frames can't be
   remote frames. Sending CAN FD frames needs a connection that supports them (e.g. LAWICEL with CAN FD
   enabled, or a GVRET device that accepts CAN FD frames).
-* The fifth field is "Data" and specifies what values will be sent for the next frame. These values can be
+* The sixth field is "Data" and specifies what values will be sent for the next frame. These values can be
   automatically updated by the modifiers which will be covered later on.
-* The sixth field is "Trigger" which specifies when this frame will be sent. Proper syntax for triggers is
+* The seventh field is "Trigger" which specifies when this frame will be sent. Proper syntax for triggers is
   covered later.
-* The seventh field is "Modifications" which specifies how the data bytes for this frame will be changed for
+* The eighth field is "Modifications" which specifies how the data bytes for this frame will be changed for
   the next frame sent. Full syntax for this is covered later on.
 * The final field is "Count" and is automatically filled out with the number of frames that have been sent as
   a result of this line. 
+
+
+Sending Groups
+=======================
+
+Give rows a name in the "Group" column, for example "Engine", "Periodic" or "Once". Each row keeps its own
+Bus, ID, Data, Trigger and Modifications, so one group can hold frames sent every 100 ms next to frames sent
+only once.
+
+* "Groups" above the grid lists the group names now in the grid. Click a name to tick or untick it; the menu
+  stays open so several groups can be ticked in one go.
+* "Start Groups" ticks En on every row of the ticked groups, so each row starts sending by its own trigger.
+  The button then reads "Stop Groups"; pressing it unticks En on those rows again. Ticking or unticking a group
+  while the groups are sending starts or stops that group straight away.
+* Rows without a group, and rows of groups that aren't ticked, are left as they are; their En box still works
+  on its own.
+* "Save Grid" stores the group names with the rows, and "Load to Grid" reads them back. Files saved before
+  groups existed load with no groups. A group name can't contain '#', which separates the fields in the file.
 
 
 Writing Trigger Rules

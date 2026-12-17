@@ -7,6 +7,7 @@
 #include <QTime>
 #include <QMutex>
 #include <QTableWidgetItem>
+#include <QMenu>
 #include "can_structs.h"
 #include "can_trigger_structs.h"
 #include "dbc/dbchandler.h"
@@ -19,18 +20,19 @@ class FrameSenderWindow;
 enum ST_COLS
 {
     SENDTAB_COL_EN = 0,
-    SENDTAB_COL_BUS = 1,
-    SENDTAB_COL_ID = 2,
-    SENDTAB_COL_MSGNAME = 3,
-    SENDTAB_COL_LEN = 4,
-    SENDTAB_COL_EXT = 5,
-    SENDTAB_COL_REM = 6,
-    SENDTAB_COL_FD = 7,     //CAN FD frame (up to 64 bytes)
-    SENDTAB_COL_BRS = 8,    //CAN FD bit rate switch
-    SENDTAB_COL_DATA = 9,
-    SENDTAB_COL_TRIGGER = 10,
-    SENDTAB_COL_MODS = 11,
-    SENDTAB_COL_COUNT = 12,
+    SENDTAB_COL_GROUP = 1,  //group name: rows with the same name start and stop together (issue #23)
+    SENDTAB_COL_BUS = 2,
+    SENDTAB_COL_ID = 3,
+    SENDTAB_COL_MSGNAME = 4,
+    SENDTAB_COL_LEN = 5,
+    SENDTAB_COL_EXT = 6,
+    SENDTAB_COL_REM = 7,
+    SENDTAB_COL_FD = 8,     //CAN FD frame (up to 64 bytes)
+    SENDTAB_COL_BRS = 9,    //CAN FD bit rate switch
+    SENDTAB_COL_DATA = 10,
+    SENDTAB_COL_TRIGGER = 11,
+    SENDTAB_COL_MODS = 12,
+    SENDTAB_COL_COUNT = 13,
 };
 
 class FrameSenderWindow : public QDialog
@@ -51,8 +53,12 @@ private slots:
     void saveGrid();
     void loadGrid();
     void updatedFrames(int);
+    void fillGroupMenu();
+    void groupToggled(QAction *action);
+    void startStopGroups(bool start);
 
 private:
+    friend class TestP1UI;
     Ui::FrameSenderWindow *ui;
     QList<FrameSendData> sendingData;
     QHash<int, CommFrame> frameCache; //hash with frame ID as the key and the most recent frame as the value
@@ -64,6 +70,9 @@ private:
     DBCHandler *dbcHandler;
     TriggerDialog *td;
     FrameSendData *sendData;
+    QMenu *groupMenu;
+    QStringList tickedGroups;   //groups ticked in the Groups menu
+    bool groupsSending = false; //Start Groups pressed and not stopped yet
 
     void createBlankRow();
     void doModifiers(int);
@@ -87,6 +96,11 @@ private:
     bool rowIsFD(int line);
     void setCheckState(int line, int col, bool checked);
     void fitPayloadToFrameType(int line);
+    QString rowGroup(int line);
+    QStringList groupNames();
+    void setGroupEnabled(const QString &group, bool enabled);
+    void resetGroupSending();
+    void updateGroupLabel();
 };
 
 #endif // FRAMESENDERWINDOW_H
