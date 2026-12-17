@@ -1673,7 +1673,10 @@ QVariant CommFrameLiveView::data(const QModelIndex &index, int role) const
     const Row &row = *mIds.constFind(mRows.at(index.row()));
     const Column column = Column(index.column());
     const qint64 at = now();
-    const bool appeared = at - row.firstMs < AppearedMs;
+    // savvycan-cap#7 ("如果这个id有更新报文了，就用蓝色底色闪一下吧，闪个1秒就行？黄色看不清"): a row whose ID had a
+    // frame in the last second is light blue (an ID sent more often than that stays blue). It was yellow
+    // for 5 s after the ID appeared, so a new frame of a running ID changed only its time.
+    const bool fresh = at - row.lastMs < NewFrameMs;
     if (role == Qt::DisplayRole && column == Column::TimeStamp) {
         const auto clock = [](qint64 ms) { return QDateTime::fromMSecsSinceEpoch(ms).toString(QStringLiteral("HH:mm:ss")); };
         return QString(clock(row.firstMs) + QStringLiteral(" – ") + clock(row.lastMs));
@@ -1694,12 +1697,12 @@ QVariant CommFrameLiveView::data(const QModelIndex &index, int role) const
     if (role == Qt::DisplayRole && column == Column::Direction && row.answer == Answer::Shared) return tr("Rx ?");
     const QVariant value = frames()->frameData(row.frame, index.row(), column, role);
     if (role == Qt::BackgroundRole)
-        return appeared ? QVariant(appearedColor()) : newSinceSending(row) ? QVariant(newSinceSendingColor()) : value;
+        return fresh ? QVariant(newFrameColor()) : newSinceSending(row) ? QVariant(newSinceSendingColor()) : value;
     if (role == Qt::ForegroundRole) {
         const bool others = row.answer == Answer::Others; // shown as any frame of another device
         const bool plain = others || CommFrameModel::frameKind(row.frame) == CommFrameModel::FrameKind::Normal;
         QColor text = plain && !row.frame.isReceived() ? CommFrameModel::sentColor() // every frame this program sends
-                    : plain && appeared ? QColor(Qt::black)
+                    : plain && fresh ? QColor(Qt::black) // readable on the light blue in a dark theme too
                     : others ? QApplication::palette().color(QPalette::WindowText) : value.value<QColor>();
         if (row.stopped(at)) {
             const QColor base = QApplication::palette().color(QPalette::Base);
@@ -1722,13 +1725,23 @@ QVariant CommFrameLiveView::headerData(int section, Qt::Orientation orientation,
 
 void ChangedBytesDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
-    QStyledItemDelegate::paint(painter, option, index);
     const QBitArray changed = index.data(CommFrameLiveView::ChangedBytesRole).toBitArray();
-    if (changed.count(true) == 0) return;
-    // Over the text as just drawn (left, from the top): its first words are the bytes.
+    if (changed.count(true) == 0) {
+        QStyledItemDelegate::paint(painter, option, index);
+        return;
+    }
+    // savvycan-cap#7: the marks go under the text, which keeps its colour (drawn over it, they tinted it):
+    // the cell's background, then the marks, then the cell without its background. The text's first
+    // words (left, from the top) are the bytes.
     QStyleOptionViewItem opt = option;
     initStyleOption(&opt, index);
     const QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+    if (opt.backgroundBrush.style() != Qt::NoBrush) {
+        painter->save();
+        painter->setBrushOrigin(opt.rect.topLeft());
+        painter->fillRect(opt.rect, opt.backgroundBrush);
+        painter->restore();
+    }
     const QRect area = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, opt.widget);
     const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, opt.widget) + 1;
     const QFontMetrics metrics(opt.font);
@@ -1750,4 +1763,6 @@ void ChangedBytesDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
         y += metrics.lineSpacing();
     }
     painter->restore();
+    opt.backgroundBrush = QBrush();
+    style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
 }

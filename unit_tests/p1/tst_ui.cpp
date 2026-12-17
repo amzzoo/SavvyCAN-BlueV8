@@ -246,9 +246,12 @@ private slots:
         QCOMPARE(view.rowCount(), 120);
     }
 
-    // Issue #22 7786588058: a row says when its ID first and last appeared (the PC's clock); it is yellow
-    // when it just appeared, faded when the ID has stopped, and one that comes back appears anew in its
-    // place. A byte that changed after it had stayed the same is marked.
+    // Issue #22 7786588058: a row says when its ID first and last appeared (the PC's clock); it is faded
+    // when the ID has stopped, and one that comes back appears anew in its place. A byte that changed
+    // after it had stayed the same is marked.
+    // savvycan-cap#7: a row is light blue for a second after each new frame of its ID (it was yellow for
+    // 5 s after the ID appeared: a new frame of a running ID changed only its time), and the byte marks
+    // are under the text, which keeps its colour.
     void liveViewTimesAndColours() {
         CommFrameModel model; model.setInterpretMode(false);
         Utility::decimalMode = false; // a test before this one may have left it on
@@ -262,25 +265,31 @@ private slots:
         };
         const auto cell = [&](int row, Column column, int role = Qt::DisplayRole) { return view.index(row, int(column)).data(role); };
         const auto time = [&](int row) { return cell(row, Column::TimeStamp).toString(); };
-        const auto yellow = [&](int row) {
-            return cell(row, Column::FrameId, Qt::BackgroundRole).value<QColor>() == CommFrameLiveView::appearedColor();
+        const auto blue = [&](int row) {
+            return cell(row, Column::FrameId, Qt::BackgroundRole).value<QColor>() == CommFrameLiveView::newFrameColor();
         };
         const auto text = [&](int row) { return cell(row, Column::FrameId, Qt::ForegroundRole).value<QColor>(); };
         const QColor normal = QApplication::palette().color(QPalette::WindowText);
         add(0x7E8); add(0x100);
         QCOMPARE(shownIds(view), QStringList({"7E8", "100"}));
         QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:12"));
-        QVERIFY(yellow(0) && yellow(1));
+        QVERIFY(blue(0) && blue(1));
         QCOMPARE(text(0), QColor(Qt::black)); // issue #23: an answer to no request of ours looks like any frame
-        QCOMPARE(text(1), QColor(Qt::black)); // readable on yellow in a dark theme too
+        QCOMPARE(text(1), QColor(Qt::black)); // readable on the light blue in a dark theme too
         for (int s = 0; s < 36; ++s) { now += 1000; add(0x100); } // 7E8 was there once
         QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:48"));
         QCOMPARE(time(0), QStringLiteral("13:05:12 – 13:05:12"));
-        QVERIFY(!yellow(0) && !yellow(1));
+        QVERIFY(!blue(0));
+        QVERIFY(blue(1)); // a new frame of an ID that has been there for 36 s
+        QCOMPARE(text(1), QColor(Qt::black));
+        now += CommFrameLiveView::NewFrameMs - 1;
+        QVERIFY(blue(1));
+        now += 1; // a second after its frame
+        QVERIFY(!blue(1));
         QCOMPARE(text(1), normal);
         QVERIFY(text(0) != normal); // stopped: faded
 
-        now += 5000; // up to this it has not stopped
+        now += 4000; // up to this (5 s after its frame) it has not stopped
         QCOMPARE(text(1), normal);
         now += 1;
         view.refreshLive(); // without new frames
@@ -289,7 +298,7 @@ private slots:
         add(0x100); // back: anew, where it was
         QCOMPARE(shownIds(view), QStringList({"7E8", "100"}));
         QCOMPARE(time(1), QStringLiteral("13:06:03 – 13:06:03"));
-        QVERIFY(yellow(1));
+        QVERIFY(blue(1));
         // One sent every 10 s has not stopped between two frames.
         for (int i = 0; i < 3; ++i) { now += 10000; add(0x100); }
         QCOMPARE(time(1), QStringLiteral("13:06:03 – 13:06:33"));
@@ -340,6 +349,16 @@ private slots:
         const QFontMetrics metrics(QApplication::font());
         QVERIFY2(first >= metrics.horizontalAdvance("0A FF 03"), qPrintable(QString::number(first)));
         QVERIFY2(last <= metrics.horizontalAdvance("0A FF 03 06") + 8, qPrintable(QString::number(last)));
+        // savvycan-cap#7: under the text: no dot of the marked byte is lighter than without the mark (drawn
+        // over the text, the mark tinted it: its darkest dot was a blue).
+        const auto darkest = [&](const QImage &image) {
+            int least = 3 * 255;
+            for (int x = first; x <= last; ++x)
+                for (int y = 0; y < image.height(); ++y)
+                    least = std::min(least, qRed(image.pixel(x, y)) + qGreen(image.pixel(x, y)) + qBlue(image.pixel(x, y)));
+            return least;
+        };
+        QVERIFY2(darkest(with) <= darkest(without), qPrintable(QStringLiteral("%1 > %2").arg(darkest(with)).arg(darkest(without))));
 
         model.setChangingOnly(true); // a repeated payload is as if it had not come
         const QString before = time(row);
@@ -389,8 +408,8 @@ private slots:
 
     // Issue #23 7802501983: the rows of the frames this program sent can be hidden. Sending starts when this
     // program sends an ID it was not sending (new, or after it had stopped); a received ID that appears
-    // after the latest start, or comes back after stopping, is new since sending: pale yellow once its
-    // yellow is gone, and "only new" shows those of the received rows only. A frame sent all the time does
+    // after the latest start, or comes back after stopping, is new since sending: pale yellow while it is
+    // not light blue (savvycan-cap#7), and "only new" shows those of the received rows only. A frame sent all the time does
     // not move the start; clearing the list forgets it.
     void liveViewHidesSentAndShowsOnlyNew() {
         CommFrameModel model; model.setInterpretMode(false);
@@ -419,12 +438,14 @@ private slots:
         now += 100;
         receive({0x300, 0x100});
         QCOMPARE(shownIds(view), QStringList({"100", "200", "123", "300"}));
-        for (qint64 step : {3000, 2500}) { // the yellow is gone (5.5 s); the new one stays marked
+        for (qint64 step : {3000, 2500}) {
             now += step;
             receive({0x100, 0x200, 0x300});
             send(0x123); // sent all the time: the start stays
         }
         QCOMPARE(view.sendingStartedMs(), started);
+        QCOMPARE(background(3).value<QColor>(), CommFrameLiveView::newFrameColor()); // a frame just came
+        now += CommFrameLiveView::NewFrameMs; // the light blue is gone; the new one stays marked
         QCOMPARE(background(3).value<QColor>(), CommFrameLiveView::newSinceSendingColor());
         QVERIFY(background(0).value<QColor>() != CommFrameLiveView::newSinceSendingColor());
 
@@ -462,8 +483,8 @@ private slots:
 
     // Issue #23 7803210799: whom a diagnostic answer answers. Orange only for an answer that fits a
     // request (or flow control) this program sent within the response window; "Rx ?" when another
-    // device asked the same ECU in that time; otherwise it looks like any frame (black on yellow while
-    // new). A consecutive frame goes on with its answer; "response pending" starts the window again.
+    // device asked the same ECU in that time; otherwise it looks like any frame (black on light blue for a
+    // second after a frame, savvycan-cap#7). A consecutive frame goes on with its answer; "response pending" starts the window again.
     // The second window's view lists only the IDs this program sends.
     void liveViewTellsWhoseAnswer() {
         CommFrameModel model; model.setInterpretMode(false);

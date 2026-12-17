@@ -738,7 +738,7 @@ MainWindow::MainWindow(QWidget *parent) :
                                     coloured(CommFrameModel::answerColor(), tr("Orange: answer to our request (Rx ?: maybe not)")),
                                     coloured(CommFrameModel::requestColor(), tr("Red: diagnostic request of another device")),
                                     QStringLiteral("<span style=\"color:#000000;background-color:%1\">&nbsp;%2&nbsp;</span>")
-                                        .arg(CommFrameLiveView::appearedColor().name(), tr("Just appeared")),
+                                        .arg(CommFrameLiveView::newFrameColor().name(), tr("New frame (1 s)")),
                                     QStringLiteral("<span style=\"color:#000000;background-color:%1\">&nbsp;%2&nbsp;</span>")
                                         .arg(CommFrameLiveView::newSinceSendingColor().name(), tr("Appeared after sending started")),
                                     tr("Faded: stopped")}.join(QStringLiteral(" · ")));

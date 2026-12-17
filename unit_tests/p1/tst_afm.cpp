@@ -2460,7 +2460,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         auto *legend = window->findChild<QLabel *>(QStringLiteral("lblFrameColours"));
         QVERIFY(legend);
         for (const QColor &colour : {CommFrameModel::sentColor(), CommFrameModel::answerColor(), CommFrameModel::requestColor(),
-                                     CommFrameLiveView::appearedColor(), CommFrameLiveView::newSinceSendingColor()})
+                                     CommFrameLiveView::newFrameColor(), CommFrameLiveView::newSinceSendingColor()})
             QVERIFY(legend->text().contains(colour.name()));
         // Issue #23 7802501983: the boxes under the table hide the sent rows and show only the IDs that
         // appeared after sending started (its time in the box's text).
