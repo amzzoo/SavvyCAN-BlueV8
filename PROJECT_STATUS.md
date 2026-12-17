@@ -27,7 +27,8 @@
   - 每个回答行的提示写明是哪一种。图例改成「Orange: answer to our request (Rx ?: maybe not)」。
 - **Sent Frames Window：** 表下勾选框旁边的按钮，开第二个窗口，只列软件自己发的 ID，一个 ID 一行，和主表一起刷新。
 - **测试：** 新加 `liveViewTellsWhoseAnswer`（三种回答、窗口外、pending、多帧、29 位、第二窗口、清空）；排序相关的 `liveViewOneRowPerId`、`liveViewShowsSentFrames`、`liveViewHidesSentAndShowsOnlyNew`、`mainWindowLiveTableOneRowPerId` 改成新顺序，后者加第二窗口的检查。都是模拟报文，没有实车验证。
-- **验证：** 本地 P1 全过（3f445532），D2 只有本机一直失败的 `diagnosticsRecoverySkipsLinks`。并入逻辑包分组和 main 后的 CI 见合并记录。
+- **验证：** 本地 P1 全过（3f445532），D2 只有本机一直失败的 `diagnosticsRecoverySkipsLinks`；CI run 50040047124（255，c398cb0d，含逻辑包分组和 main）成功。
+- **已发布：** V242.255（含上一项 Send Logic 逻辑包分组），main e8ebdc05，https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-V242.255 ，SHA-256 `48fb1f57ead401903ba12c09e7dfbe9dbb87fb05fbac471156117ca2a5f082e4`（两个下载地址核过）。
 
 
 ## 上一 Checkpoint：Send Logic 逻辑包分组，Groups 菜单开关（2026-12-17，分支 `codex/d2-windows-claude-issue23-logicgroups-20261217`）
