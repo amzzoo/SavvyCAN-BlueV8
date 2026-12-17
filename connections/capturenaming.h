@@ -104,7 +104,11 @@ inline QString shortened(const QString& text, int units)
 inline qint64 durationSeconds(qint64 ms) { return ms <= 0 ? 0 : (ms + 500) / 1000; }
 inline QString timePart(const QDateTime& localStart) { return localStart.toString(QStringLiteral("yyyyMMdd_HH-mm-ss")); }
 inline QString sequencePart(int sequence) { return QStringLiteral("S") + QString::number(sequence).rightJustified(2, QLatin1Char('0')); }
-inline QString kindPart(bool send) { return send ? QStringLiteral("send") : QStringLiteral("listen"); }
+// savvycan-cap#3 12:49: a capture with ACK checked (the PCAN acknowledges, sends nothing) is "ack".
+inline QString kindPart(bool send, bool ack = false)
+{
+    return send ? QStringLiteral("send") : ack ? QStringLiteral("ack") : QStringLiteral("listen");
+}
 // Issue #16: a JS Logic version as the name shows it: only the .0 patch of a major.minor.patch
 // version is left out (1.5.0 -> 1.5); 1.5.2, 1.5 and 1.5.0.1 stay as they are.
 inline QString logicVersionPart(const QString& version)
@@ -141,7 +145,7 @@ inline QString groupsPart(const QJsonArray& changes)
             if (!on.contains(group.toString())) on << group.toString();
     return namePart(QStringLiteral("grp-") + (on.isEmpty() ? QStringLiteral("none") : on.join(QLatin1Char('+'))));
 }
-struct NameLabels { QString disabler; QJsonArray groups; };
+struct NameLabels { QString disabler; QJsonArray groups; bool ack = false; }; // ack: savvycan-cap#3
 // A time as local time with its UTC offset, e.g. 2026-12-09T11:44:25.123+08:00 (session.json).
 inline QString localIso(const QDateTime& time)
 {
@@ -150,9 +154,9 @@ inline QString localIso(const QDateTime& time)
 }
 
 // The folder's name at Start.
-inline QString startName(const QDateTime& localStart, bool send, int sequence)
+inline QString startName(const QDateTime& localStart, bool send, int sequence, bool ack = false)
 {
-    return timePart(localStart) + QLatin1Char('_') + kindPart(send) + QLatin1Char('_') + sequencePart(sequence);
+    return timePart(localStart) + QLatin1Char('_') + kindPart(send, ack) + QLatin1Char('_') + sequencePart(sequence);
 }
 // Its name after Stop. An empty scenario (a Trace-off live session has none) and the JS part of a
 // session no logic ran in are left out. Longer than maxUnits: only the Vehicle State is shortened
@@ -164,7 +168,7 @@ inline QString finalName(const QDateTime& localStart, const QString& scenario, c
     const auto part = [](const QString& text) { return text.isEmpty() ? QString() : text + QLatin1Char('_'); };
     const QString head = timePart(localStart) + QLatin1Char('_');
     const QString lead = part(disablerPart(labels.disabler)) + part(logicPart(logic));
-    const QString tail = kindPart(send) + QLatin1Char('_') + sequencePart(sequence) + QLatin1Char('_') +
+    const QString tail = kindPart(send, labels.ack) + QLatin1Char('_') + sequencePart(sequence) + QLatin1Char('_') +
                          QString::number(durationSeconds(durationMs)) + QLatin1Char('s');
     const int room = maxUnits - int(head.size() + lead.size() + tail.size());
     const QString all = groupsPart(labels.groups);
@@ -207,7 +211,7 @@ inline int traceScenarioRoom(const QString& root, const QString& estimatedName)
 inline QDateTime parseStart(const QString& folderName)
 {
     static const QRegularExpression re(QStringLiteral(
-        "^(\\d{8})_(\\d{2})-(\\d{2})-(\\d{2})_(?:.+_)?(?:send|listen)_S\\d{2,}(?:_\\d+s)?(?:-\\d+)?$"));
+        "^(\\d{8})_(\\d{2})-(\\d{2})-(\\d{2})_(?:.+_)?(?:send|listen|ack)_S\\d{2,}(?:_\\d+s)?(?:-\\d+)?$"));
     const auto m = re.match(folderName);
     if (!m.hasMatch()) return {};
     const QDateTime t(QDate::fromString(m.captured(1), QStringLiteral("yyyyMMdd")),
@@ -247,12 +251,13 @@ inline QString keyOf(const QString& path)
 
 // Makes the next session's folder in root (startName, -2, -3, ... when taken) and takes its number.
 // A Start that never gets a folder takes no number. Returns the folder's path, empty on failure.
-inline QString createSessionFolder(const QDir& root, const QDateTime& localStart, bool send, int* sequence, QString* why)
+inline QString createSessionFolder(const QDir& root, const QDateTime& localStart, bool send, int* sequence, QString* why,
+                                   bool ack = false)
 {
     State& s = state();
     QMutexLocker lock(&s.mutex);
     const int next = s.lastSequence + 1;
-    const QString base = startName(localStart, send, next);
+    const QString base = startName(localStart, send, next, ack);
     for (int copy = 1; copy <= kMaxCopies; ++copy) {
         const QString name = copyName(base, copy);
         if (nameTaken(root, name)) continue;
