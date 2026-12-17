@@ -4,14 +4,16 @@
 #   watch.sh run <dir>      poll until stopped; start it as a background shell of the session
 #   watch.sh status <dir>   exit 0 running and polling, 1 not running, 2 running but no good poll lately
 #   watch.sh stop <dir>     stop the watcher of <dir>
+#   watch.sh get <dir> <object> <file>   download one object of the R2 bucket (as an "R2 NEW" line
+#                                        names it) with the same key; exit 2: no key, 1: failed
 #
 # <dir> is the session's own directory outside the repository (for example ~/.claude/bluev8-afm):
 #   todo.txt     the Mod's todo file: every change that is this session's business is appended
 #   events.log   every line the watcher produced, skipped ones included
-#   watch.conf   optional settings (shell syntax): REPOS="owner/name ..."  INTERVAL=5
+#   watch.conf   optional settings (shell syntax): REPOS="owner/name ..."  INTERVAL=5, R2_... below
 #   skip.txt     optional, one extended regular expression per line (# starts a comment line):
 #                a CHANGE or GONE line that matches is logged but not put in the todo
-#   watch.snapshot, watch.pid, watch.heartbeat, watch.stop   state, written by the watcher
+#   watch.snapshot, r2.snapshot, watch.pid, watch.heartbeat, watch.stop   state, written by the watcher
 #
 # One GraphQL query per poll covers the issues (new, edited, commented, closed), pull requests and
 # branch tips of every repository in REPOS. Two repositories every 5 s use about 720 of the 5000
@@ -19,7 +21,7 @@
 export LC_ALL=C
 cmd=$1
 DIR=$2
-[ -n "$cmd" ] && [ -d "$DIR" ] || { echo "usage: watch.sh run|status|stop <dir>" >&2; exit 64; }
+[ -n "$cmd" ] && [ -d "$DIR" ] || { echo "usage: watch.sh run|status|stop|get <dir>" >&2; exit 64; }
 DIR=$(cd "$DIR" && pwd)
 TODO=$DIR/todo.txt
 LOG=$DIR/events.log
@@ -29,7 +31,40 @@ BEAT=$DIR/watch.heartbeat
 # The maintainer files tasks in the private savvycan-cap too (issue #23 7803843780, savvycan-cap#2).
 REPOS="amzzoo/SavvyCAN-BlueV8 amzzoo/savvycan-cap"
 INTERVAL=5
+# savvycan-cap#2 (maintainer 2026-12-17: "你可以监控r2吗 如果我的文件名里面有 claude字样 就表示你可以下载
+# ... 开始分析"): also the capture bucket, when this machine has a read-only key for it. A new object
+# whose name has R2_MATCH (any case) is a todo line: download it and analyse it. The key is read from
+# the environment (R2_ID_VAR, R2_KEY_VAR), else on Windows from the user's environment in the
+# registry, so a key set after the session started is found at the next listing. It reaches curl
+# on its standard input, never on a command line. No key: R2 is not listed (events.log says so).
+R2_ENDPOINT=https://5d6b524fafd57da2bd6990edc13015c1.r2.cloudflarestorage.com
+R2_BUCKET=bluev8-capture
+R2_PREFIX=captures/
+R2_MATCH=claude
+R2_EVERY=60   # polls from one listing to the next: 5 minutes at INTERVAL=5
+R2_ID_VAR=BLUEV8_CLAUDE_R2_ID
+R2_KEY_VAR=BLUEV8_CLAUDE_R2_KEY
 [ -f "$DIR/watch.conf" ] && . "$DIR/watch.conf"
+R2SNAP=$DIR/r2.snapshot
+# r2_cred <variable>: its value from the environment, else from the Windows user environment.
+r2_cred() {
+  local v=${!1}
+  if [ -z "$v" ] && command -v reg.exe > /dev/null 2>&1; then
+    v=$(MSYS2_ARG_CONV_EXCL='*' reg.exe query 'HKCU\Environment' /v "$1" 2> /dev/null | tr -d '\r' |
+        awk -v n="$1" '$1 == n { sub(/^ *[^ ]+ +REG_[A-Z_]+ +/, ""); print; exit }')
+  fi
+  printf '%s' "$v"
+}
+# r2_path <object>: the object's URL path, every byte outside A-Z a-z 0-9 - . _ ~ / percent-encoded
+# (capture names can be Chinese), which is also the form R2's signature check expects.
+r2_path() {
+  local s=$1 c i out=
+  for ((i = 0; i < ${#s}; i++)); do
+    c=${s:i:1}
+    case "$c" in [A-Za-z0-9._~/-]) out+=$c ;; *) out+=$(printf '%%%02X' "'$c") ;; esac
+  done
+  printf '%s' "$out"
+}
 
 # Prints the pid of the live watcher of $DIR. A pid file left by a killed watcher does not count.
 watcher_pid() {
@@ -64,7 +99,23 @@ if [ "$cmd" = stop ]; then
   exit 0
 fi
 
-[ "$cmd" = run ] || { echo "usage: watch.sh run|status|stop <dir>" >&2; exit 64; }
+if [ "$cmd" = get ]; then
+  obj=${3#"$R2_BUCKET/"}
+  out=$4
+  [ -n "$obj" ] && [ -n "$out" ] || { echo "usage: watch.sh get <dir> <object> <file>" >&2; exit 64; }
+  id=$(r2_cred "$R2_ID_VAR")
+  key=$(r2_cred "$R2_KEY_VAR")
+  [ -n "$id" ] && [ -n "$key" ] || { echo "no R2 key ($R2_ID_VAR, $R2_KEY_VAR) on this machine" >&2; exit 2; }
+  # Through a .part file, so that a broken download never looks like a whole capture.
+  printf 'user = "%s:%s"\n' "$id" "$key" |
+    curl -sS --fail --config - --aws-sigv4 "aws:amz:auto:s3" -o "$out.part" \
+         "$R2_ENDPOINT/$R2_BUCKET/$(r2_path "$obj")" || { rm -f "$out.part"; exit 1; }
+  mv -f "$out.part" "$out" || exit 1
+  echo "$out: $(wc -c < "$out") bytes"
+  exit 0
+fi
+
+[ "$cmd" = run ] || { echo "usage: watch.sh run|status|stop|get <dir>" >&2; exit 64; }
 # One watcher per directory. On Windows a stopped background shell leaves its bash running
 # (2026-12-05: nine such orphans were polling GitHub), so a second start must not add another.
 if p=$(watcher_pid); then echo "already running (pid $p)"; exit 0; fi
@@ -155,6 +206,62 @@ changes() {
 }
 repos_of() { cut -d' ' -f1 | tr 'A-Z' 'a-z' | sort -u | tr '\n' ' '; }
 
+# Prints "<key> <size>" for each object under R2_PREFIX. Exit 2: no key; 1: the listing failed (a
+# failed or partial listing is never taken for data, as with GitHub above).
+r2_list() {
+  local id key page token=
+  id=$(r2_cred "$R2_ID_VAR")
+  key=$(r2_cred "$R2_KEY_VAR")
+  [ -n "$id" ] && [ -n "$key" ] || return 2
+  while :; do
+    page=$(printf 'user = "%s:%s"\n' "$id" "$key" |
+           curl -sS --fail --max-time 60 --config - --aws-sigv4 "aws:amz:auto:s3" --get \
+                --data-urlencode "list-type=2" --data-urlencode "prefix=$R2_PREFIX" \
+                ${token:+--data-urlencode "continuation-token=$token"} "$R2_ENDPOINT/$R2_BUCKET/") || return 1
+    case "$page" in *"<ListBucketResult"*) ;; *) return 1 ;; esac
+    # The echo ends the last record of the page, which would otherwise run into the next page's first.
+    { printf '%s' "$page" | tr -d '\r\n' | sed 's/<Contents>/\n/g'; echo; } |
+      sed -n 's/.*<Key>\([^<]*\)<\/Key>.*<Size>\([0-9]*\)<\/Size>.*/\1 \2/p'
+    case "$page" in *"<IsTruncated>true</IsTruncated>"*) ;; *) return 0 ;; esac
+    token=$(printf '%s' "$page" | sed -n 's/.*<NextContinuationToken>\([^<]*\)<\/NextContinuationToken>.*/\1/p')
+    [ -n "$token" ] || return 1
+  done
+}
+r2_prev=
+r2_known=0   # 1 once there is a listing to compare with (a saved one counts)
+[ -e "$R2SNAP" ] && { r2_prev=$(cat "$R2SNAP"); r2_known=1; }
+r2_nokey=0
+r2_fails=0
+r2_poll() {
+  local cur rc k
+  cur=$(r2_list)
+  rc=$?
+  if [ "$rc" = 2 ]; then
+    [ "$r2_nokey" = 1 ] || emit "watching: no R2 key ($R2_ID_VAR, $R2_KEY_VAR) on this machine: R2 not listed"
+    r2_nokey=1
+    return
+  fi
+  r2_nokey=0
+  if [ "$rc" != 0 ]; then
+    r2_fails=$((r2_fails + 1))
+    [ "$r2_fails" = 3 ] && emit "WATCH WARNING: listing R2 $R2_BUCKET/$R2_PREFIX failed 3 times in a row"
+    return
+  fi
+  r2_fails=0
+  cur=$(printf '%s\n' "$cur" | grep . | sort)
+  if [ "$r2_known" = 0 ]; then
+    emit "watching R2 $R2_BUCKET/$R2_PREFIX: $(printf '%s\n' "$cur" | grep -c .) objects; new ones with '$R2_MATCH' in the name are reported"
+  else
+    while IFS= read -r k; do
+      emit "R2 NEW $R2_BUCKET/$k size=$(printf '%s\n' "$cur" | awk -v k="$k" '$1 == k { print $2; exit }'): the name has '$R2_MATCH': download and analyse it (savvycan-cap#2)"
+    done < <(comm -13 <(printf '%s\n' "$r2_prev" | cut -d' ' -f1 | sort) <(printf '%s\n' "$cur" | cut -d' ' -f1 | sort) |
+             grep -iF -- "$R2_MATCH")
+  fi
+  r2_prev=$cur
+  r2_known=1
+  printf '%s\n' "$cur" > "$R2SNAP.tmp" && mv -f "$R2SNAP.tmp" "$R2SNAP"
+}
+
 # Start from the saved snapshot when there is one, so that what changed while no watcher was
 # running is reported by the first poll instead of becoming the new baseline unseen.
 prev=
@@ -192,6 +299,7 @@ while :; do
     fails=$((fails + 1))
     [ $((fails % 120)) -eq 12 ] && emit "WATCH WARNING: GitHub query failing for $((fails * INTERVAL))s"
   fi
+  [ $((polls % R2_EVERY)) = 0 ] && r2_poll
   polls=$((polls + 1))
   if [ -n "$WATCH_MAX_POLLS" ] && [ "$polls" -ge "$WATCH_MAX_POLLS" ]; then   # self-test only
     trap - EXIT

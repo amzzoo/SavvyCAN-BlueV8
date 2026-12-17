@@ -1,7 +1,25 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：闭缸器下拉代替 Trial number；闭缸器和 Send Logic 组写进会话名和 session.json（2026-12-17，分支 `codex/d2-windows-claude-cap2-device-20261217`）
+## 当前 Checkpoint：监看 R2，名字含 claude 的新采集写进待办（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2watch-20261217`）
+
+维护者 savvycan-cap#2 11:55Z：「你可以监控r2吗 如果我的文件名里面有 claude字样 就表示你可以下载所有可以下载的日志 开始分析？然后自动给结果？」
+- **R2 监看：** 这台机器有只读钥匙时，`scripts/watch/watch.sh` 每 5 分钟列一次 `bluev8-capture/captures/`。
+  - 钥匙放在环境变量 `BLUEV8_CLAUDE_R2_ID`、`BLUEV8_CLAUDE_R2_KEY`，也可以是 Windows 用户环境变量。
+  - 名字含 `claude`（不分大小写）的新对象，在待办档写一行 `R2 NEW …`。
+  - `watch.sh get` 用同一把钥匙下载。用法见 `scripts/README.md`「GitHub 监看」。
+- **钥匙：** 维护者 11:51 把 `CLAUDE_READONLY_ID/KEY` 建在 SavvyCAN-BlueV8 的 Actions secrets 里，会话读不到。已请他放到这台机器上，或加到 savvycan-cap（7805289643）。没有钥匙时不列 R2，GitHub 照常监看。
+- **保护（防意外，请审）：**
+  - 钥匙只经 curl 的标准输入传，不上命令行，不写进档案。
+  - 列表失败，或回来的不是列表，不当成数据。
+  - 下载先写 `.part`，下完才改名。
+- **验证：**
+  - `bash scripts/watch/selftest.sh`：66 过，0 失败。
+  - 本机用假钥匙对真的 R2 请求一次，回 401，被当成列表失败。
+  - 从注册表读值，在本机试过。
+  - 还没有真钥匙，中文名对象下载时的签名没有验证。
+
+## 上一 Checkpoint：闭缸器下拉代替 Trial number；闭缸器和 Send Logic 组写进会话名和 session.json（2026-12-17，分支 `codex/d2-windows-claude-cap2-device-20261217`）
 
 维护者 savvycan-cap#2（2026-12-17 11:02Z）：「把trial number去掉 改成一个 下拉菜单 里面选择闭缸器 boost maxcylinder carbyte bluev8 None 同样加入到文件名和日志里面，同样，send logic用的分组也记录日志和文件名里面」；#23 7803843780：「savvycan-cap/ 有监控吗 有任务」。
 - **下拉：** Vehicle State 下面原来的 Trial number 换成 *AFM disabler*（闭缸器）：Boost、MaxCylinder、Carbyte、BlueV8、None，开程序时是 None。采集开始、进行、停止中和 Vehicle State 框一起不能改。
