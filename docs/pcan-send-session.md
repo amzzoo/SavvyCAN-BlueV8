@@ -238,6 +238,14 @@ will do, because the CAN controller acknowledges every frame by itself: plug the
 first. If the stop comes even then, that device does not acknowledge on its own, so wake the car
 (for example open a door) until its frames show in the Monitor.
 
+In the TRC of such a session the capture check may also report "time offset goes back" (seen
+2026-12-17 21:15 UTC, savvycan-cap#5 7821392041). The TRC is written by the PCAN-Basic driver. Among
+the error frames (`Error 0008 4 00 19 00 nn`, `nn` the transmit error counter, up 8 at each ACK
+error) it writes its status record `Warng FFFFFFFF 4 00 00 00 08 BUSHEAVY` with a time about 1 ms
+later than the error frames that follow it, so the next line steps back in time. No frame is lost
+or out of order: it is how the driver stamps that status line. The check still reports it, and the
+session has failed anyway (`ack_error_stop`).
+
 ## CAN_Write results
 
 | Driver result | What BlueV8 does |
