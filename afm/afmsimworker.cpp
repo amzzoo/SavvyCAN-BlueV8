@@ -11,12 +11,22 @@
 
 namespace {
 // Runs once in each new engine before the logic. Defines the frozen globals `sim`, `isotp`
-// and `uds` and returns { take, call, dispatch }: take() hands over what the logic produced
-// since the last take; call(fn, arg) runs a handler and returns a description of any exception
-// it threw; dispatch(e) gives the logic one diagnostic message or result the same way.
+// and `uds` and returns { take, call, dispatch, setGroups }: take() hands over what the logic
+// produced since the last take; call(fn, arg) runs a handler and returns a description of any
+// exception it threw; dispatch(e) gives the logic one diagnostic message or result the same way;
+// setGroups(on) sets which of the declared send groups are on (issue #23).
 const char Bootstrap[] = R"JS(
-(function (global, maxPerCall, maxNotes, maxFlags) {
+(function (global, maxPerCall, maxNotes, maxFlags, groups) {
     "use strict";
+    // Issue #23 7803210799: the send groups the script declares (sendGroups), all on until the
+    // menu's choice is set. A name not declared is the logic's mistake (a typo would never send).
+    var groupOn = {};
+    for (var g = 0; g < groups.length; g++) groupOn[groups[g]] = true;
+    function groupActive(name) {
+        if (typeof name !== "string" || groups.indexOf(name) < 0)
+            throw new RangeError("sim.groupActive: \"" + text(name) + "\" is not a group in sendGroups");
+        return groupOn[name] === true;
+    }
     var S = String, isInteger = Number.isInteger, freeze = Object.freeze;
     var out = [], flags = [], notes = [], overflow = 0;
     // Issue #4 7537201658: sim.setTickMs(ms) sets the onTick period; at least 1 ms. 0: not called.
@@ -91,7 +101,8 @@ const char Bootstrap[] = R"JS(
                       "ms must be a number above 0 and at most 2147483647");
                 tickMs = ms < 1 ? 1 : ms;
                 return tickMs;
-            }
+            },
+            groupActive: groupActive
         }) });
     // The SavvyCAN script interface (scriptcontainer.cpp) on the C++ ISO-TP and UDS handlers.
     // A send returns its request number (results come by onDiagResult), or false over the budget.
@@ -154,6 +165,10 @@ const char Bootstrap[] = R"JS(
                 }
                 return undefined;
             } catch (x) { return describe(x) || "uncaught exception"; }
+        },
+        setGroups: function (on) {
+            groupOn = {};
+            for (var i = 0; i < on.length; i++) if (groups.indexOf(on[i]) >= 0) groupOn[on[i]] = true;
         }
     });
 })
@@ -326,6 +341,22 @@ void AfmSimShared::countLatency(qint64 latencyUs)
     ++latencyCounts[bucket];
 }
 
+void AfmSimShared::setActiveGroups(const QStringList &groups)
+{
+    QMutexLocker lock(&mGroupsMutex);
+    mActiveGroups = groups;
+    ++mGroupsVersion;
+}
+
+bool AfmSimShared::activeGroupsSince(quint64 *seen, QStringList *groups) const
+{
+    if (mGroupsVersion.load() == *seen) return false; // the usual case: no lock
+    QMutexLocker lock(&mGroupsMutex);
+    *seen = mGroupsVersion.load();
+    *groups = mActiveGroups;
+    return true;
+}
+
 AfmSimSummary AfmSimShared::snapshot() const
 {
     AfmSimSummary summary;
@@ -378,7 +409,7 @@ void AfmSimWorker::wake()
 }
 
 void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit,
-                         bool diagnostics)
+                         bool diagnostics, const QStringList &groups)
 {
     mLive = live;
     mTransmit = transmit;
@@ -390,12 +421,16 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay
         mShared->mEngine = mEngine;
     }
     if (!live) mReplay = replay;
+    QJSValue declared = mEngine->newArray(quint32(groups.size()));
+    for (int i = 0; i < groups.size(); ++i) declared.setProperty(quint32(i), groups.at(i));
     const QJSValue runtime = mEngine->evaluate(QString::fromLatin1(Bootstrap), QStringLiteral("afm-sim-runtime.js"))
-                                 .call({mEngine->globalObject(), MaxOutputsPerCall, mShared->maxNotes(), mShared->maxInsufficient()});
+                                 .call({mEngine->globalObject(), MaxOutputsPerCall, mShared->maxNotes(), mShared->maxInsufficient(),
+                                        declared});
     mTake = runtime.property(QStringLiteral("take"));
     mCall = runtime.property(QStringLiteral("call"));
     mDispatch = runtime.property(QStringLiteral("dispatch"));
-    if (!mTake.isCallable() || !mCall.isCallable() || !mDispatch.isCallable()) {
+    mSetGroups = runtime.property(QStringLiteral("setGroups"));
+    if (!mTake.isCallable() || !mCall.isCallable() || !mDispatch.isCallable() || !mSetGroups.isCallable()) {
         fault(QStringLiteral("internal: the simulation runtime did not start"));
         return;
     }
@@ -406,6 +441,16 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay
         if (result.isError() || !trace.isEmpty())
             return QJSValue(QStringLiteral("uncaught exception: ") + result.toString());
         const QJSValue global = mEngine->globalObject();
+        // Issue #23: the menu lists the groups read from the script's text; the logic must have
+        // that same list (a sendGroups built in code, or one only in a comment, would differ).
+        // let/const are not properties of the global object, so the name is looked up.
+        const QJSValue own = mEngine->evaluate(QStringLiteral("typeof sendGroups === \"undefined\" ? undefined : sendGroups"));
+        const bool sameGroups = own.isUndefined() ? groups.isEmpty()
+                              : own.isArray() && own.toVariant().toStringList() == groups
+                                    && own.property(QStringLiteral("length")).toInt() == groups.size();
+        if (!sameGroups)
+            return QJSValue(QStringLiteral("sendGroups: the logic's list is not the one written in the script "
+                                           "(write it once as: var sendGroups = [\"Idle\", \"Cylinders\"];)"));
         mOnFrame = global.property(QStringLiteral("onFrame"));
         mOnTick = global.property(QStringLiteral("onTick"));
         mOnStop = global.property(QStringLiteral("onStop"));
@@ -553,6 +598,12 @@ bool AfmSimWorker::runTicks(qint64 timeUs)
 bool AfmSimWorker::guarded(const QString &what, const std::function<QJSValue()> &body)
 {
     if (mFaulted || !mEngine) return false;
+    QStringList on; // issue #23: the groups on as the menu has them now, before this call
+    if (mShared->activeGroupsSince(&mGroupsSeen, &on)) {
+        QJSValue list = mEngine->newArray(quint32(on.size()));
+        for (int i = 0; i < on.size(); ++i) list.setProperty(quint32(i), on.at(i));
+        mSetGroups.call({list});
+    }
     mShared->mCallStartedMs = AfmSimShared::nowMs();
     const QJSValue result = body();
     const QString collectError = result.isUndefined() ? collect() : QString();

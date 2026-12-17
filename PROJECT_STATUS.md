@@ -1,7 +1,30 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：报文表一个 ID 固定一行，颜色分谁发的，写出现的钟点（2026-12-17，分支 `codex/d2-windows-claude-issue22-livetable-20261217`）
+## 当前 Checkpoint：Send Logic 逻辑包分组，Groups 菜单开关（2026-12-17，分支 `codex/d2-windows-claude-issue23-logicgroups-20261217`）
+
+维护者 #23 7803210799：发送是 Send Logic 逻辑包控制的，不用 SavvyCAN 原来的 Frame Sender；「就在更新逻辑包那里加一个菜单选择，可以激活哪些逻辑包的组」。我 7803273035 回了做法。
+- **声明：** 脚本顶层写一次 `var sendGroups = ["Idle", "Cylinders"];`（JSON 写法，let/const 也行）。检查逻辑包时从文字读出（`AfmLogic::declaredGroups`，不运行脚本），所以没 Start 菜单就有。写法不对，这个包不装，状态行写原因。
+- **菜单：** Update AFM Logic 旁边的 **Groups (N of M on)**，每组一个勾，点了菜单不关。正在运行时也能点，逻辑从下一次回调起看到（`AfmSimShared::setActiveGroups`，工作线程每次调用 JS 前同步）。关掉的组名存 `AFM/GroupsOff`；没关过的组（包括新版本新加的）开着。没声明组的逻辑：按钮灰、写 *No groups in this logic*，整个照旧运行（现在 savvycan-cap 的 v1.5.0 就是这样）。
+- **逻辑里：** `sim.groupActive(name)` 返回开没开。文档 `afm/API.md`「发送组」，给写逻辑的人照着加。
+- **记录：** start 记录 `groups.declared` / `groups.on`；stop 记录 `groups.on` / `groups.changes`（每次改动的运行时钟 ms 和改后开着的组）。
+- **防误操作（列出供审计）：** ① 声明写错拒装；② `sim.groupActive` 用了没声明的名字 → FAULT（拼错的组永远不发，不报错就看不出来）；③ 逻辑载入后自己的 `sendGroups` 和文字读出的不一样（只写在注释里、载入时改了）→ FAULT（否则菜单列的组逻辑里没有）。
+- **测试：** 新加 `logicGroupsDeclaration`、`logicGroupsMenu`、`logicGroupsMistakes`（P1 afm）。模拟逻辑，没有实车验证。
+- **验证：** CI run 50036484244（253，bbc57c7b，并 main 之前）成功；本地 P1 全过、D2 只有本机一直失败的 `diagnosticsRecoverySkipsLinks`。并 main（V242.252）后的 CI 见合并记录。
+
+
+## 上一 Checkpoint：报文表可以藏起自己发的行、只看开始发以后新出现的 ID（2026-12-17，分支 `codex/d2-windows-claude-issue23-hidetx-20261217`）
+
+维护者 #23 7802501983 后的问答（我按默认做的问题 2、3）；7803210799 又要「可以加个 checkbox 选可以显示自己发的和隐藏自己发的」，并说明分组要给 Send Logic 逻辑包（不是 Frame Sender），所以 Frame Sender 分组版（分支 `…-issue23-groups-20261217`）不合并、不发布，这一版只有两个勾选框。
+- **Show sent frames (blue)：** 表下面第一个勾选框，一开始勾着。取消就藏起软件自己发的行（蓝色 Tx），再勾上原样回来，位置不变。
+- **开始发：** 软件开始发一个原来没在发的 ID（第一次发，或停过又发）。之后才出现、或停过又出现的接收 ID 算「开始发以后新出现的」：黄 5 秒过后留淡黄底。
+- **Only new since sending started at HH:MM:SS：** 第二个勾选框，勾上只看这些接收行（时间写在框的文字里）。还没开始发时框里写 `(nothing sent yet)`，勾上就一行也没有。Clear 清空列表也忘掉开始发的时间。
+- **测试：** 新加 `liveViewHidesSentAndShowsOnlyNew`；`mainWindowLiveTableOneRowPerId` 加两个框的检查；左栏布局测试多算一行。都是模拟报文，没有实车验证。
+- **验证：** CI run 50033968188（252，ac14600d）成功：D2 328 过 0 失败；r2 32 过 1 跳过；P1 38、107、120 过（1 项跳过）；D1 11 过；安装包装/升级/卸载检查通过。
+- **已发布：** `installer-V242.252`（main eda15f20），SHA-256 `74045356624718cf176bb98b169082bcba8b3c918f7925d1e350066aa3c0a503`，两个匿名下载一致。等维护者试。
+
+
+## 上一 Checkpoint：报文表一个 ID 固定一行，颜色分谁发的，写出现的钟点（2026-12-17，分支 `codex/d2-windows-claude-issue22-livetable-20261217`）
 
 维护者 #22 7786569171（屏幕滚得头晕；看到红色诊断报文，分不清是自己发的还是闭缸器）、7786588058（要看得出方向、时间、什么报文什么时候出现）、7786779476（500k 那么多帧，颜色会不会闪不过来）。
 - **采集时：** `CommFrameLiveView` 不再显示最新 50 帧，改成一个 ID 一行（不同总线、格式、类型、收发方向各一行），在原位更新，不滚动。诊断 ID 在上面一块，其余在下面一块；新出现的从所在那块的顶上进来，以后位置不变。打开的文件和 Overwrite Mode 照旧。

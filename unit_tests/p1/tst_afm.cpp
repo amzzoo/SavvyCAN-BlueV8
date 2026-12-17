@@ -1188,6 +1188,122 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         }
     }
 
+    // Issue #23 7803210799: the script declares its send groups once, as a JSON list of names; they
+    // are read from its text. Anything else written as the declaration refuses the package.
+    void logicGroupsDeclaration()
+    {
+        struct Case { const char *script; QStringList groups; const char *error; };
+        const QList<Case> cases{
+            {"function onFrame(f) {}", {}, nullptr},
+            {"var sendGroups = [\"Idle\", \"Cylinders\"];\nfunction onFrame(f) {}", {"Idle", "Cylinders"}, nullptr},
+            {"const sendGroups=[ \"a]b\", \"c\\\"d\" ];", {"a]b", "c\"d"}, nullptr},
+            {"let sendGroups = [];", {}, nullptr},
+            {"var mysendGroups = [\"x\"]; o.sendGroups = [\"y\"];", {}, nullptr},
+            {"var sendGroups = ['a'];", {}, "must be a list of names in double quotes"},
+            {"var sendGroups = [\"a\", \"a\"];", {}, "\"a\" is listed twice"},
+            {"var sendGroups = [\"a\", \" \"];", {}, "each group must be a name, not empty"},
+            {"var sendGroups = [1];", {}, "each group must be a name, not empty"},
+            {"var sendGroups = [\"a\"];\nvar sendGroups = [\"b\"];", {}, "declared more than once"},
+            {"var sendGroups = [\"a\"", {}, "not closed"},
+        };
+        for (const Case &c : cases) {
+            QStringList groups{QStringLiteral("stale")};
+            QString error;
+            const bool ok = AfmLogic::declaredGroups(QString::fromUtf8(c.script), &groups, &error);
+            QVERIFY2(ok == !c.error, c.script);
+            if (c.error) {
+                QVERIFY2(error.startsWith(QLatin1String("sendGroups: ")) && error.contains(QLatin1String(c.error)), qPrintable(error));
+            } else {
+                QCOMPARE(groups, c.groups);
+            }
+        }
+        // A package whose declaration is wrong is not installed, and says why.
+        auto panel = panelWith(QStringLiteral("var sendGroups = ['a'];\nfunction onFrame(f) {}"));
+        QVERIFY(!panel->versionLabel->text().contains(QStringLiteral("v1.0.0")));
+        QVERIFY2(panel->statusLabel->text().contains(QStringLiteral("sendGroups: must be a list")), qPrintable(panel->statusLabel->text()));
+    }
+
+    // Issue #23 7803210799: Groups beside Update AFM Logic lists the logic's groups, all on at first.
+    // A click turns one on or off at once, also while the logic runs (it sees the change from its
+    // next call), and is remembered. The start and stop records name the groups on and the changes.
+    void logicGroupsMenu()
+    {
+        QSettings().remove(QStringLiteral("AFM/GroupsOff"));
+        auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("AFM/GroupsOff")); });
+        auto none = panelWith(QStringLiteral("function onFrame(f) {}"));
+        QVERIFY(!none->groupsButton->isEnabled());
+        QCOMPARE(none->groupsButton->text(), QStringLiteral("No groups in this logic"));
+
+        const QString script = QStringLiteral(
+            "var sendGroups = [\"Idle\", \"Cyl & Fuel\"];\n"
+            "var seen = [];\n"
+            "function state() { return (sim.groupActive(\"Idle\") ? \"I\" : \"-\") + (sim.groupActive(\"Cyl & Fuel\") ? \"C\" : \"-\"); }\n"
+            "function onFrame(f) { var s = state(); if (seen[seen.length - 1] !== s) seen.push(s); }\n"
+            "function onStop() { sim.note(seen.join(\",\") + \" stop \" + state()); }\n");
+        auto panel = panelWith(script, frames(20));
+        QVERIFY(panel->groupsButton->isEnabled());
+        QCOMPARE(panel->groupsButton->text(), QStringLiteral("Groups (2 of 2 on)"));
+        const auto action = [&](const QString &group) -> QAction * {
+            for (QAction *a : panel->groupsButton->menu()->actions())
+                if (a->data().toString() == group) return a;
+            return nullptr;
+        };
+        QVERIFY(action("Idle") && action("Idle")->isChecked());
+        QVERIFY(action("Cyl & Fuel") && action("Cyl & Fuel")->isChecked());
+        QCOMPARE(action("Cyl & Fuel")->text(), QStringLiteral("Cyl && Fuel")); // shown as written, no shortcut
+
+        action("Cyl & Fuel")->trigger(); // off before Start
+        QCOMPARE(panel->groupsButton->text(), QStringLiteral("Groups (1 of 2 on)"));
+        QCOMPARE(QSettings().value(QStringLiteral("AFM/GroupsOff")).toStringList(), QStringList{"Cyl & Fuel"});
+        panel->startButton->click();
+        QTRY_COMPARE(processed(*panel), quint64(20));
+        action("Idle")->trigger(); // while it runs: Idle off, then Cyl & Fuel on
+        action("Cyl & Fuel")->trigger();
+        QCOMPARE(panel->groupsButton->text(), QStringLiteral("Groups (1 of 2 on)"));
+        panel->stopButton->click();
+        QTRY_VERIFY(!panel->isBusy());
+        const QJsonObject stop = lastStop(*panel);
+        QVERIFY2(stop["fault"].toString().isEmpty(), qPrintable(stop["fault"].toString()));
+        QCOMPARE(stop["notes"].toArray(), QJsonArray({"I- stop -C"}));
+        QCOMPARE(stop["groups"].toObject()["on"].toArray(), QJsonArray({"Cyl & Fuel"}));
+        const QJsonArray changes = stop["groups"].toObject()["changes"].toArray();
+        QCOMPARE(changes.size(), 2);
+        QCOMPARE(changes[0].toObject()["on"].toArray(), QJsonArray());
+        QCOMPARE(changes[1].toObject()["on"].toArray(), QJsonArray({"Cyl & Fuel"}));
+        QJsonObject start;
+        for (const QJsonObject &r : records(*panel))
+            if (r["event"].toString() == QLatin1String("start")) start = r;
+        QCOMPARE(start["groups"].toObject()["declared"].toArray(), QJsonArray({"Idle", "Cyl & Fuel"}));
+        QCOMPARE(start["groups"].toObject()["on"].toArray(), QJsonArray({"Idle"}));
+
+        // Remembered: a new panel (the next program start) has Idle off.
+        auto again = panelWith(script);
+        QCOMPARE(again->groupsButton->text(), QStringLiteral("Groups (1 of 2 on)"));
+    }
+
+    // Issue #23: mistakes in the logic's use of groups stop the run with a fault that says so: a
+    // name not in sendGroups (a typo would otherwise never send), and a sendGroups that is not the
+    // list read from the script's text (here only in a comment, so the menu would list a group the
+    // logic does not have).
+    void logicGroupsMistakes()
+    {
+        const QList<QPair<QString, QString>> cases{
+            {QStringLiteral("var sendGroups = [\"A\"];\nfunction onFrame(f) { sim.groupActive(\"B\"); }"),
+             QStringLiteral("onFrame: RangeError: sim.groupActive: \"B\" is not a group in sendGroups")},
+            {QStringLiteral("// var sendGroups = [\"A\"];\nfunction onFrame(f) {}"),
+             QStringLiteral("loading the logic: sendGroups: the logic's list is not the one written in the script")},
+            {QStringLiteral("var sendGroups = [\"A\"];\nsendGroups.push(\"B\");\nfunction onFrame(f) {}"),
+             QStringLiteral("loading the logic: sendGroups: the logic's list is not the one written in the script")},
+        };
+        for (const auto &c : cases) {
+            auto panel = panelWith(c.first, frames(3));
+            panel->startButton->click();
+            QTRY_VERIFY(!panel->isBusy());
+            const QString fault = lastStop(*panel)["fault"].toString();
+            QVERIFY2(fault.startsWith(c.second), qPrintable(fault));
+        }
+    }
+
     void repeatedStartStop()
     {
         auto panel = panelWith(QStringLiteral("var n = 0; function onFrame(f) { n++; } function onStop() { sim.note('n=' + n); }"),
