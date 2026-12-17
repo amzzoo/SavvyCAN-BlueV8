@@ -15,6 +15,32 @@
   - 有下载失败时结束码 1。
 - **issue 的 CHANGE 行列出新留言的作者（防漏看，请审）：** 接 ` | new comments: amzzoo/OWNER, amzzoo/OWNER (Claude Code)`，会话自己的回覆标 `(Claude Code)`。事故：维护者 11:29 在 #23 的留言被当成会话自己的（会话也用 amzzoo 发，`by=` 只显示最后一条），一小时没回。每个有变化的 issue 多一次 REST 查询；读不到写 `UNKNOWN`。
 - **验证：** `bash scripts/watch/selftest.sh` 92 过、0 失败（本机没有 jq，两条查询文字测试跳过；新的留言查询已拿 #23 的真留言跑过，维护者和会话的留言分得开）。`capture_overview.py` 对 captures.zip 跑出的结果和 #3 一致。
+## 上一 Checkpoint：Send Logic 手动开关 Engage（2026-12-17，分支 `codex/d2-windows-claude-issue23-engage-20261217`）
+
+维护者 #23 7804476605：「send logic加一个按钮 就是手动开关 有的逻辑包 是开始采集就运行的 有的逻辑包 是开关开启后才激活的 ？应该叫什么名字好」。7805543798 回复，建议叫 Engage。
+- **按钮：** Groups 下面的 *Engage*，可以按下、弹起。
+  - 只在逻辑运行中、而且逻辑声明了 `engageGroups` 时才能按。
+  - 每次开始运行都是弹起的。
+- **逻辑包：** `var engageGroups = ["Cylinders"]`，每一组都要在 `sendGroups` 里。这些组要菜单里勾着、并且 Engage 按下，`sim.groupActive` 才返回 true。`sim.engaged()` 返回开关状态。写法见 `afm/API.md`「手动开关 Engage」。
+- **记录：**
+  - start、stop 记录有 `groups.engage` 和 `engaged`。
+  - 每按一次、弹一次，记一条 change。
+  - session.json 的 `send_logic_groups` 每条加 `engaged`。
+- **保护（防误写，请审）：**
+  - `engageGroups` 写错，或列了 `sendGroups` 里没有的组：逻辑包不装，状态行写原因。
+  - 逻辑自己的 `engageGroups` 和从文字里读出的不一样：这次运行 FAULT。
+- **测试：**
+  - `logicGroupsDeclaration` 加 7 个 `engageGroups` 的例子。
+  - 新加 `logicEngage`。
+  - `logicGroupsMistakes` 加 1 例。
+  - tst_pcan 查 `engaged`。
+- **验证：**
+  - 本机编测 09b8c33f：P1 5 个全过，包括 `logicEngage`。
+  - D2 只失败本机一直失败的 `diagnosticsRecoverySkipsLinks`（327 过）；r2 32 过。
+  - CI run 50051049134（261）成功。
+  - CI run 50053638672（262，52c4e99c = 合 main 后）失败一次：旧测试 `sessionFolderNames` 第一次 `stopCapture()` 返回 false，记录里没原因；同样的 C++ 在 261 过、本机 50 次都过，判为偶发。603f1109 让这个测试失败时印出连接的 `error()`，再出现就知道原因。
+  - CI run 50055930112（264，603f1109）成功；merge_tested → main 6f3a83e3。
+- **已发布：** V242.259，CI run 50055930112（264，603f1109）成功，main 6f3a83e3，https://github.com/amzzoo/SavvyCAN-BlueV8/releases/tag/installer-V242.259 ，SHA-256 `de8f34f0dba9b4bb561acf3d5a1c9d70815aeadff76f153b1bcdfa3f24862ecc`，两个匿名下载一致。#23 回报 7806731237。
 
 ## 上一 Checkpoint：监看 R2，名字含 claude 的新采集写进待办（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2watch-20261217`）
 

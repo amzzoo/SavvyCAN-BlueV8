@@ -110,6 +110,7 @@ var onFrameFilter = {
 - `sim.note(text)`：写入停止记录的说明。默认最多 50 条（`AFM/MaxNotes`）。
 - `sim.setTickMs(ms)`：改本次运行的 onTick 周期，见“定时”。
 - `sim.groupActive(name)`：发送组 `name` 现在开着没有，见下面的“发送组”。
+- `sim.engaged()`：手动开关 **Engage** 现在按下没有（`true`/`false`），见下面的“手动开关 Engage”。
 
 `flagInsufficient` 和 `note` 的内容各截断为 200 字。
 
@@ -141,6 +142,30 @@ var onFrameFilter = {
 - **一次运行用开始时装的那个逻辑的组：** 运行中更新了逻辑，菜单仍列正在运行的逻辑的组，停了以后换成新装的。
 - **检查：** 脚本载入后，逻辑自己的 `sendGroups` 必须和从文字里读出的列表一样（例如只写在注释里、载入时又 `push` 了），不一样就 FAULT，fault 以 `loading the logic: sendGroups:` 开头。
 - **记录：** start 记录的 `groups.declared`、`groups.on` 是声明的组和开始时开着的组；stop 记录的 `groups.on` 是结束时开着的组，`groups.changes` 是运行中每次改动（`ms` 是本次运行的时钟，`on` 是改后开着的组）。没有声明组的逻辑不写这一段。
+
+### 手动开关 Engage（#23 7804476605）
+
+有的组开始采集就运行，有的组要等操作的人按了开关才运行。
+
+- **声明：** 等开关的组写在 `engageGroups` 里，每一个都必须也在 `sendGroups` 里。写法和 `sendGroups` 一样，在脚本最外层写一次：
+
+  ```js
+  var sendGroups = ["Idle", "Cylinders"];
+  var engageGroups = ["Cylinders"];   // Cylinders 等 Engage；Idle 开始就运行
+  ```
+
+  写错了（单引号、写了两次、列了 `sendGroups` 里没有的组），逻辑包不装，状态行写原因，例如 `engageGroups: "Cyl" is not in sendGroups`。
+- **按钮：** Groups 下面的 **Engage**，可以按下、弹起。
+  - 只在逻辑运行中、而且这个逻辑声明了 `engageGroups` 时才能按。
+  - 每次开始运行都是弹起的。按下时按钮写 *Engaged*。
+- **判断：** `engageGroups` 里的组，要菜单里勾着，**并且** Engage 按下，`sim.groupActive` 才返回 `true`；不在里面的组和以前一样，只看菜单。逻辑代码不用为开关改。要直接知道开关状态，用 `sim.engaged()`。和菜单一样，逻辑从下一次回调起看到变化。
+- **菜单：** 等开关的组后面写 *(waits for Engage)*。
+- **检查：** 和 `sendGroups` 一样，逻辑自己的 `engageGroups` 必须和文字里读出的一样，不一样就 FAULT，fault 以 `loading the logic: engageGroups:` 开头。
+- **记录：**
+  - start 记录的 `groups` 多两项：`engage` 是等开关的组，`engaged` 是开始时的开关（总是 `false`）。
+  - stop 记录的 `groups.engaged` 是结束时的开关。
+  - `groups.changes` 每按一次、弹一次都记一条，`on` 是改后实际开着的组，`engaged` 是开关状态。
+  - 发送会话的 session.json `send_logic_groups` 也一样，每条都有 `engaged`（`docs/session-metadata.md`）。
 
 输出去向取决于运行方式，Start 时确定，运行中连接变化会自动停止：
 

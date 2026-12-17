@@ -14,13 +14,14 @@ namespace {
 // and `uds` and returns { take, call, dispatch, setGroups }: take() hands over what the logic
 // produced since the last take; call(fn, arg) runs a handler and returns a description of any
 // exception it threw; dispatch(e) gives the logic one diagnostic message or result the same way;
-// setGroups(on) sets which of the declared send groups are on (issue #23).
+// setGroups(on, engaged) sets which of the declared send groups are on (issue #23) and whether the
+// manual switch, Engage, is on (issue #23 7804476605: sim.engaged()).
 const char Bootstrap[] = R"JS(
 (function (global, maxPerCall, maxNotes, maxFlags, groups) {
     "use strict";
     // Issue #23 7803210799: the send groups the script declares (sendGroups), all on until the
     // menu's choice is set. A name not declared is the logic's mistake (a typo would never send).
-    var groupOn = {};
+    var groupOn = {}, engagedNow = false;
     for (var g = 0; g < groups.length; g++) groupOn[groups[g]] = true;
     function groupActive(name) {
         if (typeof name !== "string" || groups.indexOf(name) < 0)
@@ -102,7 +103,8 @@ const char Bootstrap[] = R"JS(
                 tickMs = ms < 1 ? 1 : ms;
                 return tickMs;
             },
-            groupActive: groupActive
+            groupActive: groupActive,
+            engaged: function () { return engagedNow; }
         }) });
     // The SavvyCAN script interface (scriptcontainer.cpp) on the C++ ISO-TP and UDS handlers.
     // A send returns its request number (results come by onDiagResult), or false over the budget.
@@ -166,9 +168,10 @@ const char Bootstrap[] = R"JS(
                 return undefined;
             } catch (x) { return describe(x) || "uncaught exception"; }
         },
-        setGroups: function (on) {
+        setGroups: function (on, engaged) {
             groupOn = {};
             for (var i = 0; i < on.length; i++) if (groups.indexOf(on[i]) >= 0) groupOn[on[i]] = true;
+            engagedNow = engaged === true;
         }
     });
 })
@@ -341,19 +344,21 @@ void AfmSimShared::countLatency(qint64 latencyUs)
     ++latencyCounts[bucket];
 }
 
-void AfmSimShared::setActiveGroups(const QStringList &groups)
+void AfmSimShared::setActiveGroups(const QStringList &groups, bool engaged)
 {
     QMutexLocker lock(&mGroupsMutex);
     mActiveGroups = groups;
+    mEngaged = engaged;
     ++mGroupsVersion;
 }
 
-bool AfmSimShared::activeGroupsSince(quint64 *seen, QStringList *groups) const
+bool AfmSimShared::activeGroupsSince(quint64 *seen, QStringList *groups, bool *engaged) const
 {
     if (mGroupsVersion.load() == *seen) return false; // the usual case: no lock
     QMutexLocker lock(&mGroupsMutex);
     *seen = mGroupsVersion.load();
     *groups = mActiveGroups;
+    *engaged = mEngaged;
     return true;
 }
 
@@ -409,7 +414,7 @@ void AfmSimWorker::wake()
 }
 
 void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit,
-                         bool diagnostics, const QStringList &groups)
+                         bool diagnostics, const QStringList &groups, const QStringList &engageGroups)
 {
     mLive = live;
     mTransmit = transmit;
@@ -451,6 +456,14 @@ void AfmSimWorker::begin(const QString &script, const QVector<CommFrame> &replay
         if (!sameGroups)
             return QJSValue(QStringLiteral("sendGroups: the logic's list is not the one written in the script "
                                            "(write it once as: var sendGroups = [\"Idle\", \"Cylinders\"];)"));
+        // Issue #23 7804476605: the same for the groups that wait for Engage.
+        const QJSValue ownEngage = mEngine->evaluate(QStringLiteral("typeof engageGroups === \"undefined\" ? undefined : engageGroups"));
+        const bool sameEngage = ownEngage.isUndefined() ? engageGroups.isEmpty()
+                              : ownEngage.isArray() && ownEngage.toVariant().toStringList() == engageGroups
+                                    && ownEngage.property(QStringLiteral("length")).toInt() == engageGroups.size();
+        if (!sameEngage)
+            return QJSValue(QStringLiteral("engageGroups: the logic's list is not the one written in the script "
+                                           "(write it once as: var engageGroups = [\"Cylinders\"];)"));
         mOnFrame = global.property(QStringLiteral("onFrame"));
         mOnTick = global.property(QStringLiteral("onTick"));
         mOnStop = global.property(QStringLiteral("onStop"));
@@ -599,10 +612,11 @@ bool AfmSimWorker::guarded(const QString &what, const std::function<QJSValue()> 
 {
     if (mFaulted || !mEngine) return false;
     QStringList on; // issue #23: the groups on as the menu has them now, before this call
-    if (mShared->activeGroupsSince(&mGroupsSeen, &on)) {
+    bool engaged = false;
+    if (mShared->activeGroupsSince(&mGroupsSeen, &on, &engaged)) {
         QJSValue list = mEngine->newArray(quint32(on.size()));
         for (int i = 0; i < on.size(); ++i) list.setProperty(quint32(i), on.at(i));
-        mSetGroups.call({list});
+        mSetGroups.call({list, engaged});
     }
     mShared->mCallStartedMs = AfmSimShared::nowMs();
     const QJSValue result = body();

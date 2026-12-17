@@ -24,6 +24,9 @@ struct AfmLogicPackage
     // Issue #23 7803210799: the send groups the script declares (AfmLogic::declaredGroups), in
     // its order; empty when it declares none. Send Logic > Groups lists them.
     QStringList groups;
+    // Issue #23 7804476605: the send groups that also wait for the manual switch (Send Logic >
+    // Engage), declared as   var engageGroups = ["Cylinders"];   each one of `groups`.
+    QStringList engageGroups;
     bool isValid() const { return !version.isEmpty(); }
 };
 
@@ -63,7 +66,9 @@ int compareVersions(const QString &a, const QString &b); // <0, 0, >0
 // No declaration: true with no groups. Written twice, not a JSON list of distinct non-empty
 // names, or not closed: false with the reason. The run checks that the logic's own sendGroups
 // is this same list once the script has loaded (AfmSimWorker::begin).
-bool declaredGroups(const QString &script, QStringList *groups, QString *error);
+// Issue #23 7804476605: engageGroups, written the same way, is read too (into *engage); a name in
+// it that is not in sendGroups: false with the reason.
+bool declaredGroups(const QString &script, QStringList *groups, QString *error, QStringList *engage = nullptr);
 // Parses and checks format, size, version, key, SHA-256, signature and the send groups.
 bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
             AfmLogicPackage *out, QString *error);
