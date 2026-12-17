@@ -1,6 +1,7 @@
 // BlueV8 issue #4 7552123787; Claude Code. See vehiclestate.h.
 #include "vehiclestate.h"
 #include <QAction>
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QSettings>
@@ -95,6 +96,13 @@ void VehicleState::keep(QLineEdit* box)
     const QString key = QStringLiteral("Capture/VehicleState");
     if (const QVariant last = QSettings().value(key); last.isValid()) box->setText(last.toString());
     QObject::connect(box, &QLineEdit::textChanged, box, [key](const QString& text) { QSettings().setValue(key, text); });
+}
+
+void VehicleState::keepDisabler(QComboBox* box)
+{
+    const QString key = QStringLiteral("Capture/AfmDisabler");
+    if (const int last = box->findText(QSettings().value(key).toString()); last >= 0) box->setCurrentIndex(last);
+    QObject::connect(box, &QComboBox::currentTextChanged, box, [key](const QString& text) { QSettings().setValue(key, text); });
 }
 
 VehicleStatePicker::VehicleStatePicker(QLineEdit* box, QWidget* parent) : QWidget(parent), mBox(box)

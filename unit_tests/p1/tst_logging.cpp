@@ -765,7 +765,23 @@ private slots:
         picker->action(QStringLiteral("KeyRun"))->trigger();
         picker->action(QStringLiteral("DoorLocked"))->trigger();
         QCOMPARE(window->ui->leVehicleState->text(), QStringLiteral("DoorLocked KeyRun"));
-        QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+        // savvycan-cap#4 7814518588: greyed from the Start click on, the check before Start included
+        // (held here past two 250 ms refreshes, which enabled them again before).
+        {
+            auto hold = std::make_shared<QSemaphore>();
+            const auto quick = window->readinessPanel->systemChecksForTest;
+            window->readinessPanel->systemChecksForTest = [hold](const QString&) { hold->acquire(); return QList<Readiness::Item>{}; };
+            const auto release = qScopeGuard([&] { window->readinessPanel->systemChecksForTest = quick; hold->release(); });
+            QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
+            QTest::qWait(700);
+            QCOMPARE(capture.captureControlState().active, false); // still checking
+            QVERIFY(!window->ui->btnTraceCapture->isEnabled());
+            QVERIFY(!window->ui->leVehicleState->isEnabled());
+            QVERIFY(!window->findChild<QComboBox*>(QStringLiteral("cbCaptureDisabler"))->isEnabled());
+            QVERIFY(!window->findChild<QCheckBox*>(QStringLiteral("cbCaptureListenOnly"))->isEnabled());
+            for (auto* button : picker->buttons()) QVERIFY(!button->isEnabled());
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(capture.captureControlState().active, 4000);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QVERIFY(capture.captureControlState().active);

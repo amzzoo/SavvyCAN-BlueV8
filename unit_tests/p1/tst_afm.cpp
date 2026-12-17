@@ -596,6 +596,27 @@ private slots:
         for (int i = 0; i < disabler->count(); ++i) choices << disabler->itemText(i);
         QCOMPARE(choices, QStringList({"Boost", "MaxCylinder", "Carbyte", "BlueV8", "None"}));
         QCOMPARE(disabler->currentText(), QStringLiteral("None"));
+        // savvycan-cap#4 7814518588: the choice is kept; the dropdown of the next start opens with it
+        // (its own None the first time, or when the saved one is not in its list).
+        {
+            const auto restore = qScopeGuard([disabler] { disabler->setCurrentText(QStringLiteral("None")); });
+            disabler->setCurrentText(QStringLiteral("Carbyte"));
+            QComboBox next; next.addItems(choices); next.setCurrentText(QStringLiteral("None"));
+            VehicleState::keepDisabler(&next);
+            QCOMPARE(next.currentText(), QStringLiteral("Carbyte"));
+            next.setCurrentText(QStringLiteral("BlueV8")); // every change is saved
+            QComboBox after; after.addItems(choices); after.setCurrentText(QStringLiteral("None"));
+            VehicleState::keepDisabler(&after);
+            QCOMPARE(after.currentText(), QStringLiteral("BlueV8"));
+            QSettings().setValue(QStringLiteral("Capture/AfmDisabler"), QStringLiteral("Gone"));
+            QComboBox unknown; unknown.addItems(choices); unknown.setCurrentText(QStringLiteral("None"));
+            VehicleState::keepDisabler(&unknown);
+            QCOMPARE(unknown.currentText(), QStringLiteral("None"));
+            QSettings().remove(QStringLiteral("Capture/AfmDisabler")); // the first start
+            QComboBox first; first.addItems(choices); first.setCurrentText(QStringLiteral("None"));
+            VehicleState::keepDisabler(&first);
+            QCOMPARE(first.currentText(), QStringLiteral("None"));
+        }
         // savvycan-cap#4 17:13: Listen-Only (was ACK beside Start, savvycan-cap#3) right after Send frames in its
         // row, checked at first; greyed while Send frames is checked (a send session acknowledges) or the
         // Vehicle State box is locked by a capture. tst_logging captureControlsStartStopAndScenario: what it does.

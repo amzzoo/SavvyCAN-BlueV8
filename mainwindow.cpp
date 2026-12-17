@@ -197,7 +197,9 @@ void refreshCaptureControls(Ui::MainWindow* ui, CaptureUiState& state, bool simu
     // Issue #4 7534909702: with "Send frames" checked, Start starts a send session and Stop ends it.
     const auto send = connection->sendSession();
     const bool sendOpen = liveOpen && send && !send->isClosed();
-    ui->leVehicleState->setEnabled(!info.active && !stopping && !starting && !info.retirementReady);
+    // savvycan-cap#4 7814518588: also greyed while Start is busy (the check before Start, the AFM logic
+    // question), as the Start click left it; the 250 ms refresh enabled it again there before.
+    ui->leVehicleState->setEnabled(!info.active && !stopping && !starting && !info.retirementReady && !state.busy);
     if ((info.active || stopping || starting) && !info.liveInput && ui->leVehicleState->text() != info.scenario)
         ui->leVehicleState->setText(info.scenario);
     if (liveOpen && !sendOpen) setCaptureButton(ui->btnTraceCapture, QObject::tr("Send Logic Live Input"), CaptureButton::Other);
@@ -356,6 +358,7 @@ MainWindow::MainWindow(QWidget *parent) :
         disabler->addItems({QStringLiteral("Boost"), QStringLiteral("MaxCylinder"), QStringLiteral("Carbyte"),
                             QStringLiteral("BlueV8"), QStringLiteral("None")});
         disabler->setCurrentText(QStringLiteral("None"));
+        VehicleState::keepDisabler(disabler); // savvycan-cap#4 7814518588: opens with the last choice
         disabler->setToolTip(tr("The AFM disabler fitted for this capture, or None. Saved in session.json "
                                 "(afm_disabler) and in the session's folder, ZIP and R2 names (disabler-<name>)."));
         disablerLabel->setBuddy(disabler);
