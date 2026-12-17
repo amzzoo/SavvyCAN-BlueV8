@@ -1,7 +1,31 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：监看 R2，名字含 claude 的新采集写进待办（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2watch-20261217`）
+## 当前 Checkpoint：Send Logic 手动开关 Engage（2026-12-17，分支 `codex/d2-windows-claude-issue23-engage-20261217`）
+
+维护者 #23 7804476605：「send logic加一个按钮 就是手动开关 有的逻辑包 是开始采集就运行的 有的逻辑包 是开关开启后才激活的 ？应该叫什么名字好」。7805543798 回复，建议叫 Engage。
+- **按钮：** Groups 下面的 *Engage*，可以按下、弹起。
+  - 只在逻辑运行中、而且逻辑声明了 `engageGroups` 时才能按。
+  - 每次开始运行都是弹起的。
+- **逻辑包：** `var engageGroups = ["Cylinders"]`，每一组都要在 `sendGroups` 里。这些组要菜单里勾着、并且 Engage 按下，`sim.groupActive` 才返回 true。`sim.engaged()` 返回开关状态。写法见 `afm/API.md`「手动开关 Engage」。
+- **记录：**
+  - start、stop 记录有 `groups.engage` 和 `engaged`。
+  - 每按一次、弹一次，记一条 change。
+  - session.json 的 `send_logic_groups` 每条加 `engaged`。
+- **保护（防误写，请审）：**
+  - `engageGroups` 写错，或列了 `sendGroups` 里没有的组：逻辑包不装，状态行写原因。
+  - 逻辑自己的 `engageGroups` 和从文字里读出的不一样：这次运行 FAULT。
+- **测试：**
+  - `logicGroupsDeclaration` 加 7 个 `engageGroups` 的例子。
+  - 新加 `logicEngage`。
+  - `logicGroupsMistakes` 加 1 例。
+  - tst_pcan 查 `engaged`。
+- **验证：**
+  - 本机编测 09b8c33f：P1 5 个全过，包括 `logicEngage`。
+  - D2 只失败本机一直失败的 `diagnosticsRecoverySkipsLinks`（327 过）；r2 32 过。
+  - CI run 50051049134（261）成功。
+
+## 上一 Checkpoint：监看 R2，名字含 claude 的新采集写进待办（2026-12-17，分支 `codex/d2-windows-claude-cap2-r2watch-20261217`）
 
 维护者 savvycan-cap#2 11:55Z：「你可以监控r2吗 如果我的文件名里面有 claude字样 就表示你可以下载所有可以下载的日志 开始分析？然后自动给结果？」
 - **R2 监看：** 这台机器有只读钥匙时，`scripts/watch/watch.sh` 每 5 分钟列一次 `bluev8-capture/captures/`。
