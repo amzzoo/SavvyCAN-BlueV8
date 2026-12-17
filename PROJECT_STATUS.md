@@ -14,7 +14,7 @@
   - 结尾是 `/` 的目录标记不当成档案。
   - 有下载失败时结束码 1。
 - **issue 的 CHANGE 行列出新留言的作者（防漏看，请审）：** 接 ` | new comments: amzzoo/OWNER, amzzoo/OWNER (Claude Code)`，会话自己的回覆标 `(Claude Code)`。事故：维护者 11:29 在 #23 的留言被当成会话自己的（会话也用 amzzoo 发，`by=` 只显示最后一条），一小时没回。每个有变化的 issue 多一次 REST 查询；读不到写 `UNKNOWN`。
-- **验证：** `bash scripts/watch/selftest.sh` 92 过、0 失败（本机没有 jq，两条查询文字测试跳过；新的留言查询已拿 #23 的真留言跑过，维护者和会话的留言分得开）。`capture_overview.py` 对 captures.zip 跑出的结果和 #3 一致。
+- **验证：** `bash scripts/watch/selftest.sh` 92 过、0 失败（本机没有 jq，两条查询文字测试跳过；新的留言查询已拿 #23 的真留言跑过，维护者和会话的留言分得开）。`capture_overview.py` 对 captures.zip 跑出的结果和 #3 一致。CI run 50064300858（268，已合 main 25861978、含 ACK）成功。
 
 ## 上一 Checkpoint：采集 ACK 勾选框（2026-12-17，分支 `codex/d2-windows-claude-cap3-ack-20261217`）
 
