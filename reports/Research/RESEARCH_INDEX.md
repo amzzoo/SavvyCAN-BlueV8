@@ -49,6 +49,7 @@ CONFIRMED=限定事实已有足够证据；PARTIAL=部分证据或设计已有�
 |---|---|---|---|---|---|---|---|---|
 | R-GM-01 | 已批准GM V8目标范围与车辆条件 | 2026-11-06T12:50:02+08:00 | BV-OBD目标类别；具体平台UNKNOWN | UNKNOWN | [R-GM](../../PROJECT_REQUIREMENTS.md)<br>[产品边界](../Compliance/EPA_CARB/PRODUCT_SCOPE.md) | [只有待填模板，非试验车](../Compliance/EPA_CARB/VEHICLE_COVERAGE_MATRIX.md)<br>[需求摘录，非车型批准原件](../Development/TASK_AND_SESSION_RECORD.md) | 无具体车型/年份/发动机/网络/校准批准清单，无实车。 | 用户明确具体目标并提供条件/来源后登记；Global B与Range边界不变。 |
 | R-GM-02 | GM报文持续索引、假设与资料冲突 | 2026-11-06T12:50:02+08:00 | 仅限未来获准具体平台；当前0条报文 | UNKNOWN | [字段/证据/冲突/接续规则](GM_CAN_Protocols/MESSAGE_INDEX.md) | [范围模板；原始CAN证据尚无](../Compliance/EPA_CARB/VEHICLE_COVERAGE_MATRIX.md) | CAN ID/DLC/payload/周期/计数/校验/状态均未取得可归属证据，不填猜测值。 | 取得获准平台的可核公开资料或原始采集后，仅新增对应研究/假设，不外推车型。 |
+| R-GM-03 | Range 专利 Output Control 与闭缸器的 GMLAN `$AE` 做法（只做分析，DEC-RANGE-RESEARCH） | 2026-12-17T22:40Z | GM V8 AFM 闭缸器：Boost、MaxCylinder、Carbyte、「BlueV8」；Range（128 Combustion → Powerteq/Holley） | PARTIAL | [专利权利要求原文、GMW3110 §8.20、技术异同](GM_CAN_Protocols/RANGE_PATENT_GMLAN_AE_2026-12-17.md)<br>[闭缸器行为](../../scripts/README.md)「录闭缸器」 | USPTO 专利 PDF（链接）；GMW3110-2010 公开副本（链接，不入库）；台架录音在 R2 bluev8-capture（savvycan-cap#5） | CPID $10 / $31 含义、专利法律状态和 RA003 标注、各闭缸器是否真改变排量都没查到 | USPTO 审查档案或专利状态有新信息、拿到 GM CPID 定义、维护者批准上车时 |
 
 ## Design_Decisions
 
