@@ -109,8 +109,38 @@ var onFrameFilter = {
 - `sim.flagInsufficient(reason)`：报告输入不足。默认最多 20 条（`AFM/MaxInsufficient`，见“运行参数”），重复内容只记一次。
 - `sim.note(text)`：写入停止记录的说明。默认最多 50 条（`AFM/MaxNotes`）。
 - `sim.setTickMs(ms)`：改本次运行的 onTick 周期，见“定时”。
+- `sim.groupActive(name)`：发送组 `name` 现在开着没有，见下面的“发送组”。
 
 `flagInsufficient` 和 `note` 的内容各截断为 200 字。
+
+## 发送组（#23 7803210799）
+
+逻辑可以把自己发的东西分成几组，操作员在 Send Logic 面板 **Update AFM Logic** 旁边的 **Groups** 菜单里勾选哪几组开着。
+
+- **声明：** 脚本顶层写一次组名列表，名字用双引号（JSON 写法），不能重复、不能是空的：
+
+  ```js
+  var sendGroups = ["Idle", "Cylinders", "Diagnostics"];   // var、let、const 都可以
+  ```
+
+  程序检查逻辑包时从脚本文字里读出这个列表（不运行脚本），所以没 Start 菜单就列得出来。写成别的样子（单引号、算出来的列表、写了两次、没写完）这个逻辑包不安装，状态行写原因，原来装的版本不变。注释里也不要再写一遍 `var sendGroups = [...]`。
+- **判断：** `sim.groupActive("Cylinders")` 返回这一组现在开着（`true`）还是关着（`false`）。哪些报文、诊断请求属于哪一组，由逻辑自己在发之前问，例如：
+
+  ```js
+  function onTick(ms) {
+      if (sim.groupActive("Idle") && ms - lastIdle >= 100) { sim.output(0x123, [0, 1, 2]); lastIdle = ms; }
+      var cyl = sim.groupActive("Cylinders");
+      if (cyl && !cylWasOn) step = 0;          // 刚打开：从头开始
+      cylWasOn = cyl;
+  }
+  ```
+
+  名字不在 `sendGroups` 里（例如拼错）抛 RangeError，本次运行 FAULT，fault 写 `sim.groupActive: "名字" is not a group in sendGroups`。
+- **开关：** 菜单里点一下就开或关，菜单不关，可以连着点几组。正在运行时也一样：逻辑从下一次回调（`onFrame`、`onTick`、`onStop`、诊断回调）起看到新的状态。没有通知回调；要在开、关那一刻做事，像上面那样自己和上次比。
+- **记住：** 关掉的组名存在设置 `AFM/GroupsOff`，下次打开程序还是这样。没关过的组（包括新版本逻辑新加的组）是开着的。没有声明 `sendGroups` 的逻辑，按钮写 *No groups in this logic*，逻辑整个照旧运行。
+- **一次运行用开始时装的那个逻辑的组：** 运行中更新了逻辑，菜单仍列正在运行的逻辑的组，停了以后换成新装的。
+- **检查：** 脚本载入后，逻辑自己的 `sendGroups` 必须和从文字里读出的列表一样（例如只写在注释里、载入时又 `push` 了），不一样就 FAULT，fault 以 `loading the logic: sendGroups:` 开头。
+- **记录：** start 记录的 `groups.declared`、`groups.on` 是声明的组和开始时开着的组；stop 记录的 `groups.on` 是结束时开着的组，`groups.changes` 是运行中每次改动（`ms` 是本次运行的时钟，`on` 是改后开着的组）。没有声明组的逻辑不写这一段。
 
 输出去向取决于运行方式，Start 时确定，运行中连接变化会自动停止：
 

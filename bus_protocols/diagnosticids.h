@@ -27,4 +27,32 @@ constexpr bool isDiagnosticResponse(quint32 id, bool extended) noexcept
     return id >= 0x7E8 && id <= 0x7EF;
 }
 
+// Issue #4 7522133770: whether an answer ID belongs to a request ID in the standard diagnostic
+// addressing (ISO 15765-4). Known: it does; Wrong: the answer ID of another ECU; Unknown: not that
+// addressing. The ISO-TP handler pairs requests and answers with it; issue #23 7803210799: the live
+// frame table tells answers to this program's requests from answers to another device's.
+enum class Pair { Known, Wrong, Unknown };
+constexpr Pair answerIdFits(quint32 request, quint32 answer) noexcept
+{
+    if (request <= 0x7FF && answer <= 0x7FF) {
+        if (request == 0x7DF) return answer >= 0x7E8 && answer <= 0x7EF ? Pair::Known : Pair::Unknown;
+        if (request >= 0x7E0 && request <= 0x7E7) {
+            if (answer == request + 8) return Pair::Known;
+            return answer >= 0x7E8 && answer <= 0x7EF ? Pair::Wrong : Pair::Unknown;
+        }
+        return Pair::Unknown;
+    }
+    if (request > 0x7FF && answer > 0x7FF) {
+        const quint32 kind = request & 0xFFFF0000u, target = (request >> 8) & 0xFF, source = request & 0xFF;
+        const bool answerPhysical = (answer & 0xFFFF0000u) == 0x18DA0000u;
+        const quint32 answerTarget = (answer >> 8) & 0xFF, answerSource = answer & 0xFF;
+        if (kind == 0x18DB0000u) return answerPhysical && answerTarget == source ? Pair::Known : Pair::Unknown;
+        if (kind == 0x18DA0000u) {
+            if (answerPhysical && answerTarget == source) return answerSource == target ? Pair::Known : Pair::Wrong;
+            return Pair::Unknown;
+        }
+    }
+    return Pair::Unknown;
+}
+
 } // namespace DiagnosticIds

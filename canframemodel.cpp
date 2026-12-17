@@ -12,6 +12,7 @@
 #include <QSettings>
 #include "utility.h"
 #include "bus_protocols/diagnosticids.h"
+#include "bus_protocols/diagnosticsettings.h"
 #include <algorithm>
 #include <new>
 
@@ -1403,6 +1404,7 @@ CommFrameModel::FrameKind CommFrameModel::frameKind(const CommFrame &frame)
 void CommFrameLiveView::setSourceModel(QAbstractItemModel *source)
 {
     beginResetModel();
+    if (!answerWindowMs) answerWindowMs = DiagnosticSettings::load().isotpResponseWindowMs; // issue #23
     if (sourceModel()) disconnect(sourceModel(), nullptr, this, nullptr);
     QAbstractProxyModel::setSourceModel(source);
     if (source)
@@ -1441,7 +1443,8 @@ void CommFrameLiveView::setSourceModel(QAbstractItemModel *source)
                 for (qsizetype i = list.size() - count; i < list.size(); ++i) take(list.at(i), at);
             });
     }
-    mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); mRows.clear();
+    mIds.clear(); mNew.clear(); mOrder.clear(); mRows.clear();
+    mOurRequests.clear(); mTheirRequests.clear();
     mSendStartMs = 0;
     mLive = frames() && frames()->holdsLiveFrames() && !frames()->overwrites();
     endResetModel();
@@ -1458,12 +1461,51 @@ qint64 CommFrameLiveView::now() const
     return nowMs ? nowMs() : QDateTime::currentMSecsSinceEpoch();
 }
 
+CommFrameLiveView::Answer CommFrameLiveView::answerOf(quint32 id, qint64 at) const
+{
+    const auto fits = [this, id, at](const QHash<quint32, qint64> &requests) {
+        for (auto it = requests.cbegin(); it != requests.cend(); ++it)
+            if (at - it.value() <= answerWindowMs && DiagnosticIds::answerIdFits(it.key(), id) == DiagnosticIds::Pair::Known)
+                return true;
+        return false;
+    };
+    if (!fits(mOurRequests)) return Answer::Others;
+    return fits(mTheirRequests) ? Answer::Shared : Answer::Ours;
+}
+
 void CommFrameLiveView::take(const CommFrame &frame, qint64 at)
 {
+    // Issue #23 7803210799: a request (or flow control) this program sent, or another device's
+    // request, opens the response window for the answers that fit it.
+    Answer answer = Answer::None;
+    switch (CommFrameModel::frameKind(frame)) {
+    case CommFrameModel::FrameKind::DiagnosticSent: mOurRequests.insert(frame.frameId(), at); break;
+    case CommFrameModel::FrameKind::DiagnosticRequest: mTheirRequests.insert(frame.frameId(), at); break;
+    case CommFrameModel::FrameKind::DiagnosticAnswer: {
+        // A consecutive frame goes on with the answer its first frame began; an ECU's "response
+        // pending" (7F xx 78) starts the window again for the requests it fits, as in the ISO-TP handler.
+        const QByteArray &bytes = frame.payload();
+        const auto before = mIds.constFind(keyOf(frame));
+        const bool consecutive = !bytes.isEmpty() && (quint8(bytes.at(0)) >> 4) == 2 && before != mIds.cend()
+                              && (before->answer == Answer::Ours || before->answer == Answer::Shared);
+        answer = consecutive ? before->answer : answerOf(frame.frameId(), at);
+        const bool pending = bytes.size() >= 4 && (quint8(bytes.at(0)) >> 4) == 0 && quint8(bytes.at(1)) == 0x7F
+                          && quint8(bytes.at(3)) == 0x78;
+        if (pending && answer != Answer::Others)
+            for (QHash<quint32, qint64> *requests : {&mOurRequests, &mTheirRequests})
+                for (auto it = requests->begin(); it != requests->end(); ++it)
+                    if (at - it.value() <= answerWindowMs
+                        && DiagnosticIds::answerIdFits(it.key(), frame.frameId()) == DiagnosticIds::Pair::Known)
+                        it.value() = at;
+        break;
+    }
+    default: break;
+    }
     const quint64 key = keyOf(frame);
     const auto known = mIds.find(key);
     if (known == mIds.end()) {
-        mIds.insert(key, {frame, at, at, 0, QList<qint64>(frame.payload().size(), at), QList<qint64>(frame.payload().size(), 0)});
+        mIds.insert(key, {frame, at, at, 0, QList<qint64>(frame.payload().size(), at), QList<qint64>(frame.payload().size(), 0),
+                          answer});
         mNew.append(key);
         if (!frame.isReceived()) mSendStartMs = at; // this program starts sending an ID
         return;
@@ -1488,6 +1530,7 @@ void CommFrameLiveView::take(const CommFrame &frame, qint64 at)
     row.gapMs = at - row.lastMs;
     row.lastMs = at;
     row.frame = frame;
+    row.answer = answer;
 }
 
 void CommFrameLiveView::addSent(const CommFrame &frame)
@@ -1504,26 +1547,18 @@ void CommFrameLiveView::addSent(const CommFrame &frame)
 
 QList<quint64> CommFrameLiveView::shown()
 {
-    // IDs that appeared since the last refresh go on top of their block, the lowest ID first among them.
-    std::sort(mNew.begin(), mNew.end(), [this](quint64 a, quint64 b) {
-        const quint32 idA = quint32(a), idB = quint32(b);
-        return idA != idB ? idA < idB : a < b;
-    });
-    QList<quint64> diagnostic, other;
-    for (quint64 key : std::as_const(mNew))
-        (CommFrameModel::isDiagnostic(CommFrameModel::frameKind(mIds.value(key).frame)) ? diagnostic : other).append(key);
+    // Issue #23 7803391034: one list in the order the IDs first appeared, the first on top; the IDs
+    // that appeared since the last refresh go at the bottom, in the order they came.
+    mOrder += mNew;
     mNew.clear();
-    if (!diagnostic.isEmpty()) mDiagnostic = diagnostic + mDiagnostic;
-    if (!other.isEmpty()) mOther = other + mOther;
     QList<quint64> rows;
     const CommFrameModel *model = frames();
-    for (const QList<quint64> *block : {&mDiagnostic, &mOther})
-        for (quint64 key : *block) {
-            const Row &row = *mIds.constFind(key);
-            const CommFrame &frame = row.frame;
-            if (!frame.isReceived() ? !mShowSent : mOnlyNew && !newSinceSending(row)) continue;
-            if (model && model->passesFrameFilters(frame, !frame.isReceived())) rows.append(key);
-        }
+    for (quint64 key : std::as_const(mOrder)) {
+        const Row &row = *mIds.constFind(key);
+        const CommFrame &frame = row.frame;
+        if (!frame.isReceived() ? !mShowSent : mOnlySent || (mOnlyNew && !newSinceSending(row))) continue;
+        if (model && model->passesFrameFilters(frame, !frame.isReceived())) rows.append(key);
+    }
     return rows;
 }
 
@@ -1536,6 +1571,12 @@ void CommFrameLiveView::setShowSent(bool show)
 void CommFrameLiveView::setOnlyNewSinceSending(bool only)
 {
     mOnlyNew = only;
+    refreshLive();
+}
+
+void CommFrameLiveView::setOnlySent(bool only)
+{
+    mOnlySent = only;
     refreshLive();
 }
 
@@ -1570,7 +1611,11 @@ void CommFrameLiveView::sourceChanged()
     const bool forget = !model || !model->holdsLiveFrames(); // cleared, or a file was loaded
     if (mLive && live) { refreshLive(); return; } // the model's refresh, or its filters
     if (mLive) beginResetModel();
-    if (forget) { mIds.clear(); mNew.clear(); mDiagnostic.clear(); mOther.clear(); mSendStartMs = 0; }
+    if (forget) {
+        mIds.clear(); mNew.clear(); mOrder.clear(); mSendStartMs = 0;
+        mOurRequests.clear(); mTheirRequests.clear();
+        answerWindowMs = DiagnosticSettings::load().isotpResponseWindowMs; // issue #23: a changed setting from the next list on
+    }
     mRows = live ? shown() : QList<quint64>();
     mLive = live;
     endResetModel();
@@ -1640,13 +1685,22 @@ QVariant CommFrameLiveView::data(const QModelIndex &index, int role) const
             if (row.markedMs.at(i) && at - row.markedMs.at(i) < ChangedMs) marked.setBit(i);
         return marked;
     }
+    // Issue #23 7803210799: whom a diagnostic answer answers (answerOf), in its Dir text and tooltip.
+    if (role == Qt::ToolTipRole && row.answer != Answer::None)
+        return row.answer == Answer::Ours ? tr("Answer to a request this program sent")
+             : row.answer == Answer::Shared ? tr("Answer to a request this program sent; another device asked the same ECU "
+                                                 "in that time, so it may be its answer too")
+                                            : tr("Answer to another device's request (it fits no request this program sent)");
+    if (role == Qt::DisplayRole && column == Column::Direction && row.answer == Answer::Shared) return tr("Rx ?");
     const QVariant value = frames()->frameData(row.frame, index.row(), column, role);
     if (role == Qt::BackgroundRole)
         return appeared ? QVariant(appearedColor()) : newSinceSending(row) ? QVariant(newSinceSendingColor()) : value;
     if (role == Qt::ForegroundRole) {
-        const bool plain = CommFrameModel::frameKind(row.frame) == CommFrameModel::FrameKind::Normal;
+        const bool others = row.answer == Answer::Others; // shown as any frame of another device
+        const bool plain = others || CommFrameModel::frameKind(row.frame) == CommFrameModel::FrameKind::Normal;
         QColor text = plain && !row.frame.isReceived() ? CommFrameModel::sentColor() // every frame this program sends
-                    : plain && appeared ? QColor(Qt::black) : value.value<QColor>();
+                    : plain && appeared ? QColor(Qt::black)
+                    : others ? QApplication::palette().color(QPalette::WindowText) : value.value<QColor>();
         if (row.stopped(at)) {
             const QColor base = QApplication::palette().color(QPalette::Base);
             const auto mix = [](int a, int b) { return (a + b) / 2; };

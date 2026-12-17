@@ -9,6 +9,7 @@
 
 #include <QDateTime>
 #include <QGroupBox>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
 #include <QTimer>
@@ -21,6 +22,7 @@ class QCheckBox;
 class QLabel;
 class QPushButton;
 class QThread;
+class QToolButton;
 
 // The AFM simulation module inside the capture tool (issue #4): Update AFM Logic,
 // Start Sending, Stop Sending.
@@ -133,6 +135,9 @@ public:
 
     QCheckBox *withCaptureBox; // issue #4 7521941631: run the passive JS with the capture
     QPushButton *updateButton, *startButton, *stopButton;
+    // Issue #23 7803210799: beside Update AFM Logic, the send groups of the logic (its sendGroups),
+    // one check each: on or off, at once, also while it runs; remembered (AFM/GroupsOff).
+    QToolButton *groupsButton;
     QLabel *versionLabel, *modeLabel, *statusLabel;
 
 signals:
@@ -163,6 +168,10 @@ private:
     void settle();
     void watch();
     void refresh();
+    // Issue #23: the menu lists the running logic's groups, else the installed one's.
+    void refreshGroups();
+    void setGroupOn(const QString &group, bool on);
+    QStringList groupsOn(const QStringList &declared) const; // the declared groups not turned off
     bool endThread(unsigned long timeoutMs);
     QJsonObject stopRecord(const AfmSimSummary &summary, const QString &reason) const;
     bool appendRecord(QJsonObject record, QString *error) const;
@@ -200,6 +209,10 @@ private:
     // The logic this run loaded: an update during a capture applies to the next capture, and
     // the run's records keep naming the logic that actually ran.
     QString mRunLogicVersion, mRunLogicSha256;
+    // Issue #23: that logic's groups, those on now, and each change while it ran (stop record).
+    QStringList mRunGroups, mRunGroupsOn, mMenuGroups;
+    QStringList mGroupsOff; // AFM/GroupsOff, read once at construction: groups never turned off are on
+    QJsonArray mGroupChanges;
     CANConnection::CaptureControlState mLiveAtStop; // counters when the run stopped taking input
     // SendSession mode: the send session this run uses (not this panel's to start or stop).
     QPointer<CANConnection> mSessionConnection;

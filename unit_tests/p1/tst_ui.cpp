@@ -152,7 +152,8 @@ private slots:
     }
     // Issue #22 7786569171, 7786588058: while the model holds frames received live (addFrames), the main
     // window's table (CommFrameLiveView) has one row for each ID, changed in place; a new ID comes in at
-    // the top of its block (the diagnostic IDs are the upper one) and keeps its place. The model and its
+    // the bottom (issue #23 7803391034: the first on top, no block of its own for the diagnostic IDs) and
+    // keeps its place. The model and its
     // lists keep every frame. A loaded list (insertFrames) and overwrite mode show the model's rows.
     void liveViewOneRowPerId() {
         CommFrameModel model; model.setInterpretMode(false);
@@ -167,11 +168,11 @@ private slots:
             model.addFrames(nullptr, batch);
             model.sendBulkRefresh();
         };
-        add({0x300, 0x7E8, 0x100, 0x300, 0x7E0}); // those that came together: the lowest ID first
+        add({0x300, 0x7E8, 0x100, 0x300, 0x7E0}); // those that came together: in the order they came
         QVERIFY(view.isLive());
         QCOMPARE(reset.size(), 1);
         QCOMPARE(model.rowCount(), 5);
-        QCOMPARE(shownIds(view), QStringList({"7E0", "7E8", "100", "300"}));
+        QCOMPARE(shownIds(view), QStringList({"300", "7E8", "100", "7E0"}));
         QCOMPARE(view.headerData(0, Qt::Vertical).toString(), QStringLiteral("1"));
         QCOMPARE(view.headerData(int(Column::FrameId), Qt::Horizontal).toString(), QStringLiteral("ID"));
         QVERIFY(view.headerData(int(Column::TimeStamp), Qt::Horizontal).toString() !=
@@ -185,11 +186,11 @@ private slots:
         for (int i = 0; i < 20; ++i) add({0x300, 0x100, 0x7E8, 0x7E0});
         QCOMPARE(inserted.size(), 0); QCOMPARE(removed.size(), 0); QCOMPARE(reset.size(), 1);
         QCOMPARE(changed.size(), 20);
-        QCOMPARE(shownIds(view), QStringList({"7E0", "7E8", "100", "300"}));
-        add({0x7DF, 0x200, 0x100}); // new IDs: at the top of their blocks
-        QCOMPARE(shownIds(view), QStringList({"7DF", "7E0", "7E8", "200", "100", "300"}));
-        QCOMPARE(inserted.size(), 2); QCOMPARE(reset.size(), 1);
-        QCOMPARE(kept.row(), 5);
+        QCOMPARE(shownIds(view), QStringList({"300", "7E8", "100", "7E0"}));
+        add({0x7DF, 0x200, 0x100}); // new IDs: at the bottom
+        QCOMPARE(shownIds(view), QStringList({"300", "7E8", "100", "7E0", "7DF", "200"}));
+        QCOMPARE(inserted.size(), 1); QCOMPARE(reset.size(), 1);
+        QCOMPARE(kept.row(), 3);
         // Another bus, format or direction is another row; another payload length is not.
         auto longer = frame(0x200); longer.setPayload(QByteArray::fromHex("010203"));
         auto extended = frame(0x200); extended.setExtendedFrameFormat(true);
@@ -199,10 +200,10 @@ private slots:
         QCOMPARE(view.rowCount(), 8);
 
         // A row of the model has the row of its ID; a live row has its frame, not a row of the model.
-        QCOMPARE(view.mapFromSource(model.index(0, 2)).row(), 7);
+        QCOMPARE(view.mapFromSource(model.index(0, 2)).row(), 0);
         QCOMPARE(view.mapFromSource(model.index(0, 2)).column(), 2);
         QVERIFY(!view.mapToSource(view.index(0, 0)).isValid());
-        QCOMPARE(view.frameAt(view.index(7, 0))->frameId(), quint32(0x300));
+        QCOMPARE(view.frameAt(view.index(0, 0))->frameId(), quint32(0x300));
         QVERIFY(!view.frameAt(QModelIndex()));
 
         // A filter takes the ID's row out and brings it back in its place; new frames meanwhile count.
@@ -213,7 +214,7 @@ private slots:
         QCOMPARE(view.rowCount(), 7);
         model.setFilterState(0x100, true);
         QCOMPARE(view.rowCount(), 8);
-        QCOMPARE(shownIds(view).indexOf("100"), 6);
+        QCOMPARE(shownIds(view).indexOf("100"), 2);
         QCOMPARE(reset.size(), 1);
 
         const int all = model.getListReference()->size();
@@ -266,18 +267,18 @@ private slots:
         };
         const auto text = [&](int row) { return cell(row, Column::FrameId, Qt::ForegroundRole).value<QColor>(); };
         const QColor normal = QApplication::palette().color(QPalette::WindowText);
-        add(0x100); add(0x7E8);
+        add(0x7E8); add(0x100);
         QCOMPARE(shownIds(view), QStringList({"7E8", "100"}));
         QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:12"));
         QVERIFY(yellow(0) && yellow(1));
-        QCOMPARE(text(0), CommFrameModel::answerColor());
+        QCOMPARE(text(0), QColor(Qt::black)); // issue #23: an answer to no request of ours looks like any frame
         QCOMPARE(text(1), QColor(Qt::black)); // readable on yellow in a dark theme too
         for (int s = 0; s < 36; ++s) { now += 1000; add(0x100); } // 7E8 was there once
         QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:48"));
         QCOMPARE(time(0), QStringLiteral("13:05:12 – 13:05:12"));
         QVERIFY(!yellow(0) && !yellow(1));
         QCOMPARE(text(1), normal);
-        QVERIFY(text(0) != CommFrameModel::answerColor()); // stopped: faded
+        QVERIFY(text(0) != normal); // stopped: faded
 
         now += 5000; // up to this it has not stopped
         QCOMPARE(text(1), normal);
@@ -355,6 +356,7 @@ private slots:
         CommFrameModel model; model.setInterpretMode(false);
         Utility::decimalMode = false; // a test before this one may have left it on
         CommFrameLiveView view; view.setSourceModel(&model);
+        view.answerWindowMs = 5000; // whatever the settings say
         auto request = frame(0x7E0); request.setReceived(false);
         auto own = frame(0x123); own.setReceived(false);
         view.addSent(request); // before any frame was received
@@ -368,14 +370,16 @@ private slots:
         QCOMPARE(model.sendBulkRefresh(), 0);
         view.addSent(own);
         view.refreshLive();
-        QCOMPARE(shownIds(view), QStringList({"7E0", "7E8", "7E0", "123", "123"}));
+        QCOMPARE(shownIds(view), QStringList({"7E0", "7E0", "7E8", "123", "123"})); // in the order they came
         const auto colour = [&](int row) { return view.index(row, int(Column::FrameId)).data(Qt::ForegroundRole).value<QColor>(); };
-        QCOMPARE(colour(0), CommFrameModel::requestColor()); // another device's 7E0
-        QCOMPARE(colour(1), CommFrameModel::answerColor());
-        QCOMPARE(colour(2), CommFrameModel::sentColor());
-        QCOMPARE(colour(3), CommFrameModel::sentColor());
-        QCOMPARE(view.index(2, int(Column::Direction)).data().toString(), QStringLiteral("Tx"));
-        QCOMPARE(view.index(0, int(Column::Direction)).data().toString(), QStringLiteral("Rx"));
+        QCOMPARE(colour(0), CommFrameModel::sentColor());
+        QCOMPARE(colour(1), CommFrameModel::requestColor()); // another device's 7E0
+        QCOMPARE(colour(2), CommFrameModel::answerColor()); // ours, or its (issue #23: "Rx ?")
+        QCOMPARE(colour(4), CommFrameModel::sentColor());
+        QCOMPARE(view.index(0, int(Column::Direction)).data().toString(), QStringLiteral("Tx"));
+        QCOMPARE(view.index(1, int(Column::Direction)).data().toString(), QStringLiteral("Rx"));
+        QCOMPARE(view.index(2, int(Column::Direction)).data().toString(), QStringLiteral("Rx ?"));
+        QCOMPARE(view.index(4, int(Column::Direction)).data().toString(), QStringLiteral("Tx"));
         QCOMPARE(model.getListReference()->size(), 3);
         QCOMPARE(model.getFilteredListReference()->size(), 3);
         QCOMPARE(model.takeNewFrameCount(), 0);
@@ -414,39 +418,39 @@ private slots:
         const qint64 started = now;
         now += 100;
         receive({0x300, 0x100});
-        QCOMPARE(shownIds(view), QStringList({"300", "123", "100", "200"}));
+        QCOMPARE(shownIds(view), QStringList({"100", "200", "123", "300"}));
         for (qint64 step : {3000, 2500}) { // the yellow is gone (5.5 s); the new one stays marked
             now += step;
             receive({0x100, 0x200, 0x300});
             send(0x123); // sent all the time: the start stays
         }
         QCOMPARE(view.sendingStartedMs(), started);
-        QCOMPARE(background(0).value<QColor>(), CommFrameLiveView::newSinceSendingColor());
-        QVERIFY(background(2).value<QColor>() != CommFrameLiveView::newSinceSendingColor());
+        QCOMPARE(background(3).value<QColor>(), CommFrameLiveView::newSinceSendingColor());
+        QVERIFY(background(0).value<QColor>() != CommFrameLiveView::newSinceSendingColor());
 
         view.setShowSent(false);
-        QCOMPARE(shownIds(view), QStringList({"300", "100", "200"}));
+        QCOMPARE(shownIds(view), QStringList({"100", "200", "300"}));
         view.setOnlyNewSinceSending(true);
         QCOMPARE(shownIds(view), QStringList({"300"}));
         view.setShowSent(true);
-        QCOMPARE(shownIds(view), QStringList({"300", "123"}));
+        QCOMPARE(shownIds(view), QStringList({"123", "300"}));
 
         // Another ID sent: sending starts again, and what came before it is no longer new.
         now += 100;
         send(0x456);
         QCOMPARE(view.sendingStartedMs(), now);
-        QCOMPARE(shownIds(view), QStringList({"456", "123"}));
+        QCOMPARE(shownIds(view), QStringList({"123", "456"}));
         now += 100;
         receive({0x500, 0x300});
-        QCOMPARE(shownIds(view), QStringList({"500", "456", "123"}));
+        QCOMPARE(shownIds(view), QStringList({"123", "456", "500"}));
         // An ID sent again after it had stopped starts sending too; a received one coming back is new.
         now += CommFrameLiveView::MaxSilentMs + 1000;
         send(0x123);
         QCOMPARE(view.sendingStartedMs(), now);
-        QCOMPARE(shownIds(view), QStringList({"456", "123"}));
+        QCOMPARE(shownIds(view), QStringList({"123", "456"}));
         now += 100;
         receive({0x300});
-        QCOMPARE(shownIds(view), QStringList({"456", "300", "123"})); // its row keeps its place
+        QCOMPARE(shownIds(view), QStringList({"123", "300", "456"})); // its row keeps its place
 
         model.clearFrames();
         QCOMPARE(view.sendingStartedMs(), qint64(0));
@@ -454,6 +458,97 @@ private slots:
         QCOMPARE(view.rowCount(), 0); // still only new: nothing was sent since the list was cleared
         view.setOnlyNewSinceSending(false);
         QCOMPARE(shownIds(view), QStringList({"100"}));
+    }
+
+    // Issue #23 7803210799: whom a diagnostic answer answers. Orange only for an answer that fits a
+    // request (or flow control) this program sent within the response window; "Rx ?" when another
+    // device asked the same ECU in that time; otherwise it looks like any frame (black on yellow while
+    // new). A consecutive frame goes on with its answer; "response pending" starts the window again.
+    // The second window's view lists only the IDs this program sends.
+    void liveViewTellsWhoseAnswer() {
+        CommFrameModel model; model.setInterpretMode(false);
+        Utility::decimalMode = false; // a test before this one may have left it on
+        CommFrameLiveView view; view.setSourceModel(&model);
+        view.answerWindowMs = 150;
+        qint64 now = 1000000; view.nowMs = [&now] { return now; };
+        const auto receive = [&](quint32 id, const char *hex = "0102") {
+            CommFrame f = frame(id); f.setExtendedFrameFormat(id > 0x7FF); f.setPayload(QByteArray::fromHex(hex));
+            model.addFrames(nullptr, {f}); model.sendBulkRefresh();
+        };
+        const auto send = [&](quint32 id) {
+            CommFrame f = frame(id); f.setExtendedFrameFormat(id > 0x7FF); f.setReceived(false);
+            view.addSent(f); view.refreshLive();
+        };
+        const auto rowOf = [&](quint32 id) {
+            for (int r = 0; r < view.rowCount(); ++r)
+                if (view.index(r, int(Column::FrameId)).data().toString().endsWith(QString::number(id, 16), Qt::CaseInsensitive)
+                    && view.index(r, int(Column::Direction)).data().toString() != QStringLiteral("Tx")) return r;
+            return -1;
+        };
+        const auto cell = [&](quint32 id, Column column, int role) { return view.index(rowOf(id), int(column)).data(role); };
+        const auto colour = [&](quint32 id) { return cell(id, Column::FrameId, Qt::ForegroundRole).value<QColor>(); };
+        const auto dir = [&](quint32 id) { return cell(id, Column::Direction, Qt::DisplayRole).toString(); };
+        const auto tip = [&](quint32 id) { return cell(id, Column::FrameId, Qt::ToolTipRole).toString(); };
+        const QColor orange = CommFrameModel::answerColor(), plainNew = QColor(Qt::black);
+        const QString theirs = QStringLiteral("another device's request"), ours = QStringLiteral("request this program sent");
+
+        receive(0x7E8); // no request at all
+        QCOMPARE(colour(0x7E8), plainNew);
+        QCOMPARE(dir(0x7E8), QStringLiteral("Rx"));
+        QVERIFY(tip(0x7E8).contains(theirs));
+
+        send(0x7E0); now += 50; receive(0x7E8); // ours
+        QCOMPARE(colour(0x7E8), orange);
+        QCOMPARE(dir(0x7E8), QStringLiteral("Rx"));
+        QVERIFY(tip(0x7E8).contains(ours) && !tip(0x7E8).contains(QStringLiteral("may be")));
+        now += 50; receive(0x7E9); // another ECU's answer does not fit 7E0
+        QCOMPARE(colour(0x7E9), plainNew);
+        QVERIFY(tip(0x7E9).contains(theirs));
+        now += 200; receive(0x7E8); // past the window
+        QCOMPARE(colour(0x7E8), plainNew);
+        QVERIFY(tip(0x7E8).contains(theirs));
+
+        send(0x7DF); now += 10; receive(0x7E0); now += 10; receive(0x7E8); // another device asked ECU 7E0 too
+        QCOMPARE(colour(0x7E8), orange);
+        QCOMPARE(dir(0x7E8), QStringLiteral("Rx ?"));
+        QVERIFY(tip(0x7E8).contains(QStringLiteral("may be its answer too")));
+        now += 1000; send(0x7DF); now += 10; receive(0x7E8); // theirs is out of the window now
+        QCOMPARE(dir(0x7E8), QStringLiteral("Rx"));
+        QCOMPARE(colour(0x7E8), orange);
+
+        now += 1000; send(0x7E0); now += 100; receive(0x7E8, "037F2278"); // response pending
+        QCOMPARE(colour(0x7E8), orange);
+        now += 140; receive(0x7E8, "0462F190"); // 240 ms after the request, 140 after the pending
+        QCOMPARE(colour(0x7E8), orange);
+        now += 140; receive(0x7E8, "0462F190"); // no pending this time
+        QCOMPARE(colour(0x7E8), plainNew);
+
+        now += 1000; send(0x7E0); now += 10; receive(0x7E8, "1014620102030405"); // a first frame
+        QCOMPARE(colour(0x7E8), orange);
+        now += 200; receive(0x7E8, "2106070809101112"); // consecutive: still the same answer
+        QCOMPARE(colour(0x7E8), orange);
+        now += 10; receive(0x7E8, "0262F1"); // a new single frame past the window
+        QCOMPARE(colour(0x7E8), plainNew);
+
+        // 29-bit: our flow control to ECU 10 counts as a request; ECU 11's answer to us does not fit it.
+        now += 1000; send(0x18DA10F1); now += 5;
+        receive(0x18DAF110, "21"); receive(0x18DAF111, "21");
+        QCOMPARE(colour(0x18DAF110), orange);
+        QCOMPARE(colour(0x18DAF111), plainNew);
+
+        // The second window: only the IDs this program sends.
+        CommFrameLiveView sent; sent.setOnlySent(true); sent.nowMs = view.nowMs; sent.setSourceModel(&model);
+        CommFrame again = frame(0x7E0); again.setReceived(false); sent.addSent(again); sent.refreshLive();
+        receive(0x7E8); receive(0x123);
+        QCOMPARE(shownIds(sent), QStringList({"7E0"}));
+        QCOMPARE(sent.index(0, int(Column::Direction)).data().toString(), QStringLiteral("Tx"));
+
+        // Cleared: the requests are forgotten.
+        send(0x7E0);
+        model.clearFrames();
+        receive(0x7E8);
+        QCOMPARE(colour(0x7E8), plainNew);
+        QVERIFY(tip(0x7E8).contains(theirs));
     }
 
     // Issue #15 (7559491139): a Maximum Frames this PC cannot reserve room for does not stop the frame
