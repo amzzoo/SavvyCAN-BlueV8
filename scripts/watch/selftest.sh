@@ -16,6 +16,10 @@ case "$*" in
     printf '%s\n' "$@" >> "$STUB/comments.args"
     cat "$STUB/comments.out" 2>/dev/null
     exit "$(cat "$STUB/comments.rc" 2>/dev/null || echo 0)" ;;
+  *"/issues/"[0-9]*)   # one issue (who opened a new one): issue.out (issue.rc), arguments in issue.args
+    printf '%s\n' "$@" >> "$STUB/issue.args"
+    cat "$STUB/issue.out" 2>/dev/null
+    exit "$(cat "$STUB/issue.rc" 2>/dev/null || echo 0)" ;;
 esac
 n=$(($(cat "$STUB/n" 2>/dev/null || echo 0) + 1))
 echo "$n" > "$STUB/n"
@@ -216,8 +220,37 @@ run 3
 ok "comments: each new one with its author, the session's marked" grep -q 'CHANGE o/a issue #4 OPEN comments=2 .* | new comments: o/OWNER, o/OWNER (Claude Code)$' "$D/todo.txt"
 ok "comments: asked for those since the previous line" grep -qx 'repos/o/a/issues/4/comments?since=2026-01-01T00:00:00Z&per_page=100' "$STUB/comments.args"
 ok "comments: a new issue is not asked" test "$(grep -c '^repos/' "$STUB/comments.args")" = 1
-ok "comments: a new issue's line as before" grep -q 'CHANGE o/a issue #9 OPEN comments=0 updated=2026-01-02T00:00:00Z by=o/OWNER a new request$' "$D/todo.txt"
+ok "comments: a new issue's line, its opener unread here" grep -q 'CHANGE o/a issue #9 OPEN comments=0 updated=2026-01-02T00:00:00Z by=o/OWNER a new request | opened by: UNKNOWN, read the issue$' "$D/todo.txt"
 no "comments: the owner's are no report" grep -q EXTERNAL "$D/todo.txt"
+
+# A new issue says who opened it; the session's own marked (savvycan-cap#4 7809679447: the
+# maintainer's new issue was taken for the session's own, both open issues as the owner).
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+echo 'o/OWNER' > "$STUB/issue.out"
+run 3
+ok "opener: the owner's new issue" grep -q 'CHANGE o/a issue #9 .* a new request | opened by: o/OWNER$' "$D/todo.txt"
+ok "opener: asked for that issue only" test "$(grep '^repos/' "$STUB/issue.args")" = 'repos/o/a/issues/9'
+no "opener: the owner's is no report" grep -q EXTERNAL "$D/todo.txt"
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+echo 'o/OWNER (Claude Code)' > "$STUB/issue.out"
+run 3
+ok "opener: the session's own marked" grep -q 'issue #9 .* | opened by: o/OWNER (Claude Code)$' "$D/todo.txt"
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+echo 'stranger/NONE' > "$STUB/issue.out"
+run 3
+ok "opener: an outside one marks the line" grep -q 'issue #9 .* | opened by: stranger/NONE \[EXTERNAL author stranger/NONE' "$D/todo.txt"
+new
+echo "$A" > "$STUB/out.1"
+echo "$B" > "$STUB/out.2"
+echo 1 > "$STUB/issue.rc"
+run 3
+ok "opener: unreadable, said so" grep -q 'issue #9 .* | opened by: UNKNOWN, read the issue$' "$D/todo.txt"
 new
 echo "$A" > "$STUB/out.1"
 echo "$B" > "$STUB/out.2"
