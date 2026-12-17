@@ -844,7 +844,9 @@ QStringList PcanDiagnostics::recoverInterrupted(const QString& root, QStringList
             const QString suffix = CaptureNaming::copyName(QString(), copy);
             return CaptureNaming::finalName(start.toLocalTime(), o.value("capture_scenario").toString(), logic,
                                             kind.captured(1) == QLatin1String("send"), sequence, ms,
-                                            CaptureNaming::maxSessionName(parent.path(), longest, int(suffix.size()))) + suffix;
+                                            CaptureNaming::maxSessionName(parent.path(), longest, int(suffix.size())),
+                                            {o.value("afm_disabler").toString(), // savvycan-cap#2
+                                             o.value("send_logic_groups").toArray()}) + suffix;
         };
         QString target, why;
         for (int copy = 1; copy <= CaptureNaming::kMaxCopies && target.isEmpty(); ++copy) {

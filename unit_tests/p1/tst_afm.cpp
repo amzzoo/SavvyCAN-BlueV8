@@ -562,7 +562,7 @@ private slots:
         const QList<QWidget *> order = {
             window->ui->lblVehicleState, window->findChild<VehicleStatePicker *>(QStringLiteral("vehicleStatePicker")),
             window->ui->leVehicleState,
-            window->findChild<QLineEdit *>(QStringLiteral("leCaptureTrialId")),
+            window->findChild<QWidget *>(QStringLiteral("captureDisablerRow")),
             window->findChild<QLineEdit *>(QStringLiteral("leCaptureVideoName")),
             window->afmPanel, window->sendSessionWindow, window->ui->lblTraceCaptureStatus,
             window->ui->lblTraceCaptureDirectory, window->readinessPanel, window->ui->btnTraceCapture,
@@ -575,6 +575,14 @@ private slots:
             last = at;
         }
         QCOMPARE(window->ui->lblVehicleState->text(), QStringLiteral("Vehicle State"));
+        // savvycan-cap#2: the trial number became the AFM disabler dropdown, None at first.
+        QVERIFY(!window->findChild<QLineEdit *>(QStringLiteral("leCaptureTrialId")));
+        auto *disabler = window->findChild<QComboBox *>(QStringLiteral("cbCaptureDisabler"));
+        QVERIFY(disabler);
+        QStringList choices;
+        for (int i = 0; i < disabler->count(); ++i) choices << disabler->itemText(i);
+        QCOMPARE(choices, QStringList({"Boost", "MaxCylinder", "Carbyte", "BlueV8", "None"}));
+        QCOMPARE(disabler->currentText(), QStringLiteral("None"));
         for (int i = 0; i < right->indexOf(window->ui->lblVehicleState); ++i) {
             QWidget *w = right->itemAt(i)->widget();
             QVERIFY2(!w || w->isHidden(), qPrintable(w->objectName() + QStringLiteral(" shown above Vehicle State")));
@@ -3706,7 +3714,11 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             capture.prepareForDestruction();
         });
         // Per received frame: UDS ReadDataByIdentifier F190 and WriteDataByIdentifier F190.
+        // savvycan-cap#2: its groups (all on at first) are named to the send session.
+        QSettings().remove(QStringLiteral("AFM/GroupsOff"));
+        auto groupsCleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("AFM/GroupsOff")); });
         const QString script = QStringLiteral(
+            "var sendGroups = [\"Diag\", \"Other\"];\n"
             "function onFrame(f) { sim.output(0x7E0,[0x03,0x22,0xF1,0x90]); sim.output(0x7E0,[0x04,0x2E,0xF1,0x90,f.data[0]]); }");
         auto panel = panelWith(script, {});
         QVERIFY(panel->startButton->isHidden()); // daily view, no send session: no run controls
@@ -3734,6 +3746,8 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             QCOMPARE(api->sent.last().LEN, BYTE(5));
             QCOMPARE(api->sent.last().DATA[1], BYTE(0x2E));
             if (run == 0) {
+                for (QAction *a : panel->groupsButton->menu()->actions())
+                    if (a->data().toString() == QLatin1String("Other")) a->trigger(); // off while it runs
                 panel->stopButton->click(); // the run ends; the session stays open
                 QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
                 QVERIFY(capture.captureControlState().active);
@@ -3755,6 +3769,13 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         }
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().active, 7000);
         QTRY_VERIFY(!panel->modeLabel->text().startsWith(QStringLiteral("SEND SESSION"))); // the session ended
+        // savvycan-cap#2: run 1 started with both, turned Other off; run 2 started with Diag only.
+        const auto groups = sink->logicGroups();
+        QCOMPARE(groups.size(), 3);
+        QCOMPARE(groups[0].on, QStringList({"Diag", "Other"}));
+        QCOMPARE(groups[1].on, QStringList({"Diag"}));
+        QCOMPARE(groups[2].on, QStringList({"Diag"}));
+        QVERIFY(groups[0].utc.isValid() && groups[0].utc <= groups[2].utc);
     }
 
     // Issue #4 7534909702: one Start / Stop in the main window and "Send frames" (Fake PCAN API, not

@@ -3,6 +3,7 @@
 
 #include <Qt>
 #include <QObject>
+#include <QDateTime>
 #include <QMutex>
 #include <QStringList>
 #include <memory>
@@ -117,9 +118,20 @@ public:
             if (!version.isEmpty() && !mLogicVersions.contains(version)) mLogicVersions << version;
         }
         QStringList logicVersions() const { QMutexLocker lock(&mLogicMutex); return mLogicVersions; }
+        // savvycan-cap#2: the Send Logic groups on while a logic sends on this sink's session, at the
+        // run's start and at each change (the AFM panel adds them, only for a logic with sendGroups);
+        // any thread. The session's folder name (grp) and session.json (send_logic_groups) give them.
+        struct GroupsOn { QDateTime utc; QStringList on; };
+        void addLogicGroups(const QStringList& on)
+        {
+            QMutexLocker lock(&mLogicMutex);
+            mLogicGroups.append({QDateTime::currentDateTimeUtc(), on});
+        }
+        QList<GroupsOn> logicGroups() const { QMutexLocker lock(&mLogicMutex); return mLogicGroups; }
     private:
         mutable QMutex mLogicMutex;
         QStringList mLogicVersions;
+        QList<GroupsOn> mLogicGroups;
     };
     enum class LiveWriteResult { Accepted, Failed, Closed };
     // Issue #4 7511654223: how the device worker treats driver write results for one sink.

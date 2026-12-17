@@ -16,6 +16,14 @@
 // (kMaxNameUnits for one file or folder name, kMaxPathUnits for a whole path) is the Vehicle State
 // part shortened, at a character boundary, to nothing if need be; the time, JS version, send or
 // listen, number and duration always stay.
+// savvycan-cap#2 (maintainer 2026-12-17): two more parts, so the name says how the capture was made:
+//   <time>_<Vehicle State>_disabler-<choice>_jsv<version>_grp-<groups>_<send|listen>_S<nn>_<seconds>s
+// disabler-<choice> is the AFM disabler fitted, as chosen at Start (Boost, MaxCylinder, Carbyte,
+// BlueV8, None; session.json afm_disabler); left out where the Vehicle State is (a session
+// without Trace). grp-<group>+<group> is the Send Logic groups on at any time while the logic sent
+// in the session (session.json send_logic_groups); grp-none: the logic has groups but all were off;
+// left out when no logic with groups sent in it. Where a limit needs it, the groups part is
+// shortened after the Vehicle State has gone; session.json keeps all of both.
 #ifndef CAPTURENAMING_H
 #define CAPTURENAMING_H
 #include <QDateTime>
@@ -23,6 +31,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QRegularExpression>
@@ -114,6 +124,24 @@ inline QString logicPart(const QStringList& versions)
     }
     return parts.isEmpty() ? QString() : namePart(QStringLiteral("jsv") + parts.join(QLatin1Char('+')));
 }
+// savvycan-cap#2: the AFM disabler chosen at Start; UNKNOWN or empty: not part of the name.
+inline QString disablerPart(const QString& disabler)
+{
+    const QString d = disabler.trimmed();
+    return d.isEmpty() || d == QLatin1String("UNKNOWN") ? QString() : namePart(QStringLiteral("disabler-") + d);
+}
+// savvycan-cap#2: send_logic_groups ([{at, on: [groups]}], the run's start and each change) as the
+// groups on at any time, in the order they first were; empty array: no part.
+inline QString groupsPart(const QJsonArray& changes)
+{
+    if (changes.isEmpty()) return {};
+    QStringList on;
+    for (const QJsonValue& change : changes)
+        for (const QJsonValue& group : change.toObject().value(QLatin1String("on")).toArray())
+            if (!on.contains(group.toString())) on << group.toString();
+    return namePart(QStringLiteral("grp-") + (on.isEmpty() ? QStringLiteral("none") : on.join(QLatin1Char('+'))));
+}
+struct NameLabels { QString disabler; QJsonArray groups; };
 // A time as local time with its UTC offset, e.g. 2026-12-09T11:44:25.123+08:00 (session.json).
 inline QString localIso(const QDateTime& time)
 {
@@ -130,14 +158,19 @@ inline QString startName(const QDateTime& localStart, bool send, int sequence)
 // session no logic ran in are left out. Longer than maxUnits: only the Vehicle State is shortened
 // (to nothing if need be; the other parts stay even if they alone are longer).
 inline QString finalName(const QDateTime& localStart, const QString& scenario, const QStringList& logic, bool send,
-                         int sequence, qint64 durationMs, int maxUnits = kMaxNameUnits - kBesideTailUnits)
+                         int sequence, qint64 durationMs, int maxUnits = kMaxNameUnits - kBesideTailUnits,
+                         const NameLabels& labels = {})
 {
-    const QString js = logicPart(logic);
+    const auto part = [](const QString& text) { return text.isEmpty() ? QString() : text + QLatin1Char('_'); };
     const QString head = timePart(localStart) + QLatin1Char('_');
-    const QString tail = (js.isEmpty() ? QString() : js + QLatin1Char('_')) + kindPart(send) + QLatin1Char('_') +
-                         sequencePart(sequence) + QLatin1Char('_') + QString::number(durationSeconds(durationMs)) + QLatin1Char('s');
-    const QString s = shortened(scenarioPart(scenario), maxUnits - int(head.size() + tail.size()) - 1);
-    return head + (s.isEmpty() ? QString() : s + QLatin1Char('_')) + tail;
+    const QString lead = part(disablerPart(labels.disabler)) + part(logicPart(logic));
+    const QString tail = kindPart(send) + QLatin1Char('_') + sequencePart(sequence) + QLatin1Char('_') +
+                         QString::number(durationSeconds(durationMs)) + QLatin1Char('s');
+    const int room = maxUnits - int(head.size() + lead.size() + tail.size());
+    const QString all = groupsPart(labels.groups);
+    const QString groups = all.size() + 1 <= room ? all : shortened(all, room - 1);
+    const QString s = shortened(scenarioPart(scenario), room - int(part(groups).size()) - 1);
+    return head + part(s) + lead + part(groups) + tail;
 }
 inline QString copyName(const QString& name, int copy)
 {

@@ -1,3 +1,4 @@
+#include <QComboBox>
 #include <QtTest>
 #include <QBuffer>
 #include <QCloseEvent>
@@ -769,6 +770,7 @@ private slots:
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
         QVERIFY(capture.captureControlState().active);
         QVERIFY(!window->ui->leVehicleState->isEnabled());
+        QVERIFY(!window->findChild<QComboBox*>(QStringLiteral("cbCaptureDisabler"))->isEnabled()); // savvycan-cap#2: with the box
         for (auto* button : picker->buttons()) QVERIFY(!button->isEnabled()); // locked with the box
         const QString first = capture.sessionDirectory();
         QVERIFY(!capture.startCapture(QStringLiteral("不能切换")));
@@ -790,8 +792,10 @@ private slots:
         for (auto* button : picker->buttons()) QVERIFY(button->isEnabled());
         QVERIFY(window->model->rowCount() >= 8);
         const QString firstFinal = capture.sessionDirectory(); // issue #4 7540360218: renamed after Stop
-        QVERIFY2(QFileInfo(firstFinal).fileName().contains(QStringLiteral("_DoorLocked_KeyRun_listen_S")), qPrintable(firstFinal));
+        // savvycan-cap#2: the AFM disabler dropdown (None at first) is in the name and session.json.
+        QVERIFY2(QFileInfo(firstFinal).fileName().contains(QStringLiteral("_DoorLocked_KeyRun_disabler-None_listen_S")), qPrintable(firstFinal));
         auto metadata = QJsonDocument::fromJson(readFile(firstFinal + "/session.json")).object();
+        QCOMPARE(metadata["afm_disabler"].toString(), QStringLiteral("None"));
         QCOMPARE(metadata["capture_scenario"].toString(), QStringLiteral("DoorLocked KeyRun"));
         QCOMPARE(metadata["vehicle_state"].toString(), QStringLiteral("DoorLocked KeyRun"));
         QVERIFY(metadata["trace_filename_prefix"].toString().contains(QStringLiteral("_DoorLocked KeyRun_")));
@@ -803,6 +807,9 @@ private slots:
         const QString custom = QStringLiteral("冷车/启动:自定义");
         window->ui->leVehicleState->setText(custom);
         QVERIFY(!picker->action(QStringLiteral("DoorLocked"))->isChecked());
+        auto* disabler = window->findChild<QComboBox*>(QStringLiteral("cbCaptureDisabler"));
+        QVERIFY(disabler && disabler->isEnabled());
+        disabler->setCurrentText(QStringLiteral("MaxCylinder"));
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(!capture.captureControlState().startInFlight,4000);
         QTRY_VERIFY(window->ui->btnTraceCapture->isEnabled());
@@ -824,8 +831,9 @@ private slots:
         QTest::mouseClick(window->ui->btnTraceCapture, Qt::LeftButton);
         QTRY_VERIFY(!capture.captureControlState().stopInFlight);
         const QString secondFinal = capture.sessionDirectory(); // the scenario's / and : are not path characters
-        QVERIFY2(QFileInfo(secondFinal).fileName().contains(QStringLiteral("_冷车_启动_自定义_listen_S")), qPrintable(secondFinal));
+        QVERIFY2(QFileInfo(secondFinal).fileName().contains(QStringLiteral("_冷车_启动_自定义_disabler-MaxCylinder_listen_S")), qPrintable(secondFinal));
         metadata = QJsonDocument::fromJson(readFile(secondFinal + "/session.json")).object();
+        QCOMPARE(metadata["afm_disabler"].toString(), QStringLiteral("MaxCylinder"));
         QCOMPARE(metadata["capture_scenario"].toString(), custom);
         QCOMPARE(metadata["vehicle_state"].toString(), custom);
         QVERIFY(metadata["trace_filename_prefix"].toString().contains(QStringLiteral("冷车_启动_自定义")));

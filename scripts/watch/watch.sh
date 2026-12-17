@@ -26,7 +26,8 @@ LOG=$DIR/events.log
 SNAP=$DIR/watch.snapshot
 PIDFILE=$DIR/watch.pid
 BEAT=$DIR/watch.heartbeat
-REPOS="amzzoo/SavvyCAN-BlueV8"
+# The maintainer files tasks in the private savvycan-cap too (issue #23 7803843780, savvycan-cap#2).
+REPOS="amzzoo/SavvyCAN-BlueV8 amzzoo/savvycan-cap"
 INTERVAL=5
 [ -f "$DIR/watch.conf" ] && . "$DIR/watch.conf"
 

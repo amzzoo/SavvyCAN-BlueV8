@@ -3,6 +3,7 @@
 #define PCANBASICCONNECTION_H
 #include "canconnection.h"
 #include "pcandiagnostics.h"
+#include "capturenaming.h"
 #include <QFile>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -66,9 +67,10 @@ public:
     bool submitActiveFrames(const QList<CommFrame>& frames) override;
     SendTicket submitFrame(const CommFrame& frame) override;
     void flushActiveOutput(quint64 request) override;
-    // Issue #2: optional trial number and related video file name for the next session.json
-    // (recorded as given; nothing is published). Call before startCapture().
-    void setCaptureLabels(const QString& trialId, const QString& videoName);
+    // Issue #2: the related video file name (optional) for the next session.json; savvycan-cap#2:
+    // the AFM disabler chosen (it replaced the trial number) for its session.json and folder name.
+    // Recorded as given; nothing is published. Call before startCapture().
+    void setCaptureLabels(const QString& disabler, const QString& videoName);
     // Issue #2 audit: the folder the pre-Start check approved; the next session is created in
     // it even if the setting changes meanwhile. Ignored when a root was given at construction.
     void setNextSessionRoot(const QString& root);
@@ -133,6 +135,7 @@ private:
     struct SessionFolder {
         QString startPath, path, scenario;
         QStringList logic; // issue #16: the JS Logic versions run in it (jsv)
+        CaptureNaming::NameLabels labels; // savvycan-cap#2: its AFM disabler and Send Logic groups
         QDateTime localStart;
         bool send = false;
         int sequence = 0;
@@ -161,7 +164,7 @@ private:
     mutable QMutex mCaptureMetadataMutex;
     QMutex mControlMutex; // serialize Start/Stop acceptance without holding it during SDK work
     QString mCaptureScenario = QStringLiteral("Cruise");
-    QString mTrialId, mVideoName; // issue #2, optional operator labels; guarded like mCaptureScenario
+    QString mDisabler, mVideoName; // operator labels (issue #2, savvycan-cap#2); guarded like mCaptureScenario
     QString mNextSessionRoot;     // issue #2 audit; guarded like mCaptureScenario
     std::atomic<bool> mCaptureStopPending{false}, mStopInFlight{false};
     std::atomic<bool> mStartInFlight{false}, mStartSucceeded{false}, mRetirementInFlight{false};

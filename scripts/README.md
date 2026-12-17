@@ -130,7 +130,7 @@ temple 的省额度规则不会自动对本项目生效，规则写在 `AGENTS.m
   |---|---|---|
   | `todo.txt` | 监看追加，会话处理完删行 | Mod 的待办档 |
   | `events.log` | 监看 | 监看印过的每一行，被跳过的也在 |
-  | `watch.conf` | 会话，可以没有 | `REPOS="amzzoo/SavvyCAN-BlueV8"`（默认值，空格分隔可以写多个）、`INTERVAL=5` |
+  | `watch.conf` | 会话，可以没有 | `REPOS="amzzoo/SavvyCAN-BlueV8 amzzoo/savvycan-cap"`（默认值：维护者也在 savvycan-cap 开任务，#23 7803843780；空格分隔可以写多个）、`INTERVAL=5` |
   | `skip.txt` | 会话，可以没有 | 一行一个扩展正则；符合的变化只进 `events.log`，不进待办档 |
   | `watch.snapshot`、`watch.pid`、`watch.heartbeat`、`watch.stop` | 监看 | 状态，不用手改 |
 

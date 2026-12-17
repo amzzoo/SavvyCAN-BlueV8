@@ -558,6 +558,8 @@ void AfmSimPanel::startSending()
     // send session it runs on) names this version in its folder name and session.json.
     shared->addLogicVersion(logic.version);
     if (sessionSink) sessionSink->addLogicVersion(logic.version);
+    // savvycan-cap#2: the send session also names the groups this logic sends with (each change below).
+    if (sessionSink && !mRunGroups.isEmpty()) sessionSink->addLogicGroups(mRunGroupsOn);
     mState = State::Running;
     emit busyChanged(true);
     refresh();
@@ -1124,6 +1126,7 @@ void AfmSimPanel::setGroupOn(const QString &group, bool on)
         mShared->setActiveGroups(mRunGroupsOn);
         mGroupChanges.append(QJsonObject{{QStringLiteral("ms"), mShared->runUs() / 1000},
                                          {QStringLiteral("on"), QJsonArray::fromStringList(mRunGroupsOn)}});
+        if (mSessionSink) mSessionSink->addLogicGroups(mRunGroupsOn);
     }
     refreshGroups();
 }
