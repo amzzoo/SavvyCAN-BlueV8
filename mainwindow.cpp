@@ -289,11 +289,13 @@ MainWindow *MainWindow::getReference()
 namespace {
 // Issue #2: the optional trial/video fields (and the Vehicle State dropdowns, issue #4 7552123787)
 // follow the Vehicle State box (editable only while no capture is starting, running or stopping)
-// without touching the capture-control logic.
+// without touching the capture-control logic. `also`, when given, must hold too (call sync() when it
+// changes): savvycan-cap#4 17:13, Listen-Only is greyed while Send frames is checked.
 class EnabledMirror final : public QObject
 {
 public:
-    EnabledMirror(QWidget* source, QList<QWidget*> targets) : QObject(source), mSource(source), mTargets(std::move(targets))
+    EnabledMirror(QWidget* source, QList<QWidget*> targets, std::function<bool()> also = {})
+        : QObject(source), mSource(source), mTargets(std::move(targets)), mAlso(std::move(also))
     {
         source->installEventFilter(this);
         sync();
@@ -303,10 +305,15 @@ public:
         if (watched == mSource && event->type() == QEvent::EnabledChange) sync();
         return false;
     }
+    void sync()
+    {
+        const bool on = mSource->isEnabled() && (!mAlso || mAlso());
+        for (auto* w : mTargets) w->setEnabled(on);
+    }
 private:
-    void sync() { for (auto* w : mTargets) w->setEnabled(mSource->isEnabled()); }
     QWidget* mSource;
     QList<QWidget*> mTargets;
+    std::function<bool()> mAlso;
 };
 QBoxLayout* layoutHolding(QWidget* root, QWidget* widget)
 {
@@ -364,18 +371,7 @@ MainWindow::MainWindow(QWidget *parent) :
             row->insertWidget(at + 1, disablerRow);
             row->insertWidget(at + 2, video);
         }
-        // savvycan-cap#3 12:49 ("ack按钮加在 开始采集的下面？ 有ack 就ack"): checked, a capture's PCAN
-        // acknowledges the frames it receives (listen-only OFF) and sends none; unchecked (each time the
-        // program starts), listen-only as before. Fixed for a session from its Start, like the labels.
-        auto* ack = new QCheckBox(tr("ACK"), this);
-        ack->setObjectName(QStringLiteral("cbCaptureAck"));
-        ack->setToolTip(tr("Checked: the capture's PCAN acknowledges every frame it receives (listen-only off) and "
-                           "sends nothing. With a wrong bitrate it then disturbs the bus with error frames. "
-                           "Unchecked: listen-only. A Start with Send frames checked acknowledges anyway. "
-                           "Saved in session.json (pcan_acknowledges) and in the folder name (ack instead of listen)."));
-        if (auto* row = layoutHolding(ui->centralWidget, ui->btnTraceCapture))
-            row->insertWidget(row->indexOf(ui->btnTraceCapture) + 1, ack);
-        new EnabledMirror(ui->leVehicleState, {vehicleStatePicker, disablerRow, video, ack});
+        new EnabledMirror(ui->leVehicleState, {vehicleStatePicker, disablerRow, video});
     }
     // Issue #2: readiness summary; checked at startup without blocking. Placed in the right panel below.
     readinessPanel = new ReadinessPanel(this);
@@ -555,8 +551,9 @@ MainWindow::MainWindow(QWidget *parent) :
             const auto* video = findChild<QLineEdit*>(QStringLiteral("leCaptureVideoName"));
             static_cast<PCANBasicConnection*>(connection)->setCaptureLabels(disabler ? disabler->currentText() : QString(),
                                                                              video ? video->text() : QString());
-            const auto* ack = findChild<QCheckBox*>(QStringLiteral("cbCaptureAck")); // savvycan-cap#3
-            static_cast<PCANBasicConnection*>(connection)->setCaptureAcknowledges(ack && ack->isChecked());
+            // savvycan-cap#3 / #4 17:13: acknowledges only with Listen-Only found and unchecked.
+            const auto* listenOnly = findChild<QCheckBox*>(QStringLiteral("cbCaptureListenOnly"));
+            static_cast<PCANBasicConnection*>(connection)->setCaptureAcknowledges(listenOnly && !listenOnly->isChecked());
             static_cast<PCANBasicConnection*>(connection)->setNextSessionRoot(readinessPanel->sessionRoot());
         }
 #endif
@@ -641,6 +638,25 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->btnCaptureToggle), sendSessionWindow);
     connect(sendSessionWindow, &SendSessionWindow::openSettings, this,
             [this] { BlueV8SettingsDialog::showShared(this, BlueV8SettingsDialog::Page::Send); });
+    if (auto* sendFrames = sendSessionWindow->findChild<QCheckBox*>(QStringLiteral("sendFrames"))) {
+        // savvycan-cap#4 17:13 ("ack checkbox放在send frame旁边吧 改成 Listen-Only"); was "ACK" beside Start
+        // (savvycan-cap#3 12:49). Checked (each time the program starts): a capture's PCAN is listen-only as
+        // before; unchecked: it acknowledges the frames it receives (listen-only OFF) and sends none. Fixed
+        // for a session from its Start, like the labels; greyed while Send frames is checked, since a send
+        // session acknowledges (and transmits) whatever this box shows.
+        auto* listenOnly = new QCheckBox(tr("Listen-Only"), this);
+        listenOnly->setObjectName(QStringLiteral("cbCaptureListenOnly"));
+        listenOnly->setChecked(true);
+        listenOnly->setToolTip(tr("Checked: the capture's PCAN only listens: it acknowledges nothing and sends nothing. "
+                                  "Unchecked: it acknowledges every frame it receives (listen-only off) and sends nothing; "
+                                  "with a wrong bitrate it then disturbs the bus with error frames. "
+                                  "Greyed while Send frames is checked: a Start with Send frames acknowledges and sends. "
+                                  "Saved in session.json (pcan_acknowledges) and in the folder name (listen or ack)."));
+        if (auto* row = layoutHolding(sendSessionWindow, sendFrames))
+            row->insertWidget(row->indexOf(sendFrames) + 1, listenOnly);
+        auto* mirror = new EnabledMirror(ui->leVehicleState, {listenOnly}, [sendFrames] { return !sendFrames->isChecked(); });
+        connect(sendFrames, &QCheckBox::toggled, mirror, &EnabledMirror::sync);
+    }
     {
         // Issue #4 7538044052: the right panel, top to bottom: Vehicle State (its dropdowns and box,
         // 7552123787), AFM disabler (savvycan-cap#2), video file name, Send Logic, Send frames, PCAN connection and

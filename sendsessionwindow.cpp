@@ -26,8 +26,13 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     mSendFrames->setObjectName(QStringLiteral("sendFrames"));
     mSendFrames->setChecked(true);
     mSendFrames->setToolTip(tr("Checked: Start captures and sends the frames of the signed JS logic (the PCAN transmits and "
-                               "acknowledges frames on the bus). Unchecked: Start only captures, listen-only."));
-    layout->addWidget(mSendFrames);
+                               "acknowledges frames on the bus). Unchecked: Start only captures, listen-only unless "
+                               "Listen-Only beside it is unchecked."));
+    // savvycan-cap#4 17:13: a row of its own; the main window puts Listen-Only beside it.
+    auto* sendRow = new QHBoxLayout;
+    sendRow->addWidget(mSendFrames);
+    sendRow->addStretch(1);
+    layout->addLayout(sendRow);
     // Issue #4 7533130257: the send-session settings (with the AFM and diagnostic parameters) are in
     // File > BlueV8 Settings, Send and diagnostics; a session uses the saved ones from its Start.
     auto* settings = new QPushButton(tr("Send settings (BlueV8 Settings)…"), this);

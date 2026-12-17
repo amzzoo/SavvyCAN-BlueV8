@@ -596,6 +596,31 @@ private slots:
         for (int i = 0; i < disabler->count(); ++i) choices << disabler->itemText(i);
         QCOMPARE(choices, QStringList({"Boost", "MaxCylinder", "Carbyte", "BlueV8", "None"}));
         QCOMPARE(disabler->currentText(), QStringLiteral("None"));
+        // savvycan-cap#4 17:13: Listen-Only (was ACK beside Start, savvycan-cap#3) right after Send frames in its
+        // row, checked at first; greyed while Send frames is checked (a send session acknowledges) or the
+        // Vehicle State box is locked by a capture. tst_logging captureControlsStartStopAndScenario: what it does.
+        QVERIFY(!window->findChild<QCheckBox *>(QStringLiteral("cbCaptureAck")));
+        auto *listenOnly = window->findChild<QCheckBox *>(QStringLiteral("cbCaptureListenOnly"));
+        auto *sendFrames = window->sendSessionWindow->findChild<QCheckBox *>(QStringLiteral("sendFrames"));
+        QVERIFY(listenOnly && sendFrames);
+        QCOMPARE(listenOnly->text(), QStringLiteral("Listen-Only"));
+        QVERIFY(listenOnly->isChecked());
+        QBoxLayout *sendRow = nullptr;
+        for (auto *l : window->sendSessionWindow->findChildren<QBoxLayout *>())
+            if (l->indexOf(sendFrames) >= 0) sendRow = l;
+        QVERIFY(sendRow && sendRow->direction() == QBoxLayout::LeftToRight);
+        QCOMPARE(sendRow->indexOf(listenOnly), sendRow->indexOf(sendFrames) + 1);
+        QVERIFY(window->ui->leVehicleState->isEnabled());
+        const bool sending = sendFrames->isChecked();
+        const auto resend = qScopeGuard([&] { sendFrames->setChecked(sending); window->ui->leVehicleState->setEnabled(true); });
+        sendFrames->setChecked(true);
+        QVERIFY(!listenOnly->isEnabled());
+        sendFrames->setChecked(false);
+        QVERIFY(listenOnly->isEnabled());
+        window->ui->leVehicleState->setEnabled(false);
+        QVERIFY(!listenOnly->isEnabled());
+        window->ui->leVehicleState->setEnabled(true);
+        QVERIFY(listenOnly->isEnabled());
         for (int i = 0; i < right->indexOf(window->ui->lblVehicleState); ++i) {
             QWidget *w = right->itemAt(i)->widget();
             QVERIFY2(!w || w->isHidden(), qPrintable(w->objectName() + QStringLiteral(" shown above Vehicle State")));
