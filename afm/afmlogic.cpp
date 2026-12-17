@@ -111,21 +111,23 @@ bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
                              size_t(message.size())) != 0)
         return fail(error, QStringLiteral("authenticity check failed (signature)"));
     QString why;
-    if (!declaredGroups(candidate.script, &candidate.groups, &why)) return fail(error, why);
+    if (!declaredGroups(candidate.script, &candidate.groups, &why, &candidate.engageGroups)) return fail(error, why);
     if (out) *out = candidate;
     return true;
 }
 
-bool declaredGroups(const QString &script, QStringList *groups, QString *error)
+namespace {
+// One top-level list of names, `var <name> = ["A", "B"];`, read from the script's text.
+bool declaredList(const QString &script, const QString &name, QStringList *names, QString *error)
 {
-    if (groups) groups->clear();
-    // var, let or const sendGroups = [   (not the end of a longer name, nor a property x.sendGroups)
-    static const QRegularExpression declaration(QStringLiteral("(?<![\\w$.])(?:var|let|const)\\s+sendGroups\\s*=\\s*\\["));
+    names->clear();
+    // var, let or const <name> = [   (not the end of a longer name, nor a property x.<name>)
+    const QRegularExpression declaration(QStringLiteral("(?<![\\w$.])(?:var|let|const)\\s+%1\\s*=\\s*\\[").arg(name));
     QRegularExpressionMatchIterator matches = declaration.globalMatch(script);
     if (!matches.hasNext()) return true;
     const QRegularExpressionMatch first = matches.next();
-    const QString hint = QStringLiteral(" (write it once as: var sendGroups = [\"Idle\", \"Cylinders\"];)");
-    if (matches.hasNext()) return fail(error, QStringLiteral("sendGroups: declared more than once") + hint);
+    const QString hint = QStringLiteral(" (write it once as: var %1 = [\"Idle\", \"Cylinders\"];)").arg(name);
+    if (matches.hasNext()) return fail(error, name + QStringLiteral(": declared more than once") + hint);
     // The list ends at the first ] outside a double-quoted string.
     const qsizetype begin = first.capturedEnd() - 1;
     qsizetype end = -1;
@@ -142,21 +144,38 @@ bool declaredGroups(const QString &script, QStringList *groups, QString *error)
             end = i;
         }
     }
-    if (end < 0) return fail(error, QStringLiteral("sendGroups: the list is not closed with ]") + hint);
+    if (end < 0) return fail(error, name + QStringLiteral(": the list is not closed with ]") + hint);
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(script.mid(begin, end - begin + 1).toUtf8(), &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isArray())
-        return fail(error, QStringLiteral("sendGroups: must be a list of names in double quotes") + hint);
-    QStringList names;
+        return fail(error, name + QStringLiteral(": must be a list of names in double quotes") + hint);
+    QStringList found;
     const QJsonArray list = document.array();
     for (const QJsonValue &value : list) {
         if (!value.isString() || value.toString().trimmed().isEmpty())
-            return fail(error, QStringLiteral("sendGroups: each group must be a name, not empty") + hint);
-        if (names.contains(value.toString()))
-            return fail(error, QStringLiteral("sendGroups: \"%1\" is listed twice").arg(value.toString()));
-        names.append(value.toString());
+            return fail(error, name + QStringLiteral(": each group must be a name, not empty") + hint);
+        if (found.contains(value.toString()))
+            return fail(error, QStringLiteral("%1: \"%2\" is listed twice").arg(name, value.toString()));
+        found.append(value.toString());
     }
-    if (groups) *groups = names;
+    *names = found;
+    return true;
+}
+} // namespace
+
+bool declaredGroups(const QString &script, QStringList *groups, QString *error, QStringList *engage)
+{
+    if (groups) groups->clear();
+    if (engage) engage->clear();
+    QStringList send, waiting;
+    if (!declaredList(script, QStringLiteral("sendGroups"), &send, error)) return false;
+    // Issue #23 7804476605 (the manual switch, Engage): each group that waits for it is a send group.
+    if (!declaredList(script, QStringLiteral("engageGroups"), &waiting, error)) return false;
+    for (const QString &group : waiting)
+        if (!send.contains(group))
+            return fail(error, QStringLiteral("engageGroups: \"%1\" is not in sendGroups").arg(group));
+    if (groups) *groups = send;
+    if (engage) *engage = waiting;
     return true;
 }
 

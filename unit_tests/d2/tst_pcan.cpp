@@ -913,6 +913,11 @@ private slots:
         restartSessionNumbers();
         auto api=std::make_shared<FakeApi>(); api->continuousData=true; // a TRC file in every session
         PCANBasicConnection c("PCAN_USBBUS1",500000,dir.path(),api);
+        // CI #262 (50053638672) once saw the first Stop return false, which never happened locally
+        // in 40 runs: a failing Stop says why (each refusal emits error()).
+        QMutex errorsMutex; QStringList errors;
+        QObject::connect(&c,&CANConnection::error,[&](const QString& m) { QMutexLocker l(&errorsMutex); errors<<m; });
+        const auto why=[&] { QMutexLocker l(&errorsMutex); return errors.isEmpty() ? QStringLiteral("no error() emitted") : errors.join(" | "); };
         QString appStarted;
         QList<QStringList> layouts;
         for (int i=1;i<=3;++i) {
@@ -924,11 +929,11 @@ private slots:
             QCOMPARE(c.captureControlState().directory,atStart);
             QVERIFY(CaptureNaming::renamePending(atStart));
             QTest::qWait(i==2 ? 1700 : 300);
-            if (i==1) QVERIFY(c.stopCapture());
+            if (i==1) QVERIFY2(c.stopCapture(),qPrintable(why()));
             else if (i==2) {
-                QVERIFY(c.requestCaptureStop());
-                QTRY_VERIFY_WITH_TIMEOUT(!c.captureControlState().stopInFlight,6000);
-            } else QVERIFY(c.prepareForDestruction());
+                QVERIFY2(c.requestCaptureStop(),qPrintable(why()));
+                QTRY_VERIFY2_WITH_TIMEOUT(!c.captureControlState().stopInFlight,qPrintable(why()),6000);
+            } else QVERIFY2(c.prepareForDestruction(),qPrintable(why()));
             const qint64 ms=elapsed.elapsed();
             bool pending=true;
             const QString folder=CaptureNaming::currentPath(atStart,&pending), name=QFileInfo(folder).fileName();
@@ -1210,7 +1215,7 @@ private slots:
         // Issue #16: the JS Logic run on the session starts after it (AfmSimPanel::startSending); a
         // version run twice is named once. savvycan-cap#2: its groups on at its start and each change.
         sink->addLogicVersion("1.5.0"); sink->addLogicVersion("1.5.0");
-        sink->addLogicGroups({"Idle","Cylinders"}); sink->addLogicGroups({"Idle"});
+        sink->addLogicGroups({"Idle","Cylinders"}); sink->addLogicGroups({"Idle"},true);
         const QString atStart=c.sessionDirectory();
         QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_send_S\\d{2,}$").match(QFileInfo(atStart).fileName()).hasMatch(),qPrintable(atStart));
         QVERIFY(stopAndWait(c));
@@ -1232,6 +1237,9 @@ private slots:
         QCOMPARE(groups.size(),2);
         QCOMPARE(groups[0].toObject()["on"].toArray(),QJsonArray({"Idle","Cylinders"}));
         QCOMPARE(groups[1].toObject()["on"].toArray(),QJsonArray({"Idle"}));
+        // Issue #23 7804476605: each entry says whether Engage was pressed.
+        QCOMPARE(groups[0].toObject()["engaged"],QJsonValue(false));
+        QCOMPARE(groups[1].toObject()["engaged"],QJsonValue(true));
         for (const QJsonValue& g : groups) QVERIFY(QDateTime::fromString(g.toObject()["at"].toString(),Qt::ISODateWithMs).isValid());
         QVERIFY(QFile::exists(QDir(folder).filePath(o["trace_filename_prefix"].toString()+"PCAN_USBBUS1.trc")));
         QString kept;

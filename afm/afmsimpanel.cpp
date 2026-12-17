@@ -199,6 +199,10 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     groupsButton->setPopupMode(QToolButton::InstantPopup);
     groupsButton->setMenu(new StayOpenMenu(groupsButton));
     mGroupsOff = QSettings().value(QLatin1String(GroupsOffSetting)).toStringList();
+    engageButton = new QPushButton(tr("Engage"), this);
+    engageButton->setObjectName(QStringLiteral("afmEngageButton"));
+    engageButton->setCheckable(true);
+    connect(engageButton, &QPushButton::toggled, this, &AfmSimPanel::setEngaged);
     startButton = new QPushButton(tr("Start Sending"), this);
     stopButton = new QPushButton(tr("Stop Sending"), this);
     auto *layout = new QVBoxLayout(this);
@@ -206,7 +210,7 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     // Issue #23 7803651042 ("软件宽度照这个来", V242.249 at 977 wide): Groups under Update AFM Logic,
     // not beside it, so the panel is no wider than before.
     groupsButton->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    for (QWidget *widget : std::initializer_list<QWidget *>{versionLabel, modeLabel, withCaptureBox, updateButton, groupsButton})
+    for (QWidget *widget : std::initializer_list<QWidget *>{versionLabel, modeLabel, withCaptureBox, updateButton, groupsButton, engageButton})
         layout->addWidget(widget);
     for (QWidget *widget : std::initializer_list<QWidget *>{startButton, stopButton, statusLabel})
         layout->addWidget(widget);
@@ -470,8 +474,15 @@ void AfmSimPanel::startSending()
     // Issue #23: the run starts with the groups on as the menu has them.
     mRunGroups = logic.groups;
     mRunGroupsOn = groupsOn(mRunGroups);
+    // Issue #23 7804476605: Engage is up at the start of every run.
+    mRunEngageGroups = logic.engageGroups;
+    mEngaged = false;
+    {
+        const QSignalBlocker block(engageButton);
+        engageButton->setChecked(false);
+    }
     mGroupChanges = QJsonArray();
-    shared->setActiveGroups(mRunGroupsOn);
+    shared->setActiveGroups(runGroupsActive(), mEngaged);
     QJsonObject record{{QStringLiteral("event"), QStringLiteral("start")},
                        {QStringLiteral("logicVersion"), mRunLogicVersion},
                        {QStringLiteral("logicSha256"), mRunLogicSha256},
@@ -481,9 +492,15 @@ void AfmSimPanel::startSending()
                        {QStringLiteral("pcanLiveInput"), pcanMode},
                        {QStringLiteral("lastCaptureDirectory"), captureDirectory}};
     if (pcan) record.insert(QStringLiteral("pcanStartRequest"), qint64(0)); // the capture starts after this record
-    if (!mRunGroups.isEmpty())
-        record.insert(QStringLiteral("groups"), QJsonObject{{QStringLiteral("declared"), QJsonArray::fromStringList(mRunGroups)},
-                                                            {QStringLiteral("on"), QJsonArray::fromStringList(mRunGroupsOn)}});
+    if (!mRunGroups.isEmpty()) {
+        QJsonObject groups{{QStringLiteral("declared"), QJsonArray::fromStringList(mRunGroups)},
+                           {QStringLiteral("on"), QJsonArray::fromStringList(runGroupsActive())}};
+        if (!mRunEngageGroups.isEmpty()) {
+            groups.insert(QStringLiteral("engage"), QJsonArray::fromStringList(mRunEngageGroups));
+            groups.insert(QStringLiteral("engaged"), mEngaged);
+        }
+        record.insert(QStringLiteral("groups"), groups);
+    }
     QJsonObject runSettings{{QStringLiteral("callLimitMs"), mConfig.run.callLimitMs},
                             {QStringLiteral("threadEndMs"), mConfig.run.threadEndMs},
                             {QStringLiteral("inputQueue"), mConfig.run.inputQueue},
@@ -549,17 +566,18 @@ void AfmSimPanel::startSending()
     mThread->start();
     const QString script = logic.script;
     const QStringList groups = logic.groups;
+    const QStringList engage = logic.engageGroups;
     AfmSimWorker *worker = mWorker;
     const bool transmit = mTransmit;
-    QMetaObject::invokeMethod(worker, [worker, script, replay, live, transmit, diagnostics, groups] {
-        worker->begin(script, replay, live, transmit, diagnostics, groups);
+    QMetaObject::invokeMethod(worker, [worker, script, replay, live, transmit, diagnostics, groups, engage] {
+        worker->begin(script, replay, live, transmit, diagnostics, groups, engage);
     }, Qt::QueuedConnection);
     // Issue #16: the PCAN session this run takes its input from (the capture it starts with, or the
     // send session it runs on) names this version in its folder name and session.json.
     shared->addLogicVersion(logic.version);
     if (sessionSink) sessionSink->addLogicVersion(logic.version);
     // savvycan-cap#2: the send session also names the groups this logic sends with (each change below).
-    if (sessionSink && !mRunGroups.isEmpty()) sessionSink->addLogicGroups(mRunGroupsOn);
+    if (sessionSink && !mRunGroups.isEmpty()) sessionSink->addLogicGroups(runGroupsActive(), mEngaged);
     mState = State::Running;
     emit busyChanged(true);
     refresh();
@@ -944,9 +962,12 @@ QJsonObject AfmSimPanel::stopRecord(const AfmSimSummary &summary, const QString 
         record.insert(QStringLiteral("pcan"), pcan);
     }
     // Issue #23: the groups on at the end and each change during the run (ms on the run clock).
-    if (!mRunGroups.isEmpty())
-        record.insert(QStringLiteral("groups"), QJsonObject{{QStringLiteral("on"), QJsonArray::fromStringList(mRunGroupsOn)},
-                                                            {QStringLiteral("changes"), mGroupChanges}});
+    if (!mRunGroups.isEmpty()) {
+        QJsonObject groups{{QStringLiteral("on"), QJsonArray::fromStringList(runGroupsActive())},
+                           {QStringLiteral("changes"), mGroupChanges}};
+        if (!mRunEngageGroups.isEmpty()) groups.insert(QStringLiteral("engaged"), mEngaged);
+        record.insert(QStringLiteral("groups"), groups);
+    }
     return record;
 }
 
@@ -1092,12 +1113,15 @@ void AfmSimPanel::refreshGroups()
     const bool run = mState != State::Idle;
     const QStringList groups = run ? mRunGroups : mStore.current().groups;
     const QStringList on = run ? mRunGroupsOn : groupsOn(groups);
+    const QStringList engage = run ? mRunEngageGroups : mStore.current().engageGroups;
     QMenu *menu = groupsButton->menu();
-    if (groups != mMenuGroups) {
+    if (groups != mMenuGroups || engage != mMenuEngageGroups) {
         mMenuGroups = groups;
+        mMenuEngageGroups = engage;
         menu->clear();
         for (const QString &group : groups) {
-            QAction *action = menu->addAction(QString(group).replace(QLatin1Char('&'), QLatin1String("&&")));
+            QAction *action = menu->addAction(QString(group).replace(QLatin1Char('&'), QLatin1String("&&"))
+                                              + (engage.contains(group) ? tr("  (waits for Engage)") : QString()));
             action->setData(group);
             action->setCheckable(true);
             connect(action, &QAction::toggled, this, [this, group](bool checked) { setGroupOn(group, checked); });
@@ -1113,6 +1137,17 @@ void AfmSimPanel::refreshGroups()
     groupsButton->setToolTip(groups.isEmpty() ? tr("The logic declares no send groups (sendGroups): it runs as a whole")
                                               : tr("The logic's send groups: each one on or off at once, also while it "
                                                    "runs; the choice is remembered"));
+    // Issue #23 7804476605: pressable while a logic with engageGroups runs; up otherwise.
+    if (!run && engageButton->isChecked()) {
+        const QSignalBlocker block(engageButton);
+        engageButton->setChecked(false);
+    }
+    engageButton->setEnabled(run && !mRunEngageGroups.isEmpty());
+    engageButton->setText(run && mEngaged ? tr("Engaged") : tr("Engage"));
+    engageButton->setToolTip(engage.isEmpty()
+                                 ? tr("The logic declares no engageGroups: none of its groups waits for Engage")
+                                 : tr("Waiting for Engage: %1. Press it while the logic runs to turn them on, press again "
+                                      "to turn them off; it is up at the start of every run").arg(engage.join(QStringLiteral(", "))));
 }
 
 void AfmSimPanel::setGroupOn(const QString &group, bool on)
@@ -1123,10 +1158,35 @@ void AfmSimPanel::setGroupOn(const QString &group, bool on)
     // The running logic sees it from its next call; the stop record keeps when it changed.
     if (mState != State::Idle && mShared && mRunGroups.contains(group)) {
         mRunGroupsOn = groupsOn(mRunGroups);
-        mShared->setActiveGroups(mRunGroupsOn);
-        mGroupChanges.append(QJsonObject{{QStringLiteral("ms"), mShared->runUs() / 1000},
-                                         {QStringLiteral("on"), QJsonArray::fromStringList(mRunGroupsOn)}});
-        if (mSessionSink) mSessionSink->addLogicGroups(mRunGroupsOn);
+        groupsChanged();
     }
     refreshGroups();
+}
+
+void AfmSimPanel::setEngaged(bool on)
+{
+    if (mState != State::Idle && mShared && !mRunEngageGroups.isEmpty() && on != mEngaged) {
+        mEngaged = on;
+        groupsChanged();
+    }
+    refreshGroups();
+}
+
+QStringList AfmSimPanel::runGroupsActive() const
+{
+    if (mEngaged) return mRunGroupsOn;
+    QStringList active;
+    for (const QString &group : mRunGroupsOn)
+        if (!mRunEngageGroups.contains(group)) active.append(group);
+    return active;
+}
+
+void AfmSimPanel::groupsChanged()
+{
+    const QStringList active = runGroupsActive();
+    mShared->setActiveGroups(active, mEngaged);
+    QJsonObject change{{QStringLiteral("ms"), mShared->runUs() / 1000}, {QStringLiteral("on"), QJsonArray::fromStringList(active)}};
+    if (!mRunEngageGroups.isEmpty()) change.insert(QStringLiteral("engaged"), mEngaged);
+    mGroupChanges.append(change);
+    if (mSessionSink) mSessionSink->addLogicGroups(active, mEngaged);
 }

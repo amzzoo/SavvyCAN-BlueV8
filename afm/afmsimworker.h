@@ -164,10 +164,11 @@ public:
 
     // Issue #23 7803210799: the logic's send groups that are on (Send Logic > Groups). The GUI sets
     // them before the run starts and whenever the menu changes; the logic sees the change
-    // (sim.groupActive) from its next call on.
-    void setActiveGroups(const QStringList &groups);
+    // (sim.groupActive) from its next call on. engaged (issue #23 7804476605): the manual switch,
+    // Send Logic > Engage (sim.engaged()); a group in engageGroups is in `groups` only while it is on.
+    void setActiveGroups(const QStringList &groups, bool engaged = false);
     // Simulation thread: true, with the groups on now, when they changed since *seen (then updated).
-    bool activeGroupsSince(quint64 *seen, QStringList *groups) const;
+    bool activeGroupsSince(quint64 *seen, QStringList *groups, bool *engaged) const;
 
     std::atomic<bool> stopping{false};
     std::atomic<bool> ended{false}; // simulation thread: finish() is done, its report is on its way
@@ -212,6 +213,7 @@ private:
 
     mutable QMutex mGroupsMutex;
     QStringList mActiveGroups;
+    bool mEngaged = false;
     std::atomic<quint64> mGroupsVersion{0}; // 0: never set (the run starts with every group on)
 };
 
@@ -255,9 +257,10 @@ public:
     // session; otherwise outputs are only counted. diagnostics: isotp/uds calls go to
     // the diagnostics bridge (a PCAN send session runs); otherwise every send is refused.
     // groups (issue #23): the send groups the script declares (AfmLogic::declaredGroups); which
-    // are on comes from AfmSimShared::setActiveGroups.
+    // are on comes from AfmSimShared::setActiveGroups. engageGroups (issue #23 7804476605): those of
+    // them that wait for Engage, checked against the logic's own list like groups.
     void begin(const QString &script, const QVector<CommFrame> &replay, bool live, bool transmit,
-               bool diagnostics = false, const QStringList &groups = {});
+               bool diagnostics = false, const QStringList &groups = {}, const QStringList &engageGroups = {});
     void finish();
 
 signals:
