@@ -84,6 +84,7 @@ private:
     QString mEndReason;
     QString mSessionDirectory, mMessage, mStatusText;
     bool mRecordProblem = false;
+    bool mRecordOpenFailed = false; // a record could not be opened (openRecords); review L9: not read from the text
     bool mSessionEnded = false, mStopRequested = false;
     bool mRecordFinal = true; // false from Start until the ended session's records are final
     QElapsedTimer mEnded;     // since the session ended (exitWaits)

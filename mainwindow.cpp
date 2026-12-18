@@ -439,6 +439,7 @@ MainWindow::MainWindow(QWidget *parent) :
     // Issue #2 audit: only finished session ZIPs are uploaded, from every entry point.
     R2UploadDialog::finalZipCheck = [](const QString& zip, QString* why) { return SessionZip::isFinalZip(zip, why); };
     auto afmStarting = std::make_shared<bool>(false); // AFM about to open its session (issue #4 audit)
+    mCaptureStarting = [captureUi, afmStarting] { return captureUi->busy || *afmStarting; }; // review H1
     auto captureTick = std::make_shared<std::function<void()>>();
     *captureTick = [this, captureUi, afmStarting] {
         int count = 0;
@@ -1351,31 +1352,51 @@ void MainWindow::restartApp()
 
 // The close is exactly X's: the live session is stopped and saved by the close rules, and every
 // question can still cancel it, which also cancels the start.
-void MainWindow::closeThenStart(const QString &program, const QStringList &arguments)
+void MainWindow::closeThenStart(const QString &program, const QStringList &arguments, const QByteArray &sha256)
 {
-    mStartAfterClose = {program, arguments};
+    mStartAfterClose = {program, arguments, sha256};
     close();
 }
 
 void MainWindow::checkForUpdate()
 {
     auto* updater = new AppUpdater(AppUpdate::parseVersion(BlueV8Build::version()), this);
-    connect(updater, &AppUpdater::newerVersion, this, [this, updater] { offerUpdate(updater); });
+    connect(updater, &AppUpdater::newerVersion, this, [this, updater] { offerUpdate(updater, AppUpdate::downloadPath()); });
     updater->check();
+}
+
+// Review H1 (guard): the update's close (as X: it ends the live session and shuts the PCAN connections)
+// waits while something it would stop or cancel is under way: the Send Logic, a capture or send session
+// (running, starting, stopping, or its records still being closed), the Start/Stop button's work, an
+// Upload Selected or a check, ZIP or Upload of Capture Result, an R2 upload, an open dialog, or a close
+// that is already running.
+bool MainWindow::updateMustWait() const
+{
+    if (afmPanel && afmPanel->isBusy()) return true;
+    if (mCaptureStarting && mCaptureStarting()) return true;
+    for (auto* connection : CANConManager::getInstance()->getConnections()) {
+        const auto s = connection->captureControlState();
+        if (s.supported && (s.active || s.startInFlight || s.stopInFlight)) return true;
+    }
+    if (sendSessionWindow && sendSessionWindow->exitWaits()) return true;
+    if (sessionsPanel && (sessionsPanel->uploadingSelected() || sessionsPanel->working())) return true;
+    if (BlueV8Load::shared().networkActive.load()) return true;
+    if (QApplication::activeModalWidget()) return true;
+    return mClosePreflightInProgress || mClosePending || mCloseStopping || mCloseAfterAfm;
 }
 
 // savvycan-cap#7 (maintainer 22:48): "如果有新版本，启动软件后就弹出菜单问要不要下载更新". Download: the
 // installer is downloaded and its SHA-256 checked against GitHub's; only a file that matches is
 // started, after the program has closed (the installer cannot replace a running SavvyCAN.exe).
 // Later: nothing; the next start asks again.
-void MainWindow::offerUpdate(AppUpdater *updater)
+void MainWindow::offerUpdate(AppUpdater *updater, const QString &downloadPath)
 {
     const QString version = updater->release().version;
     QMessageBox question(QMessageBox::Question, tr("BlueV8 Update"),
         tr("A new version %1 is available. Download the update?").arg(version), QMessageBox::NoButton, this);
     auto* download = question.addButton(tr("Download"), QMessageBox::AcceptRole);
-    question.addButton(tr("Later"), QMessageBox::RejectRole);
-    question.setDefaultButton(download);
+    auto* later = question.addButton(tr("Later"), QMessageBox::RejectRole);
+    question.setDefaultButton(later); // review M2: Enter does not start a download
     question.exec();
     if (question.clickedButton() != download) return;
 
@@ -1395,17 +1416,44 @@ void MainWindow::offerUpdate(AppUpdater *updater)
         progress->setMaximum(100);
         progress->setValue(int(received * 100 / total));
     });
-    // Deleted at once (not deleteLater), so it is not left on screen behind the warning below.
     QPointer<QProgressDialog> shown(progress);
-    connect(updater, &AppUpdater::downloaded, this, [this, shown](const QString &path) {
+    // The window goes when the download fails or the install starts: deleted at once (not deleteLater),
+    // so it is not left on screen behind the warning below; that is not a cancel.
+    const auto dismiss = [updater, shown] {
+        if (!shown) return;
+        shown->disconnect(updater);
         delete shown.data();
-        closeThenStart(path, {});
+    };
+    // Review M2: closing this window (X: canceled, Esc: rejected) cancels the download or the install
+    // that waits for it (below): nothing closes or is installed, and the file is removed. Deleted, so
+    // its reset() cannot show it again.
+    const auto cancel = [updater, shown] {
+        updater->cancel();
+        if (shown) shown->deleteLater();
+    };
+    connect(progress, &QProgressDialog::canceled, updater, cancel);
+    connect(progress, &QDialog::rejected, updater, cancel);
+    connect(updater, &AppUpdater::downloaded, this, [this, updater, shown, dismiss, version](const QString &path) {
+        if (!shown) return;
+        const QByteArray sha256 = updater->release().sha256;
+        // Review H1: the close that installs it never interrupts work (updateMustWait); until then this
+        // window stays, says so in one line, and closing it cancels the install. Checked on every tick.
+        shown->setLabelText(tr("BlueV8 %1 is ready; it installs once the current work has ended.").arg(version));
+        const auto installWhenIdle = [this, dismiss, path, sha256] {
+            if (updateMustWait()) return;
+            const QString installer = path;
+            const QByteArray digest = sha256;
+            dismiss(); // also ends this check (the window is its context)
+            closeThenStart(installer, {}, digest);
+        };
+        connect(&updateTimer, &QTimer::timeout, shown.data(), installWhenIdle);
+        installWhenIdle();
     });
-    connect(updater, &AppUpdater::downloadFailed, this, [this, shown, version](const QString &reason) {
-        delete shown.data();
+    connect(updater, &AppUpdater::downloadFailed, this, [this, dismiss, version](const QString &reason) {
+        dismiss();
         QMessageBox::warning(this, tr("BlueV8 Update"), tr("BlueV8 %1 was not installed.\n\n%2").arg(version, reason));
     });
-    updater->download(AppUpdate::downloadPath());
+    updater->download(downloadPath);
 }
 
 
@@ -1577,6 +1625,9 @@ bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    // Review L4: X (a close from the window system) is the operator's choice to exit, as File > Exit is,
+    // also while the close of a Restart or an update still waits: the last choice counts.
+    if (event->spontaneous()) mStartAfterClose = {};
     // A modal confirmation can process another close event. Only one preflight
     // or asynchronous retirement transaction may run at a time.
     if (mClosePreflightInProgress || mClosePending || mCloseStopping) { event->ignore(); return; }

@@ -6230,8 +6230,24 @@ private slots:
         QVERIFY(!panel.selected(s[1])); // hiding unticks it: nothing hidden is uploaded
         QVERIFY(!panel.selectFailedButton()->isEnabled());
         panel.setSelected(s[1], true); QVERIFY(!panel.selected(s[1]));
+        // Review L6: the Select menu's count of the day leaves the hidden row out.
+        auto* days = panel.findChild<QMenu*>("menuSelectDay"); QVERIFY(days);
+        emit days->aboutToShow();
+        QCOMPARE(days->actions().size(), 1); QVERIFY2(days->actions().at(0)->text().endsWith(" (3)"), qPrintable(days->actions().at(0)->text()));
         hide->setChecked(false);
         QVERIFY(!table->isRowHidden(1));
+        emit days->aboutToShow();
+        QVERIFY2(days->actions().at(0)->text().endsWith(" (4)"), qPrintable(days->actions().at(0)->text()));
+        // Review L6 (guard): Upload Selected never uploads a hidden row, even one still ticked (the rows
+        // not redrawn yet when it was hidden).
+        panel.setSelected(s[1], true); QVERIFY(panel.selected(s[1]));
+        { const QSignalBlocker quiet(hide); hide->setChecked(true); }
+        QVERIFY(panel.selected(s[1]));
+        panel.uploadSelected();
+        QVERIFY(!panel.uploadingSelected());
+        QCOMPARE(done.count(), 2); QCOMPARE(int(r2.s3.objects.size()), before + 2);
+        hide->setChecked(false);
+        panel.setSelected(s[1], false);
         panel.selectFailedButton()->click();
         QVERIFY(panel.selected(s[1])); QVERIFY(!panel.selected(s[0]) && !panel.selected(s[2]) && !panel.selected(s[3]));
         QCOMPARE(panel.uploadSelectedButton()->text(), QString("Upload Selected (1)"));

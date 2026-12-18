@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "appupdate.h"
 #include <QApplication>
 #include <QKeyEvent>
 #include <QTranslator>
@@ -109,7 +110,12 @@ int main(int argc, char *argv[])
     delete a.mainWindow; a.mainWindow = NULL;
     if (!next.program.isEmpty()) {
         settings.sync();
-        if (!QProcess::startDetached(next.program, next.arguments))
+        // Review L2: the installer is checked once more just before it starts (it waited in the
+        // temporary folder since it was verified); one that no longer matches is removed, not started.
+        const QString changed = next.sha256.isEmpty() ? QString() : AppUpdate::checkBeforeStart(next.program, next.sha256);
+        if (!changed.isEmpty())
+            QMessageBox::warning(nullptr, QStringLiteral("BlueV8"), QObject::tr("The update was not installed.\n\n%1").arg(changed));
+        else if (!QProcess::startDetached(next.program, next.arguments))
             QMessageBox::warning(nullptr, QStringLiteral("BlueV8"),
                 QObject::tr("Could not start %1").arg(QDir::toNativeSeparators(next.program)));
     }

@@ -60,8 +60,10 @@ bool AppUpdate::parseRelease(const QByteArray& json, Release* release)
         if (asset.value(QStringLiteral("name")).toString() != installerName()) continue;
         const QUrl url(asset.value(QStringLiteral("browser_download_url")).toString(), QUrl::StrictMode);
         const auto digest = digestForm.match(asset.value(QStringLiteral("digest")).toString());
-        if (!url.isValid() || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http"))
-            || url.host().isEmpty() || !digest.hasMatch()) return false;
+        // Review L1: https only; plain http only from this PC (the tests' local server).
+        const bool local = url.host() == QLatin1String("127.0.0.1") || url.host() == QLatin1String("localhost");
+        if (!url.isValid() || url.host().isEmpty() || !digest.hasMatch()
+            || !(url.scheme() == QLatin1String("https") || (url.scheme() == QLatin1String("http") && local))) return false;
         release->version = QStringLiteral("V%1.%2").arg(version.base).arg(version.number);
         release->parsed = version;
         release->installerUrl = url;
@@ -82,6 +84,16 @@ QString AppUpdate::checkSha256(const QString& path, const QByteArray& sha256)
         return QObject::tr("The downloaded installer's SHA-256 is %1, but GitHub gives %2.")
             .arg(QString::fromLatin1(actual), QString::fromLatin1(sha256));
     return {};
+}
+
+QString AppUpdate::checkBeforeStart(const QString& path, const QByteArray& sha256)
+{
+    const QString reason = checkSha256(path, sha256);
+    if (reason.isEmpty()) return {};
+    QFile file(path);
+    if (!file.exists() || file.remove()) return reason;
+    return reason + QObject::tr("\nIt could not be removed (%1); do not start %2.")
+                        .arg(file.errorString(), QDir::toNativeSeparators(path));
 }
 
 AppUpdater::AppUpdater(const AppUpdate::Version& running, QObject* parent)
@@ -122,6 +134,8 @@ void AppUpdater::download(const QString& path)
     mFile = file.release();
     mFile->setParent(this);
     mWriteError.clear();
+    mDownloaded.clear();
+    mCancelled = false;
     QNetworkRequest request(mRelease.installerUrl);
     request.setRawHeader("User-Agent", "SavvyCAN");
     request.setTransferTimeout(stallMs);
@@ -138,6 +152,17 @@ void AppUpdater::download(const QString& path)
     connect(mDownload, &QNetworkReply::finished, this, &AppUpdater::finishDownload);
 }
 
+void AppUpdater::cancel()
+{
+    mCancelled = true;
+    if (mDownload) {
+        mDownload->abort(); // finishDownload: the unsaved file is removed, nothing is reported
+    } else if (!mDownloaded.isEmpty()) {
+        QFile::remove(mDownloaded);
+        mDownloaded.clear();
+    }
+}
+
 void AppUpdater::finishDownload()
 {
     QNetworkReply* reply = mDownload;
@@ -145,6 +170,7 @@ void AppUpdater::finishDownload()
     reply->deleteLater();
     std::unique_ptr<QSaveFile> file(mFile); // not committed: its temporary file is removed with it
     mFile = nullptr;
+    if (mCancelled) return;
     const QString path = file->fileName();
     QString reason;
     if (!mWriteError.isEmpty()) {
@@ -156,10 +182,9 @@ void AppUpdater::finishDownload()
         if (file->write(rest) != rest.size() || !file->commit())
             reason = tr("Cannot write %1: %2").arg(QDir::toNativeSeparators(path), file->errorString());
     }
-    if (reason.isEmpty()) {
-        reason = AppUpdate::checkSha256(path, mRelease.sha256);
-        if (!reason.isEmpty()) QFile::remove(path); // never left where it could be started
-    }
-    if (reason.isEmpty()) emit downloaded(path);
-    else emit downloadFailed(reason);
+    if (reason.isEmpty()) // a file that does not match is never left where it could be started
+        reason = AppUpdate::checkBeforeStart(path, mRelease.sha256);
+    if (!reason.isEmpty()) { emit downloadFailed(reason); return; }
+    mDownloaded = path;
+    emit downloaded(path);
 }

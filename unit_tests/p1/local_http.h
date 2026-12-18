@@ -20,11 +20,12 @@ inline QByteArray releaseJson(const QString& tag, const QString& url, const QStr
 }
 
 // savvycan-cap#7 update tests: a minimal HTTP/1.1 server on 127.0.0.1. GET <path> gets the answer set
-// for that path (status and body); other paths get 404. One request per connection.
+// for that path (status and body); other paths get 404. One request per connection. An answer with
+// `sendBytes` set sends only that much of its body and then stalls (a download still running).
 class LocalHttp : public QObject
 {
 public:
-    struct Answer { int status = 200; QByteArray body; };
+    struct Answer { int status = 200; QByteArray body; int sendBytes = -1; };
     QHash<QString, Answer> answers;
     int requests = 0;
 
@@ -54,11 +55,12 @@ private:
         const QString path = QString::fromLatin1(request.split(' ').value(1));
         const Answer answer = answers.value(path, Answer{404, "not found"});
         const QByteArray reason = answer.status == 200 ? "OK" : answer.status == 404 ? "Not Found" : "Error";
+        const bool stall = answer.sendBytes >= 0;
         socket->write("HTTP/1.1 " + QByteArray::number(answer.status) + ' ' + reason + "\r\n"
                       "Content-Type: application/octet-stream\r\n"
                       "Content-Length: " + QByteArray::number(answer.body.size()) + "\r\n"
-                      "Connection: close\r\n\r\n" + answer.body);
-        socket->disconnectFromHost();
+                      "Connection: close\r\n\r\n" + (stall ? answer.body.left(answer.sendBytes) : answer.body));
+        if (!stall) socket->disconnectFromHost();
     }
     QTcpServer mServer;
 };

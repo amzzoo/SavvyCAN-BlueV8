@@ -39,6 +39,10 @@ struct Release
 bool parseRelease(const QByteArray& json, Release* release);
 // Empty when the file at `path` has this SHA-256 (hex); otherwise why not.
 QString checkSha256(const QString& path, const QByteArray& sha256);
+// Review L2: checkSha256 again just before the installer is started (main(), after the program has
+// ended). Empty: start it. Otherwise the file is removed so nothing starts it later, and the reason
+// says why; when the removal fails too, the reason says that as well.
+QString checkBeforeStart(const QString& path, const QByteArray& sha256);
 
 QUrl latestReleaseUrl();
 QString installerName(); // BlueV8-Setup-x64.exe
@@ -57,8 +61,11 @@ public:
     void check(const QUrl& url = AppUpdate::latestReleaseUrl());
     const AppUpdate::Release& release() const { return mRelease; }
     // Downloads release() to `path`, then checks the file's SHA-256 against release().sha256. A file
-    // that fails the check is removed. Ends with downloaded or downloadFailed.
+    // that fails the check is removed. Ends with downloaded or downloadFailed (not after cancel()).
     void download(const QString& path);
+    // Review M2: the user closed the progress window. A running download ends without a signal and
+    // leaves no file; a downloaded installer is removed.
+    void cancel();
     // Guard (stability): a check or download that receives nothing for this long ends; a download
     // then fails with the reason (otherwise a stalled one would never end).
     static constexpr int stallMs = 60000;
@@ -77,4 +84,6 @@ private:
     QPointer<QNetworkReply> mDownload;
     QSaveFile* mFile = nullptr;
     QString mWriteError;
+    QString mDownloaded; // the verified installer, until cancel()
+    bool mCancelled = false;
 };

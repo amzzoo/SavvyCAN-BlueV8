@@ -571,6 +571,22 @@ private slots:
         QCOMPARE(outer->count(), 2); // System Load, then the frame list beside the right panel
         QCOMPARE(outer->itemAt(0)->widget(), static_cast<QWidget *>(window->systemLoadBar));
         QCOMPARE(outer->itemAt(1)->widget(), static_cast<QWidget *>(window->ui->splitterMain));
+        // Review M1 (savvycan-cap#7): System Load is one line of fixed height, so a longer text (stale
+        // sample, OVERRUN, Backlog, the R2 note) does not move what is below it (Start too); the text is
+        // cut with "…" and the whole of it is in the tool tip.
+        auto *loadText = window->systemLoadBar->findChild<QLabel *>(QStringLiteral("systemLoadText"));
+        QVERIFY(loadText); QVERIFY(!loadText->wordWrap());
+        QCOMPARE(window->systemLoadBar->sizePolicy().verticalPolicy(), QSizePolicy::Fixed);
+        QTRY_VERIFY(!window->systemLoadBar->text().isEmpty() && loadText->toolTip().contains(window->systemLoadBar->text()));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        const int barHeight = window->systemLoadBar->height();
+        const QPoint below = window->ui->splitterMain->mapTo(window, QPoint());
+        loadText->setText(window->systemLoadBar->text() + QStringLiteral(" (sample stale 12 s) · <b>Receive OVERRUN</b> 1 / "
+                                                                         "<b>QOVERRUN</b> 2 · <b>Backlog</b> 10/4096").repeated(12));
+        QTest::qWait(200); // every layout level settles (each posts its own LayoutRequest)
+        QCOMPARE(window->systemLoadBar->height(), barHeight);
+        QCOMPARE(window->ui->splitterMain->mapTo(window, QPoint()), below);
+        QVERIFY(!loadText->grab().isNull()); // drawn cut, with "…"
         auto *right = window->ui->verticalLayout;
         const QList<QWidget *> order = {
             window->ui->lblVehicleState, window->findChild<VehicleStatePicker *>(QStringLiteral("vehicleStatePicker")),
@@ -3984,25 +4000,29 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         manager->add(&capture);
         SendSessionWindow *send = window->sendSessionWindow;
         QVERIFY(send);
+        auto *original = window->afmPanel;
+        auto panel = panelWith(QStringLiteral("function onFrame(f) { sim.output(0x123,[f.data[0]]); }"), {});
+        window->afmPanel = panel.get();
+        // Declared after the panel, so it runs before the panel is destroyed: the session and the logic
+        // are stopped and idle (the records closed) before the window's own panel is put back and the
+        // capture removed; the next test then finds Start ready.
         const auto cleanup = qScopeGuard([&] {
             if (send->running()) send->stop();
+            if (panel->isBusy()) panel->stopSending();
             (void)QTest::qWaitFor([&] {
                 const auto s = capture.captureControlState();
                 return !s.startInFlight && !s.stopInFlight;
-            }, 7000);
+            }, 20000);
             if (capture.captureControlState().active) (void)capture.requestCaptureStop();
             (void)QTest::qWaitFor([&] {
                 const auto s = capture.captureControlState();
-                return !s.active && !s.startInFlight && !s.stopInFlight;
-            }, 7000);
+                return !s.active && !s.startInFlight && !s.stopInFlight && !panel->isBusy() && !send->exitWaits();
+            }, 20000);
+            window->afmPanel = original;
             send->findChild<QCheckBox *>("sendFrames")->setChecked(false); // back to the capture-only path
             manager->remove(&capture);
             capture.prepareForDestruction();
         });
-        auto *original = window->afmPanel;
-        auto panel = panelWith(QStringLiteral("function onFrame(f) { sim.output(0x123,[f.data[0]]); }"), {});
-        window->afmPanel = panel.get();
-        auto restore = qScopeGuard([&] { window->afmPanel = original; });
         auto *button = window->ui->btnTraceCapture;
         const auto receive = [&](int count) {
             return QMetaObject::invokeMethod(&capture, [&api, count] { api->data(count); }, Qt::BlockingQueuedConnection);
@@ -4036,9 +4056,20 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY(button->isEnabled());
         // savvycan-cap#7: Start stays where it is while the session starts, runs and ends (the capture
         // status is one line on the left, the session's counts in its tool tip; the Send Logic panel's
-        // mode and status lines keep one line's height).
-        QTest::qWait(300);
-        const QPoint startAt = button->mapTo(window, QPoint());
+        // mode and status lines keep one line's height; System Load above is one line, review M1).
+        // Measured once the layout has settled: two ticks of the window's update timer (it refreshes the
+        // controls and the panels), then the layout requests they posted. In the right panel (where Start
+        // is) and in the window.
+        QSignalSpy ticks(&window->updateTimer, &QTimer::timeout);
+        const auto settle = [&] {
+            const qsizetype from = ticks.count();
+            const bool ticked = QTest::qWaitFor([&] { return ticks.count() >= from + 2; }, 5000);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+            return ticked;
+        };
+        const auto startIn = [&](QWidget *frame) { return button->mapTo(frame, QPoint()); };
+        QVERIFY(settle());
+        const QPoint startInPanel = startIn(window->ui->rightPanelWidget), startAt = startIn(window);
 
         // 1. Send frames (the default): one Start starts the send session and the logic on it.
         QTest::mouseClick(button, Qt::LeftButton);
@@ -4062,8 +4093,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY(!original->modeLabel->isHidden()); // the window's own panel shows the session's mode
         QTRY_VERIFY(panel->statusLabel->toolTip().contains(QStringLiteral("RUNNING")));
         QCOMPARE(panel->statusLabel->maximumHeight(), panel->statusLabel->fontMetrics().lineSpacing());
-        QTest::qWait(300); // the next refresh of the controls and the panel, then the layout
-        QCOMPARE(button->mapTo(window, QPoint()), startAt);
+        QVERIFY(settle());
+        QCOMPARE(startIn(window->ui->rightPanelWidget), startInPanel);
+        QCOMPARE(startIn(window), startAt);
 
         // 2. One Stop ends the logic and the session; nothing is written after it.
         QTest::mouseClick(button, Qt::LeftButton);
@@ -4081,8 +4113,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QTRY_VERIFY(sendFrames->isEnabled());
         QTRY_COMPARE(startsShown(button), starts + 1); // the send session started
         QTRY_VERIFY(window->ui->lblTraceCaptureStatus->toolTip().contains(QStringLiteral("Session ended (send)")));
-        QTest::qWait(300);
-        QCOMPARE(button->mapTo(window, QPoint()), startAt);
+        QVERIFY(settle());
+        QCOMPARE(startIn(window->ui->rightPanelWidget), startInPanel);
+        QCOMPARE(startIn(window), startAt);
 
         // 3. Unchecked: Start only captures (Trace ON, listen-only), the logic passive on it.
         sendFrames->setChecked(false);
@@ -4147,7 +4180,9 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         window->ui->leVehicleState->setText(QStringLiteral("Running"));
         sendFrames->setChecked(true);
         auto *button = window->ui->btnTraceCapture;
-        QTRY_VERIFY(button->isEnabled());
+        // The previous test's session may still be closing its records: wait until the button offers
+        // Start (not a Stop left over) and a send session can start now.
+        QTRY_VERIFY_WITH_TIMEOUT(startsShown(button) >= 0 && button->isEnabled() && send->readyToStart(), 30000);
         QTest::mouseClick(button, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(panel->isBusy() && send->running(), 7000);
         QTRY_COMPARE(capture.captureControlState().traceClosure, CANConnection::TraceClosure::Active);

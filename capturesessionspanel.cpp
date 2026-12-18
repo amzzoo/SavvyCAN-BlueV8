@@ -458,7 +458,8 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
         if (list.isEmpty()) mSelectMenu->addAction(tr("No sessions"))->setEnabled(false);
         for (const QDate& day : list) {
             int count = 0;
-            for (const auto& s : std::as_const(mSessions)) count += s.startedUtc.toLocalTime().date() == day;
+            for (const auto& s : std::as_const(mSessions)) // review L6: rows hidden by Hide FAIL are not counted
+                count += s.startedUtc.toLocalTime().date() == day && !hidden(s);
             QAction* action = mSelectMenu->addAction(tr("%1 (%2)").arg(day.toString(Qt::ISODate)).arg(count));
             action->setEnabled(!mBatch.on);
             connect(action, &QAction::triggered, this, [this, day] { selectDay(day); });
@@ -1088,7 +1089,7 @@ void CaptureSessionsPanel::uploadSelected()
     if (mBatch.on) return;
     QStringList keys;
     for (const auto& s : mSessions)
-        if (mSelected.contains(s.key) && canUpload(s) && s.key != mChainKey) keys << s.key;
+        if (mSelected.contains(s.key) && canUpload(s) && !hidden(s) && s.key != mChainKey) keys << s.key; // review L6
     if (keys.isEmpty()) return;
     mBatch = {};
     mBatch.waiting = keys;

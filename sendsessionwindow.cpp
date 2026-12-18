@@ -69,11 +69,16 @@ void SendSessionWindow::openRecords(const QString& directory)
 {
     mSessionDirectory = directory;
     mMessage.clear(); // "Starting…" is over
+    mRecordOpenFailed = false;
     QString error;
-    if (!mSink->openRecord(mSessionDirectory, &error))
+    if (!mSink->openRecord(mSessionDirectory, &error)) {
         mMessage = tr("send-session.jsonl not written: %1").arg(error);
-    if (mLog && !mLog->open(mSessionDirectory, DiagnosticsRecord::header(PcanSendSink::modeName(mSink->mode())), &error))
+        mRecordOpenFailed = true;
+    }
+    if (mLog && !mLog->open(mSessionDirectory, DiagnosticsRecord::header(PcanSendSink::modeName(mSink->mode())), &error)) {
         mMessage += (mMessage.isEmpty() ? QString() : QStringLiteral("\n")) + tr("diagnostics.jsonl not written: %1").arg(error);
+        mRecordOpenFailed = true;
+    }
 }
 
 void SendSessionWindow::endRecord(const QString& reason)
@@ -170,6 +175,7 @@ bool SendSessionWindow::startSession(const QString& scenario)
     mRecordFinal = false;
     DiagnosticNotes::setSink([log = mLog](QJsonObject entry) { log->add(std::move(entry)); });
     mMessage = tr("Starting…");
+    mRecordOpenFailed = false; // a new session, its records not opened yet
     refresh();
     return true;
 }
@@ -235,7 +241,7 @@ void SendSessionWindow::refresh()
 {
     mSendFrames->setEnabled(!running());
     QString text;
-    bool problem = mMessage.contains(QStringLiteral(" not written: "));
+    bool problem = mRecordOpenFailed;
     if (mSink) {
         const auto c = mSink->counters();
         text = tr("%1 (%2)\nAccepted %3 (after retry %4), retries %5, failed %6, not sent %7, UNKNOWN %8 "

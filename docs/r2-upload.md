@@ -25,7 +25,7 @@
 
 - FAIL 的会话也能上传：Upload / Upload Selected 照样先检查，FAIL 也接着打包、上传；ZIP 里的 `acceptance.json` 记着这次检查和它的问题。上传中 Check 列照实显示 PASS 或 FAIL。
 - **Select All** 只勾没上传、检查不是 FAIL 的会话；**Select FAIL** 勾所有没上传的 FAIL 会话。
-- 勾上 **Hide FAIL rows** 不显示 FAIL 的行。隐藏的行不勾选（隐藏时取消勾选），免得上传看不见的会话；正在检查或上传的、Upload Selected 还要上传的照常显示。
+- 勾上 **Hide FAIL rows** 不显示 FAIL 的行。隐藏的行不勾选（隐藏时取消勾选），Upload Selected 也跳过隐藏的行，免得上传看不见的会话；**Select** 菜单里每天的数量不算隐藏的行。正在检查或上传的、Upload Selected 还要上传的照常显示。
 - ACK 没确认停下的会话（issue #17 的 `ack_error_stop`）为什么 FAIL，见 `docs/pcan-send-session.md`「ACK error stop」。
 
 ## 测试

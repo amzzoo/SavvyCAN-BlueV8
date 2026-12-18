@@ -42,6 +42,7 @@
 #include "markerpresets.h"
 #include <QShortcut>
 #include <QPointer>
+#include <functional>
 
 class CANConnection;
 class AppUpdater;
@@ -80,8 +81,9 @@ public:
     void handleDroppedFile(const QString &filename);
 
     // savvycan-cap#7: what main() starts once the program has ended through the close flow (File >
-    // Restart: this program again; a verified update: the installer). Empty: nothing.
-    struct StartAfterExit { QString program; QStringList arguments; };
+    // Restart: this program again; a verified update: the installer, whose SHA-256 main() checks once
+    // more just before it starts it). Empty: nothing.
+    struct StartAfterExit { QString program; QStringList arguments; QByteArray sha256; };
     const StartAfterExit &startAfterExit() const { return mStartAfterExit; }
     // savvycan-cap#7 (maintainer 22:48): asks GitHub for a newer installer; main() calls it at start.
     void checkForUpdate();
@@ -306,11 +308,15 @@ private:
     // as Stop does and wait until its files are final (sessionToFinish), then close as before.
     bool mCloseStopping = false;      // X: waiting for the session's files
     // savvycan-cap#7: Restart or the update closes as X does, then main() starts the program. The
-    // request lasts while that close runs: a cancelled close (or Exit) clears it; only the close
-    // that ends the program hands it to main() (mStartAfterExit).
+    // request lasts while that close runs: a cancelled close, Exit or X (the last choice counts)
+    // clears it; only the close that ends the program hands it to main() (mStartAfterExit).
     StartAfterExit mStartAfterClose, mStartAfterExit;
-    void closeThenStart(const QString &program, const QStringList &arguments);
-    void offerUpdate(AppUpdater *updater);
+    void closeThenStart(const QString &program, const QStringList &arguments, const QByteArray &sha256 = {});
+    // `downloadPath`: AppUpdate::downloadPath(); a test passes a folder of its own.
+    void offerUpdate(AppUpdater *updater, const QString &downloadPath);
+    // Review H1: something the close would stop or cancel is under way (see updateMustWait in the .cpp).
+    bool updateMustWait() const;
+    std::function<bool()> mCaptureStarting; // the Start/Stop button's work (pre-Start check, Start, Stop) or an AFM run starting
     bool mEndingSession = false;      // Windows shutdown or sign-out: waiting in WM_QUERYENDSESSION
     bool mExitLogicStopped = false;   // the Send Logic was asked to stop
     QList<QPointer<CANConnection>> mExitStopped; // asked to Stop: still active afterwards = Stop failed

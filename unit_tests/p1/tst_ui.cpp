@@ -936,6 +936,10 @@ private slots:
         QTest::newRow("other-asset") << releaseJson(tag, url, digest, "BlueV8-Setup-arm64.exe") << false;
         QTest::newRow("no-url") << releaseJson(tag, QString(), digest) << false;
         QTest::newRow("not-a-web-url") << releaseJson(tag, "file:///C:/BlueV8-Setup-x64.exe", digest) << false;
+        // Review L1: https only; plain http is refused unless it is from this PC (the tests' server).
+        QTest::newRow("http") << releaseJson(tag, QString(url).replace("https://", "http://"), digest) << false;
+        QTest::newRow("http-lookalike") << releaseJson(tag, "http://localhost.example.com/BlueV8-Setup-x64.exe", digest) << false;
+        QTest::newRow("http-other-local-address") << releaseJson(tag, "http://127.0.0.2/BlueV8-Setup-x64.exe", digest) << false;
         QTest::newRow("rate-limited") << QByteArray(R"({"message":"API rate limit exceeded"})") << false;
         QTest::newRow("not-json") << QByteArray("<html>proxy login</html>") << false;
         QTest::newRow("empty") << QByteArray() << false;
@@ -951,6 +955,15 @@ private slots:
         QCOMPARE(release.installerUrl.toString(), QString("https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-V242.277/BlueV8-Setup-x64.exe"));
         QCOMPARE(release.sha256, QByteArray("bb82a21a0ee073a030e089af97ebaf4fe274e34b81f74ef1a949b41958e2ed8c"));
     }
+    // Review L1: plain http only from this PC (127.0.0.1, localhost), as the tests' server serves it.
+    void updateReleaseLocalHttp() {
+        const QString digest = "sha256:" + QString(64, 'a');
+        for (const QString url : {"http://127.0.0.1:8080/BlueV8-Setup-x64.exe", "http://localhost:8080/BlueV8-Setup-x64.exe"}) {
+            AppUpdate::Release release;
+            QVERIFY2(AppUpdate::parseRelease(releaseJson("installer-V242.277", url, digest), &release), qPrintable(url));
+            QCOMPARE(release.installerUrl, QUrl(url));
+        }
+    }
     void updateInstallerDigest() {
         QTemporaryDir dir;
         const QString path = dir.filePath("BlueV8-Setup-x64.exe");
@@ -961,6 +974,23 @@ private slots:
         const QString other = AppUpdate::checkSha256(path, QByteArray(64, '0'));
         QVERIFY2(other.contains(QString::fromLatin1(sha)) && other.contains(QString(64, '0')), qPrintable(other));
         QVERIFY(!AppUpdate::checkSha256(dir.filePath("missing.exe"), sha).isEmpty());
+        // Review L2: checked again just before it starts. A match is kept; one changed since is
+        // removed and not started, with the reason; when it cannot be removed either, that is said too.
+        QCOMPARE(AppUpdate::checkBeforeStart(path, sha), QString());
+        QVERIFY(QFile::exists(path));
+        QVERIFY(file.open(QIODevice::Append)); file.write("!"); file.close();
+        const QString changed = AppUpdate::checkBeforeStart(path, sha);
+        QVERIFY2(changed.contains("SHA-256") && !changed.contains("could not be removed"), qPrintable(changed));
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(!AppUpdate::checkBeforeStart(path, sha).isEmpty()); // gone: not started either
+#ifdef Q_OS_WIN
+        QVERIFY(file.open(QIODevice::WriteOnly)); file.write("changed bytes"); file.close();
+        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::ReadUser)); // read-only: Windows refuses to delete it
+        const auto writable = qScopeGuard([&] { QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner); });
+        const QString stuck = AppUpdate::checkBeforeStart(path, sha);
+        QVERIFY2(stuck.contains("SHA-256") && stuck.contains("could not be removed") && stuck.contains("do not start"), qPrintable(stuck));
+        QVERIFY(QFile::exists(path));
+#endif
     }
     // The check shows something only for a newer installer; any other reply, or none, shows nothing.
     void updateCheckOffersOnlyNewer() {
@@ -985,7 +1015,8 @@ private slots:
             int offered = 0;
             connect(&updater, &AppUpdater::newerVersion, this, [&] { ++offered; });
             updater.check(QUrl(c.url));
-            QTRY_VERIFY2_WITH_TIMEOUT(updater.findChildren<QNetworkReply*>().isEmpty(), c.name, 5000); // the reply has ended
+            // the reply has ended; generous: a refused connection can take seconds on Windows (QTRY ends early)
+            QTRY_VERIFY2_WITH_TIMEOUT(updater.findChildren<QNetworkReply*>().isEmpty(), c.name, 30000);
             QCoreApplication::processEvents();
             QVERIFY2(offered == (c.offered ? 1 : 0), c.name);
             if (c.offered) {
