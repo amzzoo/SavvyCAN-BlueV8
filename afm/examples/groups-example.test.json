@@ -1,15 +1,15 @@
 {
  "script": "groups-example.js",
  "version": "1.0.0",
- "note": "Synthetic input, two frames (0 ms, 25 ms): 25 ticks. Ticks 10 and 20 send 0x300 (group Idle, on); 0x301 (group Cylinders) never, it waits for Engage, which is up.",
+ "note": "Synthetic input, two frames (0 ms, 25 ms): 25 ticks. Ticks 10 and 20 send 0x300 (group Idle) and 0x301 (group Cylinders): both on, as in a new install.",
  "input": [
   [0, "0x100", [0]],
   [25, "0x100", [0]]
  ],
  "expect": {
-  "outputs": [["0x300", [1]], ["0x300", [1]]],
+  "outputs": [["0x300", [1]], ["0x301", [2]], ["0x300", [1]], ["0x301", [2]]],
   "insufficient": [],
-  "notes": ["engaged false"],
+  "notes": [],
   "ticks": 25,
   "fault": ""
  }

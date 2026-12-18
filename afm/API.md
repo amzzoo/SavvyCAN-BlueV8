@@ -110,7 +110,6 @@ var onFrameFilter = {
 - `sim.note(text)`：写入停止记录的说明。默认最多 50 条（`AFM/MaxNotes`）。
 - `sim.setTickMs(ms)`：改本次运行的 onTick 周期，见“定时”。
 - `sim.groupActive(name)`：发送组 `name` 现在开着没有，见下面的“发送组”。
-- `sim.engaged()`：手动开关 **Engage** 现在按下没有（`true`/`false`），见下面的“手动开关 Engage”。
 
 `flagInsufficient` 和 `note` 的内容各截断为 200 字。
 
@@ -137,35 +136,12 @@ var onFrameFilter = {
   ```
 
   名字不在 `sendGroups` 里（例如拼错）抛 RangeError，本次运行 FAULT，fault 写 `sim.groupActive: "名字" is not a group in sendGroups`。
-- **开关：** 菜单里点一下就开或关，菜单不关，可以连着点几组。正在运行时也一样：逻辑从下一次回调（`onFrame`、`onTick`、`onStop`、诊断回调）起看到新的状态。没有通知回调；要在开、关那一刻做事，像上面那样自己和上次比。
+- **开关：** 菜单里点组名只是勾上或去掉勾，菜单不关，可以连着点几组；点菜单最下面的 **Apply** 才一起生效（savvycan-cap#4 7836276567）。所以从一组换到另一组时，旧组停和新组开在同一下，中间没有一帧都不发的空档。**Cancel**，或者没按 Apply 就关掉菜单，勾选回到现在开着的组。勾选和现在一样时 Apply 是灰的。正在运行时也一样：逻辑从 Apply 后的下一次回调（`onFrame`、`onTick`、`onStop`、诊断回调）起看到新的状态。没有通知回调；要在开、关那一刻做事，像上面那样自己和上次比。
 - **记住：** 关掉的组名存在设置 `AFM/GroupsOff`，下次打开程序还是这样。没关过的组（包括新版本逻辑新加的组）是开着的。没有声明 `sendGroups` 的逻辑，按钮写 *No groups in this logic*，逻辑整个照旧运行。
 - **一次运行用开始时装的那个逻辑的组：** 运行中更新了逻辑，菜单仍列正在运行的逻辑的组，停了以后换成新装的。
 - **检查：** 脚本载入后，逻辑自己的 `sendGroups` 必须和从文字里读出的列表一样（例如只写在注释里、载入时又 `push` 了），不一样就 FAULT，fault 以 `loading the logic: sendGroups:` 开头。
-- **记录：** start 记录的 `groups.declared`、`groups.on` 是声明的组和开始时开着的组；stop 记录的 `groups.on` 是结束时开着的组，`groups.changes` 是运行中每次改动（`ms` 是本次运行的时钟，`on` 是改后开着的组）。没有声明组的逻辑不写这一段。
-
-### 手动开关 Engage（#23 7804476605）
-
-有的组开始采集就运行，有的组要等操作的人按了开关才运行。
-
-- **声明：** 等开关的组写在 `engageGroups` 里，每一个都必须也在 `sendGroups` 里。写法和 `sendGroups` 一样，在脚本最外层写一次：
-
-  ```js
-  var sendGroups = ["Idle", "Cylinders"];
-  var engageGroups = ["Cylinders"];   // Cylinders 等 Engage；Idle 开始就运行
-  ```
-
-  写错了（单引号、写了两次、列了 `sendGroups` 里没有的组），逻辑包不装，状态行写原因，例如 `engageGroups: "Cyl" is not in sendGroups`。
-- **按钮：** Groups 下面的 **Engage**，可以按下、弹起。
-  - 只在逻辑运行中、而且这个逻辑声明了 `engageGroups` 时才能按。
-  - 每次开始运行都是弹起的。按下时按钮写 *Engaged*。
-- **判断：** `engageGroups` 里的组，要菜单里勾着，**并且** Engage 按下，`sim.groupActive` 才返回 `true`；不在里面的组和以前一样，只看菜单。逻辑代码不用为开关改。要直接知道开关状态，用 `sim.engaged()`。和菜单一样，逻辑从下一次回调起看到变化。
-- **菜单：** 等开关的组后面写 *(waits for Engage)*。
-- **检查：** 和 `sendGroups` 一样，逻辑自己的 `engageGroups` 必须和文字里读出的一样，不一样就 FAULT，fault 以 `loading the logic: engageGroups:` 开头。
-- **记录：**
-  - start 记录的 `groups` 多两项：`engage` 是等开关的组，`engaged` 是开始时的开关（总是 `false`）。
-  - stop 记录的 `groups.engaged` 是结束时的开关。
-  - `groups.changes` 每按一次、弹一次都记一条，`on` 是改后实际开着的组，`engaged` 是开关状态。
-  - 发送会话的 session.json `send_logic_groups` 也一样，每条都有 `engaged`（`docs/session-metadata.md`）。
+- **记录：** start 记录的 `groups.declared`、`groups.on` 是声明的组和开始时开着的组；stop 记录的 `groups.on` 是结束时开着的组，`groups.changes` 是运行中每次 Apply 的改动（`ms` 是本次运行的时钟，`on` 是改后开着的组）。没有声明组的逻辑不写这一段。
+- **手动开关 Engage 已删**（savvycan-cap#4 7836276567）：程序不再读 `engageGroups`，也没有 `sim.engaged()`（调用它，这次运行 FAULT）。到 v1.15.0 的 GM 逻辑都没用过它。
 
 输出去向取决于运行方式，Start 时确定，运行中连接变化会自动停止：
 
@@ -280,7 +256,7 @@ Stop 之后，只有以下两件事都确认完成，本次运行才算结束，
 
 ## 运行参数
 
-在 **File → BlueV8 Settings…** 的 *Send and diagnostics* 页调（#4 7526447639、7533130257；发送会话窗口的 *Send settings (BlueV8 Settings)…* 也打开这一页）。框里空着就保留现有值（框里灰字是现在用的值、默认值和下限），只有填了的才改；按 *Save* 先检查全部填的值，有一个不是允许范围内的整数就什么都不存，不会截成别的值，空框也不会当成 0。保存后从下一次 Start（下载的两项：下一次下载）起生效；*Restore defaults* 把默认值填进框里，按 *Save* 才用。#4 7535146172 起没有上限（原来的上限是以前写死的值，已删掉）；7537201658 起维护者批了几项上限：输入、输出队列最多 1000000 帧，`sim.note`、`sim.flagInsufficient` 最多各 10000 条，超过不存。手改 QSettings 超出范围的值读取时提到下限或降到上限。调用上限填 0 表示不中断。
+在 **File → BlueV8 Settings…** 的 *Send and diagnostics* 页调（#4 7526447639、7533130257；发送会话窗口的 *Send settings…*（右边是 Restart）也打开这一页）。框里空着就保留现有值（框里灰字是现在用的值、默认值和下限），只有填了的才改；按 *Save* 先检查全部填的值，有一个不是允许范围内的整数就什么都不存，不会截成别的值，空框也不会当成 0。保存后从下一次 Start（下载的两项：下一次下载）起生效；*Restore defaults* 把默认值填进框里，按 *Save* 才用。#4 7535146172 起没有上限（原来的上限是以前写死的值，已删掉）；7537201658 起维护者批了几项上限：输入、输出队列最多 1000000 帧，`sim.note`、`sim.flagInsufficient` 最多各 10000 条，超过不存。手改 QSettings 超出范围的值读取时提到下限或降到上限。调用上限填 0 表示不中断。
 
 | 参数 | QSettings 键 | 默认 | 允许 |
 |---|---|---|---|
@@ -331,7 +307,7 @@ verdict 不会把输入写成可靠：
 
 测试 `bluev8_p1_afm` 的 `replayVectors` 用正式引擎（同一个 QJSEngine 运行时、同一套 tick 规则）回放向量，逐项断言输出、insufficient、notes 和 tick 数。向量按默认 onTick 周期（1 ms）回放，`ticks` 写的是 1 ms 时的 tick 数（#4 7536403933 起；原来按 10 ms）。`fault` 非空时，只断言 FAULT 包含该文本。示例有三组向量：`threshold-example.test.json`（正常判定）、`threshold-example-stale.test.json`（输入中断、恢复）和 `filter-example.test.json`（onFrameFilter；`expect.filtered` 为被筛掉的帧数，不写为 0）。
 
-带发送组的逻辑照新装的程序回放：`sendGroups` 声明的组都开着（菜单里没关过），`engageGroups` 里的组关着（Engage 没按），例子见 `groups-example.js`。savvycan-cap#4：原来回放不传组，带 `sendGroups` 的逻辑载入就 FAULT。
+带发送组的逻辑照新装的程序回放：`sendGroups` 声明的组都开着（菜单里没关过），例子见 `groups-example.js`。savvycan-cap#4：原来回放不传组，带 `sendGroups` 的逻辑载入就 FAULT。
 
 向量在运行时读取，因此修改 `.js` 或 `.test.json` 后不需要重新编译。
 

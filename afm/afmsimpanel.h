@@ -23,6 +23,7 @@ class QLabel;
 class QPushButton;
 class QThread;
 class QToolButton;
+class QWidgetAction;
 
 // The AFM simulation module inside the capture tool (issue #4): Update AFM Logic,
 // Start Sending, Stop Sending.
@@ -136,11 +137,11 @@ public:
     QCheckBox *withCaptureBox; // issue #4 7521941631: run the passive JS with the capture
     QPushButton *updateButton, *startButton, *stopButton;
     // Issue #23 7803210799: beside Update AFM Logic, the send groups of the logic (its sendGroups),
-    // one check each: on or off, at once, also while it runs; remembered (AFM/GroupsOff).
+    // one check each, also while it runs; remembered (AFM/GroupsOff). savvycan-cap#4 7836276567: the
+    // checks change nothing until Apply, which turns them on and off all at once (a switch from one
+    // group to another leaves no gap); Cancel, or closing the menu, keeps the groups as they are.
     QToolButton *groupsButton;
-    // Issue #23 7804476605 (manual switch): under Groups, pressed or not. The groups the logic lists in
-    // engageGroups are on only while it is pressed; it is up at the start of every run.
-    QPushButton *engageButton;
+    QPushButton *groupsApplyButton, *groupsCancelButton; // the last row of the Groups menu
     QLabel *versionLabel, *modeLabel, *statusLabel;
 
 signals:
@@ -173,11 +174,10 @@ private:
     void refresh();
     // Issue #23: the menu lists the running logic's groups, else the installed one's.
     void refreshGroups();
-    void setGroupOn(const QString &group, bool on);
-    void setEngaged(bool on);
-    // The run's groups that are on now: turned on in the menu, and for engageGroups also Engage pressed.
-    QStringList runGroupsActive() const;
-    void groupsChanged(); // a running logic's active groups changed: tell it, and record it
+    void stageGroup(const QString &group, bool on); // a check in the menu: kept until Apply
+    void applyGroups();
+    void cancelGroups();
+    void groupsChanged(); // a running logic's groups on changed: tell it, and record it
     QStringList groupsOn(const QStringList &declared) const; // the declared groups not turned off
     bool endThread(unsigned long timeoutMs);
     QJsonObject stopRecord(const AfmSimSummary &summary, const QString &reason) const;
@@ -218,8 +218,10 @@ private:
     QString mRunLogicVersion, mRunLogicSha256;
     // Issue #23: that logic's groups, those on now, and each change while it ran (stop record).
     QStringList mRunGroups, mRunGroupsOn, mMenuGroups;
-    QStringList mRunEngageGroups, mMenuEngageGroups; // issue #23 7804476605
-    bool mEngaged = false;
+    // savvycan-cap#4 7836276567: the menu's checks since it opened, while they are not applied.
+    QStringList mStagedOn;
+    bool mStaged = false;
+    QWidgetAction *mGroupsApplyAction = nullptr; // holds Apply and Cancel
     QStringList mGroupsOff; // AFM/GroupsOff, read once at construction: groups never turned off are on
     QJsonArray mGroupChanges;
     CANConnection::CaptureControlState mLiveAtStop; // counters when the run stopped taking input

@@ -1,7 +1,16 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：启动时检查更新、File → Restart（2026-12-18，savvycan-cap#7，分支 `codex/d2-windows-claude-cap7-ui-20261217`）
+## 当前 Checkpoint：去掉 Engage、Groups 点 Apply 才生效、Send settings 旁加 Restart（2026-12-18，savvycan-cap#4，分支 `codex/d2-windows-claude-cap4-groups-20261218`）
+
+维护者 savvycan-cap#4 7836276567（09:28）「把软件的engage功能去掉，多余了好像？另外选控制组的时候 要不要加确定才生效？……点掉的同时 车上就突然没有报文了」；7836375586（09:32）「restart 按钮就放在 send setting button 旁边吧」。
+- **去掉 Engage：** 到 v1.15.0 的 GM 逻辑都没声明 `engageGroups`，按钮一直是灰的。按钮、`engageGroups` 的读取和检查、`sim.engaged()`、start/stop 记录和 session.json `send_logic_groups` 里的 `engaged` 都删了。`afm/API.md` 写了一句已删；`groups-example` 改成两组都开。
+- **Groups 点 Apply 才生效：** 菜单里点组名只改勾选；菜单最下面一行 **Apply**、**Cancel**。Apply 一次把勾选变成开着的组（运行中也一样，逻辑从下一次回调起看到），所以换组时没有一帧都不发的空档；每次 Apply 记一条 `groups.changes`。Cancel 或没按 Apply 就关菜单，勾选回到现在开着的组。勾选和现在一样时 Apply 是灰的。
+- **Restart 按钮：** 在 Send settings 按钮右边，和 File → Restart 一样（`MainWindow::restartApp`）。为了右栏不变宽（`mainWindowLayoutOrder`，#23 7803651042），那个按钮的字从 *Send settings (BlueV8 Settings)…* 缩成 *Send settings…*，原来括号里的说明放进鼠标提示。
+- **Queue / Send rate limit（09:30）：** 代码默认本来就是 256 / 0，没改；旧电脑显示 2000 / 2506 是那台电脑存过的值，点 Restore defaults 再 Save（cap#4 7836440648）。
+- **测试：** P1 afm `logicGroupsMenu` 改成勾选 → Apply/Cancel（换组只记一条 change），删 `logicEngage` 和 engageGroups 的声明例子；D2 tst_pcan 查 `send_logic_groups` 不再有 `engaged`；P1 logging `restartUsesTheCloseFlow` 查按钮位置，`restartThenXExits` 的一半改点按钮。
+
+## 上一 Checkpoint：启动时检查更新、File → Restart（2026-12-18，savvycan-cap#7，分支 `codex/d2-windows-claude-cap7-ui-20261217`）
 
 维护者 savvycan-cap#7 22:48「软件加一个自动更新，如果有新版本，启动软件后就弹出菜单问要不要下载更新」；22:49「软件加一个重启功能，点击重启，软件自动关闭再打开」。
 - **检查更新：** 启动后在后台问一次 GitHub `releases/latest`（公开仓库 amzzoo/SavvyCAN-BlueV8，不登录；`appupdate.cpp`）。它的 tag `installer-V242.<n>` 比标题栏的版本新，并且有 `BlueV8-Setup-x64.exe` 和 GitHub 给的 `digest`（`sha256:…`），才弹「A new version V242.xxx is available. Download the update?」，按钮 Download / Later，默认 Later（按 Enter 不下载；审查 M2）。Later 什么都不做，下次启动再问。没网、连不上、回答不对（限流、没有 digest、tag 不是版本号）都不显示，不拖慢启动。本机构建（`V242.local`）没有编号可比，不检查。

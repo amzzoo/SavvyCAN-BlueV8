@@ -121,12 +121,11 @@ public:
         // savvycan-cap#2: the Send Logic groups on while a logic sends on this sink's session, at the
         // run's start and at each change (the AFM panel adds them, only for a logic with sendGroups);
         // any thread. The session's folder name (grp) and session.json (send_logic_groups) give them.
-        // engaged (issue #23 7804476605): the manual switch, Send Logic > Engage.
-        struct GroupsOn { QDateTime utc; QStringList on; bool engaged = false; };
-        void addLogicGroups(const QStringList& on, bool engaged = false)
+        struct GroupsOn { QDateTime utc; QStringList on; };
+        void addLogicGroups(const QStringList& on)
         {
             QMutexLocker lock(&mLogicMutex);
-            mLogicGroups.append({QDateTime::currentDateTimeUtc(), on, engaged});
+            mLogicGroups.append({QDateTime::currentDateTimeUtc(), on});
         }
         QList<GroupsOn> logicGroups() const { QMutexLocker lock(&mLogicMutex); return mLogicGroups; }
     private:

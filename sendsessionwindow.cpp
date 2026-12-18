@@ -34,8 +34,11 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     layout->addLayout(sendRow);
     // Issue #4 7533130257: the send-session settings (with the AFM and diagnostic parameters) are in
     // File > BlueV8 Settings, Send and diagnostics; a session uses the saved ones from its Start.
-    auto* settings = new QPushButton(tr("Send settings (BlueV8 Settings)…"), this);
+    // savvycan-cap#4 7836375586: the main window puts Restart beside it; the text is short so the row
+    // stays within the right panel's width (issue #23 7803651042).
+    auto* settings = new QPushButton(tr("Send settings…"), this);
     settings->setObjectName(QStringLiteral("openSettings"));
+    settings->setToolTip(tr("File > BlueV8 Settings, Send and diagnostics"));
     auto* settingsRow = new QHBoxLayout;
     settingsRow->addWidget(settings);
     settingsRow->addStretch(1);

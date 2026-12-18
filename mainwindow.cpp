@@ -681,6 +681,16 @@ MainWindow::MainWindow(QWidget *parent) :
         auto* mirror = new EnabledMirror(ui->leVehicleState, {listenOnly}, [sendFrames] { return !sendFrames->isChecked(); });
         connect(sendFrames, &QCheckBox::toggled, mirror, &EnabledMirror::sync);
     }
+    // savvycan-cap#4 7836375586 ("restart 按钮就放在 send setting button 旁边吧"): Restart right of the
+    // Send settings button, the same as File > Restart.
+    if (auto* openSettings = sendSessionWindow->findChild<QPushButton*>(QStringLiteral("openSettings"))) {
+        auto* restart = new QPushButton(tr("Restart"), this);
+        restart->setObjectName(QStringLiteral("btnRestart"));
+        restart->setToolTip(tr("Close the program as the window's X does, then start it again (File > Restart)"));
+        if (auto* row = layoutHolding(sendSessionWindow, openSettings))
+            row->insertWidget(row->indexOf(openSettings) + 1, restart);
+        connect(restart, &QPushButton::clicked, this, &MainWindow::restartApp);
+    }
     {
         // Issue #4 7538044052: the right panel, top to bottom: Vehicle State (its dropdowns and box,
         // 7552123787), AFM disabler (savvycan-cap#2), video file name, Send Logic, Send frames, Start/Stop,
