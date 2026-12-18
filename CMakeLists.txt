@@ -130,6 +130,7 @@ qt_add_executable(SavvyCAN WIN32 MACOSX_BUNDLE
     mainsettingsdialog.cpp mainsettingsdialog.h
     mainwindow.cpp mainwindow.h captureerrorslot.h
     buildinfo.cpp buildinfo.h # issue #22: the build number in the window title
+    appupdate.cpp appupdate.h # savvycan-cap#7: the update check and download at start
     readinesspanel.cpp readinesspanel.h systemreadiness.cpp systemreadiness.h connections/capturelocation.h
     systemload.cpp systemload.h systemloadstate.h
     leftstatspanel.cpp leftstatspanel.h # issue #4 7538044052: main-window left-side statistics
@@ -409,7 +410,8 @@ if(BLUEV8_P1_TESTS)
             set(P1_ARGUMENTS headerFailures nthRowFailure emptyAndSingleBatch displayCapacityBoundaries
                 repeatedStopIsIdempotent stopNotesDialogFollowsCaptureSetting menuStartStopAndModeSwitch cancelLogCreation
                 flushFailureStopsGui finalFlushFailureRejectsClose successfulRoundTripAndNewSessionCounts
-                signalBitfieldDirtyRevision signalEmptyUndoPreservesDirty multipleCSVFailuresAcknowledgement)
+                signalBitfieldDirtyRevision signalEmptyUndoPreservesDirty multipleCSVFailuresAcknowledgement
+                restartUsesTheCloseFlow updateQuestionDownloadsThenCloses updateWaitsWhileBusy updateCancelLeavesNothing) # savvycan-cap#7
         endif()
         add_test(NAME bluev8_p1_${P1_CASE} COMMAND bluev8_p1_${P1_CASE} ${P1_ARGUMENTS}
             -o "${P1_CASE}-qt.txt,txt" -o "${P1_CASE}-qt.xml,junitxml")
@@ -433,7 +435,7 @@ if(BLUEV8_P1_TESTS)
             target_sources(bluev8_p1_isolation PRIVATE connections/pcanbasicconnection.cpp connections/pcandiagnostics.cpp connections/pcanruntime.cpp)
             target_compile_definitions(bluev8_p1_isolation PRIVATE BLUEV8_NATIVE_PCAN BLUEV8_PCAN_FAKE)
         endif()
-        add_test(NAME bluev8_p1_isolation COMMAND bluev8_p1_isolation captureControlsStartStopAndScenario captureRefusedStartShowsPreviousSessionAsPrevious captureNonFatalFailureHeadline captureErrorSlotNeverBlocksEmitter captureControlFailures captureAsyncStopBlockedSdk captureExitUsesAsyncRetirement captureExitFailureRetainsOwner captureExitWithIncompleteTraceFiles captureStopDuringContinuousInput captureCloseCancellation captureCloseRevalidatesDBC captureCloseReopenedCSV captureCloseCSVFailureAcknowledgement captureCloseCompletionRace captureClosePreflightRunsOnce captureSettingsRemainResponsive captureRemovalRestoresDisplayToggle captureBusyCountsEveryConnection systemLoadFollowsRootChangedAfterStop csvFailureKeepsPcanCapture
+        add_test(NAME bluev8_p1_isolation COMMAND bluev8_p1_isolation captureControlsStartStopAndScenario captureRefusedStartShowsPreviousSessionAsPrevious captureNonFatalFailureHeadline captureErrorSlotNeverBlocksEmitter captureControlFailures captureAsyncStopBlockedSdk captureExitUsesAsyncRetirement captureExitFailureRetainsOwner captureExitWithIncompleteTraceFiles captureStopDuringContinuousInput captureCloseCancellation captureCloseRevalidatesDBC captureCloseReopenedCSV captureCloseCSVFailureAcknowledgement captureCloseCompletionRace captureClosePreflightRunsOnce captureSettingsRemainResponsive captureRemovalRestoresDisplayToggle captureBusyCountsEveryConnection systemLoadFollowsRootChangedAfterStop csvFailureKeepsPcanCapture restartStopsTheCaptureFirst restartThenXExits updateWaitsForTheCapture
             -o "isolation-qt.txt,txt" -o "isolation-qt.xml,junitxml")
         set_tests_properties(bluev8_p1_isolation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
         # AFM simulation (issue #4) against the production PCAN reader with the injected SDK API.

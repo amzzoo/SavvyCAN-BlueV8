@@ -4,8 +4,12 @@
 #include <QDir>
 #include <QFile>
 #include <QHBoxLayout>
+#include <QAbstractTextDocumentLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QSettings>
+#include <QTextDocument>
+#include <QtMath>
 #include <vector>
 
 #ifdef Q_OS_WIN
@@ -426,6 +430,59 @@ QString BlueV8Load::summaryHtml(const Snapshot& s, bool haveSnapshot, qint64 now
     return parts.join(QStringLiteral(" · ")) + note;
 }
 
+namespace {
+// Review M1 (savvycan-cap#7, "Start must not move"): the bar is above the main area, so a second line
+// moved everything below it (Start too) when its text grew (" (sample stale N s)", OVERRUN, Backlog,
+// the R2 note). One line of fixed height: a text too long is cut with "…" at the right; the whole text
+// is in the tool tip. Rich text (bold names, coloured values) is kept.
+class OneLineRichLabel : public QLabel
+{
+public:
+    explicit OneLineRichLabel(QWidget* parent) : QLabel(parent)
+    {
+        setTextFormat(Qt::RichText);
+        setWordWrap(false);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed); // never widens the window
+        QTextDocument line;
+        prepare(&line, QStringLiteral("<b>Ag</b> Ag"));
+        setFixedHeight(qCeil(line.size().height()));
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override
+    {
+        QTextDocument doc;
+        prepare(&doc, text());
+        const QRect area = contentsRect();
+        if (doc.idealWidth() <= area.width()) { QLabel::paintEvent(event); return; }
+        const QString dots = QStringLiteral("\u2026");
+        const int dotsWidth = fontMetrics().horizontalAdvance(dots);
+        const int textWidth = qMax(0, area.width() - dotsWidth);
+        const QColor ink = palette().color(foregroundRole());
+        QPainter painter(this);
+        painter.save();
+        painter.translate(area.left(), area.top() + (area.height() - doc.size().height()) / 2);
+        QAbstractTextDocumentLayout::PaintContext context;
+        context.palette = palette();
+        context.palette.setColor(QPalette::Text, ink);
+        context.clip = QRectF(0, 0, textWidth, doc.size().height());
+        painter.setClipRect(context.clip);
+        doc.documentLayout()->draw(&painter, context);
+        painter.restore();
+        painter.setPen(ink);
+        painter.drawText(QRect(area.left() + textWidth, area.top(), dotsWidth, area.height()), Qt::AlignLeft | Qt::AlignVCenter, dots);
+    }
+
+private:
+    void prepare(QTextDocument* doc, const QString& html) const
+    {
+        doc->setDocumentMargin(0);
+        doc->setDefaultFont(font());
+        doc->setHtml(html);
+    }
+};
+}
+
 SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent), mIntervalMs(intervalMs)
 {
     setObjectName(QStringLiteral("systemLoadBar"));
@@ -434,11 +491,10 @@ SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent),
     mToggle = new QCheckBox(tr("Monitor"), this);
     mToggle->setObjectName(QStringLiteral("systemLoadToggle"));
     mToggle->setToolTip(tr("Turn this monitor on or off. Off stops its sampling thread."));
-    mText = new QLabel(this);
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed); // review M1: one line, its height fixed
+    mText = new OneLineRichLabel(this);
     mText->setObjectName(QStringLiteral("systemLoadText"));
-    mText->setTextFormat(Qt::RichText);
-    mText->setWordWrap(true);
-    mText->setToolTip(tr(
+    mExplanation = Qt::convertFromPlainText(tr(
         "Whole-machine load, sampled every %1 s on a low-priority thread; the capture never waits for it.\n"
         "Colors are hints only: CPU 60/85%, memory 70/90%, disk activity 70/90%, write latency 15/50 ms.\n"
         "Battery: blinks below 20% while not plugged in.\n"
@@ -446,7 +502,7 @@ SystemLoadBar::SystemLoadBar(QWidget* parent, int intervalMs) : QWidget(parent),
         "C:\\, D:\\: the drive holding the capture folder, measured on its physical disk.\n"
         "Latency and Speed: read / write. Queue length is for reference only.\n"
         "N/A: no I/O in that direction. UNKNOWN: not measured (no counter, disk not mapped, stale).\n"
-        "Neither means the system is fine.").arg(intervalMs / 1000.0));
+        "Neither means the system is fine.").arg(intervalMs / 1000.0), Qt::WhiteSpaceNormal);
     layout->addWidget(mToggle);
     layout->addWidget(mText, 1);
     connect(&mTimer, &QTimer::timeout, this, &SystemLoadBar::refresh);
@@ -556,12 +612,12 @@ void SystemLoadBar::refresh()
 {
     if (!mWanted) {
         mBlink.stop();
-        mText->setText(tr("Off (not sampling)"));
+        showText(tr("Off (not sampling)"));
         return;
     }
     if (!mSampler) {
         mBlink.stop();
-        mText->setText(tr("Restarts once the previous sample ends (old data not shown)"));
+        showText(tr("Restarts once the previous sample ends (old data not shown)"));
         return;
     }
     BlueV8Load::Snapshot s;
@@ -573,7 +629,13 @@ void SystemLoadBar::refresh()
 
 void SystemLoadBar::render()
 {
-    mText->setText(summaryHtml(mLast, mHaveLast, nowMs(), mCapture, shared().networkActive.load(), mBlinkOn));
+    showText(summaryHtml(mLast, mHaveLast, nowMs(), mCapture, shared().networkActive.load(), mBlinkOn));
+}
+
+void SystemLoadBar::showText(const QString& html)
+{
+    mText->setText(html);
+    mText->setToolTip(QStringLiteral("<p>%1</p>").arg(html) + mExplanation);
 }
 
 QString SystemLoadBar::text() const { return mText->text(); }

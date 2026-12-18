@@ -220,6 +220,20 @@ AfmSimPanel::AfmSimPanel(Config config, QWidget *parent)
     // modes were removed).
     for (QWidget *widget : std::initializer_list<QWidget *>{modeLabel, withCaptureBox, startButton, stopButton})
         widget->setVisible(mConfig.developerControls);
+    // savvycan-cap#7 ("点击开始采集后，按钮位置不要动"): the daily view sits above Start, so its mode and status
+    // lines keep one line's height whatever they say (the whole text is in the tool tip), and the mode
+    // line, shown while a send session runs, keeps its place while hidden.
+    if (!mConfig.developerControls) {
+        for (QLabel *label : {modeLabel, statusLabel}) {
+            label->setWordWrap(false);
+            label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+            label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+            label->setFixedHeight(label->fontMetrics().lineSpacing());
+        }
+        QSizePolicy keep = modeLabel->sizePolicy();
+        keep.setRetainSizeWhenHidden(true);
+        modeLabel->setSizePolicy(keep);
+    }
 
     if (mConfig.developerControls) {
         auto *trustButton = new QPushButton(tr("AFM Signing Key…"), this);
@@ -1097,6 +1111,12 @@ void AfmSimPanel::refresh()
     } else if (mState == State::Stopping) {
         statusLabel->setText(tr("Stopping (%1); waiting for the logic to end…").arg(mStopReason));
     }
+    if (!mConfig.developerControls) // savvycan-cap#7: one line shows; the whole text on hover
+        for (QLabel *label : {modeLabel, statusLabel}) {
+            const QString tip = label->text().isEmpty() ? QString()
+                : QStringLiteral("<div style=\"white-space:pre-wrap\">%1</div>").arg(label->text().toHtmlEscaped());
+            if (label->toolTip() != tip) label->setToolTip(tip);
+        }
     refreshGroups();
 }
 

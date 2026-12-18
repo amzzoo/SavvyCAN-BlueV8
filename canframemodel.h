@@ -178,7 +178,8 @@ private:
 // - Rows in the order their IDs first appeared, the first on top (issue #23 7803391034); a new ID comes
 //   in at the bottom, and every row keeps its place. Colours tell the diagnostic frames apart.
 // - Time: when the ID first and last appeared, by the PC's clock. One that had stopped and comes back
-//   appears anew, in its place. Just appeared: yellow. Stopped: faded.
+//   appears anew, in its place. A new frame: light blue for a second (savvycan-cap#7; it was yellow for
+//   5 s after the ID appeared, so a new frame of a running ID changed only its time). Stopped: faded.
 // - Frames this program sends are rows too (addSent: the driver's echo, so on the bus), for this table
 //   only: they are in no list, file or log, as before.
 // Otherwise (a loaded file, overwrite mode) it shows every row of the model. The model and the lists it
@@ -207,7 +208,7 @@ public:
     // Every UI Frame Refresh: the rows as they are now (new frames, and what only time changes).
     void refreshLive();
 
-    static constexpr int AppearedMs = 5000; // yellow for this long
+    static constexpr int NewFrameMs = 1000; // savvycan-cap#7: light blue for this long after a new frame
     // No frame for this long: the ID has stopped (faded; its next frame appears anew). One sent rarely
     // is given 3 of its last periods, up to the maximum, or it would go off and on all the time.
     static constexpr int SilentMs = 5000, MaxSilentMs = 30000;
@@ -216,11 +217,13 @@ public:
     // (issue #22 7786779476).
     static constexpr int ChangedMs = 2000, StillMs = 3000;
     static constexpr int ChangedBytesRole = Qt::UserRole + 1; // Data column: QBitArray, the bytes marked
-    static QColor appearedColor() { return QColor(0xff, 0xf1, 0x76); }
+    // Light enough that every text colour (blue, orange, red, black) reads at least as well as on the
+    // yellow it replaces.
+    static QColor newFrameColor() { return QColor(0xe3, 0xf2, 0xfd); }
     // Issue #23 7802501983: the rows of frames this program sent can be hidden (shown at first). Sending
     // starts when this program sends an ID it was not sending (new, or stopped); a received ID that
     // appeared after the latest start (or came back after stopping) is new since sending: pale yellow
-    // once its yellow is gone, and "only new" hides the received rows that are not.
+    // while it is not light blue, and "only new" hides the received rows that are not.
     void setShowSent(bool show);
     void setOnlyNewSinceSending(bool only);
     qint64 sendingStartedMs() const { return mSendStartMs; } // 0: nothing sent since the list was cleared

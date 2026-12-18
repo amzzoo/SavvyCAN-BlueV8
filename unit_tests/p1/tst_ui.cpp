@@ -18,8 +18,12 @@
 #include <QPalette>
 #include <QRegularExpression>
 #include "../qtest_serialized_messages.h"
+#include "appupdate.h"
+#include "local_http.h"
 #include "bluev8settingsdialog.h"
 #include "buildinfo.h"
+#include <QCryptographicHash>
+#include <QNetworkReply>
 #include "config.h"
 #include "r2dialogs.h"
 #include "afm/afmrunsettings.h"
@@ -246,9 +250,12 @@ private slots:
         QCOMPARE(view.rowCount(), 120);
     }
 
-    // Issue #22 7786588058: a row says when its ID first and last appeared (the PC's clock); it is yellow
-    // when it just appeared, faded when the ID has stopped, and one that comes back appears anew in its
-    // place. A byte that changed after it had stayed the same is marked.
+    // Issue #22 7786588058: a row says when its ID first and last appeared (the PC's clock); it is faded
+    // when the ID has stopped, and one that comes back appears anew in its place. A byte that changed
+    // after it had stayed the same is marked.
+    // savvycan-cap#7: a row is light blue for a second after each new frame of its ID (it was yellow for
+    // 5 s after the ID appeared: a new frame of a running ID changed only its time), and the byte marks
+    // are under the text, which keeps its colour.
     void liveViewTimesAndColours() {
         CommFrameModel model; model.setInterpretMode(false);
         Utility::decimalMode = false; // a test before this one may have left it on
@@ -262,25 +269,31 @@ private slots:
         };
         const auto cell = [&](int row, Column column, int role = Qt::DisplayRole) { return view.index(row, int(column)).data(role); };
         const auto time = [&](int row) { return cell(row, Column::TimeStamp).toString(); };
-        const auto yellow = [&](int row) {
-            return cell(row, Column::FrameId, Qt::BackgroundRole).value<QColor>() == CommFrameLiveView::appearedColor();
+        const auto blue = [&](int row) {
+            return cell(row, Column::FrameId, Qt::BackgroundRole).value<QColor>() == CommFrameLiveView::newFrameColor();
         };
         const auto text = [&](int row) { return cell(row, Column::FrameId, Qt::ForegroundRole).value<QColor>(); };
         const QColor normal = QApplication::palette().color(QPalette::WindowText);
         add(0x7E8); add(0x100);
         QCOMPARE(shownIds(view), QStringList({"7E8", "100"}));
         QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:12"));
-        QVERIFY(yellow(0) && yellow(1));
+        QVERIFY(blue(0) && blue(1));
         QCOMPARE(text(0), QColor(Qt::black)); // issue #23: an answer to no request of ours looks like any frame
-        QCOMPARE(text(1), QColor(Qt::black)); // readable on yellow in a dark theme too
+        QCOMPARE(text(1), QColor(Qt::black)); // readable on the light blue in a dark theme too
         for (int s = 0; s < 36; ++s) { now += 1000; add(0x100); } // 7E8 was there once
         QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:48"));
         QCOMPARE(time(0), QStringLiteral("13:05:12 – 13:05:12"));
-        QVERIFY(!yellow(0) && !yellow(1));
+        QVERIFY(!blue(0));
+        QVERIFY(blue(1)); // a new frame of an ID that has been there for 36 s
+        QCOMPARE(text(1), QColor(Qt::black));
+        now += CommFrameLiveView::NewFrameMs - 1;
+        QVERIFY(blue(1));
+        now += 1; // a second after its frame
+        QVERIFY(!blue(1));
         QCOMPARE(text(1), normal);
         QVERIFY(text(0) != normal); // stopped: faded
 
-        now += 5000; // up to this it has not stopped
+        now += 4000; // up to this (5 s after its frame) it has not stopped
         QCOMPARE(text(1), normal);
         now += 1;
         view.refreshLive(); // without new frames
@@ -289,7 +302,7 @@ private slots:
         add(0x100); // back: anew, where it was
         QCOMPARE(shownIds(view), QStringList({"7E8", "100"}));
         QCOMPARE(time(1), QStringLiteral("13:06:03 – 13:06:03"));
-        QVERIFY(yellow(1));
+        QVERIFY(blue(1));
         // One sent every 10 s has not stopped between two frames.
         for (int i = 0; i < 3; ++i) { now += 10000; add(0x100); }
         QCOMPARE(time(1), QStringLiteral("13:06:03 – 13:06:33"));
@@ -340,6 +353,16 @@ private slots:
         const QFontMetrics metrics(QApplication::font());
         QVERIFY2(first >= metrics.horizontalAdvance("0A FF 03"), qPrintable(QString::number(first)));
         QVERIFY2(last <= metrics.horizontalAdvance("0A FF 03 06") + 8, qPrintable(QString::number(last)));
+        // savvycan-cap#7: under the text: no dot of the marked byte is lighter than without the mark (drawn
+        // over the text, the mark tinted it: its darkest dot was a blue).
+        const auto darkest = [&](const QImage &image) {
+            int least = 3 * 255;
+            for (int x = first; x <= last; ++x)
+                for (int y = 0; y < image.height(); ++y)
+                    least = std::min(least, qRed(image.pixel(x, y)) + qGreen(image.pixel(x, y)) + qBlue(image.pixel(x, y)));
+            return least;
+        };
+        QVERIFY2(darkest(with) <= darkest(without), qPrintable(QStringLiteral("%1 > %2").arg(darkest(with)).arg(darkest(without))));
 
         model.setChangingOnly(true); // a repeated payload is as if it had not come
         const QString before = time(row);
@@ -389,8 +412,8 @@ private slots:
 
     // Issue #23 7802501983: the rows of the frames this program sent can be hidden. Sending starts when this
     // program sends an ID it was not sending (new, or after it had stopped); a received ID that appears
-    // after the latest start, or comes back after stopping, is new since sending: pale yellow once its
-    // yellow is gone, and "only new" shows those of the received rows only. A frame sent all the time does
+    // after the latest start, or comes back after stopping, is new since sending: pale yellow while it is
+    // not light blue (savvycan-cap#7), and "only new" shows those of the received rows only. A frame sent all the time does
     // not move the start; clearing the list forgets it.
     void liveViewHidesSentAndShowsOnlyNew() {
         CommFrameModel model; model.setInterpretMode(false);
@@ -419,12 +442,14 @@ private slots:
         now += 100;
         receive({0x300, 0x100});
         QCOMPARE(shownIds(view), QStringList({"100", "200", "123", "300"}));
-        for (qint64 step : {3000, 2500}) { // the yellow is gone (5.5 s); the new one stays marked
+        for (qint64 step : {3000, 2500}) {
             now += step;
             receive({0x100, 0x200, 0x300});
             send(0x123); // sent all the time: the start stays
         }
         QCOMPARE(view.sendingStartedMs(), started);
+        QCOMPARE(background(3).value<QColor>(), CommFrameLiveView::newFrameColor()); // a frame just came
+        now += CommFrameLiveView::NewFrameMs; // the light blue is gone; the new one stays marked
         QCOMPARE(background(3).value<QColor>(), CommFrameLiveView::newSinceSendingColor());
         QVERIFY(background(0).value<QColor>() != CommFrameLiveView::newSinceSendingColor());
 
@@ -462,8 +487,8 @@ private slots:
 
     // Issue #23 7803210799: whom a diagnostic answer answers. Orange only for an answer that fits a
     // request (or flow control) this program sent within the response window; "Rx ?" when another
-    // device asked the same ECU in that time; otherwise it looks like any frame (black on yellow while
-    // new). A consecutive frame goes on with its answer; "response pending" starts the window again.
+    // device asked the same ECU in that time; otherwise it looks like any frame (black on light blue for a
+    // second after a frame, savvycan-cap#7). A consecutive frame goes on with its answer; "response pending" starts the window again.
     // The second window's view lists only the IDs this program sends.
     void liveViewTellsWhoseAnswer() {
         CommFrameModel model; model.setInterpretMode(false);
@@ -873,6 +898,190 @@ private slots:
                  qPrintable(BlueV8Build::label()));
         QVERIFY2(BlueV8Build::windowTitle().startsWith("BlueV8 SavvyCAN " + BlueV8Build::label() + " [Built "),
                  qPrintable(BlueV8Build::windowTitle()));
+    }
+    // savvycan-cap#7 (maintainer 22:48): the update check compares the latest release's tag with the
+    // version in the title.
+    void updateVersionCompare() {
+        using namespace AppUpdate;
+        QCOMPARE(parseVersion("V242.277").base, 242); QCOMPARE(parseVersion("V242.277").number, 277);
+        QCOMPARE(parseVersion("installer-V242.277").base, 242); QCOMPARE(parseVersion("installer-V242.277").number, 277);
+        for (const char* other : {"V242.local", "installer-9d1d89f", "", "V242", "V242.277 (4f60e7d)", "installer-V242.277x",
+                                  "v242.277", "V242.-1", "release-V242.277", "V242.1234567890"})
+            QVERIFY2(!parseVersion(other).valid(), other);
+        QVERIFY(isNewer(parseVersion("V242.278"), parseVersion("V242.277")));
+        QVERIFY(!isNewer(parseVersion("V242.277"), parseVersion("V242.277")));
+        QVERIFY(!isNewer(parseVersion("V242.276"), parseVersion("V242.277")));
+        QVERIFY(isNewer(parseVersion("V242.1000"), parseVersion("V242.999"))); // numbers, not text
+        QVERIFY(isNewer(parseVersion("V243.1"), parseVersion("V242.277")));    // a later SavvyCAN VERSION
+        QVERIFY(!isNewer(parseVersion("V241.999"), parseVersion("V242.1")));
+        QVERIFY(!isNewer(parseVersion("V242.278"), parseVersion("V242.local"))); // a local build: no number
+        QVERIFY(!isNewer(parseVersion("installer-9d1d89f"), parseVersion("V242.1")));
+        // This program's version is the one in the title; only a CI build has a number to compare.
+        QVERIFY2(BlueV8Build::windowTitle().startsWith("BlueV8 SavvyCAN " + BlueV8Build::version() + ' '),
+                 qPrintable(BlueV8Build::windowTitle()));
+        QCOMPARE(parseVersion(BlueV8Build::version()).valid(), !qEnvironmentVariable("GITHUB_RUN_NUMBER").isEmpty());
+    }
+    void updateReleaseReply_data() {
+        QTest::addColumn<QByteArray>("json");
+        QTest::addColumn<bool>("valid");
+        // The fields GitHub returned for GET /repos/amzzoo/SavvyCAN-BlueV8/releases/latest on 2026-12-18.
+        const QString tag = "installer-V242.277", url = "https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-V242.277/BlueV8-Setup-x64.exe";
+        const QString digest = "sha256:bb82a21a0ee073a030e089af97ebaf4fe274e34b81f74ef1a949b41958e2ed8c";
+        QTest::newRow("github") << releaseJson(tag, url, digest) << true;
+        QTest::newRow("upper-case-digest") << releaseJson(tag, url, digest.toUpper().replace("SHA256:", "sha256:")) << true;
+        QTest::newRow("tag-is-a-commit") << releaseJson("installer-9d1d89f", url, digest) << false;
+        QTest::newRow("no-digest") << releaseJson(tag, url, QString()) << false;
+        QTest::newRow("other-hash") << releaseJson(tag, url, "md5:" + QString(32, 'a')) << false;
+        QTest::newRow("short-digest") << releaseJson(tag, url, "sha256:bb82a21a") << false;
+        QTest::newRow("other-asset") << releaseJson(tag, url, digest, "BlueV8-Setup-arm64.exe") << false;
+        QTest::newRow("no-url") << releaseJson(tag, QString(), digest) << false;
+        QTest::newRow("not-a-web-url") << releaseJson(tag, "file:///C:/BlueV8-Setup-x64.exe", digest) << false;
+        // Review L1: https only; plain http is refused unless it is from this PC (the tests' server).
+        QTest::newRow("http") << releaseJson(tag, QString(url).replace("https://", "http://"), digest) << false;
+        QTest::newRow("http-lookalike") << releaseJson(tag, "http://localhost.example.com/BlueV8-Setup-x64.exe", digest) << false;
+        QTest::newRow("http-other-local-address") << releaseJson(tag, "http://127.0.0.2/BlueV8-Setup-x64.exe", digest) << false;
+        QTest::newRow("rate-limited") << QByteArray(R"({"message":"API rate limit exceeded"})") << false;
+        QTest::newRow("not-json") << QByteArray("<html>proxy login</html>") << false;
+        QTest::newRow("empty") << QByteArray() << false;
+    }
+    void updateReleaseReply() {
+        QFETCH(QByteArray, json);
+        QFETCH(bool, valid);
+        AppUpdate::Release release;
+        QCOMPARE(AppUpdate::parseRelease(json, &release), valid);
+        if (!valid) return;
+        QCOMPARE(release.version, QString("V242.277"));
+        QCOMPARE(release.parsed.number, 277);
+        QCOMPARE(release.installerUrl.toString(), QString("https://github.com/amzzoo/SavvyCAN-BlueV8/releases/download/installer-V242.277/BlueV8-Setup-x64.exe"));
+        QCOMPARE(release.sha256, QByteArray("bb82a21a0ee073a030e089af97ebaf4fe274e34b81f74ef1a949b41958e2ed8c"));
+    }
+    // Review L1: plain http only from this PC (127.0.0.1, localhost), as the tests' server serves it.
+    void updateReleaseLocalHttp() {
+        const QString digest = "sha256:" + QString(64, 'a');
+        for (const QString url : {"http://127.0.0.1:8080/BlueV8-Setup-x64.exe", "http://localhost:8080/BlueV8-Setup-x64.exe"}) {
+            AppUpdate::Release release;
+            QVERIFY2(AppUpdate::parseRelease(releaseJson("installer-V242.277", url, digest), &release), qPrintable(url));
+            QCOMPARE(release.installerUrl, QUrl(url));
+        }
+    }
+    void updateInstallerDigest() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("BlueV8-Setup-x64.exe");
+        QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("installer bytes"); file.close();
+        const QByteArray sha = QCryptographicHash::hash("installer bytes", QCryptographicHash::Sha256).toHex();
+        QCOMPARE(AppUpdate::checkSha256(path, sha), QString());
+        QCOMPARE(AppUpdate::checkSha256(path, sha.toUpper()), QString());
+        const QString other = AppUpdate::checkSha256(path, QByteArray(64, '0'));
+        QVERIFY2(other.contains(QString::fromLatin1(sha)) && other.contains(QString(64, '0')), qPrintable(other));
+        QVERIFY(!AppUpdate::checkSha256(dir.filePath("missing.exe"), sha).isEmpty());
+        // Review L2: checked again just before it starts. A match is kept; one changed since is
+        // removed and not started, with the reason; when it cannot be removed either, that is said too.
+        QCOMPARE(AppUpdate::checkBeforeStart(path, sha), QString());
+        QVERIFY(QFile::exists(path));
+        QVERIFY(file.open(QIODevice::Append)); file.write("!"); file.close();
+        const QString changed = AppUpdate::checkBeforeStart(path, sha);
+        QVERIFY2(changed.contains("SHA-256") && !changed.contains("could not be removed"), qPrintable(changed));
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(!AppUpdate::checkBeforeStart(path, sha).isEmpty()); // gone: not started either
+#ifdef Q_OS_WIN
+        QVERIFY(file.open(QIODevice::WriteOnly)); file.write("changed bytes"); file.close();
+        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::ReadUser)); // read-only: Windows refuses to delete it
+        const auto writable = qScopeGuard([&] { QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner); });
+        const QString stuck = AppUpdate::checkBeforeStart(path, sha);
+        QVERIFY2(stuck.contains("SHA-256") && stuck.contains("could not be removed") && stuck.contains("do not start"), qPrintable(stuck));
+        QVERIFY(QFile::exists(path));
+#endif
+    }
+    // The check shows something only for a newer installer; any other reply, or none, shows nothing.
+    void updateCheckOffersOnlyNewer() {
+        LocalHttp http;
+        const QByteArray sha = QByteArray(64, 'a');
+        const auto reply = [&](const QString& tag) { return releaseJson(tag, http.url("/installer.exe"), "sha256:" + QString::fromLatin1(sha)); };
+        QTcpServer closed; QVERIFY(closed.listen(QHostAddress::LocalHost)); const quint16 closedPort = closed.serverPort(); closed.close();
+        struct Case { const char* name; int status; QByteArray body; QString url; bool offered; };
+        const QList<Case> cases{
+            {"newer", 200, reply("installer-V242.278"), http.url("/latest"), true},
+            {"same", 200, reply("installer-V242.277"), http.url("/latest"), false},
+            {"older", 200, reply("installer-V242.276"), http.url("/latest"), false},
+            {"commit-tag", 200, reply("installer-9d1d89f"), http.url("/latest"), false},
+            {"not-found", 404, reply("installer-V242.278"), http.url("/latest"), false},
+            {"rate-limited", 403, R"({"message":"API rate limit exceeded"})", http.url("/latest"), false},
+            {"garbage", 200, "\x01\x02 not json", http.url("/latest"), false},
+            {"unreachable", 200, {}, QString("http://127.0.0.1:%1/latest").arg(closedPort), false},
+        };
+        for (const Case& c : cases) {
+            http.answers["/latest"] = {c.status, c.body};
+            AppUpdater updater(AppUpdate::parseVersion("V242.277"));
+            int offered = 0;
+            connect(&updater, &AppUpdater::newerVersion, this, [&] { ++offered; });
+            updater.check(QUrl(c.url));
+            // the reply has ended; generous: a refused connection can take seconds on Windows (QTRY ends early)
+            QTRY_VERIFY2_WITH_TIMEOUT(updater.findChildren<QNetworkReply*>().isEmpty(), c.name, 30000);
+            QCoreApplication::processEvents();
+            QVERIFY2(offered == (c.offered ? 1 : 0), c.name);
+            if (c.offered) {
+                QCOMPARE(updater.release().version, QString("V242.278"));
+                QCOMPARE(updater.release().installerUrl, QUrl(http.url("/installer.exe")));
+                QCOMPARE(updater.release().sha256, sha);
+            }
+        }
+        // A local build has no number to compare: it does not ask.
+        http.answers["/latest"] = {200, reply("installer-V242.278")};
+        const int before = http.requests;
+        AppUpdater local(AppUpdate::parseVersion("V242.local"));
+        int offered = 0;
+        connect(&local, &AppUpdater::newerVersion, this, [&] { ++offered; });
+        local.check(QUrl(http.url("/latest")));
+        QVERIFY(local.findChildren<QNetworkReply*>().isEmpty());
+        QTest::qWait(100);
+        QCOMPARE(http.requests, before); QCOMPARE(offered, 0);
+    }
+    // Download: only a file with GitHub's SHA-256 is kept and reported; anything else is a failure
+    // with its reason and leaves no file.
+    void updateDownloadChecksDigest() {
+        LocalHttp http;
+        const QByteArray installer = QByteArray("MZ BlueV8 test installer ").repeated(8000); // ~200 KB
+        const QByteArray sha = QCryptographicHash::hash(installer, QCryptographicHash::Sha256).toHex();
+        http.answers["/installer.exe"] = {200, installer};
+        http.answers["/changed.exe"] = {200, installer.left(installer.size() - 1) + 'x'};
+        QTemporaryDir dir;
+        const QString path = dir.filePath("BlueV8-update/BlueV8-Setup-x64.exe");
+        struct Case { const char* name; QString file; QString target; QString reason; };
+        QFile blocker(dir.filePath("not-a-folder")); QVERIFY(blocker.open(QIODevice::WriteOnly)); blocker.close();
+        const QList<Case> cases{
+            {"verified", "/installer.exe", path, QString()},
+            {"changed", "/changed.exe", path, "SHA-256"},
+            {"not-found", "/missing.exe", path, "download failed"},
+            {"cannot-write", "/installer.exe", dir.filePath("not-a-folder/BlueV8-Setup-x64.exe"), "Cannot write"},
+        };
+        for (const Case& c : cases) {
+            QFile::remove(path);
+            http.answers["/latest"] = {200, releaseJson("installer-V242.278", http.url(c.file), "sha256:" + QString::fromLatin1(sha))};
+            AppUpdater updater(AppUpdate::parseVersion("V242.277"));
+            bool offered = false;
+            connect(&updater, &AppUpdater::newerVersion, this, [&] { offered = true; });
+            updater.check(QUrl(http.url("/latest")));
+            QTRY_VERIFY2_WITH_TIMEOUT(offered, c.name, 5000);
+            QString done, failed; qint64 total = 0;
+            connect(&updater, &AppUpdater::downloaded, this, [&](const QString& p) { done = p; });
+            connect(&updater, &AppUpdater::downloadFailed, this, [&](const QString& r) { failed = r; });
+            connect(&updater, &AppUpdater::downloadProgress, this, [&](qint64, qint64 t) { total = t; });
+            updater.download(c.target);
+            QTRY_VERIFY2_WITH_TIMEOUT(!done.isEmpty() || !failed.isEmpty(), c.name, 5000);
+            if (c.reason.isEmpty()) {
+                QVERIFY2(failed.isEmpty(), qPrintable(failed));
+                QCOMPARE(done, c.target);
+                QCOMPARE(total, qint64(installer.size()));
+                QFile got(c.target); QVERIFY(got.open(QIODevice::ReadOnly)); QCOMPARE(got.readAll(), installer);
+            } else {
+                QVERIFY2(done.isEmpty(), c.name);
+                QVERIFY2(failed.contains(c.reason), qPrintable(failed));
+                QVERIFY2(!QFile::exists(c.target), c.name);
+            }
+            // Nothing else is left in the download folder (no partial or temporary file).
+            const QStringList left = QDir(QFileInfo(path).absolutePath()).entryList(QDir::Files);
+            QVERIFY2(left == (c.reason.isEmpty() ? QStringList{"BlueV8-Setup-x64.exe"} : QStringList{}), qPrintable(left.join(',')));
+        }
     }
     void bluev8SettingsWindow() {
         const auto clearSaved = [] {

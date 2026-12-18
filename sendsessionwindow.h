@@ -20,7 +20,6 @@ class CANConnection;
 class JsonlLog;
 class PcanSendSink;
 class QCheckBox;
-class QLabel;
 class QTimer;
 
 class SendSessionWindow : public QDialog
@@ -48,13 +47,18 @@ public:
     bool readyToStart(QString* why = nullptr) const;
     void reject() override;
     QString message() const { return mMessage; }
+    // savvycan-cap#7: the session's counts, last result and records (shown in the main window's capture
+    // status tool tip; the labels above Start were removed). Empty until a session has started.
+    QString statusText() const { return mStatusText; }
+    // A send or diagnostics record that lost entries or could not be written.
+    bool recordProblem() const { return mRecordProblem; }
     // Issue #18 7586310248: X and a Windows shutdown or sign-out end the session as Stop does and wait
     // while it runs, its records are being closed and its folder renamed: after it ended, at most three
     // record close waits (BlueV8 Settings; the default 5000 ms if set shorter).
     bool exitWaits() const;
     bool runsOn(const CANConnection* connection) const { return running() && mConnectionUsed.data() == connection; }
 
-    // Widgets are reachable by objectName for tests: sendFrames, openSettings, statusLabel.
+    // Widgets are reachable by objectName for tests: sendFrames, openSettings.
 
 signals:
     void openSettings(); // File > BlueV8 Settings, Send and diagnostics
@@ -73,13 +77,14 @@ private:
     void finishSendRecord(); // after diagnostics.jsonl: its summary goes on send-session.jsonl's final line
 
     QCheckBox* mSendFrames = nullptr;
-    QLabel *mConnection = nullptr, *mStatus = nullptr;
     QTimer* mTimer = nullptr;
     QPointer<CANConnection> mConnectionUsed;
     std::shared_ptr<PcanSendSink> mSink;
     std::shared_ptr<JsonlLog> mLog; // diagnostics.jsonl
     QString mEndReason;
-    QString mSessionDirectory, mMessage;
+    QString mSessionDirectory, mMessage, mStatusText;
+    bool mRecordProblem = false;
+    bool mRecordOpenFailed = false; // a record could not be opened (openRecords); review L9: not read from the text
     bool mSessionEnded = false, mStopRequested = false;
     bool mRecordFinal = true; // false from Start until the ended session's records are final
     QElapsedTimer mEnded;     // since the session ended (exitWaits)

@@ -91,8 +91,10 @@ private:
     void oldSamplerFinished(BlueV8Load::Sampler* sampler);
     void orphan(BlueV8Load::Sampler* sampler);
     void render();
+    void showText(const QString& html); // the line and, with the explanation, its tool tip
     QCheckBox* mToggle = nullptr;
     QLabel* mText = nullptr;
+    QString mExplanation; // the tool tip under the whole line
     QTimer mTimer;
     QTimer mBlink; // runs only while the battery is low
     bool mBlinkOn = false;

@@ -1,7 +1,21 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：离线回放测试支持发送组（2026-12-17，分支 `codex/d2-windows-claude-replay-groups-20261217`）
+## 当前 Checkpoint：启动时检查更新、File → Restart（2026-12-18，savvycan-cap#7，分支 `codex/d2-windows-claude-cap7-ui-20261217`）
+
+维护者 savvycan-cap#7 22:48「软件加一个自动更新，如果有新版本，启动软件后就弹出菜单问要不要下载更新」；22:49「软件加一个重启功能，点击重启，软件自动关闭再打开」。
+- **检查更新：** 启动后在后台问一次 GitHub `releases/latest`（公开仓库 amzzoo/SavvyCAN-BlueV8，不登录；`appupdate.cpp`）。它的 tag `installer-V242.<n>` 比标题栏的版本新，并且有 `BlueV8-Setup-x64.exe` 和 GitHub 给的 `digest`（`sha256:…`），才弹「A new version V242.xxx is available. Download the update?」，按钮 Download / Later，默认 Later（按 Enter 不下载；审查 M2）。Later 什么都不做，下次启动再问。没网、连不上、回答不对（限流、没有 digest、tag 不是版本号）都不显示，不拖慢启动。本机构建（`V242.local`）没有编号可比，不检查。
+- **Download：** 下到 `%TEMP%\BlueV8-update\BlueV8-Setup-x64.exe`（下载地址只认 https；http 只认本机 127.0.0.1/localhost，给测试的本机服务器用；审查 L1），有进度窗，下载时软件照常能用。关进度窗（X 或 Esc）就是取消：下载停下，不关软件、不装，没下完的文件不留（审查 M2）。下完算 SHA-256 和 digest 比：不同或下载失败：不装，文件删掉（删不掉也写进原因），弹窗写原因。60 秒收不到数据算下载失败。相同时，**有事在做就先等，不打断（审查 H1，保护）：** 采集或发送会话（在跑、正在开始/停止、记录还没关完）、Send Logic、Start/Stop 正在处理、Capture Result 的 Upload Selected 或检查/打包/上传、R2 上传、开着的对话框、正在关闭；这时进度窗只换一行字「BlueV8 V… is ready; it installs once the current work has ended.」，界面定时器每 250 ms 查一次，都结束了才照 X 的关闭流程关软件（关闭时的问题照常能取消，取消就不装）；等的时候关进度窗就取消安装、删掉文件。不新加确认窗。关完以后 `main()` 启动安装包前再算一次 SHA-256，不同就不启动，删掉文件并弹窗写原因（审查 L2；安装包不查软件是否还开着，开着的 SavvyCAN.exe 覆盖不了，所以等关完）。
+- **File → Restart：** 在 Exit 上面。关闭流程和关窗口完全一样；关闭被取消就不重启；关完以后用同一个程序、同样的参数再启动。启动不了时弹窗说明。关闭还在等（例如等采集文件收尾）时点窗口 X，和 File → Exit 一样算退出、不再重启；先点 X 再点 Restart 就重启：以最后一次选择为准（审查 L4）。
+- **System Load 一行（审查 M1）：** 主区上面的 System Load 固定一行高、不换行；字太长（采样过期、OVERRUN、Backlog、R2 上传）右端截断加「…」，全文和说明在它的 tooltip。原来会换成两行，把下面整个主区（包括 Start）往下推。
+- **同一审查的小修：** Capture Result 勾着 Hide FAIL 时，Upload Selected 不上传隐藏的行（勾着也跳过），Select 菜单按天的数目也不算隐藏的行（审查 L6，见 `docs/r2-upload.md`）。发送会话「记录没写全」改看打开记录失败的标志，不再找英文字 " not written: "，界面翻译后也对（审查 L9；拒绝 Start 不再清掉这个提示，下一次会话开始才清）。
+- **发布要求：** 软件只看 `releases/latest`，发安装包照 `scripts/README.md`「安装包发到公开 Releases」第 4 步。
+- **测试：** P1 ui 加 `updateVersionCompare`、`updateReleaseReply`（含 2026-12-18 GitHub 真实回答的字段；L1 加 http 三行）、`updateReleaseLocalHttp`、`updateInstallerDigest`（L2：`checkBeforeStart` 相同就留着；不同就删掉；删不掉时原因里写「do not start」）、`updateCheckOffersOnlyNewer`、`updateDownloadChecksDigest`（本机 HTTP 服务器）；P1 logging 加 `restartUsesTheCloseFlow`、`updateQuestionDownloadsThenCloses`（默认按钮是 Later；下载到临时文件夹）、`updateWaitsWhileBusy`（H1：开着对话框时不关、不装，对话框关了才关）、`updateCancelLeavesNothing`（M2：下载中、等着装两种时候各按 X 和 Esc：不关、不装、文件不留、进度窗不再出来）；isolation 加 `restartStopsTheCaptureFirst`、`restartThenXExits`（L4，两种先后）、`updateWaitsForTheCapture`（H1：采集在跑时不关，停了才关、装）。afm `mainWindowLayoutOrder` 加 M1 检查（不换行、固定高度、tooltip 有全文；字很长时 System Load 高度和下面主区位置不变，审查前的代码这里 56→280 px 失败）。D2 `captureSessionsUploadSelected` 加 L6（Select 菜单数目不算隐藏的行；Upload Selected 跳过隐藏的勾选行）。
+- **不稳的测试（审查）：** afm `mainWindowStartCaptureSendSession` 在右栏坐标里量 Start，量前等界面定时器走两次并处理完布局；收尾先停会话、等全空闲，再删面板、恢复 afmPanel（原来顺序反了）。`closeDuringSendSessionStopsFirst` 点之前等「Start (N)」出现、按钮可用、发送会话 readyToStart（最多 30 秒）。isolation `restartStopsTheCaptureFirst` 等待 4 秒改 30 秒；ui `updateCheckOffersOnlyNewer` 连不上那例 5 秒改 30 秒。
+- **验证：** 审查修完后本机一次完整编测（编译后紧接着跑）：P1 ui 46、logging 36、isolation 41、afm 111、afm_isolation 125，都是 0 失败（审查前编译后紧接着那次 afm_isolation 的 `mainWindowStartCaptureSendSession`、`closeDuringSendSessionStopsFirst` 失败过，见上「不稳的测试」）；D2 328 过（只有本机没有符号链接权限的 `diagnosticsRecoverySkipsLinks` 失败，和本改动无关）、r2 32 过。审查前的版本（提交 170bb585 的验证）：另用临时用例（没提交）连真的 GitHub：假装本机是 V242.270，查到 V242.277，下载 19,803,525 字节，SHA-256 和 digest 相同；假装是 V242.277 时不提示。
+- **没验证的：** 没有在装好的软件里走过一次完整的提示→下载→关闭→安装（要等下一个比装着的新的 release），下载的安装包没有运行过；File → Restart 真的再开一个进程（`main.cpp` 里关完后的 `QProcess::startDetached`）没有在本机运行软件试过，关闭流程和「关完以后启动什么」由上面的测试覆盖。
+
+## 上一 Checkpoint：离线回放测试支持发送组（2026-12-17，分支 `codex/d2-windows-claude-replay-groups-20261217`）
 
 savvycan-cap#4 要写 GM 发送组逻辑时发现：`replayVectors` 的回放不把脚本声明的发送组交给引擎，带 `sendGroups` 的逻辑载入就 FAULT（`sendGroups: the logic's list is not the one written in the script`），所以「只改逻辑时跑 replayVectors」对带组的逻辑用不了。
 - **修法（只改测试）：** `tst_afm.cpp` 的 `replay()` 照程序的做法用 `AfmLogic::declaredGroups` 读出组，按新装的程序设开关：声明的组都开着，`engageGroups` 里的组关着（Engage 没按）。
@@ -167,7 +181,7 @@ savvycan-cap#4 要写 GM 发送组逻辑时发现：`replayVectors` 的回放不
 
 维护者 #23 7802501983 后的问答（我按默认做的问题 2、3）；7803210799 又要「可以加个 checkbox 选可以显示自己发的和隐藏自己发的」，并说明分组要给 Send Logic 逻辑包（不是 Frame Sender），所以 Frame Sender 分组版（分支 `…-issue23-groups-20261217`）不合并、不发布，这一版只有两个勾选框。
 - **Show sent frames (blue)：** 表下面第一个勾选框，一开始勾着。取消就藏起软件自己发的行（蓝色 Tx），再勾上原样回来，位置不变。
-- **开始发：** 软件开始发一个原来没在发的 ID（第一次发，或停过又发）。之后才出现、或停过又出现的接收 ID 算「开始发以后新出现的」：黄 5 秒过后留淡黄底。
+- **开始发：** 软件开始发一个原来没在发的 ID（第一次发，或停过又发）。之后才出现、或停过又出现的接收 ID 算「开始发以后新出现的」：不闪浅蓝的时候是淡黄底。
 - **Only new since sending started at HH:MM:SS：** 第二个勾选框，勾上只看这些接收行（时间写在框的文字里）。还没开始发时框里写 `(nothing sent yet)`，勾上就一行也没有。Clear 清空列表也忘掉开始发的时间。
 - **测试：** 新加 `liveViewHidesSentAndShowsOnlyNew`；`mainWindowLiveTableOneRowPerId` 加两个框的检查；左栏布局测试多算一行。都是模拟报文，没有实车验证。
 - **验证：** CI run 50033968188（252，ac14600d）成功：D2 328 过 0 失败；r2 32 过 1 跳过；P1 38、107、120 过（1 项跳过）；D1 11 过；安装包装/升级/卸载检查通过。
@@ -179,7 +193,7 @@ savvycan-cap#4 要写 GM 发送组逻辑时发现：`replayVectors` 的回放不
 维护者 #22 7786569171（屏幕滚得头晕；看到红色诊断报文，分不清是自己发的还是闭缸器）、7786588058（要看得出方向、时间、什么报文什么时候出现）、7786779476（500k 那么多帧，颜色会不会闪不过来）。
 - **采集时：** `CommFrameLiveView` 不再显示最新 50 帧，改成一个 ID 一行（不同总线、格式、类型、收发方向各一行），在原位更新，不滚动。诊断 ID 在上面一块，其余在下面一块；新出现的从所在那块的顶上进来，以后位置不变。打开的文件和 Overwrite Mode 照旧。
 - **时间栏：** 第一次和最后一次出现的钟点（电脑时间）。超过 5 秒没有新帧就变淡；本来就发得慢的 ID 给到自己间隔的 3 倍，最多 30 秒。停过再来的算重新出现：时间重新算，位置不变。
-- **颜色：** 软件自己发的蓝（方向 Tx），车的回答橙，别的设备发的诊断请求红；刚出现的行黄底 5 秒。表下面一行小字说明。字节只在原来 3 秒没变、突然变了的时候标色 2 秒；计数器这类一直变的不标。
+- **颜色：** 软件自己发的蓝（方向 Tx），车的回答橙，别的设备发的诊断请求红；这个 ID 来了新报文，整行浅蓝底 1 秒（savvycan-cap#7，原来是 ID 刚出现时黄底 5 秒，运行中的 ID 来新报文只变时间；1 秒内一直有新报文的 ID 一直是浅蓝）。表下面一行小字说明。字节只在原来 3 秒没变、突然变了的时候标色 2 秒，标色画在字下面，字的颜色不变；计数器这类一直变的不标。
 - **软件自己发的报文：** 总线上的 echo 确认后才显示，只进这张表（`CANConManager::framesSent`）；报文列表、TRC、Save Log File、JS、诊断、计数都不变。
 - **拿掉：** 设置里的 Live Display Frames（不再有「最新 50 帧」）。Changing Messages Only 打开时，内容没变的帧不更新那一行。
 - **顺手修的错：** 开着过滤器时双击一行，以前会跳到别的报文。

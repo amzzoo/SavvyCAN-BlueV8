@@ -10,7 +10,6 @@
 
 #include <QCheckBox>
 #include <QHBoxLayout>
-#include <QLabel>
 #include <QPushButton>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -42,15 +41,6 @@ SendSessionWindow::SendSessionWindow(QWidget* parent) : QDialog(parent)
     settingsRow->addStretch(1);
     layout->addLayout(settingsRow);
 
-    mConnection = new QLabel(this);
-    mConnection->setWordWrap(true);
-    layout->addWidget(mConnection);
-    mStatus = new QLabel(this);
-    mStatus->setObjectName(QStringLiteral("statusLabel"));
-    mStatus->setWordWrap(true);
-    mStatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    layout->addWidget(mStatus);
-
     connect(settings, &QPushButton::clicked, this, &SendSessionWindow::openSettings);
     mTimer = new QTimer(this);
     mTimer->setInterval(50); // the UNKNOWN watchdog; the rest is refreshed every 5th tick
@@ -79,11 +69,16 @@ void SendSessionWindow::openRecords(const QString& directory)
 {
     mSessionDirectory = directory;
     mMessage.clear(); // "Starting…" is over
+    mRecordOpenFailed = false;
     QString error;
-    if (!mSink->openRecord(mSessionDirectory, &error))
+    if (!mSink->openRecord(mSessionDirectory, &error)) {
         mMessage = tr("send-session.jsonl not written: %1").arg(error);
-    if (mLog && !mLog->open(mSessionDirectory, DiagnosticsRecord::header(PcanSendSink::modeName(mSink->mode())), &error))
+        mRecordOpenFailed = true;
+    }
+    if (mLog && !mLog->open(mSessionDirectory, DiagnosticsRecord::header(PcanSendSink::modeName(mSink->mode())), &error)) {
         mMessage += (mMessage.isEmpty() ? QString() : QStringLiteral("\n")) + tr("diagnostics.jsonl not written: %1").arg(error);
+        mRecordOpenFailed = true;
+    }
 }
 
 void SendSessionWindow::endRecord(const QString& reason)
@@ -180,6 +175,7 @@ bool SendSessionWindow::startSession(const QString& scenario)
     mRecordFinal = false;
     DiagnosticNotes::setSink([log = mLog](QJsonObject entry) { log->add(std::move(entry)); });
     mMessage = tr("Starting…");
+    mRecordOpenFailed = false; // a new session, its records not opened yet
     refresh();
     return true;
 }
@@ -243,11 +239,9 @@ void SendSessionWindow::tick()
 
 void SendSessionWindow::refresh()
 {
-    QString why;
-    CANConnection* connection = running() ? mConnectionUsed.data() : sendConnection(&why);
-    mConnection->setText(connection ? tr("Connection: %1").arg(connection->getPort()) : why);
     mSendFrames->setEnabled(!running());
     QString text;
+    bool problem = mRecordOpenFailed;
     if (mSink) {
         const auto c = mSink->counters();
         text = tr("%1 (%2)\nAccepted %3 (after retry %4), retries %5, failed %6, not sent %7, UNKNOWN %8 "
@@ -263,8 +257,9 @@ void SendSessionWindow::refresh()
         if (!mSessionDirectory.isEmpty()) text += tr("\nRecords in: %1").arg(mSessionDirectory);
         // Shown so a record that is not complete is never mistaken for a complete one (a full
         // queue drops entries and says how many: issue #4 7536403933).
-        const auto describe = [this](const QString& title, const JsonlLog& log) {
+        const auto describe = [this, &problem](const QString& title, const JsonlLog& log) {
             const auto d = log.counters();
+            problem = problem || d.dropped || d.writeFailed;
             if (d.opened)
                 return tr("\n%1: %2, %3 entries written%4%5%6")
                     .arg(title, log.fileName())
@@ -279,5 +274,6 @@ void SendSessionWindow::refresh()
     }
     if (!mMessage.isEmpty())
         text = mMessage + (text.isEmpty() ? QString() : QStringLiteral("\n") + text);
-    mStatus->setText(text);
+    mStatusText = text;
+    mRecordProblem = problem;
 }

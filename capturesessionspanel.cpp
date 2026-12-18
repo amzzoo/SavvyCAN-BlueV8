@@ -6,6 +6,7 @@
 #include "r2client.h"
 #include "r2dialogs.h"
 #include <QBrush>
+#include <QCheckBox>
 #include <QColor>
 #include <QCryptographicHash>
 #include <QDesktopServices>
@@ -324,8 +325,14 @@ CaptureSessionsPanel::WorkResult CaptureSessionsPanel::runFileWork(const QString
         QString saveError;
         r.saved = Acceptance::save(r.report, &saveError);
         if (!r.saved) return stop(Stage::Check, tr("the check result could not be saved (%1)").arg(saveError));
-        if (r.report.failures()) return stop(Stage::Check, problemsOf(r.report));
-        if (!chain) { r.ok = true; return r; }
+        if (!chain) {
+            if (r.report.failures()) return stop(Stage::Check, problemsOf(r.report));
+            r.ok = true;
+            return r;
+        }
+        // savvycan-cap#7 ("检测错误的行 也可以上传，不要禁止上传，方便排错"): an Upload goes on after a FAIL
+        // too; the ZIP's acceptance.json holds the check with its problems.
+        progress.checkFailed = r.report.failures() > 0;
         for (const auto& i : r.report.inputs) current.insert(i.name, {i.name, i.bytes, i.sha256});
     }
 
@@ -451,7 +458,8 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
         if (list.isEmpty()) mSelectMenu->addAction(tr("No sessions"))->setEnabled(false);
         for (const QDate& day : list) {
             int count = 0;
-            for (const auto& s : std::as_const(mSessions)) count += s.startedUtc.toLocalTime().date() == day;
+            for (const auto& s : std::as_const(mSessions)) // review L6: rows hidden by Hide FAIL are not counted
+                count += s.startedUtc.toLocalTime().date() == day && !hidden(s);
             QAction* action = mSelectMenu->addAction(tr("%1 (%2)").arg(day.toString(Qt::ISODate)).arg(count));
             action->setEnabled(!mBatch.on);
             connect(action, &QAction::triggered, this, [this, day] { selectDay(day); });
@@ -466,8 +474,19 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     layout->setMenuBar(menus);
     mSelectAll = new QPushButton(this); // issue #22 7783328597
     mSelectAll->setObjectName(QStringLiteral("btnSelectAll"));
-    mSelectAll->setToolTip(tr("Ticks every session not uploaded yet. Sessions whose Check is FAIL are not ticked: they cannot be uploaded."));
+    mSelectAll->setToolTip(tr("Ticks every session not uploaded yet whose Check is not FAIL (Select FAIL ticks those)."));
     connect(mSelectAll, &QPushButton::clicked, this, &CaptureSessionsPanel::selectAll);
+    // savvycan-cap#7: a FAIL session is uploaded like the others (its ZIP holds the check and its problems).
+    mSelectFailed = new QPushButton(tr("Select FAIL"), this);
+    mSelectFailed->setObjectName(QStringLiteral("btnSelectFailed"));
+    mSelectFailed->setToolTip(tr("Ticks every session not uploaded yet whose Check is FAIL. They are uploaded like the "
+                                 "others; the ZIP holds the check with its problems."));
+    connect(mSelectFailed, &QPushButton::clicked, this, &CaptureSessionsPanel::selectFailed);
+    mHideFailed = new QCheckBox(tr("Hide FAIL rows"), this);
+    mHideFailed->setObjectName(QStringLiteral("cbHideFailed"));
+    mHideFailed->setToolTip(tr("Hides the sessions whose Check is FAIL; a hidden session is not ticked. The one being "
+                               "checked or uploaded stays shown."));
+    connect(mHideFailed, &QCheckBox::toggled, this, &CaptureSessionsPanel::updateRows);
     mUploadSelected = new QPushButton(this); // issue #22 7781783595
     mUploadSelected->setObjectName(QStringLiteral("btnUploadSelected"));
     mUploadSelectedText = new QLabel(this);
@@ -478,8 +497,10 @@ CaptureSessionsPanel::CaptureSessionsPanel(QWidget* parent) : QWidget(parent)
     connect(&mBatchTimer, &QTimer::timeout, this, &CaptureSessionsPanel::continueUploads);
     auto* buttons = new QHBoxLayout;
     buttons->addWidget(mSelectAll);
+    buttons->addWidget(mSelectFailed);
     buttons->addWidget(mUploadSelected);
     buttons->addWidget(mUploadSelectedText, 1);
+    buttons->addWidget(mHideFailed);
     mOpenFolder = new QPushButton(tr("Open Capture Folder"), this); // issue #23 7803651042
     mOpenFolder->setObjectName(QStringLiteral("btnOpenCaptureFolder"));
     connect(mOpenFolder, &QPushButton::clicked, this, &CaptureSessionsPanel::openCaptureFolder);
@@ -642,7 +663,9 @@ void CaptureSessionsPanel::renderRow(int row)
          !errorOf(Stage::Delete).isEmpty());
     {
         QTableWidgetItem* tick = mTable->item(row, DateTimeColumn);
-        const bool can = canSelect(s);
+        const bool hide = hidden(s);
+        if (mTable->isRowHidden(row) != hide) mTable->setRowHidden(row, hide);
+        const bool can = canSelect(s) && !hide; // savvycan-cap#7: a hidden row is not ticked
         if (!can) mSelected.remove(s.key);
         Qt::ItemFlags flags = Qt::ItemIsEnabled;
         if (can && !mBatch.on) flags |= Qt::ItemIsUserCheckable; // fixed while the ticked ones are uploaded
@@ -658,10 +681,11 @@ void CaptureSessionsPanel::renderRow(int row)
         check = step == 1 ? tr("Checking…") : tr("Verifying…");
         checkMore.clear();
         checkRed = false;
-    } else if (step >= 3) {
-        check = tr("PASS"); // the Upload goes on to the ZIP only after a PASS
+    } else if (step >= 3) { // the Upload goes on to the ZIP after the check, PASS or FAIL (savvycan-cap#7)
+        const bool failed = mFileProgress->checkFailed.load();
+        check = failed ? tr("FAIL") : tr("PASS");
         checkMore.clear();
-        checkRed = false;
+        checkRed = failed;
     } else if (checkMore.isEmpty() && s.check == Session::Check::Fail) {
         checkMore = s.checkProblems;
     }
@@ -1016,11 +1040,19 @@ bool CaptureSessionsPanel::canSelect(const Session& s) const
 }
 bool CaptureSessionsPanel::canUpload(const Session& s) const { return canSelect(s) && s.upload != Session::Upload::Done; }
 
-QStringList CaptureSessionsPanel::selectable() const
+bool CaptureSessionsPanel::hidden(const Session& s) const
+{
+    // savvycan-cap#7: Hide FAIL rows. The session being checked or uploaded, and those an Upload
+    // Selected still has to upload, stay shown.
+    return mHideFailed && mHideFailed->isChecked() && s.check == Session::Check::Fail && s.key != mChainKey &&
+           s.key != mFileKey && !(mBatch.on && (mBatch.current == s.key || mBatch.waiting.contains(s.key)));
+}
+
+QStringList CaptureSessionsPanel::selectable(bool failed) const
 {
     QStringList keys;
     for (const auto& s : mSessions)
-        if (canUpload(s) && s.check != Session::Check::Fail) keys << s.key;
+        if (canUpload(s) && !hidden(s) && (s.check == Session::Check::Fail) == failed) keys << s.key;
     return keys;
 }
 
@@ -1030,7 +1062,7 @@ void CaptureSessionsPanel::setSelected(const QString& folder, bool on)
 {
     const Session* s = find(keyOf(folder));
     if (!s || mBatch.on) return;
-    if (on && canSelect(*s)) mSelected.insert(s->key);
+    if (on && canSelect(*s) && !hidden(*s)) mSelected.insert(s->key);
     else mSelected.remove(s->key);
     updateRows();
 }
@@ -1044,12 +1076,20 @@ void CaptureSessionsPanel::selectAll()
     updateRows();
 }
 
+void CaptureSessionsPanel::selectFailed()
+{
+    if (mBatch.on) return;
+    const QStringList keys = selectable(true);
+    mSelected += QSet<QString>(keys.begin(), keys.end());
+    updateRows();
+}
+
 void CaptureSessionsPanel::uploadSelected()
 {
     if (mBatch.on) return;
     QStringList keys;
     for (const auto& s : mSessions)
-        if (mSelected.contains(s.key) && canUpload(s) && s.key != mChainKey) keys << s.key;
+        if (mSelected.contains(s.key) && canUpload(s) && !hidden(s) && s.key != mChainKey) keys << s.key; // review L6
     if (keys.isEmpty()) return;
     mBatch = {};
     mBatch.waiting = keys;
@@ -1120,6 +1160,7 @@ void CaptureSessionsPanel::renderUploads()
     const QStringList keys = selectable();
     mSelectAll->setText(!keys.isEmpty() && mSelected.contains(QSet<QString>(keys.begin(), keys.end())) ? tr("Select None") : tr("Select All"));
     mSelectAll->setEnabled(!mBatch.on && (!keys.isEmpty() || !mSelected.isEmpty()));
+    mSelectFailed->setEnabled(!mBatch.on && !selectable(true).isEmpty());
     int uploadable = 0; // issue #23 7803651042: the ticked uploaded ones are for Delete Selected
     for (const auto& s : std::as_const(mSessions)) uploadable += mSelected.contains(s.key) && canUpload(s);
     mUploadSelected->setText(mBatch.on ? tr("Stop Upload") : tr("Upload Selected (%1)").arg(uploadable));
@@ -1282,7 +1323,7 @@ void CaptureSessionsPanel::selectDay(const QDate& day)
     if (mBatch.on) return;
     mSelected.clear();
     for (const auto& s : std::as_const(mSessions))
-        if (s.startedUtc.toLocalTime().date() == day && canSelect(s)) mSelected.insert(s.key);
+        if (s.startedUtc.toLocalTime().date() == day && canSelect(s) && !hidden(s)) mSelected.insert(s.key);
     updateRows();
 }
 

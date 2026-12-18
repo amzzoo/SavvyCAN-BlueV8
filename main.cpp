@@ -1,9 +1,13 @@
 #include "mainwindow.h"
+#include "appupdate.h"
 #include <QApplication>
 #include <QKeyEvent>
 #include <QTranslator>
 #include <QLocale>
 #include <QDebug>
+#include <QDir>
+#include <QMessageBox>
+#include <QProcess>
 
 class SavvyCANApplication : public QApplication
 {
@@ -96,10 +100,25 @@ int main(int argc, char *argv[])
     qDebug() << "Config file path:" << settings.fileName();
 
     a.mainWindow->show();
+    a.mainWindow->checkForUpdate(); // savvycan-cap#7: asynchronous; shows something only for a newer installer
 
     int retCode = a.exec();
 
+    // savvycan-cap#7: File > Restart (this program again) or a verified update (the installer), once
+    // the close has ended the session and the main window has released everything.
+    const MainWindow::StartAfterExit next = a.mainWindow->startAfterExit();
     delete a.mainWindow; a.mainWindow = NULL;
+    if (!next.program.isEmpty()) {
+        settings.sync();
+        // Review L2: the installer is checked once more just before it starts (it waited in the
+        // temporary folder since it was verified); one that no longer matches is removed, not started.
+        const QString changed = next.sha256.isEmpty() ? QString() : AppUpdate::checkBeforeStart(next.program, next.sha256);
+        if (!changed.isEmpty())
+            QMessageBox::warning(nullptr, QStringLiteral("BlueV8"), QObject::tr("The update was not installed.\n\n%1").arg(changed));
+        else if (!QProcess::startDetached(next.program, next.arguments))
+            QMessageBox::warning(nullptr, QStringLiteral("BlueV8"),
+                QObject::tr("Could not start %1").arg(QDir::toNativeSeparators(next.program)));
+    }
 
     return retCode;
 }

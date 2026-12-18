@@ -55,6 +55,7 @@ SOURCES += main.cpp\
     re/dbccomparatorwindow.cpp \
     mainwindow.cpp \
     buildinfo.cpp \
+    appupdate.cpp \
     readinesspanel.cpp \
     systemload.cpp \
     leftstatspanel.cpp \
@@ -149,6 +150,7 @@ SOURCES += main.cpp\
 
 HEADERS  += mainwindow.h \
     buildinfo.h \
+    appupdate.h \
     afm/afmlogic.h \
     afm/afmrunsettings.h \
     afm/afmsimpanel.h \
