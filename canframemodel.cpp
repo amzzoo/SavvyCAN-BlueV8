@@ -1401,6 +1401,13 @@ CommFrameModel::FrameKind CommFrameModel::frameKind(const CommFrame &frame)
     }
 }
 
+CommFrameLiveView::CommFrameLiveView(QObject *parent) : QAbstractProxyModel(parent), mBlinkTimer(new QTimer(this))
+{
+    mBlinkTimer->setObjectName(QStringLiteral("blinkTimer"));
+    mBlinkTimer->setInterval(BlinkTickMs);
+    connect(mBlinkTimer, &QTimer::timeout, this, &CommFrameLiveView::blinkTick);
+}
+
 void CommFrameLiveView::setSourceModel(QAbstractItemModel *source)
 {
     beginResetModel();
@@ -1516,6 +1523,7 @@ void CommFrameLiveView::take(const CommFrame &frame, qint64 at)
     if (row.stopped(at)) {
         if (!row.frame.isReceived()) mSendStartMs = at; // sending it again after it had stopped
         row.firstMs = at;
+        row.appeared = true; // savvycan-cap#7 7836529139: it blinks as a new ID
         row.changedMs = QList<qint64>(bytes.size(), at);
         row.markedMs = QList<qint64>(bytes.size(), 0);
     } else if (before != bytes) {
@@ -1542,6 +1550,7 @@ void CommFrameLiveView::addSent(const CommFrame &frame)
     beginResetModel(); // the first frames on the bus are our own
     mRows = shown();
     mLive = true;
+    startBlinks();
     endResetModel();
 }
 
@@ -1601,7 +1610,69 @@ void CommFrameLiveView::refreshLive()
         endInsertRows();
         row = last;
     }
+    startBlinks();
     if (!mRows.isEmpty()) emit dataChanged(index(0, 0), index(int(mRows.size()) - 1, columnCount() - 1));
+}
+
+// savvycan-cap#7 7836529139: a new ID's row on, off, on; after that, the Time cell after a later frame.
+int CommFrameLiveView::blinkOf(const Row &row, qint64 at)
+{
+    if (row.blinkMs && at >= row.blinkMs && at - row.blinkMs < 3 * AppearBlinkMs)
+        return (at - row.blinkMs) / AppearBlinkMs == 1 ? NotBlue : RowBlue; // on, off, on
+    return row.timeBlinkMs && at >= row.timeBlinkMs && at - row.timeBlinkMs < NewFrameMs ? TimeBlue : NotBlue;
+}
+
+bool CommFrameLiveView::blinking(const Row &row, qint64 at)
+{
+    return (row.blinkMs && at >= row.blinkMs && at - row.blinkMs < 3 * AppearBlinkMs)
+        || (row.timeBlinkMs && at >= row.timeBlinkMs && at - row.timeBlinkMs < NewFrameMs);
+}
+
+// At a refresh, which repaints every row: an ID that appeared (or came back) since the last one starts
+// its row's blink, one with a later frame its Time cell's; the timer goes on while any blinks.
+void CommFrameLiveView::startBlinks()
+{
+    const qint64 at = now();
+    bool any = false;
+    for (Row &row : mIds) {
+        if (row.appeared) {
+            row.appeared = false;
+            row.blinkMs = at;
+            row.timeBlinkMs = 0;
+        } else if (row.lastMs != row.shownMs) {
+            row.timeBlinkMs = at;
+        }
+        row.shownMs = row.lastMs;
+        row.painted = blinkOf(row, at);
+        any = any || blinking(row, at);
+    }
+    if (any && !mBlinkTimer->isActive()) mBlinkTimer->start();
+}
+
+// Between refreshes: only the cells whose blue went on or off, all in one repaint (the Time cells, or
+// the whole rows when a row's blue changed); it stops when nothing blinks any more.
+void CommFrameLiveView::blinkTick()
+{
+    const qint64 at = now();
+    bool any = false, whole = false;
+    int first = -1, last = -1;
+    for (int i = 0; mLive && i < mRows.size(); ++i) {
+        const auto found = mIds.find(mRows.at(i));
+        if (found == mIds.end()) continue;
+        Row &row = found.value();
+        any = any || blinking(row, at);
+        const int blink = blinkOf(row, at);
+        if (blink == row.painted) continue;
+        whole = whole || ((blink | row.painted) & RowBlue);
+        row.painted = blink;
+        if (first < 0) first = i;
+        last = i;
+    }
+    if (!any) mBlinkTimer->stop();
+    if (first < 0) return;
+    const int time = int(Column::TimeStamp);
+    emit dataChanged(index(first, whole ? 0 : time), index(last, whole ? columnCount() - 1 : time),
+                     {Qt::BackgroundRole, Qt::ForegroundRole});
 }
 
 void CommFrameLiveView::sourceChanged()
@@ -1618,6 +1689,7 @@ void CommFrameLiveView::sourceChanged()
     }
     mRows = live ? shown() : QList<quint64>();
     mLive = live;
+    if (live) startBlinks();
     endResetModel();
 }
 
@@ -1673,10 +1745,10 @@ QVariant CommFrameLiveView::data(const QModelIndex &index, int role) const
     const Row &row = *mIds.constFind(mRows.at(index.row()));
     const Column column = Column(index.column());
     const qint64 at = now();
-    // savvycan-cap#7 ("如果这个id有更新报文了，就用蓝色底色闪一下吧，闪个1秒就行？黄色看不清"): a row whose ID had a
-    // frame in the last second is light blue (an ID sent more often than that stays blue). It was yellow
-    // for 5 s after the ID appeared, so a new frame of a running ID changed only its time.
-    const bool fresh = at - row.lastMs < NewFrameMs;
+    // savvycan-cap#7 7836529139: the row blinks light blue twice when its ID appears (or comes back);
+    // after that, a later frame makes only its Time cell light blue for a moment (blinkOf).
+    const int blink = blinkOf(row, at);
+    const bool blue = (blink & RowBlue) || ((blink & TimeBlue) && column == Column::TimeStamp);
     if (role == Qt::DisplayRole && column == Column::TimeStamp) {
         const auto clock = [](qint64 ms) { return QDateTime::fromMSecsSinceEpoch(ms).toString(QStringLiteral("HH:mm:ss")); };
         return QString(clock(row.firstMs) + QStringLiteral(" – ") + clock(row.lastMs));
@@ -1697,12 +1769,12 @@ QVariant CommFrameLiveView::data(const QModelIndex &index, int role) const
     if (role == Qt::DisplayRole && column == Column::Direction && row.answer == Answer::Shared) return tr("Rx ?");
     const QVariant value = frames()->frameData(row.frame, index.row(), column, role);
     if (role == Qt::BackgroundRole)
-        return fresh ? QVariant(newFrameColor()) : newSinceSending(row) ? QVariant(newSinceSendingColor()) : value;
+        return blue ? QVariant(newFrameColor()) : newSinceSending(row) ? QVariant(newSinceSendingColor()) : value;
     if (role == Qt::ForegroundRole) {
         const bool others = row.answer == Answer::Others; // shown as any frame of another device
         const bool plain = others || CommFrameModel::frameKind(row.frame) == CommFrameModel::FrameKind::Normal;
         QColor text = plain && !row.frame.isReceived() ? CommFrameModel::sentColor() // every frame this program sends
-                    : plain && fresh ? QColor(Qt::black) // readable on the light blue in a dark theme too
+                    : plain && blue ? QColor(Qt::black) // readable on the light blue in a dark theme too (only where it is blue)
                     : others ? QApplication::palette().color(QPalette::WindowText) : value.value<QColor>();
         if (row.stopped(at)) {
             const QColor base = QApplication::palette().color(QPalette::Base);

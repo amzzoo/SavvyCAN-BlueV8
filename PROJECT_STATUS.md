@@ -1,7 +1,17 @@
 # BlueV8 当前状态
 
 
-## 当前 Checkpoint：去掉 Engage、Groups 点 Apply 才生效、Send settings 旁加 Restart（2026-12-18，savvycan-cap#4，分支 `codex/d2-windows-claude-cap4-groups-20261218`）
+## 当前 Checkpoint：帧表闪烁（2026-12-18，savvycan-cap#7 7836529139，分支 `codex/d2-windows-claude-cap7-blink2-20261218`）
+
+维护者 09:39：「第一次id出现，就蓝色快速闪2下，如果后续报文 就时间那个field背景蓝色闪一下」。
+- **新 ID（或停过又回来）：** 整行浅蓝、灭、浅蓝，各 200 ms，然后恢复。闪烁从显示它的那次刷新算起：新行要等 UI Frame Refresh（默认 250 ms）才进表，从收到算的话第一下可能看不到。
+- **之后每来一帧：** 只有 Time 格浅蓝 300 ms，比这更密的 ID 的 Time 格一直是浅蓝。整行不再浅蓝，#23 的淡黄（开始发以后新出现的接收 ID）不会被盖住。
+- **字色：** 只在当下是浅蓝的格子里用黑字。表下面的说明改成 *New ID: row blinks twice; new frame: Time blinks*。
+- **重画：** 有东西在闪时才开一个 50 ms 定时器，每次只对蓝色开、关变了的行发一次 dataChanged（只变 Time 格就只发 Time 列），没东西闪就停。PC 时钟往回调时所有闪烁结束。
+- **测试：** P1 ui 新加 `liveViewBlinks`（暗色主题，查开、关、开、恢复，Time 格单闪，淡黄，停后回来再闪，时钟回调），改 `liveViewTimesAndColours`、`liveViewHidesSentAndShowsOnlyNew`、`liveViewTellsWhoseAnswer`。子代理在 main b211206e 上本机编测 P1 5/5（ui 47 过）；D2 只有 `diagnosticsRecoverySkipsLinks` 因本机 `mklink /D` 没权限失败，没改的 main 一样。
+- **没验证：** 没在屏幕上、实车总线上看过闪烁；繁忙总线上的开销没量。
+
+## 上一 Checkpoint：去掉 Engage、Groups 点 Apply 才生效、Send settings 旁加 Restart（2026-12-18，savvycan-cap#4，分支 `codex/d2-windows-claude-cap4-groups-20261218`）
 
 维护者 savvycan-cap#4 7836276567（09:28）「把软件的engage功能去掉，多余了好像？另外选控制组的时候 要不要加确定才生效？……点掉的同时 车上就突然没有报文了」；7836375586（09:32）「restart 按钮就放在 send setting button 旁边吧」。
 - **去掉 Engage：** 到 v1.15.0 的 GM 逻辑都没声明 `engageGroups`，按钮一直是灰的。按钮、`engageGroups` 的读取和检查、`sim.engaged()`、start/stop 记录和 session.json `send_logic_groups` 里的 `engaged` 都删了。`afm/API.md` 写了一句已删；`groups-example` 改成两组都开。
@@ -202,7 +212,7 @@ savvycan-cap#4 要写 GM 发送组逻辑时发现：`replayVectors` 的回放不
 维护者 #22 7786569171（屏幕滚得头晕；看到红色诊断报文，分不清是自己发的还是闭缸器）、7786588058（要看得出方向、时间、什么报文什么时候出现）、7786779476（500k 那么多帧，颜色会不会闪不过来）。
 - **采集时：** `CommFrameLiveView` 不再显示最新 50 帧，改成一个 ID 一行（不同总线、格式、类型、收发方向各一行），在原位更新，不滚动。诊断 ID 在上面一块，其余在下面一块；新出现的从所在那块的顶上进来，以后位置不变。打开的文件和 Overwrite Mode 照旧。
 - **时间栏：** 第一次和最后一次出现的钟点（电脑时间）。超过 5 秒没有新帧就变淡；本来就发得慢的 ID 给到自己间隔的 3 倍，最多 30 秒。停过再来的算重新出现：时间重新算，位置不变。
-- **颜色：** 软件自己发的蓝（方向 Tx），车的回答橙，别的设备发的诊断请求红；这个 ID 来了新报文，整行浅蓝底 1 秒（savvycan-cap#7，原来是 ID 刚出现时黄底 5 秒，运行中的 ID 来新报文只变时间；1 秒内一直有新报文的 ID 一直是浅蓝）。表下面一行小字说明。字节只在原来 3 秒没变、突然变了的时候标色 2 秒，标色画在字下面，字的颜色不变；计数器这类一直变的不标。
+- **颜色：** 软件自己发的蓝（方向 Tx），车的回答橙，别的设备发的诊断请求红；ID 第一次出现（或停过又回来）整行浅蓝底闪 2 下，之后每来一帧只有 Time 格浅蓝 0.3 秒（savvycan-cap#7 7836529139；之前是整行浅蓝 1 秒，再之前是 ID 刚出现时黄底 5 秒）。表下面一行小字说明。字节只在原来 3 秒没变、突然变了的时候标色 2 秒，标色画在字下面，字的颜色不变；计数器这类一直变的不标。
 - **软件自己发的报文：** 总线上的 echo 确认后才显示，只进这张表（`CANConManager::framesSent`）；报文列表、TRC、Save Log File、JS、诊断、计数都不变。
 - **拿掉：** 设置里的 Live Display Frames（不再有「最新 50 帧」）。Changing Messages Only 打开时，内容没变的帧不更新那一行。
 - **顺手修的错：** 开着过滤器时双击一行，以前会跳到别的报文。

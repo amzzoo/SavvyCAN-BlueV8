@@ -253,9 +253,9 @@ private slots:
     // Issue #22 7786588058: a row says when its ID first and last appeared (the PC's clock); it is faded
     // when the ID has stopped, and one that comes back appears anew in its place. A byte that changed
     // after it had stayed the same is marked.
-    // savvycan-cap#7: a row is light blue for a second after each new frame of its ID (it was yellow for
-    // 5 s after the ID appeared: a new frame of a running ID changed only its time), and the byte marks
-    // are under the text, which keeps its colour.
+    // savvycan-cap#7: a new ID's row is light blue (it blinks, liveViewBlinks); a later frame makes only its
+    // Time cell light blue for a moment (7836529139); and the byte marks are under the text, which keeps
+    // its colour.
     void liveViewTimesAndColours() {
         CommFrameModel model; model.setInterpretMode(false);
         Utility::decimalMode = false; // a test before this one may have left it on
@@ -269,10 +269,10 @@ private slots:
         };
         const auto cell = [&](int row, Column column, int role = Qt::DisplayRole) { return view.index(row, int(column)).data(role); };
         const auto time = [&](int row) { return cell(row, Column::TimeStamp).toString(); };
-        const auto blue = [&](int row) {
-            return cell(row, Column::FrameId, Qt::BackgroundRole).value<QColor>() == CommFrameLiveView::newFrameColor();
+        const auto blue = [&](int row, Column column = Column::FrameId) {
+            return cell(row, column, Qt::BackgroundRole).value<QColor>() == CommFrameLiveView::newFrameColor();
         };
-        const auto text = [&](int row) { return cell(row, Column::FrameId, Qt::ForegroundRole).value<QColor>(); };
+        const auto text = [&](int row, Column column = Column::FrameId) { return cell(row, column, Qt::ForegroundRole).value<QColor>(); };
         const QColor normal = QApplication::palette().color(QPalette::WindowText);
         add(0x7E8); add(0x100);
         QCOMPARE(shownIds(view), QStringList({"7E8", "100"}));
@@ -283,17 +283,19 @@ private slots:
         for (int s = 0; s < 36; ++s) { now += 1000; add(0x100); } // 7E8 was there once
         QCOMPARE(time(1), QStringLiteral("13:05:12 – 13:05:48"));
         QCOMPARE(time(0), QStringLiteral("13:05:12 – 13:05:12"));
-        QVERIFY(!blue(0));
-        QVERIFY(blue(1)); // a new frame of an ID that has been there for 36 s
-        QCOMPARE(text(1), QColor(Qt::black));
-        now += CommFrameLiveView::NewFrameMs - 1;
-        QVERIFY(blue(1));
-        now += 1; // a second after its frame
-        QVERIFY(!blue(1));
+        QVERIFY(!blue(0) && !blue(0, Column::TimeStamp));
+        QVERIFY(blue(1, Column::TimeStamp)); // a new frame of an ID that has been there for 36 s: its Time
+        QCOMPARE(text(1, Column::TimeStamp), QColor(Qt::black));
+        QVERIFY(!blue(1)); // not the rest of the row
         QCOMPARE(text(1), normal);
+        now += CommFrameLiveView::NewFrameMs - 1;
+        QVERIFY(blue(1, Column::TimeStamp));
+        now += 1;
+        QVERIFY(!blue(1, Column::TimeStamp));
+        QCOMPARE(text(1, Column::TimeStamp), normal);
         QVERIFY(text(0) != normal); // stopped: faded
 
-        now += 4000; // up to this (5 s after its frame) it has not stopped
+        now += CommFrameLiveView::SilentMs - CommFrameLiveView::NewFrameMs; // up to this (5 s after its frame) it has not stopped
         QCOMPARE(text(1), normal);
         now += 1;
         view.refreshLive(); // without new frames
@@ -372,6 +374,160 @@ private slots:
         QVERIFY(time(row) != before);
     }
 
+    // savvycan-cap#7 7836529139 ("第一次id出现，就蓝色快速闪2下，如果后续报文 就时间那个field背景蓝色闪一下"): an ID that
+    // appears, or comes back after stopping, blinks its whole row light blue twice (on, off, on), then has
+    // its own colours; each later frame makes only its Time cell light blue for a moment. A blink starts at
+    // the refresh that shows it, so a long UI Frame Refresh does not hide its first half. Between refreshes
+    // a timer repaints the cells whose blue went on or off, and stops when nothing blinks. Black text only
+    // where it is light blue (a dark theme's text is light). Where it is not, a received row that appeared
+    // after sending started is pale yellow (issue #23), as before.
+    void liveViewBlinks() {
+        const QPalette palette = QApplication::palette();
+        auto restore = qScopeGuard([&] { QApplication::setPalette(palette); });
+        QPalette dark = palette;
+        dark.setColor(QPalette::WindowText, Qt::white);
+        dark.setColor(QPalette::Base, QColor(0x20, 0x20, 0x20));
+        dark.setColor(QPalette::AlternateBase, QColor(0x30, 0x30, 0x30));
+        QApplication::setPalette(dark);
+        CommFrameModel model; model.setInterpretMode(false);
+        Utility::decimalMode = false; // a test before this one may have left it on
+        CommFrameLiveView view; view.setSourceModel(&model);
+        qint64 now = 1000000; view.nowMs = [&now] { return now; };
+        const auto receive = [&](quint32 id) { model.addFrames(nullptr, {frame(id)}); model.sendBulkRefresh(); };
+        const auto background = [&](int row, int column) { return view.index(row, column).data(Qt::BackgroundRole).value<QColor>(); };
+        const auto text = [&](int row, Column column) { return view.index(row, int(column)).data(Qt::ForegroundRole).value<QColor>(); };
+        const auto cells = [&](int row, const QColor &colour) { // how many of the row's cells have this background
+            int count = 0;
+            for (int column = 0; column < view.columnCount(); ++column) count += background(row, column) == colour;
+            return count;
+        };
+        const int columns = view.columnCount(), time = int(Column::TimeStamp), on = CommFrameLiveView::AppearBlinkMs;
+        const QColor light = CommFrameLiveView::newFrameColor(), yellow = CommFrameLiveView::newSinceSendingColor();
+        const QColor black(Qt::black), normal(Qt::white);
+        auto *timer = view.findChild<QTimer *>(QStringLiteral("blinkTimer"));
+        QVERIFY(timer && !timer->isActive());
+        QSignalSpy changed(&view, &QAbstractItemModel::dataChanged);
+        // What the timer repainted since the blue changed: once, from the first row and column to the last.
+        const auto repainted = [&] {
+            changed.clear();
+            if (!QTest::qWaitFor([&] { return !changed.isEmpty(); }, 5000) || changed.size() != 1) return QList<int>();
+            const QModelIndex from = changed.at(0).at(0).toModelIndex(), to = changed.at(0).at(1).toModelIndex();
+            return QList<int>({from.row(), from.column(), to.row(), to.column()});
+        };
+        const QList<int> wholeRow({0, 0, 0, columns - 1}), timeCell({0, time, 0, time});
+
+        // A new ID: its whole row on, off, on, then its own colours.
+        const qint64 appeared = now;
+        receive(0x100);
+        QCOMPARE(cells(0, light), columns);
+        QCOMPARE(text(0, Column::FrameId), black);
+        QVERIFY(timer->isActive());
+        now = appeared + on - 1;
+        QCOMPARE(cells(0, light), columns);
+        now = appeared + on; // off
+        QCOMPARE(cells(0, light), 0);
+        QCOMPARE(text(0, Column::FrameId), normal);
+        QCOMPARE(repainted(), wholeRow);
+        now = appeared + 2 * on - 1;
+        QCOMPARE(cells(0, light), 0);
+        now = appeared + 2 * on; // on again
+        QCOMPARE(cells(0, light), columns);
+        QCOMPARE(text(0, Column::FrameId), black);
+        QCOMPARE(repainted(), wholeRow);
+        now = appeared + 3 * on - 1;
+        QCOMPARE(cells(0, light), columns);
+        now = appeared + 3 * on; // done
+        QCOMPARE(cells(0, light), 0);
+        QCOMPARE(text(0, Column::FrameId), normal);
+        QCOMPARE(repainted(), wholeRow);
+        QTRY_VERIFY(!timer->isActive()); // nothing blinks: nothing more to repaint
+        changed.clear();
+        QTest::qWait(3 * CommFrameLiveView::BlinkTickMs);
+        QCOMPARE(changed.size(), 0);
+
+        // A later frame: only its Time cell, for NewFrameMs.
+        now += 1000;
+        const qint64 later = now;
+        receive(0x100);
+        QCOMPARE(background(0, time), light);
+        QCOMPARE(cells(0, light), 1);
+        QCOMPARE(text(0, Column::TimeStamp), black);
+        QCOMPARE(text(0, Column::FrameId), normal);
+        QVERIFY(timer->isActive());
+        now = later + CommFrameLiveView::NewFrameMs - 1;
+        QCOMPARE(background(0, time), light);
+        now = later + CommFrameLiveView::NewFrameMs;
+        QCOMPARE(cells(0, light), 0);
+        QCOMPARE(text(0, Column::TimeStamp), normal);
+        QCOMPARE(repainted(), timeCell);
+        QTRY_VERIFY(!timer->isActive());
+        // Frames that come faster keep it blue: each refresh after a frame starts it again. A refresh
+        // without a frame starts nothing.
+        for (int i = 0; i < 10; ++i) {
+            now += 100;
+            receive(0x100);
+            QCOMPARE(background(0, time), light);
+            QCOMPARE(cells(0, light), 1);
+        }
+        now += CommFrameLiveView::NewFrameMs;
+        view.refreshLive();
+        QCOMPARE(cells(0, light), 0);
+
+        // Where a received row that appeared after sending started does not blink, it is pale yellow.
+        now += 1000;
+        CommFrame sent = frame(0x7E0); sent.setReceived(false);
+        view.addSent(sent); view.refreshLive(); // sending starts
+        now += 100;
+        const qint64 newSince = now;
+        receive(0x200);
+        QCOMPARE(shownIds(view), QStringList({"100", "7E0", "200"}));
+        QCOMPARE(cells(2, light), columns);
+        now = newSince + on; // off: pale yellow, not its own colours
+        QCOMPARE(cells(2, yellow), columns);
+        now = newSince + 2 * on;
+        QCOMPARE(cells(2, light), columns);
+        now = newSince + 3 * on;
+        QCOMPARE(cells(2, yellow), columns);
+        QCOMPARE(cells(0, yellow), 0); // it was there before sending started
+        now += 1000;
+        receive(0x200); // a later frame: its Time light blue, the rest pale yellow
+        QCOMPARE(background(2, time), light);
+        QCOMPARE(cells(2, yellow), columns - 1);
+        now += CommFrameLiveView::NewFrameMs;
+        QCOMPARE(cells(2, yellow), columns);
+
+        // An ID that had stopped and comes back appears anew: its row blinks twice again.
+        now += CommFrameLiveView::MaxSilentMs + 1000;
+        const qint64 back = now;
+        receive(0x100);
+        QCOMPARE(shownIds(view).first(), QStringLiteral("100")); // in its place
+        QCOMPARE(cells(0, light), columns);
+        now = back + on;
+        QCOMPARE(cells(0, light), 0);
+        now = back + 2 * on;
+        QCOMPARE(cells(0, light), columns);
+        now = back + 3 * on;
+        QCOMPARE(cells(0, light), 0);
+
+        // The blink starts at the refresh that shows a new ID, however long after its frame that is.
+        now += 1000;
+        model.addFrames(nullptr, {frame(0x300)});
+        now += 2 * on; // the next UI Frame Refresh
+        model.sendBulkRefresh();
+        QCOMPARE(shownIds(view).last(), QStringLiteral("300"));
+        const int last = view.rowCount() - 1;
+        QCOMPARE(cells(last, light), columns); // its first "on" is not missed
+        now += on;
+        QCOMPARE(cells(last, light), 0);
+        now += on;
+        QCOMPARE(cells(last, light), columns);
+        QVERIFY(timer->isActive());
+        // The PC's clock set back ends the blinks, and with them the timer.
+        now -= 3600 * 1000;
+        QCOMPARE(cells(last, light), 0);
+        QTRY_VERIFY(!timer->isActive());
+    }
+
     // Issue #22 7786569171: the frames this program sent are rows of the live table too, in blue; they are
     // in no list. The model counts new frames for the GUI tick (takeNewFrameCount) apart from the table's
     // refresh (sendBulkRefresh), which has its own interval (issue #15 item 7).
@@ -412,7 +568,7 @@ private slots:
 
     // Issue #23 7802501983: the rows of the frames this program sent can be hidden. Sending starts when this
     // program sends an ID it was not sending (new, or after it had stopped); a received ID that appears
-    // after the latest start, or comes back after stopping, is new since sending: pale yellow while it is
+    // after the latest start, or comes back after stopping, is new since sending: pale yellow where it is
     // not light blue (savvycan-cap#7), and "only new" shows those of the received rows only. A frame sent all the time does
     // not move the start; clearing the list forgets it.
     void liveViewHidesSentAndShowsOnlyNew() {
@@ -448,8 +604,13 @@ private slots:
             send(0x123); // sent all the time: the start stays
         }
         QCOMPARE(view.sendingStartedMs(), started);
-        QCOMPARE(background(3).value<QColor>(), CommFrameLiveView::newFrameColor()); // a frame just came
+        // A frame just came: its Time cell is light blue, the rest of the new one is marked (savvycan-cap#7
+        // 7836529139: before, the whole row was light blue for a second).
+        const auto timeBackground = [&](int row) { return view.index(row, int(Column::TimeStamp)).data(Qt::BackgroundRole); };
+        QCOMPARE(timeBackground(3).value<QColor>(), CommFrameLiveView::newFrameColor());
+        QCOMPARE(background(3).value<QColor>(), CommFrameLiveView::newSinceSendingColor());
         now += CommFrameLiveView::NewFrameMs; // the light blue is gone; the new one stays marked
+        QCOMPARE(timeBackground(3).value<QColor>(), CommFrameLiveView::newSinceSendingColor());
         QCOMPARE(background(3).value<QColor>(), CommFrameLiveView::newSinceSendingColor());
         QVERIFY(background(0).value<QColor>() != CommFrameLiveView::newSinceSendingColor());
 
@@ -487,8 +648,8 @@ private slots:
 
     // Issue #23 7803210799: whom a diagnostic answer answers. Orange only for an answer that fits a
     // request (or flow control) this program sent within the response window; "Rx ?" when another
-    // device asked the same ECU in that time; otherwise it looks like any frame (black on light blue for a
-    // second after a frame, savvycan-cap#7). A consecutive frame goes on with its answer; "response pending" starts the window again.
+    // device asked the same ECU in that time; otherwise it looks like any frame (black where its row is light
+    // blue, savvycan-cap#7). A consecutive frame goes on with its answer; "response pending" starts the window again.
     // The second window's view lists only the IDs this program sends.
     void liveViewTellsWhoseAnswer() {
         CommFrameModel model; model.setInterpretMode(false);
@@ -514,11 +675,17 @@ private slots:
         const auto colour = [&](quint32 id) { return cell(id, Column::FrameId, Qt::ForegroundRole).value<QColor>(); };
         const auto dir = [&](quint32 id) { return cell(id, Column::Direction, Qt::DisplayRole).toString(); };
         const auto tip = [&](quint32 id) { return cell(id, Column::FrameId, Qt::ToolTipRole).toString(); };
-        const QColor orange = CommFrameModel::answerColor(), plainNew = QColor(Qt::black);
+        const QColor orange = CommFrameModel::answerColor();
+        // What any frame of another device shows: black where its row is light blue (a new ID blinks,
+        // savvycan-cap#7 7836529139), else the window's text colour.
+        const auto plain = [&](quint32 id) {
+            return cell(id, Column::FrameId, Qt::BackgroundRole).value<QColor>() == CommFrameLiveView::newFrameColor()
+                ? QColor(Qt::black) : QApplication::palette().color(QPalette::WindowText);
+        };
         const QString theirs = QStringLiteral("another device's request"), ours = QStringLiteral("request this program sent");
 
         receive(0x7E8); // no request at all
-        QCOMPARE(colour(0x7E8), plainNew);
+        QCOMPARE(colour(0x7E8), plain(0x7E8));
         QCOMPARE(dir(0x7E8), QStringLiteral("Rx"));
         QVERIFY(tip(0x7E8).contains(theirs));
 
@@ -527,10 +694,10 @@ private slots:
         QCOMPARE(dir(0x7E8), QStringLiteral("Rx"));
         QVERIFY(tip(0x7E8).contains(ours) && !tip(0x7E8).contains(QStringLiteral("may be")));
         now += 50; receive(0x7E9); // another ECU's answer does not fit 7E0
-        QCOMPARE(colour(0x7E9), plainNew);
+        QCOMPARE(colour(0x7E9), plain(0x7E9));
         QVERIFY(tip(0x7E9).contains(theirs));
         now += 200; receive(0x7E8); // past the window
-        QCOMPARE(colour(0x7E8), plainNew);
+        QCOMPARE(colour(0x7E8), plain(0x7E8));
         QVERIFY(tip(0x7E8).contains(theirs));
 
         send(0x7DF); now += 10; receive(0x7E0); now += 10; receive(0x7E8); // another device asked ECU 7E0 too
@@ -546,20 +713,20 @@ private slots:
         now += 140; receive(0x7E8, "0462F190"); // 240 ms after the request, 140 after the pending
         QCOMPARE(colour(0x7E8), orange);
         now += 140; receive(0x7E8, "0462F190"); // no pending this time
-        QCOMPARE(colour(0x7E8), plainNew);
+        QCOMPARE(colour(0x7E8), plain(0x7E8));
 
         now += 1000; send(0x7E0); now += 10; receive(0x7E8, "1014620102030405"); // a first frame
         QCOMPARE(colour(0x7E8), orange);
         now += 200; receive(0x7E8, "2106070809101112"); // consecutive: still the same answer
         QCOMPARE(colour(0x7E8), orange);
         now += 10; receive(0x7E8, "0262F1"); // a new single frame past the window
-        QCOMPARE(colour(0x7E8), plainNew);
+        QCOMPARE(colour(0x7E8), plain(0x7E8));
 
         // 29-bit: our flow control to ECU 10 counts as a request; ECU 11's answer to us does not fit it.
         now += 1000; send(0x18DA10F1); now += 5;
         receive(0x18DAF110, "21"); receive(0x18DAF111, "21");
         QCOMPARE(colour(0x18DAF110), orange);
-        QCOMPARE(colour(0x18DAF111), plainNew);
+        QCOMPARE(colour(0x18DAF111), plain(0x18DAF111));
 
         // The second window: only the IDs this program sends.
         CommFrameLiveView sent; sent.setOnlySent(true); sent.nowMs = view.nowMs; sent.setSourceModel(&model);
@@ -572,7 +739,7 @@ private slots:
         send(0x7E0);
         model.clearFrames();
         receive(0x7E8);
-        QCOMPARE(colour(0x7E8), plainNew);
+        QCOMPARE(colour(0x7E8), plain(0x7E8));
         QVERIFY(tip(0x7E8).contains(theirs));
     }
 

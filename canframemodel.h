@@ -6,6 +6,7 @@
 #include <QColor>
 #include <QHash>
 #include <QStyledItemDelegate>
+#include <QTimer>
 #include <QList>
 #include <QVector>
 #include <QDebug>
@@ -178,8 +179,10 @@ private:
 // - Rows in the order their IDs first appeared, the first on top (issue #23 7803391034); a new ID comes
 //   in at the bottom, and every row keeps its place. Colours tell the diagnostic frames apart.
 // - Time: when the ID first and last appeared, by the PC's clock. One that had stopped and comes back
-//   appears anew, in its place. A new frame: light blue for a second (savvycan-cap#7; it was yellow for
-//   5 s after the ID appeared, so a new frame of a running ID changed only its time). Stopped: faded.
+//   appears anew, in its place. Stopped: faded.
+// - Light blue (savvycan-cap#7 7836529139): an ID that appears (or comes back) blinks its row twice;
+//   each later frame blinks only its Time cell. It was the whole row for a second after every frame,
+//   and before that yellow for 5 s after the ID appeared.
 // - Frames this program sends are rows too (addSent: the driver's echo, so on the bus), for this table
 //   only: they are in no list, file or log, as before.
 // Otherwise (a loaded file, overwrite mode) it shows every row of the model. The model and the lists it
@@ -189,7 +192,7 @@ class CommFrameLiveView : public QAbstractProxyModel
     Q_OBJECT
 
 public:
-    explicit CommFrameLiveView(QObject *parent = nullptr) : QAbstractProxyModel(parent) {}
+    explicit CommFrameLiveView(QObject *parent = nullptr);
     void setSourceModel(QAbstractItemModel *source) override; // a CommFrameModel
     QModelIndex index(int row, int column, const QModelIndex &parent = QModelIndex()) const override;
     QModelIndex parent(const QModelIndex &) const override { return QModelIndex(); }
@@ -208,7 +211,14 @@ public:
     // Every UI Frame Refresh: the rows as they are now (new frames, and what only time changes).
     void refreshLive();
 
-    static constexpr int NewFrameMs = 1000; // savvycan-cap#7: light blue for this long after a new frame
+    // savvycan-cap#7 7836529139 ("第一次id出现，就蓝色快速闪2下，如果后续报文 就时间那个field背景蓝色闪一下"): an ID
+    // that appears, or comes back after stopping, blinks its row light blue twice: on, off, on, each
+    // AppearBlinkMs, then its own colours. A later frame makes only its Time cell light blue for
+    // NewFrameMs (an ID whose frames come faster stays blue there). Each blink starts at the refresh
+    // that shows what came (UI Frame Refresh), so none is missed however long that is. Between refreshes
+    // a timer looks every BlinkTickMs, only while something blinks, and repaints the cells whose blue
+    // went on or off.
+    static constexpr int AppearBlinkMs = 200, NewFrameMs = 300, BlinkTickMs = 50;
     // No frame for this long: the ID has stopped (faded; its next frame appears anew). One sent rarely
     // is given 3 of its last periods, up to the maximum, or it would go off and on all the time.
     static constexpr int SilentMs = 5000, MaxSilentMs = 30000;
@@ -223,7 +233,7 @@ public:
     // Issue #23 7802501983: the rows of frames this program sent can be hidden (shown at first). Sending
     // starts when this program sends an ID it was not sending (new, or stopped); a received ID that
     // appeared after the latest start (or came back after stopping) is new since sending: pale yellow
-    // while it is not light blue, and "only new" hides the received rows that are not.
+    // where it is not light blue, and "only new" hides the received rows that are not.
     void setShowSent(bool show);
     void setOnlyNewSinceSending(bool only);
     qint64 sendingStartedMs() const { return mSendStartMs; } // 0: nothing sent since the list was cleared
@@ -240,6 +250,8 @@ public:
     std::function<qint64()> nowMs; // tests: instead of the PC's clock (ms since 1970)
 
 private:
+    // savvycan-cap#7 7836529139: what is light blue at a time: the whole row, its Time cell, or nothing.
+    enum Blink { NotBlue = 0, RowBlue = 1, TimeBlue = 2 };
     struct Row
     {
         CommFrame frame;
@@ -247,6 +259,12 @@ private:
         // Per byte: when it last changed (at first, when the ID appeared), and when it was marked (0: not).
         QList<qint64> changedMs, markedMs;
         Answer answer = Answer::None; // a received diagnostic answer: whom its latest frame answers
+        // savvycan-cap#7 7836529139: when the row's blink began and when its Time cell's did (0: never),
+        // at a refresh; lastMs at the latest refresh; whether the ID appeared (or came back) since then;
+        // and its blue (blinkOf) as the table was last told.
+        qint64 blinkMs = 0, timeBlinkMs = 0, shownMs = 0;
+        bool appeared = true;
+        int painted = NotBlue;
         bool stopped(qint64 at) const { return at - lastMs > std::clamp<qint64>(3 * gapMs, SilentMs, MaxSilentMs); }
     };
     bool newSinceSending(const Row &row) const { return mSendStartMs && row.frame.isReceived() && row.firstMs >= mSendStartMs; }
@@ -255,6 +273,11 @@ private:
     void take(const CommFrame &frame, qint64 at);
     QList<quint64> shown(); // the keys of the rows the filters let through, in order; puts new IDs in theirs
     void sourceChanged();   // after a reset of the model
+    // While the row blinks, that is all it shows. A clock set back ends a blink.
+    static int blinkOf(const Row &row, qint64 at);
+    static bool blinking(const Row &row, qint64 at); // its blue will still go on or off
+    void startBlinks();                              // at a refresh: the blinks of what came since the last
+    void blinkTick();                                // the timer: repaints the cells whose blue changed
     const CommFrameModel *frames() const { return qobject_cast<const CommFrameModel *>(sourceModel()); }
 
     Answer answerOf(quint32 id, qint64 at) const;
@@ -268,6 +291,7 @@ private:
     QList<quint64> mNew;          // of those, not in an order yet
     QList<quint64> mOrder;        // the order they first appeared in
     QList<quint64> mRows;         // the table's rows
+    QTimer *mBlinkTimer;          // savvycan-cap#7 7836529139: runs only while something blinks
 };
 
 // Paints the marks of the bytes that changed (ChangedBytesRole) in the Data column.
