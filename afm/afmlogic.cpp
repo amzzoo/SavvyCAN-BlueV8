@@ -111,7 +111,7 @@ bool verify(const QByteArray &package, const QList<AfmTrustedKey> &keys,
                              size_t(message.size())) != 0)
         return fail(error, QStringLiteral("authenticity check failed (signature)"));
     QString why;
-    if (!declaredGroups(candidate.script, &candidate.groups, &why, &candidate.engageGroups)) return fail(error, why);
+    if (!declaredGroups(candidate.script, &candidate.groups, &why)) return fail(error, why);
     if (out) *out = candidate;
     return true;
 }
@@ -163,19 +163,12 @@ bool declaredList(const QString &script, const QString &name, QStringList *names
 }
 } // namespace
 
-bool declaredGroups(const QString &script, QStringList *groups, QString *error, QStringList *engage)
+bool declaredGroups(const QString &script, QStringList *groups, QString *error)
 {
     if (groups) groups->clear();
-    if (engage) engage->clear();
-    QStringList send, waiting;
+    QStringList send;
     if (!declaredList(script, QStringLiteral("sendGroups"), &send, error)) return false;
-    // Issue #23 7804476605 (the manual switch, Engage): each group that waits for it is a send group.
-    if (!declaredList(script, QStringLiteral("engageGroups"), &waiting, error)) return false;
-    for (const QString &group : waiting)
-        if (!send.contains(group))
-            return fail(error, QStringLiteral("engageGroups: \"%1\" is not in sendGroups").arg(group));
     if (groups) *groups = send;
-    if (engage) *engage = waiting;
     return true;
 }
 

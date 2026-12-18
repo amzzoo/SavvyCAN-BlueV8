@@ -391,19 +391,15 @@ class TestP1Afm : public QObject
         connect(worker, &AfmSimWorker::finished, &context, [&](const AfmSimSummary &s) { result.summary = s; result.finished = true; });
         thread.start();
         // The send groups the script declares, as the app passes them (savvycan-cap#4: a logic with
-        // sendGroups faulted here, given none). On as in a new install: none turned off, Engage up, so
-        // the groups in engageGroups are off. A list the app would refuse leaves both empty, and the
-        // logic's own list then faults the run.
-        QStringList groups, engage;
+        // sendGroups faulted here, given none). On as in a new install: none turned off. A list the
+        // app would refuse leaves it empty, and the logic's own list then faults the run.
+        QStringList groups;
         QString groupsError;
-        if (!AfmLogic::declaredGroups(script, &groups, &groupsError, &engage)) groups.clear(), engage.clear();
-        QStringList active;
-        for (const QString &group : groups)
-            if (!engage.contains(group)) active.append(group);
-        shared->setActiveGroups(active, false);
+        if (!AfmLogic::declaredGroups(script, &groups, &groupsError)) groups.clear();
+        shared->setActiveGroups(groups);
         // Replay, outputs queued (as for sending) so every one of them can be compared.
-        QMetaObject::invokeMethod(worker, [worker, script, input, groups, engage] {
-            worker->begin(script, input, false, true, false, groups, engage);
+        QMetaObject::invokeMethod(worker, [worker, script, input, groups] {
+            worker->begin(script, input, false, true, false, groups);
         });
         quint64 received = 0;
         for (const CommFrame &f : input) received += f.isReceived();
@@ -1335,117 +1331,12 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         auto panel = panelWith(QStringLiteral("var sendGroups = ['a'];\nfunction onFrame(f) {}"));
         QVERIFY(!panel->versionLabel->text().contains(QStringLiteral("v1.0.0")));
         QVERIFY2(panel->statusLabel->text().contains(QStringLiteral("sendGroups: must be a list")), qPrintable(panel->statusLabel->text()));
-
-        // Issue #23 7804476605: engageGroups is read the same way, and each one must be a send group.
-        struct EngageCase { const char *script; QStringList engage; const char *error; };
-        const QList<EngageCase> engageCases{
-            {"var sendGroups = [\"Idle\", \"Cyl\"];", {}, nullptr},
-            {"var sendGroups = [\"Idle\", \"Cyl\"];\nvar engageGroups = [\"Cyl\"];", {"Cyl"}, nullptr},
-            {"var sendGroups = [\"Idle\"];\nvar engageGroups = [\"Cyl\"];", {}, "engageGroups: \"Cyl\" is not in sendGroups"},
-            {"var engageGroups = [\"Cyl\"];", {}, "engageGroups: \"Cyl\" is not in sendGroups"},
-            {"var sendGroups = [\"Cyl\"];\nvar engageGroups = ['Cyl'];", {}, "engageGroups: must be a list of names in double quotes"},
-            {"var sendGroups = [\"Cyl\"];\nvar engageGroups = [\"Cyl\", \"Cyl\"];", {}, "engageGroups: \"Cyl\" is listed twice"},
-            {"var sendGroups = [\"Cyl\"];\nvar engageGroups = [\"Cyl\"];\nlet engageGroups = [];", {}, "engageGroups: declared more than once"},
-        };
-        for (const EngageCase &c : engageCases) {
-            QStringList groups, engage{QStringLiteral("stale")};
-            QString error;
-            const bool ok = AfmLogic::declaredGroups(QString::fromUtf8(c.script), &groups, &error, &engage);
-            QVERIFY2(ok == !c.error, c.script);
-            if (c.error) QVERIFY2(error.startsWith(QLatin1String(c.error)), qPrintable(error));
-            else QCOMPARE(engage, c.engage);
-        }
-        auto wrongEngage = panelWith(QStringLiteral("var sendGroups = [\"A\"];\nvar engageGroups = [\"B\"];\nfunction onFrame(f) {}"));
-        QVERIFY(!wrongEngage->versionLabel->text().contains(QStringLiteral("v1.0.0")));
-        QVERIFY2(wrongEngage->statusLabel->text().contains(QStringLiteral("engageGroups: \"B\" is not in sendGroups")),
-                 qPrintable(wrongEngage->statusLabel->text()));
-    }
-
-    // Issue #23 7804476605 (manual switch): Engage under Groups. The groups in engageGroups are on
-    // only while it is pressed (and turned on in the menu); it is up at every start and pressable only
-    // while a logic with engageGroups runs. sim.engaged() says whether it is pressed; the start and
-    // stop records keep the groups on, Engage, and each change.
-    void logicEngage()
-    {
-        QSettings().remove(QStringLiteral("AFM/GroupsOff"));
-        auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("AFM/GroupsOff")); });
-        auto plain = panelWith(QStringLiteral("var sendGroups = [\"Idle\"];\nfunction onFrame(f) {}"), frames(5));
-        QVERIFY(!plain->engageButton->isEnabled());
-        plain->startButton->click();
-        QVERIFY(plain->isBusy());
-        QVERIFY(!plain->engageButton->isEnabled()); // no engageGroups: nothing waits for it
-        plain->stopButton->click();
-        QTRY_VERIFY(!plain->isBusy());
-
-        const QString script = QStringLiteral(
-            "var sendGroups = [\"Idle\", \"Cyl\"];\n"
-            "var engageGroups = [\"Cyl\"];\n"
-            "var seen = [];\n"
-            "function state() { return (sim.groupActive(\"Idle\") ? \"I\" : \"-\") + (sim.groupActive(\"Cyl\") ? \"C\" : \"-\")"
-            " + (sim.engaged() ? \"E\" : \"-\"); }\n"
-            "function onFrame(f) { var s = state(); if (seen[seen.length - 1] !== s) seen.push(s); }\n"
-            "function onStop() { sim.note(seen.join(\",\") + \" stop \" + state()); }\n");
-        auto panel = panelWith(script, frames(20));
-        QVERIFY(!panel->engageButton->isEnabled()); // idle
-        QVERIFY2(panel->engageButton->toolTip().contains(QStringLiteral("Waiting for Engage: Cyl")), qPrintable(panel->engageButton->toolTip()));
-        const auto action = [&](const QString &group) -> QAction * {
-            for (QAction *a : panel->groupsButton->menu()->actions())
-                if (a->data().toString() == group) return a;
-            return nullptr;
-        };
-        QVERIFY(action("Cyl") && action("Cyl")->isChecked());
-        QCOMPARE(action("Cyl")->text(), QStringLiteral("Cyl  (waits for Engage)"));
-        QCOMPARE(action("Idle")->text(), QStringLiteral("Idle"));
-
-        panel->startButton->click();
-        QTRY_COMPARE(processed(*panel), quint64(20));
-        QVERIFY(panel->engageButton->isEnabled());
-        QVERIFY(!panel->engageButton->isChecked());
-        panel->engageButton->click(); // pressed: Cyl on
-        QVERIFY(panel->engageButton->isChecked());
-        QCOMPARE(panel->engageButton->text(), QStringLiteral("Engaged"));
-        panel->engageButton->click(); // up: Cyl off
-        QCOMPARE(panel->engageButton->text(), QStringLiteral("Engage"));
-        panel->engageButton->click(); // pressed again
-        action("Cyl")->trigger();     // turned off in the menu: off although Engage is pressed
-        panel->stopButton->click();
-        QTRY_VERIFY(!panel->isBusy());
-        QVERIFY(!panel->engageButton->isEnabled());
-        QVERIFY(!panel->engageButton->isChecked());
-        QCOMPARE(panel->engageButton->text(), QStringLiteral("Engage"));
-        const QJsonObject stop = lastStop(*panel);
-        QVERIFY2(stop["fault"].toString().isEmpty(), qPrintable(stop["fault"].toString()));
-        QCOMPARE(stop["notes"].toArray(), QJsonArray({"I-- stop I-E"}));
-        QCOMPARE(stop["groups"].toObject()["on"].toArray(), QJsonArray({"Idle"}));
-        QCOMPARE(stop["groups"].toObject()["engaged"], QJsonValue(true));
-        const QJsonArray changes = stop["groups"].toObject()["changes"].toArray();
-        QCOMPARE(changes.size(), 4);
-        const QList<QPair<QJsonArray, bool>> expected{{QJsonArray({"Idle", "Cyl"}), true}, {QJsonArray({"Idle"}), false},
-                                                      {QJsonArray({"Idle", "Cyl"}), true}, {QJsonArray({"Idle"}), true}};
-        for (int i = 0; i < 4; ++i) {
-            QCOMPARE(changes[i].toObject()["on"].toArray(), expected[i].first);
-            QCOMPARE(changes[i].toObject()["engaged"], QJsonValue(expected[i].second));
-        }
-        QJsonObject start;
-        for (const QJsonObject &r : records(*panel))
-            if (r["event"].toString() == QLatin1String("start")) start = r;
-        QCOMPARE(start["groups"].toObject()["on"].toArray(), QJsonArray({"Idle"}));
-        QCOMPARE(start["groups"].toObject()["engage"].toArray(), QJsonArray({"Cyl"}));
-        QCOMPARE(start["groups"].toObject()["engaged"], QJsonValue(false));
-
-        // The next run starts with Engage up again.
-        action("Cyl")->trigger(); // back on in the menu
-        panel->startButton->click();
-        QTRY_COMPARE(processed(*panel), quint64(20));
-        QVERIFY(!panel->engageButton->isChecked());
-        panel->stopButton->click();
-        QTRY_VERIFY(!panel->isBusy());
-        QCOMPARE(lastStop(*panel)["notes"].toArray(), QJsonArray({"I-- stop I--"}));
     }
 
     // Issue #23 7803210799: Groups beside Update AFM Logic lists the logic's groups, all on at first.
-    // A click turns one on or off at once, also while the logic runs (it sees the change from its
-    // next call), and is remembered. The start and stop records name the groups on and the changes.
+    // savvycan-cap#4 7836276567: a click only checks or unchecks; Apply turns them on and off all at
+    // once, also while the logic runs (it sees the change from its next call), and is remembered;
+    // Cancel drops the checks. The start and stop records name the groups on and the changes.
     void logicGroupsMenu()
     {
         QSettings().remove(QStringLiteral("AFM/GroupsOff"));
@@ -1472,24 +1363,43 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
         QVERIFY(action("Cyl & Fuel") && action("Cyl & Fuel")->isChecked());
         QCOMPARE(action("Cyl & Fuel")->text(), QStringLiteral("Cyl && Fuel")); // shown as written, no shortcut
 
-        action("Cyl & Fuel")->trigger(); // off before Start
+        QVERIFY(!panel->groupsApplyButton->isEnabled()); // nothing to apply
+        action("Cyl & Fuel")->trigger(); // unchecked: nothing changes before Apply
+        QVERIFY(!action("Cyl & Fuel")->isChecked());
+        QVERIFY(panel->groupsApplyButton->isEnabled());
+        QCOMPARE(panel->groupsButton->text(), QStringLiteral("Groups (2 of 2 on)"));
+        QVERIFY(QSettings().value(QStringLiteral("AFM/GroupsOff")).toStringList().isEmpty());
+        panel->groupsCancelButton->click(); // Cancel: the check comes back
+        QVERIFY(action("Cyl & Fuel")->isChecked());
+        QVERIFY(!panel->groupsApplyButton->isEnabled());
+        action("Cyl & Fuel")->trigger();
+        action("Cyl & Fuel")->trigger(); // checked again: as it is, nothing to apply
+        QVERIFY(!panel->groupsApplyButton->isEnabled());
+        action("Cyl & Fuel")->trigger();
+        panel->groupsApplyButton->click(); // off before Start
+        QVERIFY(!action("Cyl & Fuel")->isChecked());
+        QVERIFY(!panel->groupsApplyButton->isEnabled());
         QCOMPARE(panel->groupsButton->text(), QStringLiteral("Groups (1 of 2 on)"));
         QCOMPARE(QSettings().value(QStringLiteral("AFM/GroupsOff")).toStringList(), QStringList{"Cyl & Fuel"});
         panel->startButton->click();
         QTRY_COMPARE(processed(*panel), quint64(20));
-        action("Idle")->trigger(); // while it runs: Idle off, then Cyl & Fuel on
+        action("Idle")->trigger(); // while it runs: Idle off and Cyl & Fuel on, both on Apply
         action("Cyl & Fuel")->trigger();
         QCOMPARE(panel->groupsButton->text(), QStringLiteral("Groups (1 of 2 on)"));
+        QVERIFY(action("Cyl & Fuel")->isChecked() && !action("Idle")->isChecked());
+        panel->groupsApplyButton->click();
+        QCOMPARE(panel->groupsButton->text(), QStringLiteral("Groups (1 of 2 on)"));
+        QVERIFY(action("Cyl & Fuel")->isChecked() && !action("Idle")->isChecked());
         panel->stopButton->click();
         QTRY_VERIFY(!panel->isBusy());
         const QJsonObject stop = lastStop(*panel);
         QVERIFY2(stop["fault"].toString().isEmpty(), qPrintable(stop["fault"].toString()));
         QCOMPARE(stop["notes"].toArray(), QJsonArray({"I- stop -C"}));
         QCOMPARE(stop["groups"].toObject()["on"].toArray(), QJsonArray({"Cyl & Fuel"}));
+        // One change, no moment with neither group on.
         const QJsonArray changes = stop["groups"].toObject()["changes"].toArray();
-        QCOMPARE(changes.size(), 2);
-        QCOMPARE(changes[0].toObject()["on"].toArray(), QJsonArray());
-        QCOMPARE(changes[1].toObject()["on"].toArray(), QJsonArray({"Cyl & Fuel"}));
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(changes[0].toObject()["on"].toArray(), QJsonArray({"Cyl & Fuel"}));
         QJsonObject start;
         for (const QJsonObject &r : records(*panel))
             if (r["event"].toString() == QLatin1String("start")) start = r;
@@ -1514,9 +1424,6 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
              QStringLiteral("loading the logic: sendGroups: the logic's list is not the one written in the script")},
             {QStringLiteral("var sendGroups = [\"A\"];\nsendGroups.push(\"B\");\nfunction onFrame(f) {}"),
              QStringLiteral("loading the logic: sendGroups: the logic's list is not the one written in the script")},
-            // Issue #23 7804476605: the same for engageGroups (only in a comment: Engage would wait for nothing).
-            {QStringLiteral("var sendGroups = [\"A\"];\n// var engageGroups = [\"A\"];\nfunction onFrame(f) {}"),
-             QStringLiteral("loading the logic: engageGroups: the logic's list is not the one written in the script")},
         };
         for (const auto &c : cases) {
             auto panel = panelWith(c.first, frames(3));
@@ -3942,6 +3849,7 @@ function onStop() { sim.note("frames=" + frames + " ticks=" + ticks + " sum=" + 
             if (run == 0) {
                 for (QAction *a : panel->groupsButton->menu()->actions())
                     if (a->data().toString() == QLatin1String("Other")) a->trigger(); // off while it runs
+                panel->groupsApplyButton->click();
                 panel->stopButton->click(); // the run ends; the session stays open
                 QTRY_VERIFY_WITH_TIMEOUT(!panel->isBusy(), 7000);
                 QVERIFY(capture.captureControlState().active);

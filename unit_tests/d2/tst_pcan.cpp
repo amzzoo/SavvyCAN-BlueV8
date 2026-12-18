@@ -1267,7 +1267,7 @@ private slots:
         // Issue #16: the JS Logic run on the session starts after it (AfmSimPanel::startSending); a
         // version run twice is named once. savvycan-cap#2: its groups on at its start and each change.
         sink->addLogicVersion("1.5.0"); sink->addLogicVersion("1.5.0");
-        sink->addLogicGroups({"Idle","Cylinders"}); sink->addLogicGroups({"Idle"},true);
+        sink->addLogicGroups({"Idle","Cylinders"}); sink->addLogicGroups({"Idle"});
         const QString atStart=c.sessionDirectory();
         QVERIFY2(QRegularExpression("^\\d{8}_\\d{2}-\\d{2}-\\d{2}_send_S\\d{2,}$").match(QFileInfo(atStart).fileName()).hasMatch(),qPrintable(atStart));
         QVERIFY(stopAndWait(c));
@@ -1289,9 +1289,7 @@ private slots:
         QCOMPARE(groups.size(),2);
         QCOMPARE(groups[0].toObject()["on"].toArray(),QJsonArray({"Idle","Cylinders"}));
         QCOMPARE(groups[1].toObject()["on"].toArray(),QJsonArray({"Idle"}));
-        // Issue #23 7804476605: each entry says whether Engage was pressed.
-        QCOMPARE(groups[0].toObject()["engaged"],QJsonValue(false));
-        QCOMPARE(groups[1].toObject()["engaged"],QJsonValue(true));
+        QVERIFY(!groups[0].toObject().contains("engaged")); // savvycan-cap#4 7836276567: Engage removed
         for (const QJsonValue& g : groups) QVERIFY(QDateTime::fromString(g.toObject()["at"].toString(),Qt::ISODateWithMs).isValid());
         QVERIFY(QFile::exists(QDir(folder).filePath(o["trace_filename_prefix"].toString()+"PCAN_USBBUS1.trc")));
         QString kept;
