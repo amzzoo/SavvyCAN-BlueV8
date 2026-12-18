@@ -5,6 +5,7 @@
 #include <QEventLoop>
 #include <QLabel>
 #include <QTableView>
+#include <QBoxLayout>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QPointer>
@@ -703,6 +704,17 @@ private slots:
         QVERIFY(restart);
         const auto actions = window->ui->menuFile->actions();
         QCOMPARE(actions.indexOf(restart) + 1, actions.indexOf(window->ui->actionExit_Application));
+        // savvycan-cap#4 7836375586: a Restart button right of the Send settings button.
+        auto* button = window->findChild<QPushButton*>(QStringLiteral("btnRestart"));
+        auto* settings = window->findChild<QPushButton*>(QStringLiteral("openSettings"));
+        QVERIFY(button && settings);
+        QCOMPARE(button->text(), QStringLiteral("Restart"));
+        QBoxLayout* row = nullptr;
+        for (QWidget* w = settings->parentWidget(); w && !row; w = w->parentWidget())
+            for (auto* box : w->findChildren<QBoxLayout*>())
+                if (box->indexOf(settings) >= 0) { row = box; break; }
+        QVERIFY(row);
+        QCOMPARE(row->indexOf(button), row->indexOf(settings) + 1);
         const int index = window->dbcHandler->getFileCount(); window->dbcHandler->createBlankFile();
         auto* file = window->dbcHandler->getFileByIdx(index); QVERIFY(file);
         file->setDirtyFlag();
@@ -1006,7 +1018,8 @@ private slots:
             QVERIFY(capture.captureControlState().active);
             if (restartLast) {
                 x();
-                restart->trigger();
+                // savvycan-cap#4 7836375586: the button beside Send settings is the same Restart.
+                window->findChild<QPushButton*>(QStringLiteral("btnRestart"))->click();
             } else {
                 restart->trigger();
                 QVERIFY(window->isVisible());
